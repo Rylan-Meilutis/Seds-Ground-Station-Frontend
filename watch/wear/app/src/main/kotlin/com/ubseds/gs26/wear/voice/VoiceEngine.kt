@@ -36,6 +36,8 @@ import com.ubseds.gs26.wear.core.RelayIn
 import com.ubseds.gs26.wear.core.RosterPeer
 import com.ubseds.gs26.wear.core.ServerMessage
 import com.ubseds.gs26.wear.core.SocketOpener
+import com.ubseds.gs26.wear.core.StationTls
+import com.ubseds.gs26.wear.core.TrustDecision
 import com.ubseds.gs26.wear.core.Voice
 import com.ubseds.gs26.wear.core.VoiceFrames
 import com.ubseds.gs26.wear.core.VoiceMixer
@@ -69,10 +71,8 @@ import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.security.SecureRandom
-import java.security.cert.X509Certificate
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
-import javax.net.ssl.X509TrustManager
 import kotlin.concurrent.thread
 
 /** What the voice page shows. */
@@ -399,19 +399,22 @@ class VoiceEngine private constructor(context: Context) {
         }
     }
 
-    /** The phone's "skip TLS verification" for this station only, as for the status polls. */
+    /**
+     * The phone's trust for this station only, as for the status polls
+     * (core [com.ubseds.gs26.wear.core.StationTrust]): the pinned
+     * certificate, whatever names it carries, else the phone's "skip TLS
+     * verification". Every other host is verified as usual.
+     */
     @SuppressLint("CustomX509TrustManager", "TrustAllX509TrustManager")
     private fun opener(p: DirectProvision): SocketOpener {
-        if (!p.skipTls) return VoiceSocket.DefaultOpener
-        val stationHost = p.address.substringBefore(':')
+        val rule = p.trust ?: return VoiceSocket.DefaultOpener
         return SocketOpener { host, port, tls, timeout ->
-            if (!tls || host != stationHost) return@SocketOpener VoiceSocket.DefaultOpener.open(host, port, tls, timeout)
-            val trustAll = object : X509TrustManager {
-                override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) {}
-                override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {}
-                override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+            // Not the station's host and port: the system's verification.
+            if (!tls || rule.decide(host, port, null) == TrustDecision.SYSTEM_DEFAULT) {
+                return@SocketOpener VoiceSocket.DefaultOpener.open(host, port, tls, timeout)
             }
-            val ctx = SSLContext.getInstance("TLS").apply { init(null, arrayOf(trustAll), null) }
+            val station = StationTls.trustManager(rule, host, port, StationTls.systemTrustManager())
+            val ctx = SSLContext.getInstance("TLS").apply { init(null, arrayOf(station), null) }
             val raw = Socket().apply { connect(InetSocketAddress(host, port), timeout) }
             (ctx.socketFactory.createSocket(raw, host, port, true) as SSLSocket).apply { startHandshake() }
         }

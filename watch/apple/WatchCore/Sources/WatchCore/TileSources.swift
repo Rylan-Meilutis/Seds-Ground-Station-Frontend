@@ -147,7 +147,9 @@ public struct TileSource: Equatable {
     public static func of(provision: DirectProvision?, stationBase: String?, tlsSHA256: String? = nil,
                           skipTLS: Bool = false) -> TileSource? {
         if let provision, provision.configured {
-            return TileSource(base: provision.base, token: provision.token, skipTLS: provision.skipTLS)
+            return TileSource(base: provision.base, token: provision.token,
+                              skipTLS: provision.tlsSHA256 == nil && provision.skipTLS,
+                              tlsSHA256: provision.tlsSHA256)
         }
         var base = (stationBase ?? "").trimmingCharacters(in: .whitespaces)
         while base.hasSuffix("/") { base.removeLast() }

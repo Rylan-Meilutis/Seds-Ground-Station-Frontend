@@ -124,7 +124,61 @@ class DirectVectorsTest {
             assertEquals(name, want.str("address"), p.address)
             assertEquals(name, want.str("token"), p.token)
             assertEquals(name, want["commands"]!!.jsonArray.map { it.jsonPrimitive.content }, p.commands)
+            if ("seq" in want) assertEquals(name, want["seq"]!!.jsonPrimitive.longOrNull, p.seq)
+            if ("tls_sha256" in want) assertEquals(name, want.str("tls_sha256"), StationTrust.normalizedPin(p.tlsSha256))
         }
+    }
+
+    /** The direct link's TLS rule: a pin accepts exactly that certificate whatever names it carries. */
+    @Test
+    fun provisionTrustVectors() {
+        for (c in cases("provision_trust")) {
+            val name = c.str("name")
+            val p = DirectProvision(
+                enabled = true, addresses = listOf(c.str("base")!!), token = "gsw1.t",
+                skipTls = c["skip_tls"]!!.jsonPrimitive.boolean, tlsSha256 = c.str("tls_sha256"),
+            )
+            val decision = p.trust?.decide(c.str("host")!!, c["port"]!!.jsonPrimitive.int, c.str("presented"))
+                ?: TrustDecision.SYSTEM_DEFAULT
+            val want = when (c.str("expect")) {
+                "accept" -> TrustDecision.ACCEPT
+                "reject" -> TrustDecision.REJECT
+                else -> TrustDecision.SYSTEM_DEFAULT
+            }
+            assertEquals(name, want, decision)
+            // Tiles over the direct link follow the same rule.
+            val tiles = TileSource.of(p, null)?.trust?.decide(c.str("host")!!, c["port"]!!.jsonPrimitive.int, c.str("presented"))
+                ?: TrustDecision.SYSTEM_DEFAULT
+            assertEquals("$name (tiles)", want, tiles)
+        }
+    }
+
+    @Test
+    fun provisionSupersedesVectors() {
+        for (c in cases("provision_supersedes")) {
+            val next = DirectProvision(seq = c["next"]!!.jsonPrimitive.longOrNull)
+            assertEquals(
+                c.str("name"),
+                c["expect"]!!.jsonPrimitive.boolean,
+                next.supersedes(c["held"]!!.jsonPrimitive.longOrNull, c["held_refused"]!!.jsonPrimitive.boolean),
+            )
+        }
+    }
+
+    @Test
+    fun directRejectionVectors() {
+        for (c in cases("direct_rejection")) {
+            assertEquals(
+                c.str("name"),
+                c.str("expect"),
+                Direct.rejection(c["status"]!!.jsonPrimitive.intOrNull, c["certificate_refused"]!!.jsonPrimitive.boolean),
+            )
+        }
+        val message = Json.parseToJsonElement(Protocol.directRejectedMessage("token", 7)).jsonObject
+        assertEquals("direct_rejected", message.str("type"))
+        assertEquals("token", message.str("reason"))
+        assertEquals(7L, message["seq"]!!.jsonPrimitive.long)
+        assertNull(Json.parseToJsonElement(Protocol.directRejectedMessage("certificate", null)).jsonObject["seq"])
     }
 
     @Test

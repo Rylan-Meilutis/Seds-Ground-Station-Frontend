@@ -486,6 +486,16 @@ pub enum WatchMessage {
         #[serde(default)]
         points: Vec<super::search_relay::WatchFix>,
     },
+    /// The station refused the watch's direct link: `reason` `token` (HTTP
+    /// 401: the token the watch holds is not valid there) or `certificate`
+    /// (not the pinned certificate). `seq`: the provisioning the watch
+    /// holds (absent before it carried one). The phone resends a newer
+    /// provisioning, or issues a new token (`direct::on_rejected`).
+    DirectRejected {
+        reason: String,
+        #[serde(default)]
+        seq: Option<u64>,
+    },
 }
 
 impl WatchMessage {
@@ -546,6 +556,20 @@ mod tests {
             WatchMessage::parse(r#"{"v":1,"type":"settings","settings":{"units":"imperial"}}"#),
             Some(WatchMessage::Settings { .. })
         ));
+        assert_eq!(
+            WatchMessage::parse(r#"{"v":1,"type":"direct_rejected","reason":"token","seq":7}"#),
+            Some(WatchMessage::DirectRejected {
+                reason: "token".into(),
+                seq: Some(7),
+            })
+        );
+        assert_eq!(
+            WatchMessage::parse(r#"{"v":1,"type":"direct_rejected","reason":"certificate"}"#),
+            Some(WatchMessage::DirectRejected {
+                reason: "certificate".into(),
+                seq: None,
+            })
+        );
         // Wrong version, unknown types and command-shaped payloads are dropped.
         assert_eq!(WatchMessage::parse(r#"{"v":2,"type":"hello"}"#), None);
         assert_eq!(

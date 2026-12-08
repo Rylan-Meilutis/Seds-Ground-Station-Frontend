@@ -45,16 +45,28 @@ final class DirectLink: ObservableObject {
     private var inFlight = false
     private let actionsLock = ActionsLock()
     private var relock: DispatchWorkItem?
+    /// `seq` of the provisioning applied last (also a disabled one), so an
+    /// older copy arriving late is ignored (WatchCore `supersedes`).
+    private var appliedSeq: Int64?
+    /// The station refused the held provisioning (HTTP 401 or not the
+    /// pinned certificate): any provisioning from the phone replaces it.
+    private var heldRefused = false
+    /// The last `direct_rejected` sent: reason, provisioning seq, when.
+    private var lastRejection: (reason: String, seq: Int64?, atMs: Int64)?
+    /// Tells the phone the station refused the direct link (PhoneLink sends
+    /// `direct_rejected`; the phone resends or issues a new token).
+    var onRejected: ((_ reason: String, _ seq: Int64?) -> Void)?
 
     init() {
         // An earlier build stored an Actions on/off switch; nothing reads it now.
         defaults.removeObject(forKey: ActionsLock.legacyStorageKey)
         if let data = defaults.data(forKey: Keys.provision),
            var stored = try? JSONDecoder().decode(DirectProvision.self, from: data) {
+            appliedSeq = stored.seq
             stored.token = Keychain.token()
             if stored.configured {
                 provision = stored
-                trust.provisionRule = StationTrust.of(base: stored.base, sha256: nil, skipTLS: stored.skipTLS)
+                trust.provisionRule = stored.trust
             }
         }
     }
@@ -88,6 +100,14 @@ final class DirectLink: ObservableObject {
 
     func apply(provisionJSON json: String) {
         guard let next = DirectProvision.parse(json) else { return }
+        // A queued copy arriving after a newer live one would bring back a
+        // token the station already replaced ("watch token not accepted").
+        guard next.supersedes(heldSeq: appliedSeq, heldRefused: heldRefused) else {
+            tileLog.info("direct-link provisioning \(next.seq ?? -1) ignored: older than \(self.appliedSeq ?? -1)")
+            return
+        }
+        appliedSeq = next.seq ?? appliedSeq
+        heldRefused = false
         if next.configured, let token = next.token {
             Keychain.setToken(token)
         } else {
@@ -101,8 +121,26 @@ final class DirectLink: ObservableObject {
             receivedAtMs = nil
         }
         provision = next.configured ? next : nil
-        trust.provisionRule = next.configured ? StationTrust.of(base: next.base, sha256: nil, skipTLS: next.skipTLS) : nil
+        // The pinned station certificate (else the phone's skip) for this
+        // station only; every other host is verified as usual.
+        trust.provisionRule = next.configured ? next.trust : nil
         lastError = nil
+    }
+
+    /// The station refused the direct link: tell the phone once per
+    /// provisioning and reason, at most every 30 s
+    /// (`directRejectedMinIntervalMs`).
+    private func noteRefused(_ reason: String) {
+        heldRefused = true
+        let seq = provision?.seq
+        let now = currentTimeMs()
+        if let last = lastRejection,
+           (last.reason == reason && last.seq == seq) || now - last.atMs < directRejectedMinIntervalMs {
+            return
+        }
+        lastRejection = (reason, seq, now)
+        tileLog.error("station refused the direct link (\(reason, privacy: .public)); asking the phone")
+        onRejected?(reason, seq)
     }
 
     // MARK: Polling
@@ -142,10 +180,18 @@ final class DirectLink: ObservableObject {
                 self.inFlight = false
                 if let error {
                     self.lastError = Self.describe(error)
+                    // Refused by the trust delegate: not the pinned certificate.
+                    if let reason = directRejection(status: nil,
+                                                    certificateRefused: (error as? URLError)?.code == .cancelled) {
+                        self.noteRefused(reason)
+                    }
                     return
                 }
                 guard status == 200 else {
                     self.lastError = status == 401 ? "watch token not accepted" : "HTTP \(status ?? 0)"
+                    if let reason = directRejection(status: status, certificateRefused: false) {
+                        self.noteRefused(reason)
+                    }
                     return
                 }
                 guard let text, var snap = Snapshot.parse(text) else {

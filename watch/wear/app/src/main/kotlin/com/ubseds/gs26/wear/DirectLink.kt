@@ -17,10 +17,10 @@ import com.ubseds.gs26.wear.core.Direct
 import com.ubseds.gs26.wear.core.DirectProvision
 import com.ubseds.gs26.wear.core.Protocol
 import com.ubseds.gs26.wear.core.Snapshot
+import com.ubseds.gs26.wear.core.StationTls
 import com.ubseds.gs26.wear.core.StationTrust
 import com.ubseds.gs26.wear.core.TileFetchOutcome
 import com.ubseds.gs26.wear.core.TileSource
-import com.ubseds.gs26.wear.core.TrustDecision
 import com.ubseds.gs26.wear.core.actionOutcome
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,18 +34,13 @@ import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.UnknownHostException
 import java.security.KeyStore
-import java.security.MessageDigest
-import java.security.cert.CertificateException
-import java.security.cert.X509Certificate
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import javax.net.ssl.HttpsURLConnection
-import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLException
-import javax.net.ssl.X509TrustManager
 
 /**
  * The watch's own connection to the station, used while the phone app is in
@@ -115,9 +110,35 @@ class DirectLink private constructor(context: Context) {
         return State(provision = withToken.takeIf { it.configured })
     }
 
+    /** `seq` of the provisioning applied last (also a disabled one). */
+    @Volatile private var appliedSeq: Long? =
+        prefs.getLong(KEY_SEQ, -1L).takeIf { it >= 0 }
+
+    /** The station refused the held provisioning: any provisioning replaces it. */
+    @Volatile private var heldRefused = false
+
+    /** The last `direct_rejected` sent: reason, provisioning seq, when. */
+    private var lastRejection: Triple<String, Long?, Long>? = null
+
+    /**
+     * Tells the phone the station refused the direct link (PhoneLink sends
+     * `direct_rejected`; the phone resends its provisioning or issues a new token).
+     */
+    @Volatile var onRejected: ((reason: String, seq: Long?) -> Unit)? = null
+
     /** Provisioning from the phone (`type: direct`). */
     fun apply(json: String) {
         val next = DirectProvision.parse(json) ?: return
+        // An older copy arriving late would bring back a token the station already replaced.
+        if (!next.supersedes(appliedSeq, heldRefused)) {
+            Log.i(TAG, "direct-link provisioning ${next.seq} ignored: older than $appliedSeq")
+            return
+        }
+        next.seq?.let { seq ->
+            appliedSeq = seq
+            prefs.edit { putLong(KEY_SEQ, seq) }
+        }
+        heldRefused = false
         if (next.configured) tokens.write(next.token!!) else tokens.clear()
         prefs.edit { putString(KEY_PROVISION, Protocol.json.encodeToString(DirectProvision.serializer(), next.copy(token = null))) }
         _state.update { old ->
@@ -138,6 +159,7 @@ class DirectLink private constructor(context: Context) {
         val token = p.token ?: return
         setPolling(true)
         val result = withContext(Dispatchers.IO) { request("GET", url, token, null, p) }
+        Direct.rejection(result.status, result.certificateRefused)?.let { noteRefused(it, p.seq) }
         val snap = result.body?.takeIf { result.status == 200 }?.let(Protocol::parseSnapshot)
         _state.update { old ->
             when {
@@ -226,7 +248,21 @@ class DirectLink private constructor(context: Context) {
         }
     }
 
-    private data class Reply(val status: Int?, val body: String?, val error: String?)
+    /**
+     * The station refused the direct link: tell the phone once per
+     * provisioning and reason, at most every [Direct.REJECTED_MIN_INTERVAL_MS].
+     */
+    private fun noteRefused(reason: String, seq: Long?) {
+        heldRefused = true
+        val now = System.currentTimeMillis()
+        val last = lastRejection
+        if (last != null && ((last.first == reason && last.second == seq) || now - last.third < Direct.REJECTED_MIN_INTERVAL_MS)) return
+        lastRejection = Triple(reason, seq, now)
+        Log.w(TAG, "station refused the direct link ($reason); asking the phone")
+        onRejected?.invoke(reason, seq)
+    }
+
+    private data class Reply(val status: Int?, val body: String?, val error: String?, val certificateRefused: Boolean = false)
 
     private fun request(method: String, url: String, token: String, body: String?, p: DirectProvision): Reply {
         var conn: HttpURLConnection? = null
@@ -238,7 +274,8 @@ class DirectLink private constructor(context: Context) {
                 useCaches = false
                 setRequestProperty("Authorization", "Bearer $token")
                 setRequestProperty("Accept", "application/json")
-                if (this is HttpsURLConnection) applyStationTrust(this, StationTrust.of(p.base, null, p.skipTls))
+                // The pinned station certificate (else the phone's skip) for this station only.
+                if (this is HttpsURLConnection) applyStationTrust(this, p.trust)
                 if (body != null) {
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json")
@@ -254,7 +291,11 @@ class DirectLink private constructor(context: Context) {
         } catch (e: UnknownHostException) {
             Reply(null, null, "host not found")
         } catch (e: SSLException) {
-            Reply(null, null, "TLS certificate not trusted")
+            if (isPinRefusal(e)) {
+                Reply(null, null, "TLS certificate not the one the phone trusts", certificateRefused = true)
+            } else {
+                Reply(null, null, "TLS certificate not trusted")
+            }
         } catch (e: IOException) {
             Reply(null, null, e.message ?: "network error")
         } catch (e: RuntimeException) {
@@ -280,37 +321,22 @@ class DirectLink private constructor(context: Context) {
         val host = conn.url.host.lowercase()
         val port = conn.url.port.takeIf { it > 0 } ?: conn.url.defaultPort
         if (host != rule.host || port != rule.port) return
-        val system = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
-            .apply { init(null as KeyStore?) }
-            .trustManagers.filterIsInstance<X509TrustManager>().first()
-        val pinning = object : X509TrustManager {
-            override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) =
-                system.checkClientTrusted(chain, authType)
-
-            override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
-                val presented = chain.firstOrNull()?.encoded?.let { sha256Hex(it) }
-                when (rule.decide(host, port, presented)) {
-                    TrustDecision.ACCEPT -> Unit
-                    TrustDecision.REJECT -> throw CertificateException("not the certificate the phone trusts for $host")
-                    TrustDecision.SYSTEM_DEFAULT -> system.checkServerTrusted(chain, authType)
-                }
-            }
-
-            override fun getAcceptedIssuers(): Array<X509Certificate> = system.acceptedIssuers
-        }
+        val pinning = StationTls.trustManager(rule, host, port, StationTls.systemTrustManager())
         val ctx = SSLContext.getInstance("TLS").apply { init(null, arrayOf(pinning), null) }
         conn.sslSocketFactory = ctx.socketFactory
-        // The certificate was accepted above for exactly this host (pinned or
-        // the phone's skip); a self-signed one need not name it.
-        conn.setHostnameVerifier { name, _ -> name.equals(host, ignoreCase = true) }
+        // The certificate was accepted for exactly this host (pinned or the
+        // phone's skip); a self-signed one need not name it.
+        conn.hostnameVerifier = StationTls.hostnameVerifier(host)
     }
 
-    private fun sha256Hex(der: ByteArray): String =
-        MessageDigest.getInstance("SHA-256").digest(der).joinToString("") { "%02x".format(it) }
+    /** The handshake failed because [applyStationTrust] refused a certificate that is not the pinned one. */
+    private fun isPinRefusal(e: Throwable): Boolean =
+        generateSequence(e) { it.cause }.take(8).any { it.message?.contains(StationTls.PIN_REFUSED) == true }
 
     companion object {
         private const val TAG = "GsDirectLink"
         private const val KEY_PROVISION = "provision_json"
+        private const val KEY_SEQ = "provision_seq"
         private const val MAX_TILE_BYTES = 512 * 1024
 
         @SuppressLint("StaticFieldLeak")

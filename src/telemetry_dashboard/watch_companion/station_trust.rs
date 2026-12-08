@@ -128,6 +128,19 @@ mod runtime {
         trust_for(&key, skip, entry.pin.as_deref())
     }
 
+    /// The watch says the station's certificate is not the pinned one:
+    /// read it again on the next [`station_trust`] call instead of waiting
+    /// for the regular refresh (the station regenerates it when its names
+    /// change).
+    pub(crate) fn read_again(base: &str) {
+        let key = super::super::phone_status::station_base(base);
+        if let Ok(mut guard) = PINS.lock()
+            && let Some(entry) = guard.as_mut().and_then(|pins| pins.get_mut(&key))
+        {
+            entry.read_at = None;
+        }
+    }
+
     fn read_pin(station: String) {
         let pin = crate::native_media::fetch_station_certificate(&station)
             .map(|der| cert_sha256_hex(&der));
@@ -161,9 +174,10 @@ mod runtime {
     pub(crate) fn station_trust(_base: &str) -> StationTrust {
         StationTrust::default()
     }
+    pub(crate) fn read_again(_base: &str) {}
 }
 
-pub(crate) use runtime::station_trust;
+pub(crate) use runtime::{read_again, station_trust};
 
 #[cfg(test)]
 mod tests {

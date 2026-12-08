@@ -50,7 +50,21 @@ final class DirectTests: XCTestCase {
         let address: String
         let token: String?
         let commands: [String]
+        let seq: Int64?
+        let tls_sha256: String?
     }
+    struct ProvisionTrustCase: Decodable {
+        let name: String
+        let base: String
+        let skip_tls: Bool
+        let tls_sha256: String?
+        let host: String
+        let port: Int
+        let presented: String?
+        let expect: String
+    }
+    struct SupersedesCase: Decodable { let name: String; let next: Int64?; let held: Int64?; let held_refused: Bool; let expect: Bool }
+    struct RejectionCase: Decodable { let name: String; let status: Int?; let certificate_refused: Bool; let expect: String? }
     struct ProvisionCase: Decodable { let name: String; let json: StatusTests.AnyJSON; let expect: ProvisionExpect? }
     struct MergeExpect: Decodable {
         let mode: String
@@ -77,6 +91,9 @@ final class DirectTests: XCTestCase {
         let action_button: [Button]
         let page_layout: [Layout]
         let provision: [ProvisionCase]
+        let provision_trust: [ProvisionTrustCase]
+        let provision_supersedes: [SupersedesCase]
+        let direct_rejection: [RejectionCase]
         let direct_status: DirectStatus
     }
 
@@ -152,7 +169,47 @@ final class DirectTests: XCTestCase {
             XCTAssertEqual(got.address, want.address, c.name)
             XCTAssertEqual(got.token, want.token, c.name)
             XCTAssertEqual(got.commands, want.commands, c.name)
+            XCTAssertEqual(got.seq, want.seq, c.name)
+            XCTAssertEqual(got.tlsSHA256, want.tls_sha256, c.name)
         }
+    }
+
+    /// The direct link's TLS rule (`DirectProvision.trust`, used by the
+    /// trust delegate for polls, commands, tiles and voice): a pin accepts
+    /// exactly that certificate whatever names it carries.
+    func testProvisionTrustVectors() throws {
+        for c in try Self.loadVectors().provision_trust {
+            var json: [String: Any] = ["v": protocolVersion, "type": "direct", "enabled": true, "addresses": [c.base],
+                                       "token": "gsw1.t", "skip_tls": c.skip_tls]
+            if let pin = c.tls_sha256 { json["tls_sha256"] = pin }
+            let text = String(decoding: try JSONSerialization.data(withJSONObject: json), as: UTF8.self)
+            let p = try XCTUnwrap(DirectProvision.parse(text), c.name)
+            let decision = p.trust?.decide(host: c.host, port: c.port, presentedSHA256: c.presented) ?? .systemDefault
+            XCTAssertEqual(decision.rawValue, c.expect, c.name)
+            let tiles = TileSource.of(provision: p, stationBase: nil)?.trust?
+                .decide(host: c.host, port: c.port, presentedSHA256: c.presented) ?? .systemDefault
+            XCTAssertEqual(tiles.rawValue, c.expect, c.name + " (tiles)")
+        }
+    }
+
+    func testProvisionSupersedesVectors() throws {
+        for c in try Self.loadVectors().provision_supersedes {
+            var json: [String: Any] = ["v": protocolVersion, "type": "direct"]
+            if let next = c.next { json["seq"] = next }
+            let text = String(decoding: try JSONSerialization.data(withJSONObject: json), as: UTF8.self)
+            let p = try XCTUnwrap(DirectProvision.parse(text), c.name)
+            XCTAssertEqual(p.supersedes(heldSeq: c.held, heldRefused: c.held_refused), c.expect, c.name)
+        }
+    }
+
+    func testDirectRejectionVectors() throws {
+        for c in try Self.loadVectors().direct_rejection {
+            XCTAssertEqual(directRejection(status: c.status, certificateRefused: c.certificate_refused), c.expect, c.name)
+        }
+        XCTAssertEqual(WatchMessage.directRejected(reason: "token", seq: 7).json(),
+                       #"{"reason":"token","seq":7,"type":"direct_rejected","v":1}"#)
+        XCTAssertEqual(WatchMessage.directRejected(reason: "certificate", seq: nil).json(),
+                       #"{"reason":"certificate","type":"direct_rejected","v":1}"#)
     }
 
     func testDirectStatusMerge() throws {

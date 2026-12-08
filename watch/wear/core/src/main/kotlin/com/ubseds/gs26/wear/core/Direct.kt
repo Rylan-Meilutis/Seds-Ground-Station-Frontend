@@ -20,6 +20,20 @@ enum class LinkRoute { PHONE, DIRECT, NONE }
 object Direct {
     const val PATH = "/gs26/direct"
 
+    /** At most one `direct_rejected` per provisioning and reason, and none within this long of the last. */
+    const val REJECTED_MIN_INTERVAL_MS = 30_000L
+
+    /**
+     * Why the station refused the direct link, reported to the phone
+     * (`direct_rejected`), or null for any other failure: `token` for HTTP
+     * 401, `certificate` when the presented certificate is not the pinned one.
+     */
+    fun rejection(status: Int?, certificateRefused: Boolean): String? = when {
+        certificateRefused -> "certificate"
+        status == 401 -> "token"
+        else -> null
+    }
+
     /** The phone's data is fresh enough to prefer it: recent, and the phone has a station (or its demo). */
     fun phoneIsFresh(mode: String?, ageMs: Long?, freshMs: Long): Boolean =
         mode != null && ageMs != null && mode != Mode.NO_STATION && ageMs <= freshMs
@@ -88,9 +102,36 @@ data class DirectProvision(
     val commands: List<String> = emptyList(),
     /** The token may join voice chat (`/api/voice/ws`). */
     val voice: Boolean = false,
+    /**
+     * Orders provisionings: the phone sends each one more than once, so an
+     * older copy can arrive after a newer one ([supersedes]). Null from an
+     * older phone.
+     */
+    val seq: Long? = null,
+    /**
+     * Lower-case hex SHA-256 of the station's leaf certificate: the direct
+     * link accepts exactly that certificate for [base], whatever names it
+     * carries ([StationTrust]; a pin wins over [skipTls]). Null while the
+     * phone has not read it, and from an older phone.
+     */
+    @SerialName("tls_sha256") val tlsSha256: String? = null,
 ) {
     /** First address without a trailing slash. */
     val base: String get() = addresses.firstOrNull().orEmpty().trimEnd('/')
+
+    /** The TLS rule for the direct link: the pinned certificate, else the phone's skip, for [base] only. */
+    val trust: StationTrust? get() = StationTrust.of(base, tlsSha256, skipTls)
+
+    /**
+     * Whether this provisioning replaces the one applied last ([heldSeq],
+     * null when none or from an older phone): not when it is older, which
+     * would bring back a token the station already replaced. [heldRefused]:
+     * the station refused the held one, so any provisioning is worth a try.
+     */
+    fun supersedes(heldSeq: Long?, heldRefused: Boolean = false): Boolean {
+        if (seq == null || heldSeq == null || heldRefused) return true
+        return seq >= heldSeq
+    }
 
     /** host[:port] of [base]. */
     val address: String get() = base.substringAfter("://").substringBefore('/')

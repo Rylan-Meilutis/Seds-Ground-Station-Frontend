@@ -134,7 +134,10 @@ data class TileSource(
          * apply only to an https base; a pin wins over the skip.
          */
         fun of(provision: DirectProvision?, stationBase: String?, tlsSha256: String? = null, skipTls: Boolean = false): TileSource? {
-            if (provision != null && provision.configured) return TileSource(provision.base, provision.token, provision.skipTls)
+            if (provision != null && provision.configured) {
+                val pin = StationTrust.normalizedPin(provision.tlsSha256)
+                return TileSource(provision.base, provision.token, pin == null && provision.skipTls, pin)
+            }
             val base = stationBase.orEmpty().trim().trimEnd('/')
             val lower = base.lowercase()
             val https = lower.startsWith("https://")

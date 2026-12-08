@@ -294,14 +294,20 @@ static ACTION_CATALOG: std::sync::Mutex<Option<(String, actions::ActionCatalog)>
 struct DirectState {
     held: Option<direct::Held>,
     last_failure_ms: Option<i64>,
-    /// Last provisioning JSON sent to the watch.
+    /// Last provisioning JSON sent to the watch, before its `seq` was stamped.
     sent: Option<String>,
+    /// The `seq` of the last provisioning sent (0: none yet).
+    sent_seq: u64,
+    /// When a `direct_rejected` from the watch last dropped the token.
+    reissued_at_ms: Option<i64>,
 }
 
 static DIRECT: std::sync::Mutex<DirectState> = std::sync::Mutex::new(DirectState {
     held: None,
     last_failure_ms: None,
     sent: None,
+    sent_seq: 0,
+    reissued_at_ms: None,
 });
 
 /// The served layout's Actions-tab buttons, per station base URL: the
@@ -451,15 +457,69 @@ pub(crate) fn provision_needed() {
     }
 }
 
+/// The station certificate's fingerprint for the watch's direct link: the
+/// one the phone read (`station_trust`, only for a station it skips
+/// verification for).
+fn direct_pin(held: Option<&direct::Held>) -> Option<String> {
+    let base = &held?.want.base;
+    Some(station_trust::station_trust(base).tls_sha256).filter(|pin| !pin.is_empty())
+}
+
 /// Sends the provisioning message when it changed, or when the watch asked
-/// for it again (`provision_needed`).
+/// for it again (`provision_needed`), stamped with a new `seq`.
 fn send_provision(held: Option<&direct::Held>, state: &mut DirectState) {
-    let Ok(json) = serde_json::to_string(&direct::provision(held)) else {
+    let pin = direct_pin(held);
+    let mut message = direct::provision(held, pin.as_deref());
+    let Ok(json) = serde_json::to_string(&message) else {
         return;
     };
-    if state.sent.as_deref() != Some(json.as_str()) {
-        bridge::provision(&json);
-        state.sent = Some(json);
+    if state.sent.as_deref() == Some(json.as_str()) {
+        return;
+    }
+    message.seq = direct::next_seq(state.sent_seq, super::current_wallclock_ms());
+    let Ok(stamped) = serde_json::to_string(&message) else {
+        return;
+    };
+    bridge::provision(&stamped);
+    state.sent = Some(json);
+    state.sent_seq = message.seq;
+}
+
+/// The watch reports that the station refused its direct link
+/// (`direct_rejected`): resend the current provisioning when the watch
+/// holds an older one or the certificate changed, or drop a refused token
+/// so the next direct tick issues a new one (`direct::on_rejected`).
+pub(crate) fn direct_rejected(reason: &str, seq: Option<u64>) {
+    let now = super::current_wallclock_ms();
+    let Ok(mut state) = DIRECT.lock() else { return };
+    let sent_seq = (state.sent_seq > 0).then_some(state.sent_seq);
+    let step = direct::on_rejected(
+        reason,
+        seq,
+        sent_seq,
+        state.held.is_some(),
+        now,
+        state.reissued_at_ms,
+    );
+    crate::debug_log::append(&format!(
+        "[watch] direct link refused by the station ({reason}, watch seq {seq:?}, sent {sent_seq:?}): {step:?}"
+    ));
+    match step {
+        direct::Rejection::Resend => {
+            if reason == "certificate"
+                && let Some(held) = state.held.as_ref()
+            {
+                station_trust::read_again(&held.want.base);
+            }
+            state.sent = None;
+        }
+        direct::Rejection::Reissue => {
+            state.held = None;
+            state.sent = None;
+            state.last_failure_ms = None;
+            state.reissued_at_ms = Some(now);
+        }
+        direct::Rejection::Ignore => {}
     }
 }
 
@@ -710,6 +770,8 @@ mod provision_tests {
             held: None,
             last_failure_ms: None,
             sent: None,
+            sent_seq: 0,
+            reissued_at_ms: None,
         };
         send_provision(None, &mut state);
         let sent = state.sent.clone().expect("first provisioning goes out");
@@ -722,5 +784,26 @@ mod provision_tests {
         }
         provision_needed();
         assert!(DIRECT.lock().unwrap().sent.is_none());
+    }
+
+    #[test]
+    fn every_provisioning_sent_carries_a_newer_seq() {
+        let mut state = DirectState {
+            held: None,
+            last_failure_ms: None,
+            sent: None,
+            sent_seq: 0,
+            reissued_at_ms: None,
+        };
+        send_provision(None, &mut state);
+        let first = state.sent_seq;
+        assert!(first > 0);
+        // The dedup key is the content without the seq: no resend.
+        send_provision(None, &mut state);
+        assert_eq!(state.sent_seq, first);
+        // Asked again (hello `direct: false`, `direct_rejected`): a newer seq.
+        state.sent = None;
+        send_provision(None, &mut state);
+        assert!(state.sent_seq > first);
     }
 }

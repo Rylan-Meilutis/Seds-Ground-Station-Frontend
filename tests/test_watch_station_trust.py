@@ -48,11 +48,13 @@ class WearTrust(unittest.TestCase):
     def test_pinning_trust_manager_scoped_to_the_host(self):
         direct = read(WEAR / "DirectLink.kt")
         self.assertNotIn("trustThisStation", direct)
-        apply = direct[direct.index("private fun applyStationTrust("):direct.index("private fun sha256Hex(")]
+        apply = direct[direct.index("private fun applyStationTrust("):direct.index("private fun isPinRefusal(")]
         self.assertIn("if (host != rule.host || port != rule.port) return", apply)
-        self.assertIn("rule.decide(host, port, presented)", apply)
-        self.assertIn("TrustDecision.REJECT -> throw CertificateException(", apply)
-        self.assertIn("TrustDecision.SYSTEM_DEFAULT -> system.checkServerTrusted(chain, authType)", apply)
+        self.assertIn("StationTls.trustManager(rule, host, port, StationTls.systemTrustManager())", apply)
+        tls = read(ROOT / "watch/wear/core/src/main/kotlin/com/ubseds/gs26/wear/core/StationTls.kt")
+        self.assertIn("rule.decide(host, port, presented)", tls)
+        self.assertIn("TrustDecision.REJECT -> throw CertificateException(", tls)
+        self.assertIn("TrustDecision.SYSTEM_DEFAULT -> system.checkServerTrusted(chain, authType)", tls)
         # Only the connection gets the factory; nothing global.
         self.assertNotIn("HttpsURLConnection.setDefault", direct)
         self.assertIn("applyStationTrust(this, source.trust)", direct)

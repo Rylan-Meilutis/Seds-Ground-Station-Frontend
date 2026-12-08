@@ -2199,7 +2199,41 @@
     "commands": []
    },
    "expect": null
+  },
+  {
+   "name": "pinned_certificate_and_seq",
+   "json": {"v": 1, "type": "direct", "seq": 1765170000123, "enabled": true, "addresses": ["https://jupiter:3443"], "token": "gsw1.p", "username": "ada", "station": "GroundStation", "skip_tls": true, "tls_sha256": "0C7EBDAFC7607CA5A3AA37133D45158A6D1637FFDAB838F1A740E1269F639C47", "commands": ["Abort"]},
+   "expect": {"configured": true, "base": "https://jupiter:3443", "address": "jupiter:3443", "token": "gsw1.p", "commands": ["Abort"], "seq": 1765170000123, "tls_sha256": "0c7ebdafc7607ca5a3aa37133d45158a6d1637ffdab838f1a740e1269f639c47"}
+  },
+  {
+   "name": "bad_pin_is_no_pin",
+   "json": {"v": 1, "type": "direct", "enabled": true, "addresses": ["https://jupiter:3443"], "token": "gsw1.p", "skip_tls": true, "tls_sha256": "abc", "commands": []},
+   "expect": {"configured": true, "base": "https://jupiter:3443", "address": "jupiter:3443", "token": "gsw1.p", "commands": [], "seq": null, "tls_sha256": null}
   }
+ ],
+ "_comment_provision_trust": "provision_trust: the direct link's TLS rule from a provisioning (base, skip_tls, tls_sha256) and the decision for a challenge from host:port presenting a leaf certificate with SHA-256 presented (null: unreadable). A pin accepts exactly that certificate for that host and port whatever names it carries (the station's self-signed certificate does not name jupiter), and refuses any other even with skip_tls; skip_tls without a pin accepts any certificate of that host; every other host is the system's. provision_supersedes: whether a provisioning with seq next replaces the one applied last (held; null = none or an older phone); held_refused = the station refused the held one. direct_rejection: what the watch reports to the phone (direct_rejected) for a failed direct poll: token for HTTP 401, certificate for a refused (not pinned) certificate, else null.",
+ "provision_trust": [
+  {"name": "pin_matches_on_a_name_the_certificate_lacks", "base": "https://jupiter:3443", "skip_tls": true, "tls_sha256": "0c7ebdafc7607ca5a3aa37133d45158a6d1637ffdab838f1a740e1269f639c47", "host": "jupiter", "port": 3443, "presented": "0c7ebdafc7607ca5a3aa37133d45158a6d1637ffdab838f1a740e1269f639c47", "expect": "accept"},
+  {"name": "pin_refuses_another_certificate_despite_skip", "base": "https://jupiter:3443", "skip_tls": true, "tls_sha256": "0c7ebdafc7607ca5a3aa37133d45158a6d1637ffdab838f1a740e1269f639c47", "host": "jupiter", "port": 3443, "presented": "cd093dc500ff11cb6e30f6f85f3e8193fd36aca11aa38eb9f5fb72eee1995a6b", "expect": "reject"},
+  {"name": "pin_refuses_an_unreadable_certificate", "base": "https://jupiter:3443", "skip_tls": false, "tls_sha256": "0c7ebdafc7607ca5a3aa37133d45158a6d1637ffdab838f1a740e1269f639c47", "host": "jupiter", "port": 3443, "presented": null, "expect": "reject"},
+  {"name": "skip_without_pin_accepts_that_host", "base": "https://jupiter:3443", "skip_tls": true, "tls_sha256": null, "host": "jupiter", "port": 3443, "presented": "cd093dc500ff11cb6e30f6f85f3e8193fd36aca11aa38eb9f5fb72eee1995a6b", "expect": "accept"},
+  {"name": "other_port_is_the_systems", "base": "https://jupiter:3443", "skip_tls": true, "tls_sha256": "0c7ebdafc7607ca5a3aa37133d45158a6d1637ffdab838f1a740e1269f639c47", "host": "jupiter", "port": 443, "presented": "0c7ebdafc7607ca5a3aa37133d45158a6d1637ffdab838f1a740e1269f639c47", "expect": "default"},
+  {"name": "verified_station_is_the_systems", "base": "https://gs.example.org", "skip_tls": false, "tls_sha256": null, "host": "gs.example.org", "port": 443, "presented": null, "expect": "default"}
+ ],
+ "provision_supersedes": [
+  {"name": "first", "next": 5, "held": null, "held_refused": false, "expect": true},
+  {"name": "newer", "next": 6, "held": 5, "held_refused": false, "expect": true},
+  {"name": "same_again", "next": 5, "held": 5, "held_refused": false, "expect": true},
+  {"name": "older_queued_copy_ignored", "next": 4, "held": 5, "held_refused": false, "expect": false},
+  {"name": "older_but_held_was_refused", "next": 4, "held": 5, "held_refused": true, "expect": true},
+  {"name": "older_phone_without_seq", "next": null, "held": 5, "held_refused": false, "expect": true}
+ ],
+ "direct_rejection": [
+  {"name": "token_refused", "status": 401, "certificate_refused": false, "expect": "token"},
+  {"name": "certificate_refused", "status": null, "certificate_refused": true, "expect": "certificate"},
+  {"name": "forbidden_is_not_a_token_problem", "status": 403, "certificate_refused": false, "expect": null},
+  {"name": "ok", "status": 200, "certificate_refused": false, "expect": null},
+  {"name": "network_error", "status": null, "certificate_refused": false, "expect": null}
  ],
  "direct_status": {
   "item_ids": [

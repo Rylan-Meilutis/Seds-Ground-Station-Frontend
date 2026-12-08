@@ -32,12 +32,14 @@ Wear OS watch ──Wear Data Layer──┘                                    
   gs.local:3000…" rather than nothing). When neither the phone nor the
   station answers, the watch keeps the last data, marks it with its age and
   keeps the compass running from the last known target fixes.
-* **No command path through the phone.** The watch may send the phone six
-  message types (`hello`, `activity`, `settings`, `tiles`, and the recovery
-  search's `search_share` and `search_track`). The phone ignores anything
+* **No command path through the phone.** The watch may send the phone seven
+  message types (`hello`, `activity`, `settings`, `tiles`,
+  `direct_rejected`, and the recovery search's `search_share` and
+  `search_track`). The phone ignores anything
   else. No watch message reaches a station request other than saving the
-  user's own watch settings to their account, and the watch's own recovery
-  search opt-in and track (below). A page action is
+  user's own watch settings to their account, the watch's own recovery
+  search opt-in and track (below), and a new watch token for this phone
+  when the station refused the old one (`direct_rejected`, "Direct link"). A page action is
   sent by the watch itself to the station's ordinary `POST /api/command`
   with its watch token, so the station's authorization, action policy, mode
   gating and admission are exactly those of a phone press.
@@ -125,7 +127,7 @@ if it is not running, also after the user closed it. So the Apple Watch
 | `hello` when the user opens the watch app without fresh phone data | live | live (may launch the phone app), at most once a minute |
 | `settings` edit, `search_share` change (the user's own action) | live | live (may launch the phone app); `transferUserInfo` when not reachable |
 | `activity` heartbeat (15 s), `hello` from a background wake-up or a reachability change, `search_track` batches, voice relay | live | dropped (never launches the phone app) |
-| `tiles` report | live | `transferUserInfo` (delivered when the phone app next runs; never launches it) |
+| `tiles` report, `direct_rejected` | live | `transferUserInfo` (delivered when the phone app next runs; never launches it) |
 
 "Heard live" means a `sendMessage` from the phone, which only a running
 phone app sends. The phone opens the live exchange itself: when the watch
@@ -577,7 +579,7 @@ Ground test, Fill system, Launch, FC, AV bay, Recovery, Testing, Other.
   user's password is never copied. A new token is requested when the
   station, account or action set changes or within 3 days of expiry.
 * Provisioning message (phone → watch):
-  `{"v":1,"type":"direct","enabled":true,"addresses":["https://gs.local:3000"],"token":"gsw1.…","expires_at_ms":…,"username":"ada","station":"GroundStation","skip_tls":false,"commands":["Abort"]}`;
+  `{"v":1,"type":"direct","seq":1765170000123,"enabled":true,"addresses":["https://gs.local:3000"],"token":"gsw1.…","expires_at_ms":…,"username":"ada","station":"GroundStation","skip_tls":true,"tls_sha256":"0c7ebd…9c47","commands":["Abort"]}`;
   `enabled:false` without a token makes the watch forget its token. iOS sends
   it with `transferUserInfo` (key `gs26_direct`), which is delivered even
   after the phone app is suspended and is never put in the application
@@ -592,6 +594,32 @@ Ground test, Fill system, Launch, FC, AV bay, Recovery, Testing, Other.
   e.g. a reinstalled watch app): the phone sends its provisioning again
   even though it did not change (`provision_needed`; the iOS bridge no
   longer drops a repeated provisioning).
+* Order (`seq`): each provisioning the phone sends carries a `seq` (its
+  wall clock in ms when sent, always above the last one, `direct::next_seq`).
+  The same provisioning travels live and queued, so a queued copy of an
+  older one can arrive after a newer live one; applying it brought back a
+  token the station had already replaced (a new token replaces the
+  device's previous one), and the watch polled with it for good: "Can't
+  reach GS directly: watch token not accepted". The watch now ignores a
+  provisioning older than the one it applied (WatchCore
+  `DirectProvision.supersedes`, Wear core `DirectProvision.supersedes`,
+  `provision_supersedes` vectors) unless the station refused the one it
+  holds. A provisioning without `seq` (an older phone) always applies.
+* Refused by the station (`direct_rejected`): when a direct poll gets HTTP
+  401 (`reason: "token"`) or the station presents a certificate that is not
+  the pinned one (`reason: "certificate"`), the watch tells the phone
+  `{"v":1,"type":"direct_rejected","reason":"token","seq":<the provisioning
+  it holds>}`, once per provisioning and reason and at most every 30 s
+  (`directRejection` / `Direct.rejection`, `direct_rejection` vectors). It
+  goes live to a running phone app, else queued for its next run (like the
+  tile report, it never launches the phone app). The phone (`direct::on_rejected`): a watch
+  holding an older provisioning gets the current one again; the current
+  token refused means the phone drops it (no revoke: the station no longer
+  knows it) and issues a new one at the next direct tick, at most once a
+  minute; a certificate refusal makes the phone read the station's
+  certificate again at once (`station_trust::read_again`) and resend. Before
+  this nothing ever told the phone, which kept its token and the watch
+  kept polling with a refused one until the phone app restarted.
 * Revocation: signing out on the phone (GS logout revokes the tokens that
   session issued, and the phone tells the watch to forget it); turning off
   "Direct link" or "Revoke watch token" in Settings → Watch; an
@@ -619,8 +647,31 @@ Ground test, Fill system, Launch, FC, AV bay, Recovery, Testing, Other.
   GS directly…" or "Can't reach GS directly: <error>".
 * Plain-HTTP stations: the Apple Watch app allows arbitrary loads (ATS); the
   Wear app allows cleartext. With the phone's "skip TLS verification" for
-  the station, the watch accepts that one host's certificate without
-  verification.
+  the station, the provisioning carries the SHA-256 of the station's leaf
+  certificate that the phone read (`tls_sha256`, "Station trust"): the
+  direct link (status polls, commands, tiles, voice) accepts exactly that
+  certificate for the provisioned host and port, whatever names it carries,
+  and refuses any other. A station's self-signed certificate names its IP
+  addresses and `.local` names, not the name the phone uses (the jupiter
+  test station's names `10.210.155.79`, `groundstation.local`, ... but not
+  `jupiter`), so hostname verification must not apply: the watch compares
+  the pin and answers `.useCredential` itself (Apple Watch `TrustDelegate`,
+  never default handling for the pinned host, no `SecPolicyCreateSSL` or
+  `SecTrustEvaluate`; Wear core `StationTls`: a per-connection
+  X509TrustManager and a HostnameVerifier for that host only, tested with
+  the jupiter station's real certificate in `StationTlsTest`: pin match on
+  "jupiter" accepted, any other pin refused). Until the phone has read the
+  certificate the provisioning carries only `skip_tls`, and the watch
+  accepts that one host's certificate unverified, as before. The Apple
+  Watch's Console shows "Trust evaluate failure: [leaf AnchorTrusted
+  SSLHostname]" for every such request: the system evaluates the
+  certificate before asking the delegate, and the line appears also when
+  the delegate then accepts it, so it is not the error (the status line's
+  "Can't reach GS directly: <error>" is). The station regenerates its
+  certificate only when its names change or it nears expiry
+  (GroundStation26 `web_server.rs`, `backend/data/tls/identity.json`); the
+  phone reads it again every 10 min, and at once when the watch reports a
+  `certificate` refusal, and a new fingerprint changes the provisioning.
 * Wear OS: the phone app also runs a foreground service ("GS watch
   connected") while a watch with the GS app is reachable, so the phone keeps
   publishing in the background; Android may refuse to start it from the
@@ -812,6 +863,7 @@ Watch → phone:
 {"v":1,"type":"tiles","set":"9f2c4e1ab03d7c55","have":["11/449/824","13/1797/3297"]}
 {"v":1,"type":"search_share","sharing":true}
 {"v":1,"type":"search_track","session_id":"rs-…","points":[{"seq":12,"t_ms":1767225600000,"lat":31.76,"lon":-102.03,"acc_m":6.0}]}
+{"v":1,"type":"direct_rejected","reason":"token","seq":1765170000123}
 ```
 
 ### Watch app version
@@ -1520,7 +1572,8 @@ settings) but never got a tile.
   watch accept that host's certificate unverified, mirroring the phone.
   Every other host, and a station the phone verifies normally, gets the
   system's verification; validation is never turned off globally, and the
-  provisioned direct link keeps its own `skip_tls` for its host. Apple
+  provisioned direct link uses the provisioning's own `tls_sha256` (else
+  its `skip_tls`) for its host ("Direct link"). Apple
   Watch: the URLSession delegate (`TrustDelegate`) hashes the leaf
   (`SecTrustCopyCertificateChain`, CryptoKit SHA-256) and answers
   `.useCredential` / `.cancelAuthenticationChallenge` / default handling;

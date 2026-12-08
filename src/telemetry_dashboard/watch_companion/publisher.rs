@@ -207,6 +207,10 @@ impl Rate {
                     super::search_relay::on_track(session_id, points);
                     self.force = true;
                 }
+                // The station refused the watch's direct link: resend or reissue.
+                Some(WatchMessage::DirectRejected { reason, seq }) => {
+                    super::direct_rejected(&reason, seq);
+                }
                 None => {}
             }
         }

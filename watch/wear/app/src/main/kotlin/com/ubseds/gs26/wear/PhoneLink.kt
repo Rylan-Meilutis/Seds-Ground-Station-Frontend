@@ -114,7 +114,11 @@ class PhoneLink private constructor(context: Context) :
     @Volatile var currentPage: String? = null
 
     /** Direct link to the station, provisioned by the phone. */
-    val direct: DirectLink = DirectLink.get(app)
+    val direct: DirectLink = DirectLink.get(app).also { link ->
+        // The station refused the direct link (HTTP 401, or not the pinned
+        // certificate): the phone resends its provisioning or issues a new token.
+        link.onRejected = { reason, seq -> send(Protocol.directRejectedMessage(reason, seq)) }
+    }
 
     /** Map background tiles (from the phone, or the station in direct mode). */
     val tiles: TileCache = TileCache.get(app)

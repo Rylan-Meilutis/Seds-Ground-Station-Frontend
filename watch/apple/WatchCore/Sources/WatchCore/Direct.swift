@@ -75,10 +75,19 @@ public struct DirectProvision: Codable, Equatable {
     /// The token may join voice chat (granted by the station only with the
     /// voice transmit permission).
     public var voice: Bool
+    /// Orders provisionings: the phone sends each one live and queued, so
+    /// an older copy can arrive after a newer one (`supersedes`). Absent
+    /// from an older phone.
+    public var seq: Int64?
+    /// Lower-case hex SHA-256 of the station's leaf certificate: the direct
+    /// link accepts exactly that certificate for `base`, whatever names it
+    /// carries (`StationTrust`; a pin wins over `skipTLS`). Absent while
+    /// the phone has not read it, and from an older phone.
+    public var tlsSHA256: String?
 
     enum CodingKeys: String, CodingKey {
-        case enabled, addresses, token, username, station, commands, voice
-        case expiresAtMs = "expires_at_ms", skipTLS = "skip_tls"
+        case enabled, addresses, token, username, station, commands, voice, seq
+        case expiresAtMs = "expires_at_ms", skipTLS = "skip_tls", tlsSHA256 = "tls_sha256"
     }
 
     public init(from decoder: Decoder) throws {
@@ -92,6 +101,8 @@ public struct DirectProvision: Codable, Equatable {
         skipTLS = c.soft(.skipTLS, false)
         commands = c.soft(.commands, [])
         voice = c.soft(.voice, false)
+        seq = c.softOptional(.seq)
+        tlsSHA256 = StationTrust.normalizedPin(c.softOptional(.tlsSHA256))
     }
 
     /// Parses the phone's message; nil for another version or type.
@@ -122,7 +133,34 @@ public struct DirectProvision: Codable, Equatable {
     public var configured: Bool {
         enabled && !(token ?? "").isEmpty && !base.isEmpty
     }
+
+    /// The TLS rule for the direct link (`StationTrust`): the pinned
+    /// certificate, else the phone's skip, for `base` only.
+    public var trust: StationTrust? { StationTrust.of(base: base, sha256: tlsSHA256, skipTLS: skipTLS) }
+
+    /// Whether this provisioning replaces the one applied last (`heldSeq`,
+    /// nil when none or from an older phone): not when it is older. A
+    /// queued copy can arrive after a newer live one; applying it would
+    /// bring back a token the station already replaced. `heldRefused`: the
+    /// station refused the held one, so any provisioning is worth a try.
+    public func supersedes(heldSeq: Int64?, heldRefused: Bool = false) -> Bool {
+        guard let seq, let heldSeq, !heldRefused else { return true }
+        return seq >= heldSeq
+    }
 }
+
+/// Why the station refused the direct link, reported to the phone
+/// (`direct_rejected`), or nil for any other failure: `token` for HTTP 401,
+/// `certificate` when the trust delegate refused a certificate that is not
+/// the pinned one.
+public func directRejection(status: Int?, certificateRefused: Bool) -> String? {
+    if certificateRefused { return "certificate" }
+    return status == 401 ? "token" : nil
+}
+
+/// At most one `direct_rejected` per provisioning and reason, and none
+/// within `directRejectedMinIntervalMs` of the last.
+public let directRejectedMinIntervalMs: Int64 = 30_000
 
 // MARK: Requests
 

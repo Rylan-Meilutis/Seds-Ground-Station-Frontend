@@ -121,6 +121,11 @@ pub struct Provision {
     pub v: u32,
     #[serde(rename = "type")]
     pub kind: &'static str,
+    /// Orders provisionings (wall-clock ms when sent, strictly increasing):
+    /// the same provisioning travels live and queued, so an older copy can
+    /// arrive after a newer one; the watch ignores one older than what it
+    /// holds. 0 only before it is stamped ([`stamp`]).
+    pub seq: u64,
     pub enabled: bool,
     /// Base URLs the watch may use, best first.
     pub addresses: Vec<String>,
@@ -134,17 +139,28 @@ pub struct Provision {
     /// (its "skip TLS verification" setting); the watch does the same for
     /// these addresses only.
     pub skip_tls: bool,
+    /// Lower-case hex SHA-256 of the station's leaf certificate, read by the
+    /// phone when it skips verification for the station
+    /// (`station_trust`): the watch then accepts exactly that certificate
+    /// for these addresses, whatever names it carries (a self-signed
+    /// station certificate rarely names the host the phone uses), instead
+    /// of skipping verification. Absent while the phone has not read it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tls_sha256: Option<String>,
     /// Commands the token may send.
     pub commands: Vec<String>,
     /// The token may join voice chat (`/api/voice/ws`).
     pub voice: bool,
 }
 
-pub fn provision(held: Option<&Held>) -> Provision {
+/// The provisioning for `held`, with the station certificate's fingerprint
+/// `pin` when the phone knows it (only with a token). Not yet stamped.
+pub fn provision(held: Option<&Held>, pin: Option<&str>) -> Provision {
     match held {
         Some(held) => Provision {
             v: super::protocol::PROTOCOL_VERSION,
             kind: "direct",
+            seq: 0,
             enabled: true,
             addresses: vec![held.want.base.trim_end_matches('/').to_string()],
             token: Some(held.grant.token.clone()),
@@ -152,12 +168,16 @@ pub fn provision(held: Option<&Held>) -> Provision {
             username: held.want.username.clone(),
             station: held.want.station.clone(),
             skip_tls: held.want.skip_tls,
+            tls_sha256: pin
+                .filter(|p| super::station_trust::is_sha256_hex(p))
+                .map(str::to_ascii_lowercase),
             commands: held.grant.commands.clone(),
             voice: held.grant.voice,
         },
         None => Provision {
             v: super::protocol::PROTOCOL_VERSION,
             kind: "direct",
+            seq: 0,
             enabled: false,
             addresses: Vec::new(),
             token: None,
@@ -165,9 +185,63 @@ pub fn provision(held: Option<&Held>) -> Provision {
             username: String::new(),
             station: String::new(),
             skip_tls: false,
+            tls_sha256: None,
             commands: Vec::new(),
             voice: false,
         },
+    }
+}
+
+/// The next provisioning `seq`: the wall clock, but always above the last
+/// one sent (a clock step back never makes a newer provisioning look older).
+pub fn next_seq(last: u64, now_ms: i64) -> u64 {
+    (now_ms.max(0) as u64).max(last.saturating_add(1))
+}
+
+/// What the phone does when the watch reports that the station refused its
+/// direct link (`direct_rejected`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rejection {
+    /// The watch holds an older provisioning than the last one sent (a
+    /// queued copy overtook a live one, or the newer one never arrived):
+    /// send the current one again.
+    Resend,
+    /// The token the phone holds is refused: drop it (no revoke: the
+    /// station no longer knows it) and issue a new one, which replaces it.
+    Reissue,
+    /// Nothing to do (no token, or a reissue just happened).
+    Ignore,
+}
+
+/// Decides [`Rejection`]. `watch_seq`: the provisioning the watch holds
+/// (None from a watch that does not send it); `sent_seq`: the last one
+/// sent; `reissued_at_ms`: when a rejection last caused a reissue (at most
+/// one per [`RETRY_MS`], so a station that refuses every token is not
+/// asked for one every few seconds).
+pub fn on_rejected(
+    reason: &str,
+    watch_seq: Option<u64>,
+    sent_seq: Option<u64>,
+    holds_token: bool,
+    now_ms: i64,
+    reissued_at_ms: Option<i64>,
+) -> Rejection {
+    if let (Some(watch), Some(sent)) = (watch_seq, sent_seq)
+        && watch < sent
+    {
+        return Rejection::Resend;
+    }
+    if !holds_token {
+        return Rejection::Ignore;
+    }
+    match reason {
+        // The phone reads the certificate again; a new fingerprint changes
+        // the provisioning, which then goes out by itself.
+        "certificate" => Rejection::Resend,
+        "token" if reissued_at_ms.is_none_or(|t| now_ms.saturating_sub(t) >= RETRY_MS) => {
+            Rejection::Reissue
+        }
+        _ => Rejection::Ignore,
     }
 }
 
@@ -252,7 +326,7 @@ mod tests {
     #[test]
     fn provisioning_carries_address_and_token_but_never_a_password() {
         let h = held(want(&["Abort"]), 5);
-        let p = provision(Some(&h));
+        let p = provision(Some(&h), None);
         let json = serde_json::to_value(&p).unwrap();
         assert_eq!(json["type"], "direct");
         assert_eq!(json["enabled"], true);
@@ -266,7 +340,7 @@ mod tests {
         let mut w = want(&[]);
         w.voice = true;
         assert_eq!(
-            serde_json::to_value(provision(Some(&held(w, 5)))).unwrap()["voice"],
+            serde_json::to_value(provision(Some(&held(w, 5)), None)).unwrap()["voice"],
             true
         );
         // An older station's grant has no voice field.
@@ -276,9 +350,80 @@ mod tests {
         assert!(!old.voice);
         let text = json.to_string();
         assert!(!text.contains("password") && !text.contains("proof"));
-        let off = serde_json::to_value(provision(None)).unwrap();
+        let off = serde_json::to_value(provision(None, Some(PIN))).unwrap();
         assert_eq!(off["enabled"], false);
         assert!(off.get("token").is_none());
+        assert!(off.get("tls_sha256").is_none());
         assert_eq!(new_device_id(255), "phone-000000000000000000000000000000ff");
+    }
+
+    const PIN: &str = "3f0c5e2a9b7d41c8e6f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6a1";
+
+    #[test]
+    fn provisioning_pins_the_station_certificate_when_known() {
+        let mut w = want(&["Abort"]);
+        w.skip_tls = true;
+        let h = held(w, 5);
+        let pinned =
+            serde_json::to_value(provision(Some(&h), Some(&PIN.to_ascii_uppercase()))).unwrap();
+        assert_eq!(pinned["tls_sha256"], PIN);
+        assert_eq!(pinned["skip_tls"], true);
+        // Not read yet, or not a SHA-256: no pin (the watch keeps the skip).
+        for pin in [None, Some("abc")] {
+            let p = serde_json::to_value(provision(Some(&h), pin)).unwrap();
+            assert!(p.get("tls_sha256").is_none(), "{pin:?}");
+        }
+    }
+
+    #[test]
+    fn provisioning_seq_only_grows() {
+        assert_eq!(next_seq(0, 1_000), 1_000);
+        assert_eq!(next_seq(1_000, 1_000), 1_001);
+        // The clock stepped back: still newer than the last one.
+        assert_eq!(next_seq(5_000, 1_000), 5_001);
+        assert_eq!(next_seq(0, -5), 1);
+    }
+
+    #[test]
+    fn a_refused_watch_gets_the_current_provisioning_or_a_new_token() {
+        let now = 10 * RETRY_MS;
+        // The watch holds an older provisioning: resend, never a new token.
+        assert_eq!(
+            on_rejected("token", Some(4), Some(9), true, now, None),
+            Rejection::Resend
+        );
+        // It holds the current one and the station refuses it: a new token.
+        assert_eq!(
+            on_rejected("token", Some(9), Some(9), true, now, None),
+            Rejection::Reissue
+        );
+        // A watch that does not send its seq is treated as current.
+        assert_eq!(
+            on_rejected("token", None, Some(9), true, now, None),
+            Rejection::Reissue
+        );
+        // At most one reissue per RETRY_MS.
+        assert_eq!(
+            on_rejected("token", Some(9), Some(9), true, now, Some(now - 1_000)),
+            Rejection::Ignore
+        );
+        assert_eq!(
+            on_rejected("token", Some(9), Some(9), true, now, Some(now - RETRY_MS)),
+            Rejection::Reissue
+        );
+        // A pin mismatch: send it again once the certificate is read again.
+        assert_eq!(
+            on_rejected("certificate", Some(9), Some(9), true, now, None),
+            Rejection::Resend
+        );
+        // No token on the phone (signed out, link off): nothing to fix.
+        assert_eq!(
+            on_rejected("token", Some(9), Some(9), false, now, None),
+            Rejection::Ignore
+        );
+        assert_eq!(
+            on_rejected("other", Some(9), Some(9), true, now, None),
+            Rejection::Ignore
+        );
     }
 }

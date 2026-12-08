@@ -58,6 +58,16 @@ object Protocol {
         if (direct != null) put("direct", direct)
     }.toString()
 
+    /**
+     * The station refused the direct link ([Direct.rejection]: `token` or
+     * `certificate`); [seq] is the provisioning the watch holds. The phone
+     * resends a newer provisioning or issues a new token.
+     */
+    fun directRejectedMessage(reason: String, seq: Long?): String = buildJsonObject {
+        put("v", VERSION); put("type", "direct_rejected"); put("reason", reason)
+        if (seq != null) put("seq", seq)
+    }.toString()
+
     fun activityMessage(foreground: Boolean, page: String?, app: WatchAppInfo? = null): String = buildJsonObject {
         put("v", VERSION); put("type", "activity"); put("foreground", foreground)
         if (page != null) put("page", page)

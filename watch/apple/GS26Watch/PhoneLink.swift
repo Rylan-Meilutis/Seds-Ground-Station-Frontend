@@ -88,6 +88,13 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
             phoneReceivedAtMs = Int64(defaults.double(forKey: Keys.receivedAt))
         }
         directChanges = direct.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+        // The station refused the direct link (HTTP 401, or not the pinned
+        // certificate): the phone resends its provisioning or issues a new
+        // token. Live to a running phone app, else queued for its next run
+        // (never launches it, like the tile report).
+        direct.onRejected = { [weak self] reason, seq in
+            self?.send(.directRejected(reason: reason, seq: seq))
+        }
         // Views read `link.tiles`; a new tile redraws them at once.
         tileChanges = tiles.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         if WCSession.isSupported() {
@@ -448,6 +455,7 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
         case .settings: queued = "settings"
         case .tiles: queued = "tiles"
         case .searchShare: queued = "search_share"
+        case .directRejected: queued = "direct_rejected"
         default: queued = nil
         }
         let demand: Bool

@@ -577,9 +577,13 @@ public enum WatchMessage: Encodable, Equatable {
     case searchShare(Bool)
     /// Recovery search: buffered fixes with the watch's sequence numbers.
     case searchTrack(sessionId: String, points: [SearchFix])
+    /// The station refused the direct link (`directRejection`: `token` or
+    /// `certificate`); `seq` is the provisioning the watch holds. The phone
+    /// resends a newer provisioning or issues a new token.
+    case directRejected(reason: String, seq: Int64?)
 
     enum CodingKeys: String, CodingKey {
-        case v, type, foreground, page, settings, set, have, sharing, points, app, direct
+        case v, type, foreground, page, settings, set, have, sharing, points, app, direct, reason, seq
         case sessionId = "session_id"
     }
 
@@ -610,6 +614,10 @@ public enum WatchMessage: Encodable, Equatable {
             try c.encode("search_track", forKey: .type)
             try c.encode(sessionId, forKey: .sessionId)
             try c.encode(points, forKey: .points)
+        case let .directRejected(reason, seq):
+            try c.encode("direct_rejected", forKey: .type)
+            try c.encode(reason, forKey: .reason)
+            try c.encodeIfPresent(seq, forKey: .seq)
         }
     }
 
