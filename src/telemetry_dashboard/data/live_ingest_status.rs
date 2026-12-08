@@ -1,11 +1,14 @@
 //! The live ingest status card (`GET /api/ingest/live/<board>`, the HTFP's
 //! today): whether the external board is streaming, its clock skew, pressure
-//! role, refused batches and totals, and which PT the station uses for the
+//! role, refused batches and totals, the stream's silences (the current and
+//! the last gap, and the backfill that arrived for it), refusals per reason,
+//! the station's recorder queue, and which PT the station uses for the
 //! tank and chamber pressure and why. The station layout places it: a data
 //! subtab's `live_ingest_status` names the board. Polled once a second while
 //! the subtab is open and the page is on screen.
 use dioxus::prelude::*;
 use serde::Deserialize;
+use std::collections::BTreeMap;
 
 /// The poll interval.
 pub(crate) const POLL_MS: u64 = 1_000;
@@ -28,6 +31,27 @@ pub(crate) struct Totals {
     pub tank_psi_missing: u64,
     pub chamber_psi_missing: u64,
     pub kg50_missing: u64,
+}
+
+/// A silence of the stream as the station measured it (`last_gap`).
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub(crate) struct Gap {
+    pub stream_id: Option<String>,
+    pub started_utc_ms: i64,
+    pub ended_utc_ms: Option<i64>,
+    pub gap_ms: i64,
+    /// Samples later resent from inside the silence.
+    pub backfilled_samples: u64,
+}
+
+/// The station's recorder queue between the ingest and its database.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub(crate) struct RecorderQueue {
+    pub queued: u64,
+    pub capacity: u64,
+    pub high_water: u64,
 }
 
 /// One pressure source choice (`tank_pressure_source` /
@@ -71,6 +95,15 @@ pub(crate) struct LiveIngestStatus {
     /// TEMPORARY on the station: the HTFP chamber PT is shown as the DAQ
     /// chamber pressure (the DAQ chamber channel is silent).
     pub chamber_stand_in: bool,
+    /// The last batch was simulated data (recorded and charted as
+    /// `HTFP_SIM`, never a real test).
+    pub simulated: bool,
+    /// The silence going on now (over 2 s), in ms.
+    pub current_gap_ms: Option<i64>,
+    pub last_gap: Option<Gap>,
+    /// Refused requests per reply `code`.
+    pub refused_by_code: BTreeMap<String, u64>,
+    pub recorder_queue: Option<RecorderQueue>,
 }
 
 /// `ok`, `warn`, `danger` or `neutral` (the design system's badge and notice
@@ -197,6 +230,68 @@ fn choice_row(label: &'static str, choice: Option<&SourceChoice>, suspect: bool)
     row(label, value, tone)
 }
 
+/// "busy 3, clock_skew 1" (largest first), or None without refusals.
+fn refusal_reasons(by_code: &BTreeMap<String, u64>) -> Option<String> {
+    let mut codes: Vec<_> = by_code.iter().filter(|(_, n)| **n > 0).collect();
+    codes.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
+    (!codes.is_empty()).then(|| {
+        codes
+            .iter()
+            .map(|(code, n)| format!("{code} {n}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    })
+}
+
+fn gap_rows(status: &LiveIngestStatus) -> Vec<Row> {
+    let mut rows = Vec::new();
+    if let Some(ms) = status.current_gap_ms {
+        rows.push(row(
+            "Current gap",
+            format!("nothing received for {}", age_label(ms)),
+            "warn",
+        ));
+    }
+    rows.push(match &status.last_gap {
+        None => row("Last gap", "none", "neutral"),
+        Some(gap) => {
+            let backfill = if gap.backfilled_samples > 0 {
+                format!("{} samples backfilled", gap.backfilled_samples)
+            } else {
+                "nothing backfilled".into()
+            };
+            row(
+                "Last gap",
+                format!(
+                    "{} from {} ({backfill})",
+                    age_label(gap.gap_ms),
+                    crate::telemetry_dashboard::recording_store_view::utc_label(gap.started_utc_ms)
+                ),
+                if gap.backfilled_samples > 0 {
+                    "neutral"
+                } else {
+                    "warn"
+                },
+            )
+        }
+    });
+    if let Some(q) = status.recorder_queue.as_ref().filter(|q| q.capacity > 0) {
+        rows.push(row(
+            "Recorder queue",
+            format!(
+                "{} of {} rows waiting (peak {})",
+                q.queued, q.capacity, q.high_water
+            ),
+            if q.queued * 2 > q.capacity {
+                "warn"
+            } else {
+                "neutral"
+            },
+        ));
+    }
+    rows
+}
+
 /// The card's content: the headline badge, an optional notice and the rows.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct CardView {
@@ -208,8 +303,19 @@ pub(crate) struct CardView {
 
 pub(crate) fn card_view(board: &str, status: &LiveIngestStatus) -> CardView {
     let link = Link::of(status);
-    let (badge, tone) = link.badge();
+    let (mut badge, mut tone) = link.badge();
     let mut notices = Vec::new();
+    if status.simulated {
+        if link == Link::Streaming {
+            (badge, tone) = ("SIMULATED", "danger");
+        }
+        notices.push((
+            format!(
+                "SIMULATED data: the {board} stream is a simulation, not a real test. It is recorded and charted apart (sender {board}_SIM) and never used as real data."
+            ),
+            "danger",
+        ));
+    }
     match link {
         Link::NeverConnected => notices.push((
             format!("No {board} batch since the station started."),
@@ -224,12 +330,23 @@ pub(crate) fn card_view(board: &str, status: &LiveIngestStatus) -> CardView {
         )),
         Link::Streaming => {}
     }
+    if let Some(ms) = status.current_gap_ms
+        && link == Link::Streaming
+    {
+        notices.push((format!("No {board} request for {}.", age_label(ms)), "warn"));
+    }
     if status.refused > 0 {
         notices.push((
-            format!(
-                "{} batch(es) refused by the station (clock skew, invalid or contradicting batches, rate limit).",
-                status.refused
-            ),
+            match refusal_reasons(&status.refused_by_code) {
+                Some(reasons) => format!(
+                    "{} batch(es) refused by the station ({reasons}).",
+                    status.refused
+                ),
+                None => format!(
+                    "{} batch(es) refused by the station (clock skew, invalid or contradicting batches, rate limit).",
+                    status.refused
+                ),
+            },
             "warn",
         ));
     }
@@ -253,7 +370,7 @@ pub(crate) fn card_view(board: &str, status: &LiveIngestStatus) -> CardView {
     .filter(|(n, _)| *n > 0)
     .map(|(n, what)| format!("{n} {what}"))
     .collect::<Vec<_>>();
-    let rows = vec![
+    let mut rows = vec![
         row(
             "Last batch",
             status
@@ -346,6 +463,10 @@ pub(crate) fn card_view(board: &str, status: &LiveIngestStatus) -> CardView {
             "neutral",
         ),
     ];
+    rows.splice(1..1, gap_rows(status));
+    if let Some(reasons) = refusal_reasons(&status.refused_by_code) {
+        rows.push(row("Refusals", reasons, "warn"));
+    }
     CardView {
         badge,
         tone,
@@ -527,6 +648,96 @@ mod tests {
             .find(|r| r.label == "Chamber pressure")
             .unwrap();
         assert!(chamber.value.contains("temporary stand-in"));
+    }
+
+    #[test]
+    fn gaps_refusal_reasons_and_the_recorder_queue_are_shown() {
+        let status = fixture();
+        let view = card_view("HTFP", &status);
+        let last_gap = view.rows.iter().find(|r| r.label == "Last gap").unwrap();
+        assert_eq!(last_gap.value, "none");
+        assert!(view.rows.iter().all(|r| r.label != "Current gap"));
+        let queue = view
+            .rows
+            .iter()
+            .find(|r| r.label == "Recorder queue")
+            .unwrap();
+        assert!(
+            queue.value.contains("of 65536 rows waiting"),
+            "{}",
+            queue.value
+        );
+        let gapped = LiveIngestStatus {
+            current_gap_ms: Some(21_400),
+            last_gap: Some(Gap {
+                stream_id: Some("htfp-1".into()),
+                started_utc_ms: 1_796_701_640_000,
+                ended_utc_ms: Some(1_796_701_738_000),
+                gap_ms: 98_000,
+                backfilled_samples: 0,
+            }),
+            refused_by_code: BTreeMap::from([
+                ("busy".to_string(), 30),
+                ("clock_skew".to_string(), 2),
+            ]),
+            refused: 32,
+            recorder_queue: Some(RecorderQueue {
+                queued: 40_000,
+                capacity: 65_536,
+                high_water: 50_000,
+            }),
+            ..fixture()
+        };
+        let view = card_view("HTFP", &gapped);
+        let current = view.rows.iter().find(|r| r.label == "Current gap").unwrap();
+        assert_eq!(
+            (current.value.as_str(), current.tone),
+            ("nothing received for 21 s", "warn")
+        );
+        let last = view.rows.iter().find(|r| r.label == "Last gap").unwrap();
+        assert!(last.value.starts_with("98 s from "), "{}", last.value);
+        assert!(last.value.ends_with("(nothing backfilled)"));
+        assert_eq!(last.tone, "warn");
+        let refusals = view.rows.iter().find(|r| r.label == "Refusals").unwrap();
+        assert_eq!(refusals.value, "busy 30, clock_skew 2");
+        assert!(
+            view.notices
+                .iter()
+                .any(|(t, _)| t == "32 batch(es) refused by the station (busy 30, clock_skew 2).")
+        );
+        let queue = view
+            .rows
+            .iter()
+            .find(|r| r.label == "Recorder queue")
+            .unwrap();
+        assert_eq!(queue.tone, "warn");
+        let filled = LiveIngestStatus {
+            last_gap: Some(Gap {
+                backfilled_samples: 28_000,
+                gap_ms: 98_000,
+                ..Gap::default()
+            }),
+            ..fixture()
+        };
+        let view = card_view("HTFP", &filled);
+        let last = view.rows.iter().find(|r| r.label == "Last gap").unwrap();
+        assert!(last.value.ends_with("(28000 samples backfilled)"));
+        assert_eq!(last.tone, "neutral");
+    }
+
+    #[test]
+    fn simulated_data_is_marked_on_the_card() {
+        let real = card_view("HTFP", &fixture());
+        assert!(real.notices.iter().all(|(t, _)| !t.contains("SIMULATED")));
+        let sim = LiveIngestStatus {
+            simulated: true,
+            ..fixture()
+        };
+        let view = card_view("HTFP", &sim);
+        assert_eq!((view.badge, view.tone), ("SIMULATED", "danger"));
+        assert_eq!(view.notices[0].1, "danger");
+        assert!(view.notices[0].0.starts_with("SIMULATED data"));
+        assert!(view.notices[0].0.contains("HTFP_SIM"));
     }
 
     #[test]

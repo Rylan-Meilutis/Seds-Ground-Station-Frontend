@@ -178,8 +178,11 @@ HTFP values, placed by the station layout (a data subtab's
 the subtab is open and the page is on screen: Streaming, **Stale** (no batch
 for more than 2 s, warn), or **Never connected**; the last batch age, clock
 skew (warn outside the station's silent window, 5 s late or 0.25 s ahead),
-pressure role, whether the 50 kg cell is absent, refused batches (warn) and
-sample totals, the tank and chamber pressure source in use with the station's
+pressure role, whether the 50 kg cell is absent, refused batches (warn, with
+the station's count per reason), the current gap (nothing received for over
+2 s, warn) and the last gap with its length, start and how many samples the
+HTFP backfilled into it (warn when none), the station's recorder queue (warn
+over half full), **SIMULATED** (danger badge and notice when the last batch was simulated data: the station records and charts it as sender `HTFP_SIM`, on the layout's HTFP SIMULATED subtab), sample totals, the tank and chamber pressure source in use with the station's
 reason, the temporary stand-in of the HTFP chamber PT for the silent DAQ
 chamber channel (warn), and the stream id (one per HTFP boot).
 
