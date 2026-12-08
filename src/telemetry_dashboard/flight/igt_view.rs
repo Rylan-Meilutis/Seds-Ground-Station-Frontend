@@ -42,7 +42,7 @@ const BANNER_CSS: &str = "
 .gs26-igt-banner-title{font-size:clamp(14px,2.4vw,18px);font-weight:900;letter-spacing:.04em;}
 .gs26-igt-banner-row{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;min-width:0;}
 .gs26-igt-chip{display:inline-flex;align-items:center;min-height:24px;padding:2px 8px;border-radius:999px;border:1px solid #fecaca;background:#7f1d1d;color:#fff;font-size:12px;font-weight:800;}
-.gs26-igt-chip[data-pyro=\"dry_run\"]{background:#14532d;border-color:#bbf7d0;}
+.gs26-igt-chip[data-pyro=\"off\"]{background:#14532d;border-color:#bbf7d0;}
 .gs26-igt-chip[data-pyro=\"live\"]{background:repeating-linear-gradient(135deg,#facc15 0 10px,#111 10px 20px);color:#fff;border:2px solid #facc15;text-shadow:0 0 3px #000,0 0 3px #000;font-size:13px;font-weight:900;animation:gs26-igt-live 1s steps(2,start) infinite;}
 .gs26-igt-banner[data-pyro=\"live\"]{border-color:#facc15;box-shadow:0 0 0 3px #111,0 0 0 6px #facc15;}
 .gs26-igt-banner p{margin:0;font-size:12px;}
@@ -129,7 +129,7 @@ pub(in crate::telemetry_dashboard) fn IgtBanner() -> Element {
     };
     let pyro = match b.pyro {
         Pyro::Live => "live",
-        Pyro::DryRun => "dry_run",
+        Pyro::Off => "off",
         Pyro::Unknown => "unknown",
     };
     rsx! {
@@ -161,7 +161,7 @@ pub(in crate::telemetry_dashboard) fn IgtBanner() -> Element {
 }
 
 // ---------------------------------------------------------------------------
-// Enter ground test / LIVE PYRO (prepare + confirm)
+// Enter ground test (prepare + confirm; its pyros fire)
 // ---------------------------------------------------------------------------
 
 /// What the operator reads after a ticketed request.
@@ -175,11 +175,7 @@ pub(super) fn outcome_message(cmd: &str, result: &Result<(), String>) -> String 
             "Ground test requested. The FC validates its SD-card CSVs; wait for FC IGT Ready."
                 .into()
         }
-        (igt::LIVE_PYRO, Ok(())) => {
-            "LIVE PYRO requested. The banner shows LIVE PYRO once the FC confirms it.".into()
-        }
         (_, Ok(())) => "Requested.".into(),
-        (igt::LIVE_PYRO, Err(e)) => format!("LIVE PYRO not armed: {}", igt::refusal(e)),
         (_, Err(e)) => format!("Ground test not entered: {}", igt::refusal(e)),
     }
 }
@@ -216,20 +212,18 @@ pub(in crate::telemetry_dashboard) fn ticket_disabled_reason(cmd: &str) -> Optio
     let connected = *super::WS_CONNECTED_SIGNAL.read();
     // Integrated ground test, or HITL with the HITL ground-test replay on.
     let station_igt = igt::current_active();
-    if cmd == igt::LIVE_PYRO {
-        igt::live_pyro_disabled_reason(status.as_ref(), crate::auth::is_admin(), connected, rrls)
-    } else {
-        igt::enter_disabled_reason(
-            status.as_ref(),
-            crate::auth::can_send_command(cmd),
-            connected,
-            rrls,
-            station_igt,
-        )
-    }
+    igt::enter_disabled_reason(
+        status.as_ref(),
+        crate::auth::is_admin(),
+        crate::auth::can_send_command(cmd),
+        connected,
+        rrls,
+        station_igt,
+    )
 }
 
-/// The Ground test section's ticketed control for `IgtEnter` or `IgtLivePyro`.
+/// The Ground test section's ticketed control for `IgtEnter` or `IgtThrust`:
+/// entering arms the pyros, so the dialog asks for the typed phrase.
 #[component]
 pub(in crate::telemetry_dashboard) fn IgtTicketControl(
     cmd: String,
@@ -239,15 +233,9 @@ pub(in crate::telemetry_dashboard) fn IgtTicketControl(
     let mut sending = use_signal(|| false);
     let mut typed = use_signal(String::new);
     let mut result = use_signal(String::new);
-    let live = cmd == igt::LIVE_PYRO;
+    let live = true;
     let thrust = cmd == igt::THRUST;
-    let cmd: &'static str = if live {
-        igt::LIVE_PYRO
-    } else if thrust {
-        igt::THRUST
-    } else {
-        igt::ENTER
-    };
+    let cmd: &'static str = if thrust { igt::THRUST } else { igt::ENTER };
     let reason = if inhibited {
         Some("Actions Disabled is on (header toggle).".to_string())
     } else {
@@ -255,31 +243,23 @@ pub(in crate::telemetry_dashboard) fn IgtTicketControl(
     };
     let disabled = reason.is_some() || sending();
     let phrase_ok = igt::live_pyro_phrase_ok(&typed.read());
-    let (title, lines): (&str, &[&str]) = if live {
-        (igt::LIVE_PYRO_TITLE, &igt::LIVE_PYRO_LINES)
-    } else if thrust {
+    let (title, lines): (&str, &[&str]) = if thrust {
         (igt::THRUST_TITLE, &igt::THRUST_LINES)
     } else {
         (igt::ENTER_TITLE, &igt::ENTER_LINES)
     };
-    let dialog_id = if live {
-        "gs26-igt-live-pyro-confirm"
-    } else if thrust {
+    let dialog_id = if thrust {
         "gs26-igt-thrust-confirm"
     } else {
         "gs26-igt-enter-confirm"
     };
-    let button_class = if live {
-        "gs26-action-control gs26-action-card is-danger"
-    } else {
-        "gs26-action-control gs26-action-card"
-    };
+    let button_class = "gs26-action-control gs26-action-card is-danger";
     rsx! {
         div { class: "gs26-igt-control gs26-action-cell", "data-igt-action": cmd,
             button { r#type: "button", class: button_class, "data-dispatch-command": cmd, disabled,
-                title: reason.clone().unwrap_or_else(|| if live { "Arm the real drogue and main charges for this test (Admin, typed confirmation). Default is DRY-RUN.".into() } else if thrust { "Put the FC into ground-test mode driven by the stand's measured thrust over the radio. Pyros stay DRY-RUN.".into() } else { "Put the FC into ground-test mode: it validates its SD-card flight and replays it after Launch. Pyros stay DRY-RUN.".into() }),
+                title: reason.clone().unwrap_or_else(|| if thrust { "Put the FC into ground-test mode driven by the stand's measured thrust over the radio (Admin, typed confirmation). The drogue and main charges fire.".into() } else { "Put the FC into ground-test mode: it validates its SD-card flight and replays it after Launch (Admin, typed confirmation). The drogue and main charges fire.".into() }),
                 onclick: move |_| { result.set(String::new()); typed.set(String::new()); confirming.set(true); },
-                span { class: "gs26-action-name", if live { "LIVE PYRO…" } else if thrust { "Enter ground test (thrust)…" } else { "Enter ground test…" } }
+                span { class: "gs26-action-name", if thrust { "Enter ground test (thrust)…" } else { "Enter ground test…" } }
                 span { class: "gs26-action-badge", "data-empty": if !disabled { "true" }, "Disabled" }
             }
             if let Some(reason) = reason.clone() { span { class: "gs-disabled-reason", "data-disabled-reason": "", hidden: true, "Unavailable: {reason}" } }
@@ -337,7 +317,7 @@ pub(in crate::telemetry_dashboard) fn IgtTicketControl(
                                     typed.set(String::new());
                                 });
                             },
-                            if sending() { "Sending…" } else if live { "Arm LIVE PYRO" } else if thrust { "Enter ground test (thrust)" } else { "Enter ground test" }
+                            if sending() { "Sending…" } else if thrust { "Enter ground test (thrust)" } else { "Enter ground test" }
                         }
                     }
                 }
@@ -640,7 +620,7 @@ mod tests {
     }
 
     #[test]
-    fn banner_renders_only_in_igt_with_dry_run_live_and_fault_text() {
+    fn banner_renders_only_in_igt_with_off_live_and_fault_text() {
         assert!(
             !banner_html(None).contains("data-igt-banner"),
             "no IGT: nothing"
@@ -658,14 +638,14 @@ mod tests {
             page.contains("INTEGRATED GROUND TEST — SIMULATED FLIGHT DATA"),
             "{page}"
         );
-        assert!(page.contains("data-pyro=\"live\"") && page.contains("LIVE PYRO ARMED"));
+        assert!(page.contains("data-pyro=\"live\"") && page.contains("PYROS LIVE"));
         assert!(page.contains("GPS: simulated") && page.contains("FC IGT: SIM"));
 
         let page = banner_html(Some(serde_json::json!({
             "supported": true, "fc_mode": "fault", "reason": 4, "reason_text": "IGT IMU0.CSV:12 parse error",
             "station_mode_igt": true, "updated_ms": 5
         })));
-        assert!(page.contains("data-pyro=\"dry_run\"") && page.contains("DRY-RUN"));
+        assert!(page.contains("data-pyro=\"off\"") && page.contains("ground test off"));
         assert!(page.contains("FC IGT fault: IGT IMU0.CSV:12 parse error"));
     }
 
@@ -843,10 +823,10 @@ mod tests {
         assert!(outcome_message(igt::ENTER, &Ok(())).contains("wait for FC IGT Ready"));
         assert_eq!(
             outcome_message(
-                igt::LIVE_PYRO,
+                igt::THRUST,
                 &Err(r#"HTTP 403: {"error":"Administrator required"}"#.into())
             ),
-            "LIVE PYRO not armed: Administrator required"
+            "Ground test not entered: Administrator required"
         );
     }
 

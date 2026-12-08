@@ -313,15 +313,10 @@ mod retired_dialog_tests {
         let (title, message, confirm) = copy("IgtExit").expect("IgtExit is confirmed");
         assert!(title.contains("Exit the ground test") && confirm == "Exit ground test");
         assert!(message.contains("refuses this while it is replaying"));
-        assert_eq!(
-            copy("IgtDryRun"),
-            None,
-            "dry-run only makes things safer: no dialog"
-        );
         assert_eq!(copy("ResetTClock").unwrap().0, "Confirm reset");
         assert!(
             super::super::igt::ticket_only("IgtEnter")
-                && super::super::igt::ticket_only("IgtLivePyro")
+                && super::super::igt::ticket_only("IgtThrust")
         );
     }
 

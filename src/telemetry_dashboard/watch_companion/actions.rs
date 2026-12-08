@@ -39,13 +39,7 @@ pub const LAUNCH_AND_PYRO: &[&str] = &[
 /// confirmation flow in the full app). With the Testing section (HITL bench
 /// controls) and [`LAUNCH_AND_PYRO`] this mirrors GS `watch::excluded_reason`,
 /// so a signed-out phone, which has no catalog, lists the same set.
-pub const FULL_APP_ONLY: &[&str] = &[
-    "RecoverStation",
-    "IgtEnter",
-    "IgtLivePyro",
-    "IgtThrust",
-    "RadioRejectTest",
-];
+pub const FULL_APP_ONLY: &[&str] = &["RecoverStation", "IgtEnter", "IgtThrust", "RadioRejectTest"];
 
 /// Reason on an action the phone cannot send for lack of a named account.
 pub const REASON_SIGN_IN: &str = "Sign in on the phone";

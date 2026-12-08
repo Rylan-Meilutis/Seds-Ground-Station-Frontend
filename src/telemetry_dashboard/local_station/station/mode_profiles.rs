@@ -119,7 +119,7 @@ pub(super) fn profile(mode_id: &str) -> Option<Value> {
             _ => return None,
         };
     let switch_note = (mode_id == "integrated_ground_test").then_some(
-        "Integrated ground test: a real fill and motor fire on the stand while the FC replays a recorded flight. Every view shows a red SIMULATED FLIGHT DATA banner; pyros stay DRY-RUN unless an administrator arms LIVE PYRO.",
+        "Integrated ground test: a real fill and motor fire on the stand while the FC flies a simulated flight (a recorded one, or the stand's thrust). Every view shows a red SIMULATED FLIGHT DATA banner; the recovery pyros fire at the deployment events (an administrator types LIVE PYRO to enter the ground test).",
     );
     Some(json!({
         "label": label,

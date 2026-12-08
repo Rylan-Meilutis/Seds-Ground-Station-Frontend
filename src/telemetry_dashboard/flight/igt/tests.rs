@@ -8,10 +8,11 @@ fn status(value: Value) -> IgtStatus {
 
 #[test]
 fn mode_label_and_ticket_only_commands() {
-    assert!(ticket_only("IgtEnter") && ticket_only("IgtLivePyro"));
-    assert!(!ticket_only("IgtDryRun") && !ticket_only("IgtExit"));
+    assert!(ticket_only("IgtEnter") && ticket_only("IgtThrust"));
+    assert!(!ticket_only("IgtExit") && !ticket_only("IgtLivePyro"));
     assert_eq!(prepare_action("IgtEnter"), Some("enter"));
-    assert_eq!(prepare_action("IgtLivePyro"), Some("live_pyro"));
+    assert_eq!(prepare_action("IgtThrust"), Some("enter_thrust"));
+    assert_eq!(prepare_action("IgtLivePyro"), None);
     assert_eq!(prepare_action("IgtExit"), None);
     let mode = snapshot("integrated_ground_test");
     assert_eq!(
@@ -27,7 +28,7 @@ fn igt_status_decodes_every_contract_field() {
         "drogue_dry_run": true, "main_dry_run": false, "reason": 3,
         "reason_text": "IGT IMU0.CSV:1 bad header", "station_mode_igt": true, "updated_ms": 1234
     }));
-    assert!(s.supported && s.fault() && s.gps_simulated && s.drogue_dry_run && !s.main_dry_run);
+    assert!(s.supported && s.fault() && s.gps_simulated && !s.live_pyro);
     assert_eq!((s.reason, s.updated_ms), (3, Some(1234)));
     // Before the FC's first report the station sends updated_ms: null.
     let before = status(
@@ -46,10 +47,7 @@ fn igt_status_decodes_every_contract_field() {
     );
     // Missing fields default; an unknown future field is ignored.
     let sparse = status(json!({"fc_mode": "ready", "future": 1}));
-    assert!(
-        !sparse.supported && !sparse.ready(),
-        "ready needs the support bit"
-    );
+    assert!(!sparse.supported && sparse.mode() == "ready");
     assert_eq!(
         status(json!({"reason": 8})).reason_words().as_deref(),
         Some("vehicle not stationary at Launch")
@@ -73,7 +71,7 @@ fn igt_status_websocket_frame_decodes_like_fc_estimator() {
 }
 
 #[test]
-fn banner_only_in_igt_and_says_dry_run_live_and_fault() {
+fn banner_only_in_igt_and_says_off_live_and_fault() {
     let igt = snapshot("integrated_ground_test");
     let fire = snapshot("test_fire");
     let ready = status(
@@ -95,9 +93,9 @@ fn banner_only_in_igt_and_says_dry_run_live_and_fault() {
     assert_eq!(b.title, "INTEGRATED GROUND TEST — SIMULATED FLIGHT DATA");
     assert_eq!(
         (b.fc.as_str(), b.pyro, b.gps),
-        ("FC IGT: Ready", Pyro::DryRun, "GPS: real")
+        ("FC IGT: Ready", Pyro::Off, "GPS: real")
     );
-    assert!(b.pyro_text.contains("DRY-RUN") && b.fault.is_none());
+    assert!(b.pyro_text.contains("off") && b.fault.is_none());
 
     let live = status(
         json!({"supported": true, "fc_mode": "sim", "live_pyro": true, "gps_simulated": true,
@@ -105,7 +103,7 @@ fn banner_only_in_igt_and_says_dry_run_live_and_fault() {
     );
     let b = banner(true, Some(&live)).unwrap();
     assert_eq!((b.pyro, b.gps), (Pyro::Live, "GPS: simulated"));
-    assert!(b.pyro_text.starts_with("LIVE PYRO") && b.fc.contains("SIM"));
+    assert!(b.pyro_text.starts_with("PYROS LIVE") && b.fc.contains("SIM"));
 
     let fault = status(json!({"supported": true, "fc_mode": "fault", "reason": 2,
         "reason_text": "IGT BARO0.CSV missing", "updated_ms": 3}));
@@ -139,11 +137,8 @@ fn banner_only_in_igt_and_says_dry_run_live_and_fault() {
     assert!(b.fault.is_none());
     assert_eq!(
         b.notes,
-        vec![
-            "FC note: replay data ended before landing (info)".to_string(),
-            "Drogue dry-run recorded (not fired)".to_string(),
-            "Main dry-run recorded (not fired)".to_string(),
-        ]
+        vec!["FC note: replay data ended before landing (info)".to_string()],
+        "the retired dry-run fields of an older station are ignored"
     );
 
     let unknown = banner(true, None).unwrap();
@@ -258,11 +253,11 @@ fn ground_test_presentation_keys_off_igt_active() {
     );
     // Enter is open in HITL with the replay (the caller passes `active`).
     assert_eq!(
-        enter_disabled_reason(Some(&replay), true, true, false, true),
+        enter_disabled_reason(Some(&replay), true, true, true, false, true),
         None
     );
     assert!(
-        enter_disabled_reason(Some(&plain), true, true, false, false)
+        enter_disabled_reason(Some(&plain), true, true, true, false, false)
             .unwrap()
             .contains("HITL ground-test replay")
     );
@@ -457,7 +452,8 @@ fn the_two_pyro_channels_are_drogue_and_main_everywhere_in_the_ui() {
         }
     }
     assert!(hits.is_empty(), "a third pyro name in {hits:?}");
-    assert!(LIVE_PYRO_LINES[0].contains("drogue (CO2) and main (REEF)"));
+    assert!(ENTER_LINES[2].contains("drogue (CO2) and main (REEF)"));
+    assert!(THRUST_LINES[2].contains("drogue (CO2) and main (REEF)"));
 }
 
 #[test]
@@ -502,65 +498,42 @@ fn confirm_body_carries_the_ticket_and_only_the_typed_phrase() {
     assert!(confirm_request(&empty, None).is_err());
     assert_eq!(
         serde_json::to_value(PrepareRequest {
-            action: "live_pyro"
+            action: "enter_thrust"
         })
         .unwrap(),
-        json!({"action": "live_pyro"})
-    );
-}
-
-#[test]
-fn live_pyro_is_enabled_only_for_an_admin_when_fc_igt_is_ready() {
-    let ready = status(json!({"supported": true, "fc_mode": "ready", "updated_ms": 1}));
-    assert_eq!(
-        live_pyro_disabled_reason(Some(&ready), true, true, false),
-        None
-    );
-    assert!(
-        live_pyro_disabled_reason(Some(&ready), false, true, false)
-            .unwrap()
-            .contains("Administrator")
-    );
-    assert!(live_pyro_disabled_reason(Some(&ready), true, false, false).is_some());
-    assert!(live_pyro_disabled_reason(Some(&ready), true, true, true).is_some());
-    assert!(live_pyro_disabled_reason(None, true, true, false).is_some());
-    for mode in ["off", "validating", "sim", "done", "fault"] {
-        let s = status(json!({"supported": true, "fc_mode": mode, "updated_ms": 1}));
-        assert!(
-            live_pyro_disabled_reason(Some(&s), true, true, false)
-                .unwrap()
-                .contains("must be Ready"),
-            "{mode}"
-        );
-    }
-    let armed = status(json!({"supported": true, "fc_mode": "ready", "live_pyro": true}));
-    assert!(
-        live_pyro_disabled_reason(Some(&armed), true, true, false)
-            .unwrap()
-            .contains("already armed")
+        json!({"action": "enter_thrust"})
     );
 }
 
 #[test]
 fn enter_needs_the_igt_station_mode_and_an_idle_fc() {
-    assert_eq!(enter_disabled_reason(None, true, true, false, true), None);
+    assert_eq!(
+        enter_disabled_reason(None, true, true, true, false, true),
+        None
+    );
+    // entering fires the pyros: an administrator only
     assert!(
-        enter_disabled_reason(None, true, true, false, false)
+        enter_disabled_reason(None, false, true, true, false, true)
+            .unwrap()
+            .contains("Administrator")
+    );
+    assert!(
+        enter_disabled_reason(None, true, true, true, false, false)
             .unwrap()
             .contains("Settings > Station")
     );
-    assert!(enter_disabled_reason(None, false, true, false, true).is_some());
+    assert!(enter_disabled_reason(None, true, false, true, false, true).is_some());
     let validating = status(json!({"supported": true, "fc_mode": "validating", "updated_ms": 1}));
-    assert!(enter_disabled_reason(Some(&validating), true, true, false, true).is_some());
+    assert!(enter_disabled_reason(Some(&validating), true, true, true, false, true).is_some());
     let fault = status(json!({"supported": true, "fc_mode": "fault", "updated_ms": 1}));
     assert_eq!(
-        enter_disabled_reason(Some(&fault), true, true, false, true),
+        enter_disabled_reason(Some(&fault), true, true, true, false, true),
         None,
         "re-enter clears a fault"
     );
     let flight = status(json!({"supported": false, "fc_mode": "off", "updated_ms": 1}));
     assert!(
-        enter_disabled_reason(Some(&flight), true, true, false, true)
+        enter_disabled_reason(Some(&flight), true, true, true, false, true)
             .unwrap()
             .contains("flight image")
     );

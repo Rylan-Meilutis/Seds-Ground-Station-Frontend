@@ -106,7 +106,7 @@ pub enum ActionSection {
     AvBay,
     Recovery,
     Testing,
-    /// Integrated ground test (IgtEnter, IgtLivePyro, IgtDryRun, IgtExit).
+    /// Integrated ground test (IgtEnter, IgtExit, IgtThrust).
     GroundTest,
     /// An action the layout gave no known section (a custom or older layout,
     /// or a section this client does not know). Never dropped: shown open.

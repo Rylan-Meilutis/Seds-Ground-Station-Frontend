@@ -12,24 +12,24 @@ use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// The phrase the operator types to arm LIVE PYRO (the station checks it too).
+/// The phrase the administrator types to enter a ground test, which fires the
+/// recovery pyros (the station checks it too).
 pub(crate) const LIVE_PYRO_PHRASE: &str = "LIVE PYRO";
 pub(crate) const STATUS_PATH: &str = "/api/igt";
 pub(crate) const PREPARE_PATH: &str = "/api/igt/prepare";
 pub(crate) const CONFIRM_PATH: &str = "/api/igt/confirm";
 /// Ticket-only actions: the plain command path refuses them.
 pub(crate) const ENTER: &str = "IgtEnter";
-pub(crate) const LIVE_PYRO: &str = "IgtLivePyro";
 /// Enter with the stand's thrust streamed to the FC (integrated ground test
 /// only); ticketed like Enter.
 pub(crate) const THRUST: &str = "IgtThrust";
-/// Plain command path (with `IgtDryRun`, which needs no dialog).
+/// Plain command path.
 pub(crate) const EXIT: &str = "IgtExit";
 pub(crate) const BANNER_TITLE: &str = "INTEGRATED GROUND TEST — SIMULATED FLIGHT DATA";
 
 /// Commands only the prepare/confirm routes may send.
 pub(crate) fn ticket_only(cmd: &str) -> bool {
-    matches!(cmd, ENTER | LIVE_PYRO | THRUST)
+    matches!(cmd, ENTER | THRUST)
 }
 
 // ---------------------------------------------------------------------------
@@ -44,10 +44,9 @@ pub(crate) struct IgtStatus {
     pub supported: bool,
     /// "off" | "validating" | "ready" | "sim" | "done" | "fault".
     pub fc_mode: String,
+    /// The mode is on: the pyro outputs fire at the deployment events.
     pub live_pyro: bool,
     pub gps_simulated: bool,
-    pub drogue_dry_run: bool,
-    pub main_dry_run: bool,
     pub reason: u8,
     pub reason_text: String,
     pub station_mode_igt: bool,
@@ -126,9 +125,6 @@ pub(crate) static IGT_STATUS: GlobalSignal<Option<IgtStatus>> = Signal::global(|
 impl IgtStatus {
     pub(crate) fn mode(&self) -> &str {
         self.fc_mode.as_str()
-    }
-    pub(crate) fn ready(&self) -> bool {
-        self.supported && self.mode() == "ready"
     }
     pub(crate) fn fault(&self) -> bool {
         self.mode() == "fault"
@@ -247,7 +243,8 @@ pub(crate) fn apply_status(status: IgtStatus) {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Pyro {
-    DryRun,
+    /// Ground test mode off.
+    Off,
     Live,
     Unknown,
 }
@@ -263,7 +260,7 @@ pub(crate) struct Banner {
     pub gps: &'static str,
     /// FC fault, or a flight image without ground-test support.
     pub fault: Option<String>,
-    /// Informational reason or recorded dry-run events.
+    /// Informational reason.
     pub notes: Vec<String>,
 }
 
@@ -283,11 +280,7 @@ pub(crate) fn banner(active: bool, status: Option<&IgtStatus>) -> Option<Banner>
             notes: Vec::new(),
         });
     };
-    let pyro = if s.live_pyro {
-        Pyro::Live
-    } else {
-        Pyro::DryRun
-    };
+    let pyro = if s.live_pyro { Pyro::Live } else { Pyro::Off };
     let fault = if s.fc_image == "flight" || (!s.supported && s.updated_ms.is_some()) {
         Some(
             "FC has no ground-test support (flight image). Enter and the IGT Launch are refused."
@@ -308,19 +301,13 @@ pub(crate) fn banner(active: bool, status: Option<&IgtStatus>) -> Option<Banner>
             notes.push(format!("FC note: {words}"));
         }
     }
-    if s.drogue_dry_run {
-        notes.push("Drogue dry-run recorded (not fired)".into());
-    }
-    if s.main_dry_run {
-        notes.push("Main dry-run recorded (not fired)".into());
-    }
     Some(Banner {
         title: BANNER_TITLE,
         fc: format!("FC IGT: {}", s.mode_label()),
         pyro,
         pyro_text: match pyro {
-            Pyro::Live => "LIVE PYRO ARMED — drogue and main charges WILL FIRE",
-            _ => "Pyros: DRY-RUN (logged, not fired)",
+            Pyro::Live => "PYROS LIVE — drogue and main charges FIRE at the deployment events",
+            _ => "Pyros: FC ground test off",
         },
         gps: if s.gps_simulated {
             "GPS: simulated"
@@ -337,7 +324,7 @@ pub(crate) fn banner(active: bool, status: Option<&IgtStatus>) -> Option<Banner>
 // ---------------------------------------------------------------------------
 
 /// The station's latch text, used when a latched status carries none.
-pub(crate) const LATCH_REASON: &str = "FC is running a ground-test image (dry-run capable): Launch is blocked until the FC reports a flight image";
+pub(crate) const LATCH_REASON: &str = "FC is running a ground-test image (its ground test fires the pyros): Launch is blocked until the FC reports a flight image";
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct NoticeView {
@@ -569,7 +556,7 @@ pub(crate) fn apply_settings(settings: IgtSettings) {
 }
 
 // ---------------------------------------------------------------------------
-// Prepare / confirm (IgtEnter, IgtLivePyro)
+// Prepare / confirm (IgtEnter, IgtThrust)
 // ---------------------------------------------------------------------------
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
@@ -596,7 +583,6 @@ pub(crate) struct ConfirmRequest {
 pub(crate) fn prepare_action(cmd: &str) -> Option<&'static str> {
     match cmd {
         ENTER => Some("enter"),
-        LIVE_PYRO => Some("live_pyro"),
         THRUST => Some("enter_thrust"),
         _ => None,
     }
@@ -649,40 +635,10 @@ pub(crate) fn refusal(error: &str) -> String {
         .collect()
 }
 
-/// Why the LIVE PYRO button is disabled, or None.
-pub(crate) fn live_pyro_disabled_reason(
-    status: Option<&IgtStatus>,
-    admin: bool,
-    connected: bool,
-    rrls: bool,
-) -> Option<String> {
-    if rrls {
-        return Some("LIVE PYRO is armed from the primary ground station.".into());
-    }
-    if !admin {
-        return Some("Administrator required.".into());
-    }
-    if !connected {
-        return Some("Not connected to the ground station.".into());
-    }
-    let Some(s) = status else {
-        return Some("No FC ground-test status yet.".into());
-    };
-    if !s.supported {
-        return Some("The FC has no ground-test support.".into());
-    }
-    if s.live_pyro {
-        return Some("LIVE PYRO is already armed. Use Dry-run to disarm.".into());
-    }
-    if !s.ready() {
-        return Some(format!("FC IGT must be Ready (now {}).", s.mode_label()));
-    }
-    None
-}
-
 /// Why the Enter button is disabled, or None.
 pub(crate) fn enter_disabled_reason(
     status: Option<&IgtStatus>,
+    admin: bool,
     permitted: bool,
     connected: bool,
     rrls: bool,
@@ -690,6 +646,9 @@ pub(crate) fn enter_disabled_reason(
 ) -> Option<String> {
     if rrls {
         return Some("Ground test is entered from the primary ground station.".into());
+    }
+    if !admin {
+        return Some("Administrator required: the ground test fires the pyros.".into());
     }
     if !permitted {
         return Some("Not permitted by your account.".into());
@@ -715,23 +674,16 @@ pub(crate) const ENTER_TITLE: &str = "Enter integrated ground test?";
 pub(crate) const ENTER_LINES: [&str; 4] = [
     "This is a REAL fill and a REAL motor fire on the stand, with the whole rocket powered as for flight.",
     "After Launch the FC stops using its flight sensors and replays a recorded flight from the CSV files on its SD card. Its real estimator, state machine and deployment logic run on that replayed data.",
-    "Pyro outputs start DRY-RUN: drogue and main events are logged, not fired. LIVE PYRO is a separate, typed confirmation.",
+    "The REAL drogue (CO2) and main (REEF) charges FIRE at the replayed flight's deployment events: install only the charges you intend to fire, clear the stand area and restrain the recovery hardware.",
     "The FC must be in Startup. It validates the CSVs now; a CSV problem shows as a fault with its file and line.",
 ];
 pub(crate) const THRUST_TITLE: &str = "Enter integrated ground test with the stand's thrust?";
 pub(crate) const THRUST_LINES: [&str; 4] = [
     "This is a REAL fill and a REAL motor fire on the stand, with the whole rocket powered as for flight.",
-    "The station uploads the vehicle and the predicted thrust curve now. After Launch the FC flies a simulated flight driven by the stand's measured thrust, streamed over the radio a second behind; if the stream falls behind it uses the predicted curve.",
-    "Pyro outputs start DRY-RUN: drogue and main events are logged, not fired. Real motion of the vehicle ends the simulation at once.",
+    "The station uploads the vehicle and the predicted thrust curve now. After Launch the FC flies a simulated flight driven by the stand's measured thrust, streamed over the radio 2 s behind (the predicted curve fills what the radio misses); the SD-card CSVs, when present, give the rest of the flight.",
+    "The REAL drogue (CO2) and main (REEF) charges FIRE at the deployment events. Real motion of the vehicle ends the simulation at once.",
     "The FC must be in Startup. Wait for FC IGT Ready (the upload complete) before Launch.",
 ];
-pub(crate) const LIVE_PYRO_TITLE: &str = "Arm LIVE PYRO on the stand?";
-pub(crate) const LIVE_PYRO_LINES: [&str; 3] = [
-    "The REAL drogue (CO2) and main (REEF) charges WILL FIRE on the stand when the replayed flight reaches apogee and the reefing altitude.",
-    "Only arm this with the charges you intend to fire installed, the stand area clear and the recovery hardware restrained.",
-    "Dry-run disarms it at any time, including after Launch. Any FC reset or Abort returns the FC to Off.",
-];
-
 // ---------------------------------------------------------------------------
 // SIMULATED labels
 // ---------------------------------------------------------------------------
@@ -756,8 +708,8 @@ pub(crate) fn estimator_title(title: &str, simulated_input: bool) -> String {
     }
 }
 
-/// Station notifications about a replayed flight ("SIMULATED flight: drogue
-/// DRY-RUN (not fired) at 812 m") or a dry-run pulse ("IGT dry-run: ...").
+/// Station notifications about a replayed flight ("SIMULATED flight: LIVE
+/// drogue fired at 812 m"; older images' "IGT dry-run: ..." too).
 pub(crate) fn is_simulated_message(message: &str) -> bool {
     let upper = message.trim_start().to_ascii_uppercase();
     upper.starts_with(SIMULATED) || upper.starts_with("IGT DRY-RUN")

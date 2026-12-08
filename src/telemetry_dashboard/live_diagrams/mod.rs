@@ -108,14 +108,9 @@ fn fc_phase_label() -> Option<String> {
 }
 
 /// Drogue/main channel text from what the station actually knows: the FC's
-/// phase (deployment), the network flight state (armed after Launch) and the
-/// ground-test dry-run flags. Continuity is not reported by the FC.
-pub(crate) fn pyro_text(
-    main: bool,
-    flight_state: &str,
-    fc_phase: Option<&str>,
-    dry_run: Option<bool>,
-) -> String {
+/// phase (deployment) and the network flight state (armed after Launch). A
+/// ground test fires the real outputs. Continuity is not reported by the FC.
+pub(crate) fn pyro_text(main: bool, flight_state: &str, fc_phase: Option<&str>) -> String {
     let phase = fc_phase.unwrap_or("");
     let fired = if main {
         ["Reef", "Landed", "Recovery"]
@@ -126,7 +121,7 @@ pub(crate) fn pyro_text(
             .iter()
             .any(|p| phase.contains(p))
     };
-    let base = if fired {
+    if fired {
         format!(
             "Fired (FC phase {})",
             phase.trim_end_matches(" (SIMULATED)")
@@ -138,10 +133,6 @@ pub(crate) fn pyro_text(
         "Armed by the FC in flight".into()
     } else {
         "Safe (FC arms after Launch)".into()
-    };
-    match dry_run {
-        Some(true) => format!("{base} · DRY-RUN"),
-        _ => base,
     }
 }
 
@@ -272,30 +263,16 @@ impl Inputs for LiveInputs {
             "igt_mode" => igt
                 .filter(|_| super::igt::current_active())
                 .map(|s| {
-                    let pyro = if s.live_pyro {
-                        "LIVE PYRO"
-                    } else {
-                        "pyro DRY-RUN"
-                    };
+                    let pyro = if s.live_pyro { "pyros live" } else { "off" };
                     format!("{} · {pyro}", s.mode_label())
                 })
                 .and_then(text),
             "pyro_drogue" | "pyro_main" => {
                 let main = key == "pyro_main";
-                let dry = igt
-                    .filter(|s| s.supported && super::igt::current_active())
-                    .map(|s| {
-                        if main {
-                            s.main_dry_run
-                        } else {
-                            s.drogue_dry_run
-                        }
-                    });
                 text(pyro_text(
                     main,
                     &self.flight_state,
                     fc_phase_label().as_deref(),
-                    dry,
                 ))
             }
             "pyro_continuity" => None,
@@ -972,24 +949,24 @@ mod tests {
     #[test]
     fn pyro_text_reports_only_what_the_station_knows() {
         assert_eq!(
-            pyro_text(false, "PadIdle", None, None),
+            pyro_text(false, "PadIdle", None),
             "Safe (FC arms after Launch)"
         );
         assert_eq!(
-            pyro_text(false, "InFlight", Some("Coast"), None),
+            pyro_text(false, "InFlight", Some("Coast")),
             "Armed by the FC in flight"
         );
         assert_eq!(
-            pyro_text(false, "InFlight", Some("Descent"), None),
+            pyro_text(false, "InFlight", Some("Descent")),
             "Fired (FC phase Descent)"
         );
         assert_eq!(
-            pyro_text(true, "InFlight", Some("Descent"), None),
+            pyro_text(true, "InFlight", Some("Descent")),
             "Armed by the FC in flight"
         );
         assert_eq!(
-            pyro_text(true, "InFlight", Some("Reefing (SIMULATED)"), Some(true)),
-            "Fired (FC phase Reefing) · DRY-RUN"
+            pyro_text(true, "InFlight", Some("Reefing (SIMULATED)")),
+            "Fired (FC phase Reefing)"
         );
     }
 

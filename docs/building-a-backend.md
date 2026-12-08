@@ -615,7 +615,7 @@ confirmation text that the phone and desktop apps use instead of yours
 Choose your own command names freely, but know that a few names carry
 built-in behaviour from the reference implementation: for example `Nitrogen`
 and `Nitrous` toggle into `NitrogenClose`/`NitrousClose`, `ValveSelfTest`
-needs an extra confirmation, and `IgtEnter`/`IgtLivePyro` never go through
+needs an extra confirmation, and `IgtEnter`/`IgtThrust` never go through
 the plain command path. The list is in
 [backend-contract.md, section 7.3](backend-contract.md#73-commands-states-and-procedures).
 Avoid those names unless you mean that behaviour.
