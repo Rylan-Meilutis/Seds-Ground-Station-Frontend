@@ -132,7 +132,11 @@ static const CLLocationDirection kHeadingFilterDeg = 1.0;
     self.mgr.activityType = activity;
 #endif
   if (!visible && g_gs26_heading_started) {
+    // stopUpdatingHeading is unavailable on macOS (Macs report no heading,
+    // so it is never started there in practice).
+#if !TARGET_OS_OSX
     [self.mgr stopUpdatingHeading];
+#endif
     g_gs26_heading_started = 0;
   } else if (visible && !g_gs26_heading_started && g_gs26_location_started &&
              [CLLocationManager headingAvailable]) {
