@@ -29,3 +29,10 @@ test('exit removes watches and cannot resurrect listeners after a permission pro
 test('restarting sensors replaces the earlier watch instead of leaking listeners',async()=>{
  const d=device();d.start();await Promise.resolve();d.start();await Promise.resolve();assert.deepEqual(d.cleared,[7]);assert.equal(d.listeners.size,2);d.window.__gs26aim.stop();assert.equal(d.listeners.size,0);
 });
+test('iOS compass heading is passed through for the back-camera bearing',async()=>{
+ const d=device();d.start();await Promise.resolve();const event=d.listeners.get('deviceorientation');
+ event({alpha:123,beta:100,gamma:3,webkitCompassHeading:30,webkitCompassAccuracy:5});
+ const o=d.read().orientation;assert.equal(o.heading,30);assert.equal(o.alpha,330);assert.equal(o.beta,100);
+ event({alpha:10,beta:90,gamma:0,absolute:true});assert.equal(d.read().orientation.heading,null);
+ event({alpha:10,beta:90,gamma:0,webkitCompassHeading:30,webkitCompassAccuracy:-1});assert.equal(d.read().orientation.heading,null);
+});

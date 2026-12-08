@@ -24,6 +24,10 @@ mod telemetry_dashboard {
 mod antenna_aiming;
 #[path = "../src/telemetry_dashboard/map/antenna_math.rs"]
 mod antenna_math;
+#[path = "../src/telemetry_dashboard/map/antenna_smoothing.rs"]
+mod antenna_smoothing;
+#[path = "../src/telemetry_dashboard/map/declination.rs"]
+mod declination;
 fn monotonic_now_ms() -> f64 {
     #[cfg(target_arch = "wasm32")]
     {

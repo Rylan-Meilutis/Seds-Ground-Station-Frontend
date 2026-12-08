@@ -5,10 +5,11 @@
   let watch=null;
   const orientation=e=>{
     if (!s.active || ![e.beta,e.gamma].every(Number.isFinite)) return;
-    let alpha=null;
-    if (Number.isFinite(e.webkitCompassHeading) && (!Number.isFinite(e.webkitCompassAccuracy) || e.webkitCompassAccuracy>=0)) alpha=(360-e.webkitCompassHeading)%360;
+    // Both are magnetic north; Rust corrects to true north.
+    let alpha=null,heading=null;
+    if (Number.isFinite(e.webkitCompassHeading) && (!Number.isFinite(e.webkitCompassAccuracy) || e.webkitCompassAccuracy>=0)) {heading=e.webkitCompassHeading;alpha=(360-heading)%360;}
     else if (e.absolute===true && Number.isFinite(e.alpha)) alpha=e.alpha;
-    if(alpha!==null) s.orientation={alpha,beta:e.beta,gamma:e.gamma,at:performance.now()};
+    if(alpha!==null) s.orientation={alpha,beta:e.beta,gamma:e.gamma,heading,at:performance.now()};
   };
   s.stop=()=>{s.active=false;if(watch!==null)navigator.geolocation?.clearWatch(watch);window.removeEventListener('deviceorientation',orientation);window.removeEventListener('deviceorientationabsolute',orientation);};
   // Both requests start from the operator's button gesture.

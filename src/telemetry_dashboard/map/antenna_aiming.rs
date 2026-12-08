@@ -84,6 +84,9 @@ struct Orientation {
     beta: f64,
     gamma: f64,
     age_ms: f64,
+    /// iOS magnetic compass heading of the device (`webkitCompassHeading`).
+    #[serde(default)]
+    heading: Option<f64>,
 }
 async fn sleep(ms: u64) {
     #[cfg(target_arch = "wasm32")]
@@ -123,6 +126,11 @@ pub fn AntennaAiming(
     let mut best_rssi = use_signal(|| None::<(String, f64)>);
     let mut received = use_signal(monotonic_now_ms);
     let mut clock = use_signal(monotonic_now_ms);
+    let guidance = use_hook(|| {
+        std::rc::Rc::new(std::cell::RefCell::new(
+            super::antenna_smoothing::Guidance::default(),
+        ))
+    });
     let mode_alive = use_hook(|| std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)));
     let drop_alive = mode_alive.clone();
     use_drop(move || drop_alive.store(false, std::sync::atomic::Ordering::Release));
@@ -214,6 +222,20 @@ pub fn AntennaAiming(
                 b.position(number(&geoid.read())),
             )
         });
+    // Browser compasses are magnetic; bearings to the target are true.
+    let declination = sensor
+        .position
+        .as_ref()
+        .or(source.as_ref())
+        .filter(|p| p.position(None).valid())
+        .and_then(|p| {
+            super::declination::declination_deg(
+                p.latitude,
+                p.longitude,
+                p.altitude_m.unwrap_or(0.0),
+                super::declination::current_year(),
+            )
+        });
     let measured = if *manual.read() {
         Some(geometry::Aim {
             bearing_deg: number(&heading.read()),
@@ -225,19 +247,26 @@ pub fn AntennaAiming(
             .orientation
             .as_ref()
             .filter(|o| o.age_ms <= 3_000.0)
-            .and_then(|o| geometry::back_camera_direction(o.alpha, o.beta, o.gamma))
+            .and_then(|o| {
+                geometry::device_direction(
+                    o.alpha,
+                    o.beta,
+                    o.gamma,
+                    o.heading,
+                    declination.unwrap_or(0.0),
+                )
+            })
     };
-    let horizontal = aim
-        .and_then(|a| a.bearing_deg)
-        .zip(measured.and_then(|m| m.bearing_deg))
-        .and_then(|(a, m)| {
-            number(&heading_trim.read()).and_then(|trim| geometry::signed_error(a, m + trim))
-        });
-    let vertical = aim
-        .and_then(|a| a.elevation_deg)
-        .zip(measured.and_then(|m| m.elevation_deg))
-        .and_then(|(a, m)| number(&pitch_trim.read()).map(|trim| a - m - trim));
-    let aligned = horizontal.is_some_and(|v| v.abs() < 2.0);
+    let guide = guidance.borrow_mut().step(
+        aim,
+        measured,
+        !*manual.read(),
+        number(&heading_trim.read()),
+        number(&pitch_trim.read()),
+        monotonic_now_ms(),
+    );
+    let (aim, measured) = (guide.aim, guide.measured);
+    let (horizontal, vertical, aligned) = (guide.horizontal, guide.vertical, guide.aligned);
     let angle = horizontal.unwrap_or(0.0).to_radians();
     let orbit_x = 140.0 + angle.sin() * 90.0;
     let orbit_y = 140.0 - angle.cos() * 90.0;
@@ -245,7 +274,7 @@ pub fn AntennaAiming(
         "aligned"
     } else if horizontal.is_none() {
         "waiting"
-    } else if horizontal.unwrap_or(0.0) > 0.0 {
+    } else if guide.side == Some(super::antenna_smoothing::Side::Right) {
         "right"
     } else {
         "left"
@@ -287,16 +316,20 @@ pub fn AntennaAiming(
         .unwrap_or_else(|| "—".into());
     let hlabel = horizontal
         .map(|v| {
-            if v.abs() < 2.0 {
+            if aligned {
                 "Centered".into()
             } else {
-                format!("{} {:.1}°", if v > 0.0 { "Right" } else { "Left" }, v.abs())
+                format!(
+                    "{} {:.1}°",
+                    if turn == "right" { "Right" } else { "Left" },
+                    v.abs()
+                )
             }
         })
         .unwrap_or_else(|| "Waiting for position / compass".into());
     let vlabel = vertical
         .map(|v| {
-            if v.abs() < 2.0 {
+            if guide.vertical_aligned {
                 "Centered".into()
             } else {
                 format!("{} {:.1}°", if v > 0.0 { "Up" } else { "Down" }, v.abs())
@@ -341,7 +374,7 @@ pub fn AntennaAiming(
                     }
                     p {class:"aim-instruction",role:"status","{hlabel}"}
                 }
-                section {class:"aim-axis aim-elevation", "data-aligned":vertical.is_some_and(|v|v.abs()<2.0).to_string(), "aria-label":"Vertical alignment",h2 {"Tilt"} p {class:"aim-instruction","{vlabel}"}
+                section {class:"aim-axis aim-elevation", "data-aligned":guide.vertical_aligned.to_string(), "aria-label":"Vertical alignment",h2 {"Tilt"} p {class:"aim-instruction","{vlabel}"}
                     div {class:"aim-track vertical",span {class:"aim-center"} if vertical.is_some(){span {class:"aim-rocket",style:"left:50%;top:{vpos}%;","🚀"}}else{span {class:"aim-missing","—"}}}
                 }
             }
@@ -366,7 +399,7 @@ pub fn AntennaAiming(
             if let Some(r)=current.rssi.filter(|_|backend_fresh){div {class:"aim-summary",span {{format!("Signal {:.1} {} · {}",r.value,r.unit,r.source)}} if let Some((_,value))=best_rssi.read().as_ref(){span {"Best {value:.1}"}} button {onclick:move |_|best_rssi.set(None),"Reset signal peak"}}}
             if !sensor.error.is_empty(){p {role:"status","{sensor.error}"}}
             super::RememberedDetails { section_id: "antenna.alignment_settings", summary: rsx! {"Alignment & sensor settings"},
-                p {"Point the back of the device toward the target. Only a north-referenced compass is used. Trim against a known direction or the received signal peak; radio strength is shown only when provided."}
+                p {"Point the back of the device toward the target. Only a north-referenced compass is used; its magnetic heading is corrected to true north with the World Magnetic Model (WMM2025). Trim against a known direction or the received signal peak; radio strength is shown only when provided."}
                 div {class:"aim-options",
                     label {"Heading trim (°)" crate::telemetry_dashboard::settings::number_field::NumberWithUnit { optional: true, step: "0.5", value: heading_trim.read().clone(), oninput: move |raw: String| heading_trim.set(raw) }}
                     label {"Elevation trim (°)" crate::telemetry_dashboard::settings::number_field::NumberWithUnit { optional: true, step: "0.5", value: pitch_trim.read().clone(), oninput: move |raw: String| pitch_trim.set(raw) }}

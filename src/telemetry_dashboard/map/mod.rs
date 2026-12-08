@@ -5,6 +5,8 @@ use super::*;
 
 pub(super) mod antenna_aiming;
 pub(super) mod antenna_math;
+pub(super) mod antenna_smoothing;
+pub(super) mod declination;
 pub(super) mod map_3d;
 pub(super) mod map_layers;
 pub(super) mod map_overlays;

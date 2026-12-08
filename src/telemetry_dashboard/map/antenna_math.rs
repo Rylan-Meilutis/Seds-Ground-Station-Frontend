@@ -98,6 +98,26 @@ pub fn back_camera_direction(alpha: f64, beta: f64, gamma: f64) -> Option<Aim> {
     })
 }
 
+/// Back-camera direction from a magnetic compass, corrected to true north.
+/// iOS reports Core Location's heading (`compass_heading`) directly: it is
+/// used as the bearing because near-upright W3C alpha/gamma trade off
+/// (gimbal), so a heading substituted into alpha is wrong once the phone
+/// is rolled. Tilt still comes from beta/gamma, which do not depend on alpha.
+pub fn device_direction(
+    alpha: f64,
+    beta: f64,
+    gamma: f64,
+    compass_heading: Option<f64>,
+    declination_deg: f64,
+) -> Option<Aim> {
+    let mut aim = back_camera_direction(alpha, beta, gamma)?;
+    let heading = compass_heading.filter(|h| h.is_finite());
+    aim.bearing_deg = aim
+        .bearing_deg
+        .map(|b| (heading.unwrap_or(b) + declination_deg).rem_euclid(360.0));
+    Some(aim)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
