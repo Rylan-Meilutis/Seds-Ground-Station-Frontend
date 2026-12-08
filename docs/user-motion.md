@@ -42,6 +42,12 @@ north, a step turn settles within 0.7 s without overshoot, and once within
 0.15° the arrow is set on the sample and no more frames are asked for. The
 same heading again asks for no frame at all.
 
+Every heading is true north. The browser's compass (`webkitCompassHeading`,
+`360 - alpha`) is magnetic, so the map adds the declination at the viewer
+(`window.__gs26_declination_deg`, which `map_tab.rs` sets from the WMM2025
+model in `map/declination.rs`, to a tenth of a degree; about 10.9° W at
+Buffalo); the native apps hand the map a true heading.
+
 ## Watches
 
 The compass map on both watches uses the same math (Wear core

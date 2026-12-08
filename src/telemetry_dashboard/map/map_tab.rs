@@ -509,6 +509,22 @@ pub fn MapTab(
         });
     }
 
+    // The browser compass is magnetic (webkitCompassHeading, absolute orientation); the map's
+    // heading cone and compass bearing are true: the map adds this declination (WMM2025 at the
+    // viewer, whole tenths of a degree so a walk does not re-send it on every fix).
+    let declination_tenths = rendered_user_coords.and_then(|(lat, lon)| {
+        super::declination::declination_deg(lat, lon, 0.0, super::declination::current_year())
+            .map(|d| (d * 10.0).round() as i64)
+    });
+    use_effect(use_reactive!(|declination_tenths| {
+        if let Some(tenths) = declination_tenths {
+            js_eval(&format!(
+                "window.__gs26_declination_deg={};",
+                tenths as f64 / 10.0
+            ));
+        }
+    }));
+
     let on_toggle_fullscreen = move |_| {
         let next = !*is_fullscreen.read();
         is_fullscreen.set(next);

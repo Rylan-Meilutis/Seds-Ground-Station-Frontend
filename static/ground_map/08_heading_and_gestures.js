@@ -238,10 +238,21 @@ function screenRotationDeg() {
     return 0;
 }
 
+/** Magnetic to true at the viewer (map_tab.rs sets it from the WMM2025 model; 0 until known). */
+function browserDeclinationDeg() {
+    try {
+        const d = Number(window.__gs26_declination_deg);
+        return Number.isFinite(d) && Math.abs(d) <= 90 ? d : 0;
+    } catch (e) {
+        return 0;
+    }
+}
+
 function handleOrientation(event) {
     const heading = compassHeadingFromOrientation(event, screenRotationDeg());
     if (heading == null) return;
-    deviceHeadingDeg = heading;
+    // The browser's compass is magnetic; the cone, the heading-up map and the bearing are true.
+    deviceHeadingDeg = normalizeAngle(heading + browserDeclinationDeg());
     applyFusedHeading();
 }
 

@@ -147,3 +147,15 @@ test('heading: the short way round, no overshoot, settles in a set time, steady 
   assert.equal(run(c, 'headingAnimationFrame'), null, 'settled');
   assert.equal(run(c, 'userHeadingArrowDeg'), 130);
 });
+
+test('the browser compass is magnetic: the map adds the declination at the viewer (true north)', () => {
+  const c = runtime();
+  run(c, 'window.screen={orientation:{angle:0}};groundMap=null;mapRuntimeActive=false;');
+  run(c, 'handleOrientation({webkitCompassHeading:100});');
+  assert.equal(run(c, 'deviceHeadingDeg'), 100, 'no declination known yet: as read');
+  // Buffalo, Dec 2026: about 10.9 degrees west (map_tab.rs sets it from WMM2025).
+  run(c, 'window.__gs26_declination_deg=-10.9;handleOrientation({webkitCompassHeading:100});');
+  assert(Math.abs(run(c, 'deviceHeadingDeg') - 89.1) < 1e-9);
+  run(c, 'handleOrientation({alpha:355});');
+  assert(Math.abs(run(c, 'deviceHeadingDeg') - 354.1) < 1e-9, '360 - alpha, then true');
+});
