@@ -149,6 +149,11 @@ pub(in crate::telemetry_dashboard) fn admit_owned_response(
             raw["authority_id"].as_str(),
         );
     }
+    // The display clock moves to this completion before the observation is
+    // shown: `received` (taken when the request started) must never be newer
+    // than the `now` the banner and Settings judge it with, or every refresh
+    // would draw one frame as expired until the next tick.
+    advance_clock(super::monotonic_now_ms());
     match result.and_then(Snapshot::decode) {
         Ok(value) => {
             retire_applied_owner_if_needed();
@@ -202,6 +207,91 @@ pub(in crate::telemetry_dashboard) fn admit_owned_response(
     true
 }
 
+/// Moves the display clock forward to `now` (never back).
+fn advance_clock(now: f64) {
+    if *CLOCK.peek() < now {
+        *CLOCK.write() = now;
+    }
+}
+
+/// Whether the banner and the Settings line show the observed mode as current
+/// (`None` with no observation): the observation judged at the display clock.
+#[cfg(test)]
+pub(in crate::telemetry_dashboard) fn displayed_current() -> Option<bool> {
+    let now = *CLOCK.peek();
+    OBSERVED.peek().as_ref().map(|o| o.current(now))
+}
+
+const MODES_PATH: &str = "/api/station-modes";
+
+/// One mode read, captured before its request: who asked, where, when, and
+/// the observation revision its answer must still match.
+pub(in crate::telemetry_dashboard) struct Round {
+    origin: String,
+    owner: Rc<ExportOwner>,
+    ticket: super::station_policy_context::ObservationTicket,
+    started: f64,
+}
+
+impl Round {
+    /// Captures a read, or `None` when there is nothing to ask: no current
+    /// owner, or the pushed status is only a local stand-in (reconnecting, a
+    /// silent socket, no first update). A skipped read changes nothing; the
+    /// last observation simply ages toward its `valid_for_ms`.
+    pub(in crate::telemetry_dashboard) fn begin(alive: Arc<AtomicBool>) -> Option<Self> {
+        if super::status_push::awaiting(MODES_PATH) {
+            return None;
+        }
+        // Fresh observer auth owner per request, captured before its future.
+        // Neither an epoch change nor a retired ordinary Settings draft owns it.
+        let owner = owner(alive).ok()?;
+        let origin = super::UrlConfig::base_http();
+        let started = super::monotonic_now_ms();
+        let ticket = super::station_policy_context::observation_ticket(&origin).ok()?;
+        Some(Self {
+            origin,
+            owner,
+            ticket,
+            started,
+        })
+    }
+    /// The request, bound to this round's owner before any yield.
+    pub(in crate::telemetry_dashboard) fn request(
+        &self,
+    ) -> impl std::future::Future<Output = Result<serde_json::Value, String>> + 'static + use<>
+    {
+        super::station_mode_transport::capabilities(Ok(self.owner.clone()))
+    }
+    /// Admits the answer. A stale completion writes nothing, including no
+    /// invalidation.
+    pub(in crate::telemetry_dashboard) fn finish(self, result: Result<serde_json::Value, String>) {
+        admit_owned_response(&self.origin, self.owner, &self.ticket, self.started, result);
+    }
+}
+
+/// One 100 ms tick: policy expiry, ingress fences, the display clock and
+/// retirement of an observation whose owner ended.
+pub(in crate::telemetry_dashboard) fn tick(now: f64) {
+    retire_applied_owner_if_needed();
+    let _ = super::station_policy_context::tick(now);
+    super::synchronize_mode_ingress_context();
+    // CLOCK only redraws the mode banner and notices; a hidden page
+    // skips that and catches up on its first visible tick.
+    if super::dashboard_page_visible() {
+        advance_clock(now);
+    }
+    // Retire accepted display based on current ownership, independently of
+    // any late response. Retain same-owner expired observations as last known.
+    let retired = OBSERVED
+        .peek()
+        .as_ref()
+        .is_some_and(|o| !o.owner.is_current());
+    if retired {
+        *OBSERVED.write() = None;
+    }
+    publish_view_key(now);
+}
+
 thread_local! {
     /// The poll loop's waker while it waits for a refresh request.
     static REFRESH_WAKER: std::cell::RefCell<Option<std::task::Waker>> = const { std::cell::RefCell::new(None) };
@@ -236,31 +326,21 @@ pub(in crate::telemetry_dashboard) fn StationModeObserver() -> Element {
                 if !alive.load(Ordering::Acquire) {
                     return;
                 }
-                // Fresh observer auth owner per request, captured before its future.
-                // Neither an epoch change nor a retired ordinary Settings draft owns it.
-                let captured = owner(alive.clone());
-                let origin = super::UrlConfig::base_http();
-                let started = super::monotonic_now_ms();
-                let ticket = super::station_policy_context::observation_ticket(&origin);
-                if let Ok(captured) = captured {
-                    let result =
-                        super::station_mode_transport::capabilities(Ok(captured.clone())).await;
+                if let Some(round) = Round::begin(alive.clone()) {
+                    let result = round.request().await;
                     if !alive.load(Ordering::Acquire) {
                         return;
                     }
-                    if let Ok(ticket) = ticket {
-                        admit_owned_response(&origin, captured, &ticket, started, result);
-                    }
-                    // A stale completion writes nothing, including no invalidation.
+                    round.finish(result);
                 }
                 // The next poll in 2 s, or at once on a refresh request
                 // (one timer instead of twenty 100 ms checks).
                 let refresh = *REFRESH.peek();
-                if super::status_push::pushed("/api/station-modes") {
+                if super::status_push::pushed(MODES_PATH) {
                     // Pushed over /ws: the station sends the new status on
                     // change (a mode switch samples it at once).
                     futures_util::future::select(
-                        Box::pin(super::status_push::wait("/api/station-modes", 2_000)),
+                        Box::pin(super::status_push::wait(MODES_PATH, 2_000)),
                         Box::pin(refresh_requested(refresh)),
                     )
                     .await;
@@ -283,25 +363,7 @@ pub(in crate::telemetry_dashboard) fn StationModeObserver() -> Element {
                 if !alive.load(Ordering::Acquire) {
                     return;
                 }
-                let now = super::monotonic_now_ms();
-                retire_applied_owner_if_needed();
-                let _ = super::station_policy_context::tick(now);
-                super::synchronize_mode_ingress_context();
-                // CLOCK only redraws the mode banner and notices; a hidden page
-                // skips that and catches up on its first visible tick.
-                if super::dashboard_page_visible() {
-                    *CLOCK.write() = now;
-                }
-                // Retire accepted display based on current ownership, independently of
-                // any late response. Retain same-owner expired observations as last known.
-                let retired = OBSERVED
-                    .peek()
-                    .as_ref()
-                    .is_some_and(|o| !o.owner.is_current());
-                if retired {
-                    *OBSERVED.write() = None;
-                }
-                publish_view_key(now);
+                tick(super::monotonic_now_ms());
                 #[cfg(target_arch = "wasm32")]
                 gloo_timers::future::TimeoutFuture::new(100).await;
                 #[cfg(not(target_arch = "wasm32"))]

@@ -214,6 +214,20 @@ impl Store {
             None => reply(503, b"Waiting for the station's first update".to_vec()),
         })
     }
+    /// True when `reply` would be a local stand-in (reconnecting, a silent
+    /// connection, or no first update yet) rather than the station's value.
+    fn placeholder(
+        &self,
+        path: &str,
+        epoch: u64,
+        token: Option<&str>,
+        now_ms: f64,
+        stalled: bool,
+    ) -> bool {
+        self.capable(path, epoch, token)
+            && self.within_grace(now_ms)
+            && (!self.live || stalled || !self.entries.contains_key(path))
+    }
     /// What a waiter compares: this path's revision and the connection.
     fn marker(&self, path: &str) -> (u64, u64) {
         (
@@ -269,6 +283,20 @@ pub(crate) fn reply(path: &str) -> Option<Reply> {
     let token = crate::auth::current_token();
     let (epoch, now) = (current_epoch(), super::monotonic_now_ms());
     with_store(|store| store.reply(path, epoch, token.as_deref(), now, stalled(now)))
+}
+
+/// True while a pushed `path` has no station value to give: the socket is
+/// reconnecting or silent, or its first update has not arrived. Its reply is a
+/// local stand-in, not an answer from the station, so a reader that tracks how
+/// long a value stays valid (the mode observer) skips it and lets that
+/// validity run out instead of treating it as a refusal.
+pub(crate) fn awaiting(path: &str) -> bool {
+    if !with_store(|store| store.paths.contains(path)) {
+        return false;
+    }
+    let token = crate::auth::current_token();
+    let (epoch, now) = (current_epoch(), super::monotonic_now_ms());
+    with_store(|store| store.placeholder(path, epoch, token.as_deref(), now, stalled(now)))
 }
 
 /// True while `path` is delivered by push (live, or briefly reconnecting).
@@ -552,6 +580,41 @@ mod tests {
                 .unwrap()
                 .status,
             200
+        );
+    }
+
+    #[test]
+    fn only_local_stand_ins_are_placeholders() {
+        let mut store = Store::default();
+        store.apply(
+            snapshot(&["/p", "/q"], &[("/p", 503, serde_json::json!("refused"))]),
+            1,
+            None,
+        );
+        assert!(
+            !store.placeholder("/p", 1, None, 0.0, false),
+            "the station's own 503 is an answer"
+        );
+        assert!(
+            store.placeholder("/q", 1, None, 0.0, false),
+            "no first update yet"
+        );
+        assert!(
+            store.placeholder("/p", 1, None, 0.0, true),
+            "a silent connection"
+        );
+        assert!(
+            !store.placeholder("/r", 1, None, 0.0, false),
+            "not pushed: HTTP"
+        );
+        store.connection(false, 1_000.0);
+        assert!(
+            store.placeholder("/p", 1, None, 2_000.0, false),
+            "reconnecting"
+        );
+        assert!(
+            !store.placeholder("/p", 1, None, 1_000.0 + RECONNECT_GRACE_MS, false),
+            "after the grace the reader polls HTTP again"
         );
     }
 

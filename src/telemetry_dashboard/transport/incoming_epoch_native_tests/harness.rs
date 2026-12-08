@@ -1,16 +1,16 @@
 //! Loopback servers, DOM harnesses and frame helpers for these tests.
 use super::*;
 
-pub(in crate::telemetry_dashboard::transport) struct Server {
+pub(in crate::telemetry_dashboard) struct Server {
     pub base: String,
     pub(super) body: Arc<Mutex<serde_json::Value>>,
-    pub(super) status: Arc<std::sync::atomic::AtomicU16>,
+    pub(in crate::telemetry_dashboard) status: Arc<std::sync::atomic::AtomicU16>,
     pub(super) stop: Arc<AtomicBool>,
     pub(super) thread: Option<std::thread::JoinHandle<()>>,
 }
 
 impl Server {
-    pub(in crate::telemetry_dashboard::transport) fn new() -> Self {
+    pub(in crate::telemetry_dashboard) fn new() -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
@@ -66,10 +66,7 @@ impl Server {
             thread: Some(thread),
         }
     }
-    pub(in crate::telemetry_dashboard::transport) fn set(
-        &self,
-        snapshot: &station_mode_contract::Snapshot,
-    ) {
+    pub(in crate::telemetry_dashboard) fn set(&self, snapshot: &station_mode_contract::Snapshot) {
         self.status.store(200, Ordering::Release);
         *self.body.lock().unwrap() = serde_json::to_value(snapshot).unwrap();
     }
@@ -115,7 +112,7 @@ pub(super) fn dom_with(root: fn() -> Element, base: &str) -> VirtualDom {
     dom
 }
 
-pub(super) async fn in_dom<F: Future + ?Sized>(
+pub(in crate::telemetry_dashboard) async fn in_dom<F: Future + ?Sized>(
     dom: &VirtualDom,
     mut future: Pin<&mut F>,
 ) -> F::Output {

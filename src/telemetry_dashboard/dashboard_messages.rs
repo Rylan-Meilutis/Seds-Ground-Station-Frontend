@@ -362,12 +362,24 @@ pub(super) fn monotonic_now_ms() -> f64 {
         .expect("browser performance.now must return milliseconds")
 }
 
+#[cfg(all(test, not(target_arch = "wasm32")))]
+thread_local! {
+    /// A test's simulated monotonic clock (this thread only); `None` reads the
+    /// real one. Lets a test run minutes of observer timing in milliseconds.
+    pub(super) static SIMULATED_MONOTONIC_MS: std::cell::Cell<Option<f64>> =
+        const { std::cell::Cell::new(None) };
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 /// Returns a monotonic timestamp source for rate calculations on native builds.
 pub(super) fn monotonic_now_ms() -> f64 {
     use std::sync::OnceLock;
     use std::time::Instant;
 
+    #[cfg(test)]
+    if let Some(simulated) = SIMULATED_MONOTONIC_MS.with(std::cell::Cell::get) {
+        return simulated;
+    }
     static START: OnceLock<Instant> = OnceLock::new();
     START.get_or_init(Instant::now).elapsed().as_secs_f64() * 1000.0
 }
