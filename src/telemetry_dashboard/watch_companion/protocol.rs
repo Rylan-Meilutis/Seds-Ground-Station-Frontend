@@ -118,6 +118,14 @@ pub struct Target {
     /// Demo only: place the target relative to the watch's own position.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub demo_offset: Option<DemoOffset>,
+    /// The live rocket's heading (compass degrees) for its arrow: the
+    /// station's vehicle attitude, else a GPS course (GroundStation
+    /// `watch.rs`, the same keys); absent without either.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub heading_deg: Option<f64>,
+    /// `attitude` or `gps_course`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub heading_source: Option<&'static str>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]

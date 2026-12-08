@@ -580,6 +580,9 @@ function applyGroundMapViewState(state) {
     const follow = state.follow === "follow" || state.follow === "user-up" ? state.follow : "idle";
     followUserEnabled = follow !== "idle";
     followEnableGuardUntilMs = 0;
+    // The view was chosen (in 3D): no later first-fix auto-centre reframes it.
+    userAutoCenterDone = true;
+    stationAutoCenterDone = true;
     if (!followUserEnabled) followCameraCenterLocked = false;
     orientationMode = follow === "user-up" ? "user" : (Math.abs(shortestAngleDiff(0, bearing)) < 0.5 ? "north" : "manual");
     pendingUserUpRealign = false;

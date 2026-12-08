@@ -309,6 +309,28 @@ class ModelTest {
         assertTrue(s.catalog.pages.isNotEmpty())
     }
 
+    /** `rocket_arrow` vectors: the rocket's heading decodes and turns with the map. */
+    @Test
+    fun rocketArrowVectors() {
+        val v = Json.parseToJsonElement(vectorFile().readText()).jsonObject["rocket_arrow"]!!.jsonObject
+        val target = Protocol.json.decodeFromJsonElement(Target.serializer(), v["target"]!!)
+        assertEquals(40.0, target.headingDeg!!, 1e-9)
+        assertEquals("attitude", target.headingSource)
+        // Older snapshots carry no heading: a plain dot.
+        val plain = Protocol.json.decodeFromString(Target.serializer(), """{"id":"rocket","lat":1.0,"lon":2.0}""")
+        assertNull(plain.headingDeg)
+        assertNull(plain.headingSource)
+        for (case in v["cases"]!!.jsonArray) {
+            val c = case.jsonObject
+            val heading = c["heading_true"]!!.jsonPrimitive.content.toDoubleOrNull()
+            val rotation = c["map_rotation"]!!.jsonPrimitive.content.toDouble()
+            val want = c["arrow"]!!.jsonPrimitive.content.toDoubleOrNull()
+            val got = Compass.markerArrowDeg(heading, rotation)
+            val name = c["name"]!!.jsonPrimitive.content
+            if (want == null) assertNull(name, got) else assertEquals(name, want, got!!, 1e-9)
+        }
+    }
+
     /** `predicted_target` vectors (CompassTests.swift checks the same ones). */
     @Test
     fun landingTargets() {

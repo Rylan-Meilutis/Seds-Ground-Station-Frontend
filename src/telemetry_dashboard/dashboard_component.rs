@@ -1797,6 +1797,8 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                         if let Some(altitude_m) = altitude_m {
                             set_signal_if_changed(&mut rocket_gps_altitude_flush, Some(altitude_m));
                         }
+                        // The station's attitude points the rocket on the maps.
+                        sync_rocket_attitude_to_maps();
                         persist_cached_telemetry_snapshot_if_due(false);
                     }
 

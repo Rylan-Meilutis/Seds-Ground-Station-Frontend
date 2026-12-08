@@ -123,6 +123,14 @@ object Compass {
     )
 
     /**
+     * The screen angle (degrees clockwise from up) of a target's own arrow
+     * (the rocket's heading, true degrees) on a map turned [mapRotationDeg];
+     * null without a heading (the marker stays a dot).
+     */
+    fun markerArrowDeg(headingTrueDeg: Double?, mapRotationDeg: Double): Double? =
+        headingTrueDeg?.takeIf { it.isFinite() }?.let { Geodesy.normalizeDeg(it + mapRotationDeg) }
+
+    /**
      * Length of the map arrow: up to 10 px short of the target marker
      * ([targetPx] from the watch dot), at least 10 % and at most 20 % of the
      * face's smaller side ([facePx]) so it always reads as an arrow.

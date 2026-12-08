@@ -128,6 +128,8 @@ pub struct Inputs<'a> {
     /// sent as `rocket_predicted` right after `rocket` when `rocket` is a
     /// compass target.
     pub rocket_predicted: Option<PredictedFix>,
+    /// The rocket's heading and its source ([`rocket_heading`]).
+    pub rocket_heading: Option<(f64, &'static str)>,
     pub settings: &'a WatchSettings,
     /// The GS's watch action list for this account; empty shows no actions.
     pub catalog: &'a super::actions::ActionCatalog,
@@ -357,6 +359,8 @@ fn station_target(
         fallback: fix.manual,
         predicted: false,
         demo_offset: None,
+        heading_deg: None,
+        heading_source: None,
     })
 }
 
@@ -375,6 +379,8 @@ fn predicted_target(fix: &PredictedFix) -> Target {
         fallback: false,
         predicted: true,
         demo_offset: None,
+        heading_deg: None,
+        heading_source: None,
     }
 }
 
@@ -416,12 +422,48 @@ pub fn targets(input: &Inputs<'_>) -> Vec<Target> {
                 stale_after_ms,
             )
         });
+        // The live rocket's arrow (a saved position has no attitude).
+        let target = target.map(|mut t| {
+            if *id == "rocket" && !t.fallback {
+                t.heading_deg = input.rocket_heading.map(|(deg, _)| deg);
+                t.heading_source = input.rocket_heading.map(|(_, source)| source);
+            }
+            t
+        });
         out.extend(target);
         if *id == "rocket" {
             out.extend(input.rocket_predicted.as_ref().map(predicted_target));
         }
     }
     out
+}
+
+/// Least ground speed (m/s) and greatest age (ms) of a GPS course.
+const GPS_COURSE_MIN_SPEED_MPS: f64 = 1.0;
+const GPS_COURSE_MAX_AGE_MS: i64 = 10_000;
+
+/// The rocket's heading for the watch, as GroundStation `vehicle_attitude::rocket_heading`:
+/// the station's attitude heading whenever there is one, else the course of a
+/// fresh GPS_NAV ground velocity `(north, east, received_ms)` of at least 1 m/s.
+pub fn rocket_heading(
+    attitude_heading_deg: Option<f64>,
+    gps_velocity: Option<(f64, f64, i64)>,
+    now_ms: i64,
+) -> Option<(f64, &'static str)> {
+    if let Some(deg) = attitude_heading_deg.filter(|d| d.is_finite()) {
+        return Some((deg.rem_euclid(360.0), "attitude"));
+    }
+    let (north, east, at) = gps_velocity?;
+    (north.is_finite()
+        && east.is_finite()
+        && north.hypot(east) >= GPS_COURSE_MIN_SPEED_MPS
+        && now_ms.saturating_sub(at) <= GPS_COURSE_MAX_AGE_MS)
+        .then(|| {
+            (
+                east.atan2(north).to_degrees().rem_euclid(360.0),
+                "gps_course",
+            )
+        })
 }
 
 pub fn build(input: &Inputs<'_>) -> Snapshot {
@@ -501,6 +543,7 @@ pub fn demo(seq: u64, now_ms: i64, settings: &WatchSettings, account: Account) -
         telemetry: &demo_values,
         antenna: None,
         rocket_from_telemetry: None,
+        rocket_heading: None,
         rocket_predicted: None,
         settings,
         catalog: &super::actions::NO_ACTIONS,
@@ -533,6 +576,8 @@ pub fn demo(seq: u64, now_ms: i64, settings: &WatchSettings, account: Account) -
                 north_m: *n,
                 east_m: *e,
             }),
+            heading_deg: None,
+            heading_source: None,
         })
         .collect();
     if let Some(item) = snapshot.items.get_mut("rocket_fix_age") {
@@ -578,6 +623,7 @@ mod tests {
             telemetry,
             antenna,
             rocket_from_telemetry: None,
+            rocket_heading: None,
             rocket_predicted: None,
             settings,
             catalog: &super::super::actions::NO_ACTIONS,
@@ -771,6 +817,34 @@ mod tests {
         assert_eq!(json["mode"], "live");
         assert_eq!(json["targets"][1]["fallback"], true);
         assert!(json["targets"][0].get("demo_offset").is_none());
+        // No heading known: no arrow keys.
+        assert!(json["targets"][0].get("heading_deg").is_none());
+        // With one, the live rocket carries it and the saved station does not.
+        let mut i = input(&settings, &none, Some((&status, 6_000)));
+        i.rocket_heading = Some((40.0, "attitude"));
+        let json = serde_json::to_value(build(&i)).unwrap();
+        assert_eq!(json["targets"][0]["heading_deg"], 40.0);
+        assert_eq!(json["targets"][0]["heading_source"], "attitude");
+        assert!(json["targets"][1].get("heading_deg").is_none());
+    }
+
+    #[test]
+    fn the_rocket_heading_prefers_the_attitude_then_a_fresh_gps_course() {
+        // The attitude even at rest (no velocity at all).
+        assert_eq!(
+            rocket_heading(Some(370.0), None, 0),
+            Some((10.0, "attitude"))
+        );
+        assert_eq!(
+            rocket_heading(Some(10.0), Some((0.0, 5.0, 0)), 0),
+            Some((10.0, "attitude"))
+        );
+        let (deg, source) = rocket_heading(None, Some((0.0, 5.0, 1_000)), 2_000).unwrap();
+        assert!((deg - 90.0).abs() < 1e-9 && source == "gps_course");
+        // Too slow or too old: none.
+        assert_eq!(rocket_heading(None, Some((0.3, 0.3, 1_000)), 2_000), None);
+        assert_eq!(rocket_heading(None, Some((0.0, 5.0, 1_000)), 12_000), None);
+        assert_eq!(rocket_heading(None, None, 0), None);
     }
 
     #[test]

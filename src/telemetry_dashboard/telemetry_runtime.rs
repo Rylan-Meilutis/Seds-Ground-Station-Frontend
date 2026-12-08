@@ -9,6 +9,8 @@ mod latest;
 pub(crate) use latest::*;
 mod cache;
 pub(crate) use cache::*;
+mod rocket_attitude;
+pub(crate) use rocket_attitude::*;
 
 pub(super) type RocketPositionUpdate = (Option<(f64, f64)>, Option<f64>);
 

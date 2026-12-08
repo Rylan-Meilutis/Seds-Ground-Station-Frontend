@@ -334,6 +334,7 @@ fun CompassPage(
                     MapMarker(
                         t.id, it, t.id == targets[selected].id, t.stale,
                         predicted = t.predicted, landing = Compass.isLandingTarget(t.id),
+                        headingDeg = t.headingDeg,
                     )
                 }
             }

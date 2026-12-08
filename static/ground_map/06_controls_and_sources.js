@@ -371,8 +371,9 @@ function syncOverlaySourcesNow() {
     const show = shownOverlaySourceParts();
     const rocketLatLng = show.rocket || show.guide ? lastRocketLatLng : null;
     const drawnUserLatLng = show.me || show.guide ? userLatLng : null;
-    // The rocket glyph follows its course on the track; without one it stays upright on screen.
-    const rocketCourse = show.rocket ? rocketCourseDeg(flightTrackLatLngs()) : NaN;
+    // The rocket glyph points along the station's attitude heading, else its course on the track;
+    // without either it stays upright on screen.
+    const rocketCourse = show.rocket ? rocketDisplayHeadingDeg(window.__gs26_rocket_attitude, flightTrackLatLngs()) : NaN;
     const track = show.simTrack ? simTrack : [];
     const overlaySyncKey = [
         pointDataKey(rocketLatLng),

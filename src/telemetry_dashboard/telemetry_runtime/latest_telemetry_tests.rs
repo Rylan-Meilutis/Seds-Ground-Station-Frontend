@@ -857,3 +857,48 @@ fn a_layout_stand_in_fills_a_silent_channel_with_the_source_and_its_sender() {
     set_stand_ins_for_test(Vec::new());
     reset_latest_telemetry(&[]);
 }
+
+/// The station's attitude stays the maps' until a newer one arrives, also
+/// past the history window (the FC reports its pad attitude once).
+#[test]
+fn the_newest_vehicle_attitude_outlives_the_history_window() {
+    let mut store = super::UiTelemetryStore::default();
+    let attitude = |t: i64, heading: f32| {
+        indexed_test_row(
+            t,
+            "VEHICLE_ATTITUDE",
+            "FC",
+            vec![
+                Some(1.0),
+                Some(0.0),
+                Some(0.0),
+                Some(0.0),
+                Some(heading),
+                Some(0.0),
+            ],
+        )
+    };
+    store.apply_rows([attitude(1_000, 40.0)]);
+    assert_eq!(
+        store.latest_rocket_attitude().map(|a| a.heading_deg),
+        Some(40.0)
+    );
+    // An older row (a reseed's) does not replace it.
+    store.apply_rows([attitude(500, 90.0)]);
+    assert_eq!(
+        store.latest_rocket_attitude().map(|a| a.heading_deg),
+        Some(40.0)
+    );
+    store.prune_history_from(2_000 + super::telemetry_history_retention_ms());
+    assert_eq!(
+        store.latest_rocket_attitude().map(|a| a.heading_deg),
+        Some(40.0)
+    );
+    store.apply_rows([attitude(3_000, 41.0)]);
+    assert_eq!(
+        store.latest_rocket_attitude().map(|a| a.heading_deg),
+        Some(41.0)
+    );
+    store.replace_from_rows(&[]);
+    assert_eq!(store.latest_rocket_attitude(), None);
+}

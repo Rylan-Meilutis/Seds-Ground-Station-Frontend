@@ -1408,6 +1408,7 @@ for another vehicle should only need to supply different data on these routes.
 | Battery sources and estimator thresholds | `/api/layout` `battery.{sources, estimator}` |
 | Calibration channels, fit modes, labels, and the board each sensor is read from | `/api/calibration_config` (`sensors[].sender_id`; without it a load cell is read from `DAQ`, any other sensor from any sender) |
 | GPS fix data types and the latitude/longitude/altitude indices (map, vehicle view, replay track and terrain, watch rocket target) | `/api/layout` `gps` (without it `GPS_NAV`, `GPS_DATA`, `GPS`, `ROCKET_GPS` at 0/1/2; a `GPS_NAV` row reporting no fix, `values[9]` 0, is not a position, nor a 2D fix, 2, an altitude) |
+| The rocket's attitude and heading (map glyphs, watch rocket arrow) | the derived `VEHICLE_ATTITUDE` telemetry rows ("Vehicle attitude" below); without any, the GPS course |
 | Watch item telemetry channels | `/api/layout` `watch_items` by item id (an item not listed keeps its built-in channels); GroundStation26 `/api/watch/status` reads the same list |
 | Reading status labels ("No sensor") and the status channel behind them | `/api/layout` `channel_statuses` (none built in: without it every reading shows its number) |
 | Lock-screen live status readings (iOS Live Activity, Android ongoing notification): labels, units, decimals, channels | `/api/layout` `live_summary` (no built-in list: without it the status shows state, T-clock and abort only); contract fixture `layout/live-summary` |
@@ -1865,6 +1866,11 @@ that shows the ground at that scale, and back), the same bearing and the same
 follow mode (`getGroundMapViewState` / `applyGroundMapViewState` on the 2D
 runtime, `viewState` / `setViewState` on the 3D view); 3D also keeps its own
 tilt for the next switch. Only the locate button (or `R` in 3D) moves the view.
+The switch only changes the perspective: a view far from the 3D scene (the 2D
+map a continent from the pad) is kept, not reframed or zoomed out (the ground
+follows it); the 3D camera fits the scene only when there is no usable 2D view
+(no position at all), and back in 2D no first-fix auto-centre moves the view
+3D handed back.
 
 The 3D ground follows the view: when the view centre (the viewer while
 following) is more than about a third of the ground square from the ground
@@ -2039,9 +2045,40 @@ ground in its label; nearer, under the ground, without an altitude or over
 flat stand-in ground (no DEM) it sits on the ground. Buildings are drawn with
 light walls shaded by their direction to a low south-west sun, darker at the
 foot, and dark slate roofs (the station's tiles carry no colours).
-The viewer is a blue dot with a heading fan, the rocket a glyph pointing along
-its last movement (upright while it has not moved), drawn the same in 2D and 3D
-(`GS26_ROCKET_PATH` / `ROCKET_PATH`). The heading comes from the native compass
+The viewer is a blue dot with a heading fan, the rocket a glyph drawn the same
+in 2D and 3D (`GS26_ROCKET_PATH` / `ROCKET_PATH`) and pointed by the station's
+vehicle attitude (below) at all times, at rest on the pad as in flight, with no
+speed gate.
+
+### Vehicle attitude
+
+The station serves the vehicle's attitude as the derived telemetry type
+`VEHICLE_ATTITUDE` (GroundStation26 `docs/vehicle-attitude.md`), one row per
+Flight Computer attitude report, on `/ws` and in history like any row:
+`[w, x, y, z, heading_deg, tilt_deg]`, the quaternion body to east-north-up
+(x east, y north, z up; Hamilton, `w` first, the nose along body +Z), the
+heading a true compass bearing (where the nose leans; within about a degree
+of vertical the bearing of the body +X axis, blended smoothly up to 3°) and
+the nose's tilt from vertical. The station derives it from the FC's
+`ASCENT_STATE` quaternion and its "FC heading reference" station parameter (the
+FC has no magnetometer); the app does no attitude physics.
+
+The app keeps the newest row (also past the history window: the FC reports its
+pad attitude once, when it calibrates) and hands it to the maps as
+`window.__gs26_rocket_attitude = {q: [w, x, y, z], heading_deg, tilt_deg}` (or
+`null`) with a `gs26-rocket-attitude` event
+(`telemetry_runtime/rocket_attitude.rs`). The 2D glyph is rotated to
+`heading_deg` on the map (`rocketDisplayHeadingDeg`); the 3D glyph points along
+the nose as the camera sees it (`attitudeNose`, `rocketScreenAngle`: the
+quaternion's body +Z projected on screen; seen from straight above an upright
+rocket, along the heading). **Fallback:** only while no attitude has been
+received (a station without a Flight Computer attitude, an older recording)
+does the glyph point along the GPS course, its last movement of 5 m (2D) or
+3 m (3D), and stay upright while it has not moved. The watches get the same
+heading on the rocket target (`heading_deg`, `heading_source`;
+[watch-companion.md](watch-companion.md)).
+
+The viewer's heading comes from the native compass
 (`setGroundMapUserHeading`) or the browser's device orientation; iOS asks for
 permission on the first locate tap (`DeviceOrientationEvent.requestPermission`
 needs a user gesture). The 2D runtime hands the heading to the 3D view as

@@ -167,6 +167,8 @@ function groundMapLayerState() {
 
 try {
     window.addEventListener("gs26-map-layers", safeMapCallback("map layers", applyGroundMapLayers));
+    // The station's vehicle attitude turns the rocket glyph (rocketDisplayHeadingDeg).
+    window.addEventListener("gs26-rocket-attitude", safeMapCallback("rocket attitude", scheduleOverlaySourceSync));
 } catch (e) {
 }
 window.gs26MapLayerShown = mapLayerShown;

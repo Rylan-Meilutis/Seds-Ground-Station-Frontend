@@ -50,6 +50,11 @@ data class MapMarker(
      * a dark outline, the landing area's colours on the phone's map.
      */
     val landing: Boolean = false,
+    /**
+     * The rocket's heading (true degrees, the target's `heading_deg`): an
+     * arrow along it, turned with the map (core `Compass.markerArrowDeg`).
+     */
+    val headingDeg: Double? = null,
 )
 
 /**
@@ -161,7 +166,7 @@ fun MapLayer(
             val chosen = markers.firstOrNull { it.selected }
             for (m in markers.sortedBy { it.selected }) {
                 if (m.selected && user != null) directionCue(user, toScreen(m.pos), view, m)
-                drawMarker(m, toScreen(m.pos))
+                drawMarker(m, toScreen(m.pos), view.rotationDeg)
             }
             if (user != null) {
                 if (chosen == null) directionCue(user, null, view, null)
@@ -200,7 +205,7 @@ private val PhoneGrey = Color(0xFF9E9E9E)
 internal val Landing = Color(0xFFD8B4FE)
 private val LandingCasing = Color(0xFF0F172A)
 
-private fun DrawScope.drawMarker(m: MapMarker, at: Offset) {
+private fun DrawScope.drawMarker(m: MapMarker, at: Offset, mapRotationDeg: Double) {
     if (m.landing) {
         // Lavender over a dark outline: one of the two stands out on any imagery.
         val radius = (if (m.selected) 6f else 4.5f).dp.toPx()
@@ -229,6 +234,23 @@ private fun DrawScope.drawMarker(m: MapMarker, at: Offset) {
         val side = disc * 1.3f
         translate(at.x - side / 2, at.y - side / 2) {
             scale(side / 24f, side / 24f, pivot = Offset.Zero) { drawPath(icon, Color.White) }
+        }
+        return
+    }
+    Compass.markerArrowDeg(m.headingDeg, mapRotationDeg)?.let { arrowDeg ->
+        // A heading: an arrow along it (the phone map's rocket glyph points the same way).
+        val len = (if (m.selected) 9f else 7.5f).dp.toPx()
+        val arrow = Path().apply {
+            moveTo(at.x, at.y - len)
+            lineTo(at.x + len * 0.62f, at.y + len * 0.7f)
+            lineTo(at.x, at.y + len * 0.32f)
+            lineTo(at.x - len * 0.62f, at.y + len * 0.7f)
+            close()
+        }
+        rotate(arrowDeg.toFloat(), at) {
+            drawPath(arrow, Color.Black, style = Stroke(3.dp.toPx(), join = StrokeJoin.Round))
+            drawPath(arrow, color)
+            if (m.selected) drawPath(arrow, Color.White, style = Stroke(1.5.dp.toPx(), join = StrokeJoin.Round))
         }
         return
     }

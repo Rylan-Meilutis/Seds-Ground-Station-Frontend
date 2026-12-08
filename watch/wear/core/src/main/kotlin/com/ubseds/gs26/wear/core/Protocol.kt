@@ -340,6 +340,13 @@ data class Target(
      */
     val predicted: Boolean = false,
     @SerialName("demo_offset") val demoOffset: DemoOffset? = null,
+    /**
+     * The live rocket's heading (true compass degrees) for its map arrow: the
+     * station's vehicle attitude (also at rest on the pad), else a GPS course
+     * ([headingSource] `attitude` / `gps_course`). Absent: a plain dot.
+     */
+    @SerialName("heading_deg") val headingDeg: Double? = null,
+    @SerialName("heading_source") val headingSource: String? = null,
 )
 
 @Serializable

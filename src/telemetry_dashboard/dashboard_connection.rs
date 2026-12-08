@@ -634,6 +634,7 @@ pub(super) fn clear_visible_telemetry_history_without_bridge() {
     LAST_TELEMETRY_CACHE_PERSIST_MS.store(0, Ordering::Relaxed);
     reset_latest_telemetry(&[]);
     clear_map_rocket_marker();
+    sync_rocket_attitude_to_maps();
     charts_cache_clear_active();
     bump_render_epoch();
 }

@@ -427,6 +427,16 @@
   {"name": "no bearing (watch on the target)", "bearing_true": null, "heading_true": 45, "map_rotation": -45, "arrow": null, "facing": 0, "target_px": 0, "face_px": 200, "length_px": 20},
   {"name": "north-up map with a heading", "bearing_true": 45, "heading_true": 90, "map_rotation": 0, "arrow": 45, "facing": 90, "target_px": 26, "face_px": 200, "length_px": 20}
  ],
+ "_comment_rocket_arrow": "The rocket's own arrow on the compass map (docs/watch-companion.md, target heading_deg). The live rocket target's heading_deg (true degrees: the station's vehicle attitude, also at rest, else its GPS course; heading_source attitude or gps_course) is decoded from the snapshot; absent = null, a plain dot. arrow (screen degrees clockwise from the top) = (heading_true + map_rotation) mod 360 on a map turned map_rotation degrees, null without a heading. Tolerance 1e-9.",
+ "rocket_arrow": {
+  "target": {"id": "rocket", "label": "Rocket", "lat": 32.99, "lon": -106.97, "age_ms": 0, "stale": false, "source": "Rocket GPS", "fallback": false, "predicted": false, "heading_deg": 40.0, "heading_source": "attitude"},
+  "cases": [
+   {"name": "north-up", "heading_true": 40, "map_rotation": 0, "arrow": 40},
+   {"name": "heading-up, watch facing east", "heading_true": 40, "map_rotation": -90, "arrow": 310},
+   {"name": "across north", "heading_true": 350, "map_rotation": 20, "arrow": 10},
+   {"name": "no heading", "heading_true": null, "map_rotation": -90, "arrow": null}
+  ]
+ },
  "_comment_status": "connection_status: the watch's phone/station lines. snapshot null = none received; age_ms = time since it was received; timeout 15 s. tone is ok|waiting|warn|alert. open_phone_app: show the 'Open the GS app on your phone' hint (only when the phone is unreachable and there is no fresh data). auto_cycle: vertical cycle pager; ops tick (time passes), scroll (user moved to `to` with swipe or Digital Crown/rotary), tap (pause/resume). alerts: items with level alert first, then warn, each group by label.",
  "connection_status": [
   {

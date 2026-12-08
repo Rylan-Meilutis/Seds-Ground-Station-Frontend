@@ -1,9 +1,10 @@
-// The 3D map shows its scene wherever the 2D map was and whatever ground the station has: a 2D view
-// a continent away (the station's default view, map_config, while the rocket is elsewhere) used to
-// put the 3D camera there, so the flight plan, the predicted path and the actual path were drawn
-// but never in view. Here, with no terrain and no imagery from the station (plain flat ground), the
-// track and the plan are drawn and in front of the camera; a view near the scene is kept as handed
-// over. Synthetic data and the backend contract fixtures only (no station, no network).
+// The 3D map shows its scene whatever ground the station has, and the 2D <-> 3D switch only changes
+// the perspective. With no terrain and no imagery from the station (plain flat ground) and no 2D view,
+// the camera fits the scene: the track and the plan are drawn and in front of it. A handed-over view is
+// kept as it is, near the scene or a continent away (no reframing, no zoom-out): 2D -> 3D -> 2D keeps
+// the centre, the scale and the bearing; only the locate button frames. The rocket glyph points along
+// the station's vehicle attitude, steady while the rocket stands still, and along its track without one.
+// Synthetic data and the backend contract fixtures only (no station, no network).
 // CHROME_BINARY selects Chrome.
 import fs from 'node:fs';
 import http from 'node:http';
@@ -28,11 +29,11 @@ const checks={},wait=(f,ms=15000)=>new Promise((res,rej)=>{const t0=performance.
 try{
  const m=await import('/map-3d.js');
  const el=document.getElementById('gs26-map-3d'),map2d=document.getElementById('ground-map');
- // The 2D map at the station's default view, about 2000 km from the pad.
- window.getGroundMapViewState=()=>({lat:43.0,lon:-78.8,zoom:7,bearing:0,pitch:0,follow:'idle'});
+ // No 2D view yet: the camera fits the scene.
+ window.getGroundMapViewState=()=>null;
  window.__gs26_map_overlays=${JSON.stringify(overlays)};window.__gs26_flight_track=${JSON.stringify(trajectory)};
  // No terrain and no imagery from the station.
- const view=m.setMapViewMode(el,'3d',{map2d,fetchTile:async()=>null});
+ let view=m.setMapViewMode(el,'3d',{map2d,fetchTile:async()=>null});
  view.setTerrain({available:false,reason:'no DEM'},{dem:{available:false},imagery:{available:false}});
  const host=el.querySelector('.gs26-map3d');
  await wait(()=>host.dataset.terrainSource==='generic'&&Number(host.dataset.rendered)>0);
@@ -46,13 +47,53 @@ try{
  checks.planInView=plan.length===2&&plan.every(l=>inView(l)>=2);
  checks.predictedInView=predicted.length===1&&inView(predicted[0])>=2;
  checks.landingMarker=!!view.overlayGroup.getObjectByName('overlay-marker-landing');
+ // The rocket glyph: along the station's attitude, steady while nothing moves; along its track without one.
+ const angle=()=>{view.render();return Number(host.querySelector('.gs26-map3d-rocket').dataset.angle);};
+ const trackAngle=angle();
+ // The nose 60 degrees off vertical towards the east, then the west (ENU: a turn about +y, north).
+ const lean=d=>{const h=d*Math.PI/360;window.__gs26_rocket_attitude={q:[Math.cos(h),0,Math.sin(h),0],heading_deg:d>0?90:270,tilt_deg:Math.abs(d)};window.dispatchEvent(new CustomEvent('gs26-rocket-attitude'));};
+ lean(60);
+ const steady=[angle(),angle(),angle()];
+ checks.attitudeSteady=steady.every(a=>Number.isFinite(a)&&a===steady[0]);
+ const nose=m.attitudeNose(view.rocketAttitude);
+ checks.attitudeNoseEast=Math.abs(nose[0]-Math.sin(Math.PI/3))<1e-6&&Math.abs(nose[1]-0.5)<1e-6&&Math.abs(nose[2])<1e-6;
+ checks.attitudeEastRight=steady[0]>20&&steady[0]<160;
+ lean(-60);
+ checks.attitudeWestLeft=angle()<-20&&angle()>-160;
+ window.__gs26_rocket_attitude=null;window.dispatchEvent(new CustomEvent('gs26-rocket-attitude'));
+ checks.noAttitudeTrackCourse=angle()===trackAngle;
  // A view near the scene is kept: the same centre as the 2D map's.
  view.setViewState({lat:${lat + 0.02},lon:${lon - 0.03},zoom:13,bearing:30,follow:'idle'});
  const near=view.local(${lat + 0.02},${lon - 0.03},view.origin[2]);
  checks.nearViewKept=Math.hypot(view.target.x-near[0],view.target.z-near[2])<1&&Math.abs(view.bearing-30)<1e-6;
- // A far one again (the 2D map moved a continent away): the camera fits the scene.
- view.setViewState({lat:43.0,lon:-78.8,zoom:7,bearing:0,follow:'idle'});
- checks.farViewFitsScene=Math.hypot(view.target.x,view.target.z)<10000&&plan.every(l=>inView(l)>=2);
+ // A far one (the 2D map a continent away) is kept too: the switch never reframes.
+ const FAR={lat:43.0,lon:-78.8,zoom:12,bearing:20,pitch:0,follow:'idle'};
+ view.setViewState(FAR);
+ const far=view.local(FAR.lat,FAR.lon,view.origin[2]);
+ checks.farViewKept=Math.hypot(view.target.x-far[0],view.target.z-far[2])<1&&Math.abs(view.viewState().zoom-FAR.zoom)<0.02&&Math.abs(view.bearing-20)<1e-6;
+ // The switch itself: 2D -> 3D -> 2D keeps the centre, the scale and the bearing.
+ let back=null;window.applyGroundMapViewState=s=>{back=s;return true;};
+ const close=(a,b)=>Math.hypot((a.lat-b.lat)*111320,(a.lon-b.lon)*111320*Math.cos(a.lat*Math.PI/180))<5&&Math.abs(a.zoom-b.zoom)<0.02&&Math.abs(((a.bearing-b.bearing+540)%360)-180)<0.5;
+ for(const start of [FAR,{lat:${lat + 0.01},lon:${lon + 0.01},zoom:14.5,bearing:300,pitch:0,follow:'idle'}]){
+  m.setMapViewMode(el,'2d',{map2d});
+  window.getGroundMapViewState=()=>start;
+  view=m.setMapViewMode(el,'3d',{map2d,fetchTile:async()=>null});
+  view.setTerrain({available:false,reason:'no DEM'},{dem:{available:false},imagery:{available:false}});
+  await wait(()=>view.origin&&view.cameraPlaced&&!view.pendingView);
+  const in3d=view.viewState();
+  m.setMapViewMode(el,'2d',{map2d});
+  checks['toggleKeeps'+(start===FAR?'Far':'Near')]=close(in3d,start)&&!!back&&close(back,start);
+ }
+ // The locate button keeps its own framing: it goes to the viewer.
+ window.getGroundMapViewState=()=>FAR;
+ view=m.setMapViewMode(el,'3d',{map2d,fetchTile:async()=>null});
+ view.setTerrain({available:false,reason:'no DEM'},{dem:{available:false},imagery:{available:false}});
+ await wait(()=>view.origin&&view.cameraPlaced&&!view.pendingView);
+ window.__gs26_user_lat=${lat - 0.01};window.__gs26_user_lon=${lon};window.dispatchEvent(new CustomEvent('gs26-map-markers'));
+ const farDistance=view.distance;
+ view.onLocate();view.render();
+ const u=view.userPosition();
+ checks.locateFrames=view.follow!=='idle'&&!!u&&Math.hypot(view.target.x-u[0],view.target.z-u[2])<5&&view.distance<farDistance;
  checks.reach=m.viewInReach([0,0,m.VIEW_REACH_M])&&!m.viewInReach([m.VIEW_REACH_M+1,0,0])&&!m.viewInReach(null);
 }catch(e){checks.error=String(e&&e.stack||e);}
 document.querySelector('#result').textContent=JSON.stringify(checks,null,1);document.body.dataset.pass=String(!checks.error&&Object.values(checks).every(v=>v===true));
@@ -90,6 +131,6 @@ try {
     console.log(`width ${width}:`, status.result);
     if (status.pass !== 'true') {console.log('Runtime errors:', JSON.stringify(events.filter(e => e.method === 'Runtime.exceptionThrown')).slice(0, 4000));throw Error('3D map scene checks failed');}
   }
-  console.log('PASS the 3D map fits its scene when the 2D view is a continent away, draws the track, the plan and the prediction in view on flat ground without terrain or imagery, and keeps a nearby 2D view');
+  console.log('PASS the 3D map fits its scene without a 2D view and draws the track, the plan and the prediction on flat ground; the 2D <-> 3D switch keeps the view near or far, locate frames, and the rocket glyph follows the attitude');
 } catch (error) {console.log('Chrome log:', stderr.slice(-2000));throw error;}
 finally {ws?.close();chrome.kill('SIGTERM');await new Promise(r => server.close(r));await Promise.race([new Promise(r => chrome.once('exit', r)), sleep(3000)]);fs.rmSync(profile, {recursive: true, force: true});}

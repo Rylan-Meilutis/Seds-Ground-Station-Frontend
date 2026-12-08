@@ -134,6 +134,10 @@ pub(in crate::telemetry_dashboard) struct UiTelemetryStore {
     // retained DAQ row twice on every UI drain looking for nonexistent GPS.
     pub(in crate::telemetry_dashboard) gps_positions: BTreeMap<UiRowKey, (f64, f64)>,
     pub(in crate::telemetry_dashboard) gps_altitudes: BTreeMap<UiRowKey, f64>,
+    /// The newest `VEHICLE_ATTITUDE` row (timestamp, values): the station's
+    /// attitude and heading for the maps and watches. Kept past the history
+    /// window (an FC reports its pad attitude once, when it calibrates).
+    pub(in crate::telemetry_dashboard) rocket_attitude: Option<(i64, RocketAttitude)>,
     pub(in crate::telemetry_dashboard) channel_values:
         HashMap<ChannelMinMaxKey, BTreeMap<OrderedTelemetryValue, usize>>,
     pub(in crate::telemetry_dashboard) channel_minmax_cache: HashMap<ChannelMinMaxKey, (f32, f32)>,
@@ -146,6 +150,7 @@ impl UiTelemetryStore {
         self.rows.clear();
         self.gps_positions.clear();
         self.gps_altitudes.clear();
+        self.rocket_attitude = None;
         self.channel_values.clear();
         self.channel_minmax_cache.clear();
         self.channel_minmax_dirty = true;
@@ -232,6 +237,13 @@ impl UiTelemetryStore {
                 self.gps_positions.insert(key.clone(), position);
             } else {
                 self.gps_positions.remove(&key);
+            }
+            if let Some(attitude) = RocketAttitude::from_row(&row)
+                && self
+                    .rocket_attitude
+                    .is_none_or(|(at, _)| at <= row.timestamp_ms)
+            {
+                self.rocket_attitude = Some((row.timestamp_ms, attitude));
             }
             if let Some(altitude) = row_to_gps_altitude_m(&row) {
                 self.gps_altitudes.insert(key.clone(), altitude);
@@ -329,6 +341,11 @@ impl UiTelemetryStore {
     /// Returns the newest rocket GPS coordinates currently present in the compacted store.
     pub(in crate::telemetry_dashboard) fn latest_rocket_gps(&self) -> Option<(f64, f64)> {
         self.gps_positions.last_key_value().map(|(_, value)| *value)
+    }
+
+    /// The station's newest vehicle attitude, if it has sent one.
+    pub(in crate::telemetry_dashboard) fn latest_rocket_attitude(&self) -> Option<RocketAttitude> {
+        self.rocket_attitude.map(|(_, attitude)| attitude)
     }
 
     /// Returns the newest rocket GPS altitude currently present in the compacted store.

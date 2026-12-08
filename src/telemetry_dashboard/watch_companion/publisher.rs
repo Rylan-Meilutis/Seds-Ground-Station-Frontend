@@ -326,6 +326,19 @@ fn rocket_from_telemetry() -> Option<(f64, f64, Option<f64>, i64)> {
         .max_by_key(|(.., received)| *received)
 }
 
+/// The station's attitude heading, else GPS_NAV's ground course (values 3, 4: north, east).
+fn rocket_heading(now_ms: i64) -> Option<(f64, &'static str)> {
+    let velocity = latest_telemetry_row("GPS_NAV", None).and_then(|row| {
+        let v = |i: usize| row.values.get(i).copied().flatten().map(f64::from);
+        Some((v(3)?, v(4)?, telemetry_row_received_ms(&row)))
+    });
+    snapshot::rocket_heading(
+        crate::telemetry_dashboard::latest_rocket_attitude().map(|a| a.heading_deg),
+        velocity,
+        now_ms,
+    )
+}
+
 fn newest_telemetry_ms() -> Option<i64> {
     registry::ITEMS
         .iter()
@@ -414,6 +427,7 @@ fn no_station_snapshot(
         telemetry: &none,
         antenna: antenna.as_ref().map(|(s, at)| (s, (now - at) as i64)),
         rocket_from_telemetry: None,
+        rocket_heading: None,
         rocket_predicted: last_prediction(now),
         settings,
         catalog,
@@ -672,6 +686,7 @@ pub(in crate::telemetry_dashboard) fn use_live_publisher(
                             .as_ref()
                             .map(|(s, at)| (s, (monotonic_now_ms() - at) as i64)),
                         rocket_from_telemetry: rocket_from_telemetry(),
+                        rocket_heading: rocket_heading(current_wallclock_ms()),
                         rocket_predicted: last_prediction(monotonic_now_ms()),
                         settings: &settings,
                         catalog: &catalog,

@@ -14,6 +14,7 @@
 //   window.__gs26_flight_track + 'gs26-flight-track' event   the same doc as setTrack
 //   window.__gs26_user_lat/lon, __gs26_rocket_lat/lon + 'gs26-map-markers' event   the viewer's and the rocket's position
 //   window.__gs26_user_heading_deg + 'gs26-user-heading' event   the device heading (compass), degrees from north
+//   window.__gs26_rocket_attitude + 'gs26-rocket-attitude' event   the station's vehicle attitude {q (body to ENU, w x y z), heading_deg}
 //   window.__gs26_user_alt/_alt_ref, __gs26_rocket_alt/_alt_ref, stations' alt_m/alt_ref   heights and their datum
 //   window.__gs26_map_layers + 'gs26-map-layers' event   {id: false} for the layers this device hid (the Layers
 //     sheet; ids and the overlay classification are the 2D runtime's, static/ground_map/13_layers.js): hidden
@@ -28,9 +29,9 @@
 // The locate button's icons, labels and colours are the 2D map's (LOCATE_ICONS; tests/map-3d.test.mjs).
 // Switching 2D <-> 3D keeps the view: centre, zoom (as the camera distance at the same ground scale),
 // bearing and the follow mode pass between the views (viewState / setViewState, the 2D map's
-// getGroundMapViewState / applyGroundMapViewState); only the locate button or R re-centres. A view
-// centred over VIEW_REACH_M from the scene (the 2D map's default view a continent away, say) shows
-// none of its data: the camera fits the scene (the track, plans and predictions) instead.
+// getGroundMapViewState / applyGroundMapViewState); only the locate button or R re-centres. The switch
+// only changes the perspective: however far the view is from the scene, it is kept (the ground follows
+// it); the camera fits the scene (the track, plans and predictions) only without a usable view.
 // The ground follows the view: wantedTerrainCentre() tells the app (map_3d.rs) where to fetch the
 // station's heightmap next when the view moves away from the ground built so far: a ground built
 // before near there, else a centre on a 3 km grid, so revisits repeat the same (cached) requests.
@@ -198,6 +199,21 @@ export function rocketSvg(size = 34) {
 /** The viewer: a blue dot with a heading fan (the fan is rotated separately). */
 export function userSvg(size = 64) {
   return `<svg viewBox="0 0 64 64" width="${size}" height="${size}" aria-hidden="true" style="display:block;overflow:visible"><g class="gs26-map3d-user-heading" style="transform-origin:32px 32px"><path d="M32 32L21.6 2.8A31 31 0 0 1 42.4 2.8Z" fill="${USER_HEADING_FILL}" fill-opacity="0.38"/></g><circle cx="32" cy="32" r="9.5" fill="${USER_DOT_RING}"/><circle cx="32" cy="32" r="6.8" fill="${USER_DOT_FILL}"/></svg>`;
+}
+/** The station's vehicle attitude (VEHICLE_ATTITUDE: {q: [w, x, y, z] body to ENU, heading_deg}), normalised, or null. */
+export function readRocketAttitude(a) {
+  const q = Array.isArray(a?.q) && a.q.length === 4 ? a.q.map(Number) : null, h = a?.heading_deg == null ? NaN : Number(a.heading_deg), n = q ? Math.hypot(...q) : NaN;
+  return q && n > 1e-6 && Number.isFinite(n) && Number.isFinite(h) ? {q: q.map(v => v / n), heading: ((h % 360) + 360) % 360} : null;
+}
+/** The nose (body +Z) in the scene's frame (x east, y up, z south), unit length. */
+export function attitudeNose({q: [w, x, y, z]}) {return [2 * (x * z + w * y), 1 - 2 * (x * x + y * y), -2 * (y * z - w * x)];}
+/**
+ * The glyph's screen angle (degrees clockwise from up) for a rocket at p: along its nose as the camera sees it, else (the
+ * nose pointing at the camera, an upright rocket seen from above) along its heading on the ground, else upright.
+ */
+export function rocketScreenAngle(screen, p, nose, headingDeg, len) {
+  const a = screen(...p), along = d => {const b = a && screen(p[0] + d[0] * len, p[1] + d[1] * len, p[2] + d[2] * len);return b && Math.hypot(b[0] - a[0], b[1] - a[1]) > 4 ? deg(Math.atan2(b[0] - a[0], a[1] - b[1])) : null;};
+  return along(nose) ?? along([Math.sin(rad(headingDeg)), 0, -Math.cos(rad(headingDeg))]) ?? 0;
 }
 /** The course of the last movement of at least minM metres (local [x, y, z] points), or null. */
 export function lastMovement(points, minM = 3) {
@@ -407,7 +423,7 @@ export class Map3dView {
     this.onStations = () => this.setStations(window.__gs26_pending_stations);
     this.onTrack = () => this.setTrack(window.__gs26_flight_track);
     this.onMarkers = () => this.setPositions();
-    this.onHeading = () => this.setHeading(Number(window.__gs26_user_heading_deg));this.onLayers = () => this.applyLayers();window.addEventListener('gs26-map-layers', this.onLayers);
+    this.onHeading = () => this.setHeading(Number(window.__gs26_user_heading_deg));this.onAttitude = () => {this.rocketAttitude = readRocketAttitude(window.__gs26_rocket_attitude);this.invalidate();};this.rocketAttitude = readRocketAttitude(window.__gs26_rocket_attitude);window.addEventListener('gs26-rocket-attitude', this.onAttitude);this.onLayers = () => this.applyLayers();window.addEventListener('gs26-map-layers', this.onLayers);
     window.addEventListener('gs26-map-overlays', this.onOverlays);window.addEventListener('gs26-map-stations', this.onStations);window.addEventListener('gs26-flight-track', this.onTrack);
     window.addEventListener('gs26-map-markers', this.onMarkers);window.addEventListener('gs26-user-heading', this.onHeading);
     this.readPositions();const h = Number(window.__gs26_user_heading_deg);if (window.__gs26_user_heading_deg != null && Number.isFinite(h)) this.heading = normalizeDeg(h);
@@ -459,7 +475,6 @@ export class Map3dView {
   placePendingView() {
     const v = this.pendingView;if (!v || !this.origin) return false;
     const l = this.local(v.lat, v.lon, this.origin[2]);if (!l) return false;
-    if (!viewInReach(l)) {this.pendingView = null;return false;}
     this.target.set(l[0], this.heightAt(l[0], l[2]), l[2]);this.pendingView = null;this.cameraPlaced = true;
     return true;
   }
@@ -1376,10 +1391,12 @@ export class Map3dView {
       d.__gs26Lift = it.dy;setData(d, 'lift', String(lift));
       if (written(d).lead !== lead) {written(d).lead = lead;d.style.setProperty('--gs26-lead', `${lead}px`);}
     }
-    // The rocket glyph points along its last movement on screen (upright when it has not moved).
+    // The rocket glyph points along the station's attitude (its nose on screen), whether or not it moves; without
+    // one along its last movement on screen (upright when it has not moved).
     if (rAt) {
-      let angle = 0;
-      if (rocket.movement) {const a = screen(...rocket.movement[0]), b = screen(...rocket.movement[1]);if (a && b && Math.hypot(b[0] - a[0], b[1] - a[1]) > 0.5) angle = deg(Math.atan2(b[0] - a[0], a[1] - b[1]));}
+      let angle = 0;const att = this.rocketAttitude;
+      if (att) angle = rocketScreenAngle(screen, rocket.position, attitudeNose(att), att.heading, Math.max(5, this.distance * 0.04));
+      else if (rocket.movement) {const a = screen(...rocket.movement[0]), b = screen(...rocket.movement[1]);if (a && b && Math.hypot(b[0] - a[0], b[1] - a[1]) > 0.5) angle = deg(Math.atan2(b[0] - a[0], a[1] - b[1]));}
       setStyle(this.rocketEl, 'display', 'block');setStyle(this.rocketEl, 'transform', `translate(${(rAt[0] - 17).toFixed(1)}px,${(rAt[1] - 17 - rLift).toFixed(1)}px) rotate(${angle.toFixed(1)}deg)`);setData(this.rocketEl, 'angle', angle.toFixed(1));setData(this.rocketEl, 'grounded', String(rLift > 0));
     } else setStyle(this.rocketEl, 'display', 'none');
     // The viewer: the dot, and the heading fan turned to the heading as seen from the camera.
@@ -1400,7 +1417,7 @@ export class Map3dView {
   dispose() {
     if (this.disposed) return;this.disposed = true;VIEWS.delete(this);this.pacer?.dispose();this.life?.abort();clearTimeout(this.positionsTimer);
     window.removeEventListener('gs26-map-overlays', this.onOverlays);window.removeEventListener('gs26-map-stations', this.onStations);window.removeEventListener('gs26-flight-track', this.onTrack);
-    window.removeEventListener('gs26-map-markers', this.onMarkers);window.removeEventListener('gs26-user-heading', this.onHeading);window.removeEventListener('gs26-map-layers', this.onLayers);this.resizeObserver?.disconnect();
+    window.removeEventListener('gs26-map-markers', this.onMarkers);window.removeEventListener('gs26-user-heading', this.onHeading);window.removeEventListener('gs26-rocket-attitude', this.onAttitude);window.removeEventListener('gs26-map-layers', this.onLayers);this.resizeObserver?.disconnect();
     for (const g of [this.trackGroup, this.overlayGroup, this.stationGroup, this.guide, this.dropGroup]) disposeTree(g);
     flushRetired(this.retired);this.buildings?.dispose();this.terrain?.dispose();this.clipmap?.dispose();this.renderer?.dispose();this.renderer?.forceContextLoss?.();this.host.remove();if (this.container.__gs26Map3d === this) this.container.__gs26Map3d = null;
   }

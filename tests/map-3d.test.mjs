@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import {PHASE_COLORS, PHASE_ORDER, phaseAt, pointPhase, phaseRuns, legendEntries, overlayStyle, apogeeOf, trackUntil, phaseColor,
   LOS_COLOR, LANDING_COLOR, LANDING_FILL, LANDING_CASING, SWATH_COLOR, UNCOVERED_COLOR, SEARCHER_COLORS, ROCKET_PATH, ROCKET_FILL, ROCKET_STROKE, ROCKET_WINDOW,
-  USER_DOT_FILL, USER_DOT_RING, USER_HEADING_FILL, orbitAngles, bearingOfTheta, thetaOfBearing, nextFollowMode, lastMovement,
+  USER_DOT_FILL, USER_DOT_RING, USER_HEADING_FILL, orbitAngles, bearingOfTheta, thetaOfBearing, nextFollowMode, lastMovement, readRocketAttitude, attitudeNose, rocketScreenAngle,
   LOCATE_ICONS, LOCATE_ICON_IDLE, LOCATE_ICON_FOLLOW, LOCATE_ICON_USER_UP, LOCATE_ACTIVE_BACKGROUND, LOCATE_ACTIVE_TEXT, LOCATE_ACTIVE_RING, locateLabel,
   metresPerPixel, distanceForZoom, zoomForDistance, normalizeViewState, report3d, info3d, resetReports, skyColorAt, hazeRange, horizonDistance, clipPlanes, stationDataVersion, chooseTerrainCentre, SKY_HORIZON,
   sameHeightmap, setStyle, setText, setData, TERRAIN_LIGHT, STATION_GLYPHS, stationGlyphSvg, declutterLabels, labelBox, STATION_PRIORITY, groupStationLabels, STATION_GROUP_PX, LABEL_CSS, stationBadgeHtml, ROCKET_GROUNDED_M, ROCKET_STAND_PX,
@@ -141,13 +141,52 @@ for (const [name, value] of Object.entries({GS26_ROCKET_PATH: ROCKET_PATH, GS26_
   GS26_USER_DOT_FILL: USER_DOT_FILL, GS26_USER_DOT_RING: USER_DOT_RING, GS26_USER_HEADING_FILL: USER_HEADING_FILL})) {
   assert(source.includes(`${name} = "${value}"`) || new RegExp(`${name} = "${value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`).test(source), `${name} matches the 3D map`);
 }
-// The 2D course of the same rocket glyph.
-const courseStart = source.indexOf('/** Course (degrees from north)'), courseEnd = source.indexOf('// Live station GPS: solid badge.');
+// The 2D heading of the same rocket glyph: the station's attitude, else the course.
+const courseStart = source.indexOf("/**\n * The station's vehicle heading"), courseEnd = source.indexOf('// Live station GPS: solid badge.');
+assert(courseStart > 0 && courseEnd > courseStart, 'the 2D heading helpers are found');
 const courseBox = {normalizeAngle: d => ((d % 360) + 360) % 360, latLngOffsetMeters: (a, b) => ({north: (b[0] - a[0]) * 111320, east: (b[1] - a[1]) * 111320 * Math.cos(a[0] * Math.PI / 180)})};
-vm.runInNewContext(source.slice(courseStart, courseEnd) + ';this.course=rocketCourseDeg;', courseBox);
-assert(Math.abs(courseBox.course([[31, -102], [31, -101.999]]) - 90) < 0.5, 'moving east: course 90');
+vm.runInNewContext(source.slice(courseStart, courseEnd) + ';this.course=rocketCourseDeg;this.display=rocketDisplayHeadingDeg;', courseBox);
+const resting = [[31, -102], [31, -102], [31, -102.0000001]], east = [[31, -102], [31, -101.999]];
+const attitude = {q: [1, 0, 0, 0], heading_deg: 212.4, tilt_deg: 0.4};
+const atRest = courseBox.display(attitude, resting);
+assert(Math.abs(atRest - 212.4) < 1e-9, 'at rest: the attitude heading');
+for (let i = 0; i < 5; i++) assert.equal(courseBox.display(attitude, resting), atRest, 'steady');
+assert(Math.abs(courseBox.display({...attitude, heading_deg: 372}, resting) - 12) < 1e-9, 'normalised');
+assert(Math.abs(courseBox.display(attitude, east) - 212.4) < 1e-9, 'moving: still the attitude, not the course');
+assert(Math.abs(courseBox.display(null, east) - 90) < 0.5, 'no attitude: the course (moving east: 90)');
+assert(Math.abs(courseBox.display({q: [1, 0, 0, 0], heading_deg: null}, east) - 90) < 0.5, 'an attitude without a heading: the course');
+assert(Number.isNaN(courseBox.display(null, resting)), 'no attitude, not moving: upright');
+assert(Math.abs(courseBox.course(east) - 90) < 0.5, 'moving east: course 90');
 assert(Number.isNaN(courseBox.course([[31, -102], [31, -102.0000001]])), 'not moving: no course (upright)');
-console.log('PASS 2D and 3D markers share the rocket glyph, colours and course');
+console.log('PASS 2D and 3D markers share the rocket glyph and colours; 2D points it by the attitude, else the course');
+// ---- 3D: the glyph along the attitude's nose on screen (ENU quaternion -> scene x east, y up, z south)
+{
+  assert.equal(readRocketAttitude(null), null);
+  assert.equal(readRocketAttitude({q: [0, 0, 0, 0], heading_deg: 1}), null, 'no length: none');
+  assert.equal(readRocketAttitude({q: [1, 0, 0], heading_deg: 1}), null);
+  assert.equal(readRocketAttitude({q: [1, 0, 0, 0]}), null, 'no heading: none');
+  const up = readRocketAttitude({q: [2, 0, 0, 0], heading_deg: -10});
+  assert.deepEqual(up, {q: [1, 0, 0, 0], heading: 350}, 'normalised');
+  assert.deepEqual(attitudeNose(up).map(v => Math.round(v * 1e9) / 1e9 + 0), [0, 1, 0], 'upright: the nose up, never flipped');
+  const h = 30 * Math.PI / 360, n = attitudeNose({q: [Math.cos(h), Math.sin(h), 0, 0]});// a turn about east tips the nose south
+  assert(Math.abs(n[0]) < 1e-9 && Math.abs(n[1] - Math.cos(Math.PI / 6)) < 1e-9 && Math.abs(n[2] - Math.sin(Math.PI / 6)) < 1e-9, 'tipped south: +z (south) in the scene');
+  // A camera looking north, tilted: screen x east, screen y down = -up (an oblique orthographic view).
+  const side = (x, y, z) => [400 + x, 300 - y + z * 0.3];
+  assert(Math.abs(rocketScreenAngle(side, [0, 0, 0], [0, 1, 0], 123, 50)) < 1e-9, 'upright seen from the side: straight up, whatever the heading');
+  const leanEast = rocketScreenAngle(side, [0, 0, 0], [Math.sin(0.5), Math.cos(0.5), 0], 90, 50);
+  assert(leanEast > 20 && leanEast < 40, `leaning east: turned right (${leanEast})`);
+  // Straight down: an upright nose points at the camera, so the glyph points along the heading.
+  const top = (x, y, z) => [400 + x, 300 + z];
+  for (const [heading, want] of [[0, 0], [90, 90], [180, 180], [270, -90]]) {
+    const a = rocketScreenAngle(top, [0, 0, 0], [0, 1, 0], heading, 50);
+    assert(Math.abs(((a - want + 540) % 360) - 180) < 1e-6, `from above, heading ${heading}: ${a}`);
+  }
+  assert.equal(rocketScreenAngle(() => null, [0, 0, 0], [0, 1, 0], 90, 50), 0, 'off screen: upright');
+  // Steady input, steady glyph: the same attitude gives the same angle every frame.
+  const q = [Math.cos(0.1), 0, Math.sin(0.1), 0], once = rocketScreenAngle(side, [0, 0, 0], attitudeNose({q}), 90, 50);
+  for (let i = 0; i < 5; i++) assert.equal(rocketScreenAngle(side, [0, 0, 0], attitudeNose({q}), 90, 50), once);
+}
+console.log('PASS 3D rocket glyph follows the attitude: nose on screen, heading from above, steady at rest');
 // ---- the guide line (viewer to rocket): the theme's accent, not a status red, the same in 2D and 3D
 {
   const themed = {documentElement: {}};

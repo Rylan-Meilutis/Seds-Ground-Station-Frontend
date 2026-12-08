@@ -348,6 +348,24 @@ function createHeadingArrowImage() {
     });
 }
 
+/**
+ * The station's vehicle heading (degrees from true north) from window.__gs26_rocket_attitude
+ * ({q, heading_deg, tilt_deg}: VEHICLE_ATTITUDE, docs/backend-contract.md "Vehicle attitude"), or NaN.
+ */
+function rocketAttitudeHeadingDeg(attitude) {
+    const h = attitude && typeof attitude === "object" && attitude.heading_deg != null ? Number(attitude.heading_deg) : NaN;
+    return Number.isFinite(h) ? normalizeAngle(h) : NaN;
+}
+
+/**
+ * Where the rocket glyph points: the station's attitude heading whenever there is one (also at
+ * rest on the pad), else the course of its last movement (rocketCourseDeg), else NaN (upright).
+ */
+function rocketDisplayHeadingDeg(attitude, points) {
+    const heading = rocketAttitudeHeadingDeg(attitude);
+    return Number.isFinite(heading) ? heading : rocketCourseDeg(points);
+}
+
 /** Course (degrees from north) of the rocket's last movement of at least minM metres, or NaN. */
 function rocketCourseDeg(points, minM = 5) {
     if (!Array.isArray(points) || points.length < 2) return NaN;

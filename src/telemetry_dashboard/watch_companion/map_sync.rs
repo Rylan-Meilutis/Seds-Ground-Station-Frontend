@@ -1187,6 +1187,8 @@ mod tests {
                 north_m: 1.0,
                 east_m: 1.0,
             }),
+            heading_deg: None,
+            heading_source: None,
         };
         let centres = centres_from_targets(&[
             t("rrls", 32.9, false),
