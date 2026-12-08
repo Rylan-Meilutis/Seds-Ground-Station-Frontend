@@ -30,8 +30,8 @@
 // Switching 2D <-> 3D keeps the view: centre, zoom (as the camera distance at the same ground scale),
 // bearing and the follow mode pass between the views (viewState / setViewState, the 2D map's
 // getGroundMapViewState / applyGroundMapViewState); only the locate button or R re-centres. The switch
-// only changes the perspective: however far the view is from the scene, it is kept (the ground follows
-// it); the camera fits the scene (the track, plans and predictions) only without a usable view.
+// only changes the perspective: however far the view is, it is kept (beyond VIEW_REACH_M the scene's origin
+// moves under it until locate); the camera fits the scene (track, plans, predictions) only without a usable view.
 // The ground follows the view: wantedTerrainCentre() tells the app (map_3d.rs) where to fetch the
 // station's heightmap next when the view moves away from the ground built so far: a ground built
 // before near there, else a centre on a 3 km grid, so revisits repeat the same (cached) requests.
@@ -475,7 +475,10 @@ export class Map3dView {
   placePendingView() {
     const v = this.pendingView;if (!v || !this.origin) return false;
     const l = this.local(v.lat, v.lon, this.origin[2]);if (!l) return false;
-    this.target.set(l[0], this.heightAt(l[0], l[2]), l[2]);this.pendingView = null;this.cameraPlaced = true;
+    // Beyond VIEW_REACH_M the scene's flat frame no longer holds: the scene moves its origin under the view (placed after the rebuild).
+    if (!viewInReach(l)) {this.viewOrigin = [v.lat, v.lon];Promise.resolve().then(() => this.rebuild());return false;}
+    // Its scale too (a scene fit while the origin moved must not keep its own).
+    this.target.set(l[0], this.heightAt(l[0], l[2]), l[2]);this.distance = clampDistance(distanceForZoom(v.zoom, v.lat, this.host?.clientHeight || 600, this.camera?.fov || 50));this.pendingView = null;this.cameraPlaced = true;
     return true;
   }
   /** [lat, lon] of a local point on the ground. */
@@ -583,6 +586,8 @@ export class Map3dView {
   onLocate() {
     requestCompass();
     this.setFollowMode(nextFollowMode(this.follow, compassPossible(this.heading)));
+    // A scene moved under a far view goes back to its own origin, the camera onto the viewer (or a scene fit without one).
+    if (this.viewOrigin) {const u = this.user;this.viewOrigin = null;this.cameraPlaced = !!u;this.pendingView = u ? {lat: u[0], lon: u[1], zoom: zoomForDistance(this.distance, u[0], this.host?.clientHeight || 600, this.camera?.fov || 50)} : null;this.rebuild();}
   }
   onNorth() {
     if (this.follow === 'user-up') this.follow = 'follow';
@@ -613,10 +618,11 @@ export class Map3dView {
   }
 
   /**
-   * The scene origin: the track's first fix (the pad), else the app's fallback (the station's launch
-   * site), else the station's saved pad, else the viewer. Never 0,0: a missing point is no origin.
+   * The scene origin: under a handed-over view beyond VIEW_REACH_M (until locate), else the track's first fix (the pad), else
+   * the app's fallback (the station's launch site), else the station's saved pad, else the viewer. Never 0,0: a missing point is no origin.
    */
   pickOrigin() {
+    if (this.viewOrigin) return [...this.viewOrigin, Number.isFinite(this.heightmap?.min_m) ? this.heightmap.min_m : 0];
     const first = (this.doc?.points || []).find(p => validLatLon(p.latitude, p.longitude) && validGps([p.latitude, p.longitude, p.altitude_m]));
     if (first) return [first.latitude, first.longitude, first.altitude_m];
     const alt = () => Number.isFinite(this.heightmap?.min_m) ? this.heightmap.min_m : 0;

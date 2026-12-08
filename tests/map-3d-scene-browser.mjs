@@ -67,10 +67,12 @@ try{
  const near=view.local(${lat + 0.02},${lon - 0.03},view.origin[2]);
  checks.nearViewKept=Math.hypot(view.target.x-near[0],view.target.z-near[2])<1&&Math.abs(view.bearing-30)<1e-6;
  // A far one (the 2D map a continent away) is kept too: the switch never reframes.
- const FAR={lat:43.0,lon:-78.8,zoom:12,bearing:20,pitch:0,follow:'idle'};
+ // The scene's origin moves under it (a flat frame does not reach a continent).
+ const FAR={lat:43.0,lon:-78.8,zoom:10,bearing:20,pitch:0,follow:'idle'};
  view.setViewState(FAR);
- const far=view.local(FAR.lat,FAR.lon,view.origin[2]);
- checks.farViewKept=Math.hypot(view.target.x-far[0],view.target.z-far[2])<1&&Math.abs(view.viewState().zoom-FAR.zoom)<0.02&&Math.abs(view.bearing-20)<1e-6;
+ await wait(()=>!view.pendingView&&view.viewOrigin);
+ const farNow=view.viewState();
+ checks.farViewKept=Math.hypot((farNow.lat-FAR.lat)*111320,(farNow.lon-FAR.lon)*111320*Math.cos(FAR.lat*Math.PI/180))<5&&Math.abs(farNow.zoom-FAR.zoom)<0.02&&Math.abs(view.bearing-20)<1e-6;
  // The switch itself: 2D -> 3D -> 2D keeps the centre, the scale and the bearing.
  let back=null;window.applyGroundMapViewState=s=>{back=s;return true;};
  const close=(a,b)=>Math.hypot((a.lat-b.lat)*111320,(a.lon-b.lon)*111320*Math.cos(a.lat*Math.PI/180))<5&&Math.abs(a.zoom-b.zoom)<0.02&&Math.abs(((a.bearing-b.bearing+540)%360)-180)<0.5;
@@ -91,7 +93,9 @@ try{
  await wait(()=>view.origin&&view.cameraPlaced&&!view.pendingView);
  window.__gs26_user_lat=${lat - 0.01};window.__gs26_user_lon=${lon};window.dispatchEvent(new CustomEvent('gs26-map-markers'));
  const farDistance=view.distance;
- view.onLocate();view.render();
+ view.onLocate();
+ // Back to the scene's own origin (the pad) and on the viewer.
+ await wait(()=>!view.viewOrigin&&view.origin&&Math.abs(view.origin[0]-${lat})<0.05&&!view.pendingView);view.render();
  const u=view.userPosition();
  checks.locateFrames=view.follow!=='idle'&&!!u&&Math.hypot(view.target.x-u[0],view.target.z-u[2])<5&&view.distance<farDistance;
  checks.reach=m.viewInReach([0,0,m.VIEW_REACH_M])&&!m.viewInReach([m.VIEW_REACH_M+1,0,0])&&!m.viewInReach(null);

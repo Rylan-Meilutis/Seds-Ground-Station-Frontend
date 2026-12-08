@@ -1867,8 +1867,10 @@ follow mode (`getGroundMapViewState` / `applyGroundMapViewState` on the 2D
 runtime, `viewState` / `setViewState` on the 3D view); 3D also keeps its own
 tilt for the next switch. Only the locate button (or `R` in 3D) moves the view.
 The switch only changes the perspective: a view far from the 3D scene (the 2D
-map a continent from the pad) is kept, not reframed or zoomed out (the ground
-follows it); the 3D camera fits the scene only when there is no usable 2D view
+map a continent from the pad) is kept, not reframed or zoomed out: beyond
+100 km from the scene the 3D scene moves its origin under the view (a flat
+local frame does not reach that far) until the locate button returns it to the
+pad; the 3D camera fits the scene only when there is no usable 2D view
 (no position at all), and back in 2D no first-fix auto-centre moves the view
 3D handed back.
 
