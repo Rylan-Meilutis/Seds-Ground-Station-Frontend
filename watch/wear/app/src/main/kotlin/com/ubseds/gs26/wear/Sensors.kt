@@ -23,6 +23,7 @@ import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
+import com.ubseds.gs26.wear.core.LocationMode
 import com.ubseds.gs26.wear.core.isValidLatLon
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -32,25 +33,39 @@ fun hasLocationPermission(context: Context) =
     ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
 /**
- * Watch GPS fix, only requested while [active]. Recovery power uses high
- * accuracy at 1 s (max 2 s); otherwise balanced power at 5 s. The last fix is
- * kept in [holder] so switching pages does not lose it.
+ * Watch GPS fix, only requested while [active] (the location view is on
+ * screen, or a search track is recording). Recovery power, and any time the
+ * fixes say the wearer is moving (core `LocationMode`, switched by the fixes'
+ * own speed, no polling), uses high accuracy at 1 s (max 2 s) so the watch dot
+ * moves smoothly; standing still, balanced power at 5 s. Both are time-based
+ * (no minimum distance), so a held fix stays current while the watch stands
+ * still. The last fix is kept in [holder] so switching pages does not lose
+ * it; each fix carries its speed and bearing where the system gives them
+ * (`Location.hasSpeed` / `hasBearing`) for the map's smoothing.
  */
 @SuppressLint("MissingPermission")
 @Composable
 fun WatchLocationEffect(active: Boolean, recovery: Boolean, permitted: Boolean, holder: MutableState<Location?>) {
     val context = LocalContext.current
-    DisposableEffect(active, recovery, permitted) {
-        if (!active || !permitted || !hasLocationPermission(context)) return@DisposableEffect onDispose { }
+    val mode = remember { mutableStateOf(LocationMode.State()) }
+    val fast = recovery || mode.value.mode == LocationMode.Mode.MOVING
+    DisposableEffect(active, fast, permitted) {
+        if (!active || !permitted || !hasLocationPermission(context)) {
+            mode.value = LocationMode.next(mode.value, false, null, System.currentTimeMillis())
+            return@DisposableEffect onDispose { }
+        }
         val client = LocationServices.getFusedLocationProviderClient(context)
-        val request = if (recovery) {
+        val request = if (fast) {
             LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 1_000L).setMaxUpdateDelayMillis(2_000L).build()
         } else {
             LocationRequest.Builder(Priority.PRIORITY_BALANCED_POWER_ACCURACY, 5_000L).build()
         }
         val callback = object : LocationCallback() {
             override fun onLocationResult(result: LocationResult) {
-                result.lastLocation?.takeIf { isValidLatLon(it.latitude, it.longitude) }?.let { holder.value = it }
+                val fix = result.lastLocation?.takeIf { isValidLatLon(it.latitude, it.longitude) } ?: return
+                holder.value = fix
+                val speed = if (fix.hasSpeed()) fix.speed.toDouble() else null
+                mode.value = LocationMode.next(mode.value, true, speed, System.currentTimeMillis())
             }
         }
         client.lastLocation.addOnSuccessListener { loc -> if (loc != null && holder.value == null && isValidLatLon(loc.latitude, loc.longitude)) holder.value = loc }

@@ -5,6 +5,13 @@ import WatchCore
 /// Watch position and heading, running only while the compass page is
 /// visible and the app is active, or while this watch shares its recovery
 /// search track (then also in the background: `start(recovery:background:)`).
+/// Outside recovery the fixes' own speed picks the rate (WatchCore
+/// `LocationMode`, no polling): moving, every fix at best accuracy so the dot
+/// moves smoothly; standing still, a 5 m distance filter (walking again wakes
+/// it). Each `location` is the system's CLLocation, so `speed`, `course`
+/// (with `speedAccuracy` / `courseAccuracy`; negative = not known),
+/// `horizontalAccuracy` and `timestamp` reach the map's smoothing as given.
+/// The heading runs only with the location, filtered to 1°.
 final class LocationService: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published private(set) var location: CLLocation? = nil
     /// Degrees from true north (see `didUpdateHeading`).
@@ -20,6 +27,9 @@ final class LocationService: NSObject, ObservableObject, CLLocationManagerDelega
     private var running = false
     /// Recording a shared search track: updates continue with the wrist down.
     private(set) var background = false
+    /// Recovery power or a search track: always the fine settings.
+    private var recovery = false
+    private var mode = LocationMode.State()
     /// Every fix as it arrives (also in the background): the search recorder.
     var onFix: ((CLLocation) -> Void)?
 
@@ -29,7 +39,7 @@ final class LocationService: NSObject, ObservableObject, CLLocationManagerDelega
         _authorization = Published(initialValue: manager.authorizationStatus)
         super.init()
         manager.delegate = self
-        manager.headingFilter = 2
+        manager.headingFilter = 1
     }
 
     var reading: CompassReading {
@@ -46,8 +56,9 @@ final class LocationService: NSObject, ObservableObject, CLLocationManagerDelega
     /// "location"). Only for a shared recovery search track, started from
     /// the app in front; "When In Use" is enough, "Always" is never asked.
     func start(recovery: Bool, background: Bool = false) {
-        manager.desiredAccuracy = recovery || background ? kCLLocationAccuracyBest : kCLLocationAccuracyNearestTenMeters
-        manager.distanceFilter = recovery || background ? 2 : 5
+        self.recovery = recovery || background
+        mode = LocationMode.next(mode, visible: true, speedMps: nil, nowMs: Self.nowMs())
+        applyMode()
         if manager.authorizationStatus == .notDetermined {
             manager.requestWhenInUseAuthorization()
         }
@@ -70,10 +81,24 @@ final class LocationService: NSObject, ObservableObject, CLLocationManagerDelega
             background = false
             manager.allowsBackgroundLocationUpdates = false
         }
+        mode = LocationMode.next(mode, visible: false, speedMps: nil, nowMs: Self.nowMs())
         guard running else { return }
         running = false
         manager.stopUpdatingLocation()
         if headingAvailable { manager.stopUpdatingHeading() }
+    }
+
+    private static func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
+
+    /// Recovery: best accuracy, 2 m. Otherwise by the mode: moving, every fix
+    /// at best accuracy; still, ten-metre accuracy with a 5 m filter.
+    private func applyMode() {
+        let fine = recovery || mode.mode == .moving
+        let accuracy = fine ? kCLLocationAccuracyBest : kCLLocationAccuracyNearestTenMeters
+        let filter: CLLocationDistance = recovery ? 2 : (mode.mode == .moving ? kCLDistanceFilterNone : 5)
+        if manager.desiredAccuracy != accuracy { manager.desiredAccuracy = accuracy }
+        if manager.distanceFilter != filter { manager.distanceFilter = filter }
+        if !background { manager.activityType = fine ? .fitness : .other }
     }
 
     // MARK: CLLocationManagerDelegate
@@ -84,6 +109,14 @@ final class LocationService: NSObject, ObservableObject, CLLocationManagerDelega
         }
         guard let last = locations.last, last.horizontalAccuracy >= 0 else { return }
         location = last
+        let speed = last.speed >= 0 && last.speedAccuracy >= 0 ? last.speed : nil
+        let next = LocationMode.next(mode, visible: running, speedMps: speed, nowMs: Self.nowMs())
+        if next.mode != mode.mode {
+            mode = next
+            applyMode()
+        } else {
+            mode = next
+        }
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateHeading newHeading: CLHeading) {

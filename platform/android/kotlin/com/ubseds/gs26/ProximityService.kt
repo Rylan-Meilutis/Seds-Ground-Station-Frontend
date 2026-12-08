@@ -135,6 +135,11 @@ class ProximityService : Service() {
         // A location without a fix (0, 0 or not a number) is no position.
         if (!GeoPosition.isValidLatLon(location.latitude, location.longitude)) return
         try {
+            LocationShim.nativeOnLocationMotion(
+                if (location.hasSpeed()) location.speed.toDouble() else Double.NaN,
+                if (location.hasBearing()) location.bearing.toDouble() else Double.NaN,
+                location.time,
+            )
             LocationShim.nativeOnLocationUpdate(
                 location.latitude,
                 location.longitude,

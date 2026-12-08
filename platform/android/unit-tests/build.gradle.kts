@@ -24,6 +24,7 @@ sourceSets {
             include("com/ubseds/gs26/ProximityPolicy.kt")
             include("com/ubseds/gs26/SearchTrackPolicy.kt")
             include("com/ubseds/gs26/LiveStatusPolicy.kt")
+            include("com/ubseds/gs26/LocationModePolicy.kt")
         }
     }
 }

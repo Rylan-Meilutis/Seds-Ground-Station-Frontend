@@ -73,6 +73,9 @@ pub fn MapTab(
     let mut search_open = use_signal(|| false);
     // Both maps draw only the layers this device shows (map_layers.rs).
     super::map_layers::use_map_layers_sync();
+    // The device location's faster modes and heading while the map is on
+    // screen (docs/native-map-and-gse.md "Location modes").
+    crate::telemetry_dashboard::gps::use_location_view();
     // "No map tiles from the station" over the map when the station has none (tiles_notice.rs).
     let no_tiles = use_no_tiles_notice();
     #[cfg(target_os = "ios")]

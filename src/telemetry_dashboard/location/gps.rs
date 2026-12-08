@@ -76,6 +76,74 @@ pub fn stop_gps_updates() {
     imp::stop();
 }
 
+/// Speed and course of the device's latest fix, for the map's smoothing
+/// (docs/native-map-and-gse.md "Location modes"). A `None` field: the
+/// operating system gave none with that fix.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DeviceMotion {
+    pub speed_mps: Option<f64>,
+    /// True course, degrees clockwise from north, 0..360.
+    pub course_deg: Option<f64>,
+    pub accuracy_m: Option<f64>,
+    /// When the fix was measured (wall clock, ms).
+    pub at_ms: i64,
+}
+
+impl DeviceMotion {
+    /// From the native layers' raw values (NaN or negative: not known).
+    pub fn from_raw(speed_mps: f64, course_deg: f64, accuracy_m: f64, at_ms: i64) -> Option<Self> {
+        let known = |v: f64| v.is_finite() && v >= 0.0;
+        (at_ms > 0).then(|| Self {
+            speed_mps: known(speed_mps).then_some(speed_mps),
+            course_deg: known(course_deg).then(|| course_deg.rem_euclid(360.0)),
+            accuracy_m: known(accuracy_m).then_some(accuracy_m),
+            at_ms,
+        })
+    }
+}
+
+/// The latest native fix's motion (iOS, macOS, Android); `None` elsewhere
+/// (the web map reads `GeolocationPosition.coords` itself) or before a fix.
+pub fn latest_device_motion() -> Option<DeviceMotion> {
+    #[cfg(any(target_os = "ios", target_os = "macos"))]
+    return crate::telemetry_dashboard::gps_apple::latest_motion();
+    #[cfg(target_os = "android")]
+    return crate::telemetry_dashboard::gps_android::latest_motion();
+    #[cfg(not(any(target_os = "ios", target_os = "macos", target_os = "android")))]
+    None
+}
+
+/// Location views on screen (the map tab, which also holds the recovery
+/// search sheet). The native location runs its faster modes and the heading
+/// only while one is (docs/native-map-and-gse.md "Location modes").
+static LOCATION_VIEWS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Marks a location view on screen while the calling component is mounted.
+pub fn use_location_view() {
+    use std::sync::atomic::Ordering;
+    use_hook(|| {
+        if LOCATION_VIEWS.fetch_add(1, Ordering::SeqCst) == 0 {
+            set_view_active(true);
+        }
+    });
+    use_drop(|| {
+        if LOCATION_VIEWS.fetch_sub(1, Ordering::SeqCst) == 1 {
+            set_view_active(false);
+        }
+    });
+}
+
+/// Whether a location view is on screen now.
+pub fn location_view_active() -> bool {
+    LOCATION_VIEWS.load(std::sync::atomic::Ordering::SeqCst) > 0
+}
+
+fn set_view_active(active: bool) {
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "android"))]
+    imp::set_view_active(active);
+    let _ = active;
+}
+
 /// ONE common interface:
 /// Mount this once in the dashboard and it will:
 /// - connect `user_gps`
@@ -157,6 +225,8 @@ pub fn GpsDriver(
             let user_gps = user_gps;
             move || {
                 start_gps_updates(user_gps);
+                // The native side starts at the full rate until told.
+                set_view_active(location_view_active());
                 #[cfg(target_os = "ios")]
                 if let Some(mut alt_signal) = user_altitude_m {
                     alt_signal.set(crate::telemetry_dashboard::gps_apple::latest_altitude_m());
@@ -220,6 +290,10 @@ mod imp {
     pub fn stop() {
         crate::telemetry_dashboard::gps_apple::stop();
     }
+
+    pub fn set_view_active(active: bool) {
+        crate::telemetry_dashboard::gps_apple::set_view_active(active);
+    }
 }
 
 // Android
@@ -233,6 +307,10 @@ mod imp {
 
     pub fn stop() {
         crate::telemetry_dashboard::gps_android::stop();
+    }
+
+    pub fn set_view_active(active: bool) {
+        crate::telemetry_dashboard::gps_android::set_view_active(active);
     }
 }
 
@@ -254,7 +332,23 @@ mod imp {
 
 #[cfg(test)]
 mod tests {
-    use super::DeviceFix;
+    use super::{DeviceFix, DeviceMotion};
+
+    #[test]
+    fn motion_keeps_only_what_the_system_gave() {
+        let m = DeviceMotion::from_raw(1.4, 370.0, 6.0, 1_000).unwrap();
+        assert_eq!(
+            (m.speed_mps, m.accuracy_m, m.at_ms),
+            (Some(1.4), Some(6.0), 1_000)
+        );
+        assert!((m.course_deg.unwrap() - 10.0).abs() < 1e-9);
+        let unknown = DeviceMotion::from_raw(f64::NAN, -1.0, f64::INFINITY, 5).unwrap();
+        assert_eq!(
+            (unknown.speed_mps, unknown.course_deg, unknown.accuracy_m),
+            (None, None, None)
+        );
+        assert_eq!(DeviceMotion::from_raw(1.0, 1.0, 1.0, 0), None);
+    }
 
     #[test]
     fn one_shot_fix_rejects_impossible_readings_and_drops_unknown_fields() {

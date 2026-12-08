@@ -17,6 +17,10 @@ static HEADING_BITS: AtomicU64 = AtomicU64::new(f64::NAN.to_bits());
 static ACCURACY_BITS: AtomicU64 = AtomicU64::new(f64::NAN.to_bits());
 /// Wall-clock time the latest location was measured (Android `Location.time`).
 static FIX_TIME_MS: AtomicU64 = AtomicU64::new(0);
+/// Speed (m/s) and true bearing (degrees) of the latest fix (NaN: not known),
+/// from LocationShim.nativeOnLocationMotion, sent just before each location.
+static SPEED_BITS: AtomicU64 = AtomicU64::new(f64::NAN.to_bits());
+static COURSE_BITS: AtomicU64 = AtomicU64::new(f64::NAN.to_bits());
 
 const LOCATION_SHIM_CLASS_DOT: &str = "com.ubseds.gs26.LocationShim";
 
@@ -100,6 +104,22 @@ pub fn start() {
 
 pub fn stop() {
     call_static_void("stop", "()V", &[]);
+}
+
+/// A location view is on screen (docs/native-map-and-gse.md "Location modes").
+pub fn set_view_active(active: bool) {
+    call_static_void("setViewActive", "(Z)V", &[JValue::Bool(active)]);
+}
+
+/// Speed, course, accuracy and time of the latest fix.
+pub fn latest_motion() -> Option<crate::telemetry_dashboard::gps::DeviceMotion> {
+    let at = FIX_TIME_MS.load(Ordering::Acquire);
+    crate::telemetry_dashboard::gps::DeviceMotion::from_raw(
+        f64::from_bits(SPEED_BITS.load(Ordering::Relaxed)),
+        f64::from_bits(COURSE_BITS.load(Ordering::Relaxed)),
+        f64::from_bits(ACCURACY_BITS.load(Ordering::Relaxed)),
+        at as i64,
+    )
 }
 
 pub fn set_keep_screen_on(enabled: bool) {
@@ -190,6 +210,19 @@ pub extern "system" fn Java_com_ubseds_gs26_LocationShim_nativeOnLocationUpdate(
     } else {
         GPS_ALT_BITS.store(f64::NAN.to_bits(), Ordering::Relaxed);
     }
+}
+
+/// The motion of the location about to be delivered (NaN: not known).
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_ubseds_gs26_LocationShim_nativeOnLocationMotion(
+    _env: EnvUnowned<'_>,
+    _class: JClass<'_>,
+    speed_mps: jdouble,
+    course_deg: jdouble,
+    _fix_time_ms: jlong,
+) {
+    SPEED_BITS.store(speed_mps.to_bits(), Ordering::Relaxed);
+    COURSE_BITS.store(course_deg.to_bits(), Ordering::Relaxed);
 }
 
 /// A location event from LocationShim.kt / ProximityService.kt for the app's

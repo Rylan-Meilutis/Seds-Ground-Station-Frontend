@@ -7,6 +7,9 @@ unsafe extern "C" {
     fn gs26_location_auth_status() -> i32;
     fn gs26_last_horizontal_accuracy() -> f64;
     fn gs26_last_location_unix_s() -> f64;
+    fn gs26_last_speed_mps() -> f64;
+    fn gs26_last_course_deg() -> f64;
+    fn gs26_location_set_view_active(active: i32);
 }
 
 // NOTE:
@@ -66,6 +69,28 @@ pub fn start(user_gps: Signal<Option<(f64, f64)>>) {
         gs26_location_start(on_loc);
         gs26_heading_start(on_heading);
     }
+}
+
+/// A location view is on screen (docs/native-map-and-gse.md "Location modes").
+pub fn set_view_active(active: bool) {
+    unsafe { gs26_location_set_view_active(i32::from(active)) };
+}
+
+/// Speed, course, accuracy and time of the latest fix.
+pub fn latest_motion() -> Option<crate::telemetry_dashboard::gps::DeviceMotion> {
+    if FIX_SEQ.load(Ordering::Acquire) == 0 {
+        return None;
+    }
+    let at = unsafe { gs26_last_location_unix_s() };
+    if !at.is_finite() {
+        return None;
+    }
+    crate::telemetry_dashboard::gps::DeviceMotion::from_raw(
+        unsafe { gs26_last_speed_mps() },
+        unsafe { gs26_last_course_deg() },
+        unsafe { gs26_last_horizontal_accuracy() },
+        (at * 1000.0) as i64,
+    )
 }
 
 /// Detach from UI so late callbacks can't panic.

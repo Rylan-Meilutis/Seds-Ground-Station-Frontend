@@ -22,8 +22,6 @@ import kotlin.math.sin
 
 object LocationShim : LocationListener, SensorEventListener {
     private const val LOCATION_PERMISSION_REQUEST_CODE = 2601
-    private const val LOCATION_MIN_TIME_MS = 100L
-    private const val LOCATION_MIN_DISTANCE_M = 0.0f
     private const val HEADING_SMOOTHING_ALPHA_HIGH = 0.92f
     private const val HEADING_SMOOTHING_ALPHA_LOW = 0.78f
     private const val HEADING_JITTER_THRESHOLD_DEG = 0.12f
@@ -41,6 +39,13 @@ object LocationShim : LocationListener, SensorEventListener {
     private var smoothedHeadingDeg: Float? = null
     private var headingAccuracy: Int = SensorManager.SENSOR_STATUS_UNRELIABLE
     private val headingSamples = ArrayDeque<Float>()
+    // Location mode (LocationModePolicy, docs/native-map-and-gse.md "Location modes"): a location
+    // view on screen (Rust gps.rs, setViewActive) and the fixes' own speed.
+    // Until Rust says, a view counts as on screen (the old full behaviour).
+    private var viewActive = true
+    private var mode = LocationModePolicy.State()
+    private var requestedMode: LocationModePolicy.Mode? = null
+    private var headingRegistered = false
     private val rotationMatrix = FloatArray(9)
 
     @JvmStatic
@@ -54,6 +59,20 @@ object LocationShim : LocationListener, SensorEventListener {
 
     @JvmStatic
     external fun nativeOnHeadingUpdate(headingDeg: Float)
+
+    /** Speed (m/s) and true bearing (degrees) of the fix about to be delivered; NaN when not known. */
+    @JvmStatic
+    external fun nativeOnLocationMotion(speedMps: Double, courseDeg: Double, fixTimeMs: Long)
+
+    /** A location view (map, recovery search) is on screen: the faster modes and the heading. */
+    @JvmStatic
+    fun setViewActive(active: Boolean) {
+        mainHandler.post {
+            viewActive = active
+            mode = LocationModePolicy.next(mode, active, null, System.currentTimeMillis())
+            applyMode()
+        }
+    }
 
     // Location events for the app's log (frontend.log; codes in gps_android.rs
     // android_location_event): no coordinates, only what happened.
@@ -106,6 +125,8 @@ object LocationShim : LocationListener, SensorEventListener {
                 locationManager?.removeUpdates(this)
                 sensorManager?.unregisterListener(this)
                 started = false
+                requestedMode = null
+                headingRegistered = false
                 smoothedHeadingDeg = null
                 headingAccuracy = SensorManager.SENSOR_STATUS_UNRELIABLE
                 headingSamples.clear()
@@ -114,6 +135,8 @@ object LocationShim : LocationListener, SensorEventListener {
             locationManager?.removeUpdates(this)
             sensorManager?.unregisterListener(this)
             started = false
+            requestedMode = null
+            headingRegistered = false
             smoothedHeadingDeg = null
             headingAccuracy = SensorManager.SENSOR_STATUS_UNRELIABLE
             headingSamples.clear()
@@ -157,47 +180,67 @@ object LocationShim : LocationListener, SensorEventListener {
         }
 
         started = true
-        var providers = 0
-
-        try {
-            locationManager.requestLocationUpdates(
-                LocationManager.GPS_PROVIDER,
-                LOCATION_MIN_TIME_MS,
-                LOCATION_MIN_DISTANCE_M,
-                this
-            )
-            providers = providers or PROVIDER_GPS
-        } catch (_: SecurityException) {
+        mode = LocationModePolicy.next(mode, viewActive, null, System.currentTimeMillis())
+        if (!requestUpdates(locationManager)) {
             started = false
-            logEvent(EVENT_PERMISSION_REFUSED, PROVIDER_GPS)
             return
-        } catch (_: IllegalArgumentException) {
         }
 
-        try {
-            locationManager.requestLocationUpdates(
-                LocationManager.NETWORK_PROVIDER,
-                LOCATION_MIN_TIME_MS,
-                LOCATION_MIN_DISTANCE_M,
-                this
-            )
-            providers = providers or PROVIDER_NETWORK
-        } catch (_: SecurityException) {
-            started = false
-            logEvent(EVENT_PERMISSION_REFUSED, PROVIDER_NETWORK)
-            return
-        } catch (_: IllegalArgumentException) {
-        }
-        logEvent(EVENT_STARTED, providers)
-
-        rotationVectorSensor?.let {
-            sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
-        }
         pressureSensor?.let {
             sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
         }
+        applyHeadingSensor()
 
         tryEmitLastKnownLocation(locationManager)
+    }
+
+    /**
+     * (Re)requests GPS and network updates at the mode's interval, time-based
+     * (no minimum distance). False when the permission was refused.
+     */
+    private fun requestUpdates(locationManager: LocationManager): Boolean {
+        val minTime = LocationModePolicy.minTimeMs(mode.mode)
+        locationManager.removeUpdates(this)
+        var providers = 0
+        for ((provider, code) in listOf(LocationManager.GPS_PROVIDER to PROVIDER_GPS, LocationManager.NETWORK_PROVIDER to PROVIDER_NETWORK)) {
+            try {
+                locationManager.requestLocationUpdates(provider, minTime, LocationModePolicy.MIN_DISTANCE_M, this)
+                providers = providers or code
+            } catch (_: SecurityException) {
+                logEvent(EVENT_PERMISSION_REFUSED, code)
+                return false
+            } catch (_: IllegalArgumentException) {
+            }
+        }
+        // Logged on the first start, not on each mode change.
+        if (requestedMode == null) logEvent(EVENT_STARTED, providers)
+        requestedMode = mode.mode
+        return true
+    }
+
+    /** The rotation-vector sensor only while a location view is on screen. */
+    private fun applyHeadingSensor() {
+        val sensorManager = sensorManager ?: return
+        val want = LocationModePolicy.headingSensor(mode.mode)
+        if (want && !headingRegistered) {
+            rotationVectorSensor?.let {
+                sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
+                headingRegistered = true
+            }
+        } else if (!want && headingRegistered) {
+            rotationVectorSensor?.let { sensorManager.unregisterListener(this, it) }
+            headingRegistered = false
+            smoothedHeadingDeg = null
+            headingSamples.clear()
+        }
+    }
+
+    /** Applies a mode change: the request interval and the heading sensor. */
+    private fun applyMode() {
+        if (!started) return
+        val locationManager = locationManager ?: return
+        if (requestedMode != mode.mode && !requestUpdates(locationManager)) started = false
+        applyHeadingSensor()
     }
 
     private fun tryEmitLastKnownLocation(locationManager: LocationManager) {
@@ -244,6 +287,12 @@ object LocationShim : LocationListener, SensorEventListener {
 
     override fun onLocationChanged(location: Location) {
         emitLocation(location)
+        // The fix's own speed switches moving / still (no polling).
+        val speed = if (location.hasSpeed()) location.speed.toDouble() else null
+        val next = LocationModePolicy.next(mode, viewActive, speed, System.currentTimeMillis())
+        val changed = next.mode != mode.mode
+        mode = next
+        if (changed) applyMode()
     }
 
     override fun onProviderEnabled(provider: String) {
@@ -359,6 +408,11 @@ object LocationShim : LocationListener, SensorEventListener {
     private fun emitLocation(location: Location) {
         // A location without a fix (0, 0 or not a number) is no position.
         if (!GeoPosition.isValidLatLon(location.latitude, location.longitude)) return
+        nativeOnLocationMotion(
+            if (location.hasSpeed()) location.speed.toDouble() else Double.NaN,
+            if (location.hasBearing()) location.bearing.toDouble() else Double.NaN,
+            location.time,
+        )
         nativeOnLocationUpdate(
             location.latitude,
             location.longitude,

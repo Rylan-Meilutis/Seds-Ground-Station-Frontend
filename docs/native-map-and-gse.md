@@ -40,3 +40,44 @@ GroundStation, else the RRLS; the viewer's first real fix still centres on
 the viewer. Coordinate text (Data tab, positions, proximity pad, launch site,
 flight review, exports) goes through one formatter (`format_lat_lon` and
 friends) and reads "No fix" rather than "0.000000, 0.000000".
+
+## Location modes
+
+The device's own position runs only as hard as the screen needs, switched by
+the app's view and by the fixes' own speed, never by polling (the same rule
+on every platform: `assets/LocationShim.m`,
+`platform/android/.../LocationModePolicy.kt`, WatchCore `LocationMode`, Wear
+core `LocationMode.kt`):
+
+| Mode | When | iOS / macOS (`LocationShim.m`) | Android (`LocationShim.kt`) | Watches |
+| --- | --- | --- | --- | --- |
+| Moving | a location view (Recovery Map, recovery search) is on screen and the fixes say ≥ 0.8 m/s, until they have said < 0.4 m/s for 20 s | every fix (`kCLDistanceFilterNone`), best accuracy, `otherNavigation`: about one a second | GPS and network every 1 s | Apple Watch: every fix, best accuracy, `fitness`; Wear OS: fused high accuracy every 1 s |
+| Still | a location view is on screen, not moving | ten-metre accuracy, 5 m filter (walking again wakes it), and a fresh fix every 60 s | every 5 s | Apple Watch: 5 m filter; Wear OS: balanced power every 5 s |
+| Hidden | no location view on screen | hundred-metre accuracy, 50 m filter, a fresh fix every 60 s, no heading | every 60 s, no heading sensor | off (the watch location runs only on the compass page or while recording a search track) |
+
+Rust tells the native side which view is on screen (`gps::use_location_view`,
+mounted by the map tab, which also holds the recovery search sheet; `gs26_location_set_view_active`
+on iOS/macOS, `LocationShim.setViewActive` on Android). Until it does, a
+view counts as on screen. A fix without a speed keeps the mode. Recovery
+power and a shared search track keep the watches at their fine settings.
+The heading runs only while a view is on screen: iOS/macOS a 1° heading
+filter, Android the rotation-vector sensor, the Apple Watch a 1° filter
+(Wear OS registers its sensor only on the compass page). The hidden mode
+still refreshes the position every minute: the station link and the
+proximity lock's foreground fallback read it.
+
+Every fix keeps its speed and course where the system gives them, for the
+map's smoothing: `gps::latest_device_motion()` (`DeviceMotion { speed_mps,
+course_deg, accuracy_m, at_ms }`, `None` fields where unknown); iOS
+`gs26_last_speed_mps` / `gs26_last_course_deg` (NaN when CoreLocation's
+speed, course or their accuracy is negative); Android
+`LocationShim.nativeOnLocationMotion(speedMps, courseDeg, fixTimeMs)` (NaN
+without `hasSpeed` / `hasBearing`), sent just before each
+`nativeOnLocationUpdate`; the web map reads `GeolocationPosition.coords`
+(`speed`, `heading`, `accuracy`) and `timestamp`; the Apple Watch
+`CLLocation` (`speed`, `course`, their accuracies) and Wear OS `Location`
+(`speed`, `bearing`).
+
+Tests: `tests/test_location_modes.py` (every shim's switch, the same
+thresholds everywhere), Android `LocationModePolicyTest`, Wear core
+`LocationModeTest`, WatchCore `LocationModeTests` (Mac).

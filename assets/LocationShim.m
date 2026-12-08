@@ -8,6 +8,23 @@
 //  - Preventing sleep on iOS via UIApplication.idleTimerDisabled (no-op on
 //  macOS)
 //
+// Location modes (docs/native-map-and-gse.md "Location modes"; the same rule as WatchCore
+// LocationMode and the Wear core LocationMode.kt), switched only by the
+// app's view (gs26_location_set_view_active, from Rust gps.rs while the map,
+// recovery search or another location view is on screen) and the fixes' own
+// speed, never by polling:
+//  - view on screen and moving (speed >= 0.8 m/s, until 20 s below 0.4):
+//    every fix (kCLDistanceFilterNone) at best accuracy, activity type
+//    otherNavigation, about one a second, so the user dot moves smoothly;
+//  - view on screen and still: ten-metre accuracy with a 5 m distance filter
+//    (walking again wakes it and its speed switches back);
+//  - no view on screen: hundred-metre accuracy, 50 m filter, no heading.
+//  Still or hidden, a 60 s timer lifts the filter until the next fix
+//  (kFixRefreshS), so a held fix stays current on a phone that stays put.
+//  Heading: 1 degree filter, only while a view is on screen.
+// Each fix keeps its speed and course for the map's smoothing
+// (gs26_last_speed_mps, gs26_last_course_deg; NAN when not known).
+//
 // Build:
 //  - Compile with ARC: -fobjc-arc
 //  - Link frameworks: CoreLocation.framework, Network.framework
@@ -38,11 +55,30 @@ static volatile int g_gs26_heading_callback_seen = 0;
 static volatile int g_gs26_last_location_error_code = -1; // -1: none yet
 static volatile double g_gs26_last_horizontal_accuracy = NAN;
 static volatile double g_gs26_last_location_unix_s = NAN;
+static volatile double g_gs26_last_speed_mps = NAN;
+static volatile double g_gs26_last_course_deg = NAN;
+// Until Rust says which view is on screen, the full rate (the old behaviour).
+static volatile int g_gs26_view_active = 1;
+
+static const double kMovingSpeedMps = 0.8;
+static const double kStillSpeedMps = 0.4;
+static const NSTimeInterval kStillAfterS = 20.0;
+static const NSTimeInterval kFixRefreshS = 60.0;
+static const CLLocationDirection kHeadingFilterDeg = 1.0;
 
 @interface GS26LocationShim : NSObject <CLLocationManagerDelegate>
 @property(nonatomic, strong) CLLocationManager *mgr;
 @property(nonatomic, assign) LocationCallback cb;
 @property(nonatomic, assign) HeadingCallback headingCb;
+// The fixes say the user is moving (see the header).
+@property(nonatomic, assign) BOOL moving;
+// Since when the fixes have said "slow" while moving (0: not slow).
+@property(nonatomic, assign) NSTimeInterval slowSince;
+// The fresh-fix timer while still or hidden, and a refresh is due.
+@property(nonatomic, strong) NSTimer *refreshTimer;
+@property(nonatomic, assign) BOOL refreshing;
+- (void)applyMode;
+- (void)noteSpeed:(CLLocation *)loc;
 - (void)kickLocationAuthFlow;
 - (void)requestAuthorizationIfNeeded;
 - (void)startSensorsIfAuthorized;
@@ -70,10 +106,80 @@ static volatile double g_gs26_last_location_unix_s = NAN;
       [self.mgr startUpdatingLocation];
       g_gs26_location_started = 1;
     }
-    if (!g_gs26_heading_started && [CLLocationManager headingAvailable]) {
+    if (!g_gs26_heading_started && g_gs26_view_active && [CLLocationManager headingAvailable]) {
       [self.mgr startUpdatingHeading];
       g_gs26_heading_started = 1;
     }
+    [self applyMode];
+  }
+}
+
+// The manager's settings for the mode (see the header).
+- (void)applyMode {
+  BOOL visible = g_gs26_view_active != 0;
+  BOOL fast = visible && self.moving;
+  CLLocationAccuracy accuracy = fast ? kCLLocationAccuracyBest
+                               : visible ? kCLLocationAccuracyNearestTenMeters
+                                         : kCLLocationAccuracyHundredMeters;
+  CLLocationDistance filter = (fast || self.refreshing) ? kCLDistanceFilterNone : visible ? 5.0 : 50.0;
+  if (self.mgr.desiredAccuracy != accuracy)
+    self.mgr.desiredAccuracy = accuracy;
+  if (self.mgr.distanceFilter != filter)
+    self.mgr.distanceFilter = filter;
+#if TARGET_OS_IOS
+  CLActivityType activity = fast ? CLActivityTypeOtherNavigation : CLActivityTypeOther;
+  if (self.mgr.activityType != activity)
+    self.mgr.activityType = activity;
+#endif
+  if (!visible && g_gs26_heading_started) {
+    [self.mgr stopUpdatingHeading];
+    g_gs26_heading_started = 0;
+  } else if (visible && !g_gs26_heading_started && g_gs26_location_started &&
+             [CLLocationManager headingAvailable]) {
+    [self.mgr startUpdatingHeading];
+    g_gs26_heading_started = 1;
+  }
+  // A fresh fix every kFixRefreshS while the filter holds updates back.
+  if (fast || !g_gs26_location_started) {
+    [self.refreshTimer invalidate];
+    self.refreshTimer = nil;
+  } else if (!self.refreshTimer) {
+    __weak GS26LocationShim *weakSelf = self;
+    self.refreshTimer = [NSTimer scheduledTimerWithTimeInterval:kFixRefreshS
+                                                        repeats:YES
+                                                          block:^(NSTimer *timer) {
+                                                            GS26LocationShim *s = weakSelf;
+                                                            s.refreshing = YES;
+                                                            [s applyMode];
+                                                          }];
+    self.refreshTimer.tolerance = 10.0;
+  }
+}
+
+// The fix's speed switches moving / still (no polling). A fix without a
+// speed keeps the mode.
+- (void)noteSpeed:(CLLocation *)loc {
+  BOOL was = self.moving;
+  double speed = (loc.speed >= 0 && loc.speedAccuracy >= 0) ? loc.speed : NAN;
+  NSTimeInterval now = loc.timestamp.timeIntervalSince1970;
+  if (!isnan(speed)) {
+    if (speed >= kMovingSpeedMps) {
+      self.moving = YES;
+      self.slowSince = 0;
+    } else if (speed < kStillSpeedMps && self.moving) {
+      if (self.slowSince == 0)
+        self.slowSince = now;
+      if (now - self.slowSince >= kStillAfterS) {
+        self.moving = NO;
+        self.slowSince = 0;
+      }
+    } else {
+      self.slowSince = 0;
+    }
+  }
+  if (self.moving != was || self.refreshing) {
+    self.refreshing = NO;
+    [self applyMode];
   }
 }
 
@@ -151,7 +257,7 @@ static volatile double g_gs26_last_location_unix_s = NAN;
   _mgr.pausesLocationUpdatesAutomatically = NO;
   _mgr.activityType = CLActivityTypeOtherNavigation;
 #endif
-  _mgr.headingFilter = kCLHeadingFilterNone;
+  _mgr.headingFilter = kHeadingFilterDeg;
   // iOS can ignore an early auth request if it happens before the app is fully
   // active.
   dispatch_async(dispatch_get_main_queue(), ^{
@@ -196,6 +302,9 @@ static volatile double g_gs26_last_location_unix_s = NAN;
   g_gs26_last_horizontal_accuracy =
       last.horizontalAccuracy >= 0 ? last.horizontalAccuracy : NAN;
   g_gs26_last_location_unix_s = last.timestamp.timeIntervalSince1970;
+  g_gs26_last_speed_mps = (last.speed >= 0 && last.speedAccuracy >= 0) ? last.speed : NAN;
+  g_gs26_last_course_deg = (last.course >= 0 && last.courseAccuracy >= 0) ? last.course : NAN;
+  [self noteSpeed:last];
   double altitude = last.verticalAccuracy >= 0 ? last.altitude : NAN;
   self.cb(last.coordinate.latitude, last.coordinate.longitude, altitude);
 }
@@ -271,6 +380,20 @@ double gs26_last_horizontal_accuracy(void) {
   return g_gs26_last_horizontal_accuracy;
 }
 double gs26_last_location_unix_s(void) { return g_gs26_last_location_unix_s; }
+// Speed (m/s) and true course (degrees) of the most recent fix; NAN when
+// CoreLocation did not give one (speed or course negative, or their accuracy).
+double gs26_last_speed_mps(void) { return g_gs26_last_speed_mps; }
+double gs26_last_course_deg(void) { return g_gs26_last_course_deg; }
+
+// A location view (map, recovery search) is on screen (1) or none is (0):
+// the full rate and the heading only while one is (see the header).
+void gs26_location_set_view_active(int active) {
+  dispatch_async(dispatch_get_main_queue(), ^{
+    g_gs26_view_active = active != 0;
+    if (g_shim && g_shim.mgr)
+      [g_shim applyMode];
+  });
+}
 // Precise or approximate location (iOS 14+): 0 full, 1 reduced, -1 unknown
 // (no manager yet, or macOS). For the app's log.
 int gs26_location_accuracy_authorization(void) {
