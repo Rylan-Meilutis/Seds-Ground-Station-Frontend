@@ -330,7 +330,7 @@ const OVERLAY_ROLE_USER_HEADING = "user-heading";
 const OVERLAY_ROLE_STATION = "station";
 // Station badges by role; the pad is the station-served saved pad (always a saved badge).
 const STATION_LABELS = {gs: "GS", rrls: "RRLS", pad: "Pad"};
-// The badges' glyphs (24 x 24 strokes), shared with the 3D map (station_ui/rendering/three/map-3d.js
+// The badges' glyphs (24 x 24 strokes), shared with the 3D map (station_ui/rendering/three/buildings.js
 // STATION_GLYPHS; tests/map-3d.test.mjs checks they stay identical): the ground station a laptop,
 // the pad a rocket on its launch stand beside the tower, the RRLS a backpack (the relay is carried).
 const GS26_STATION_GLYPHS = {

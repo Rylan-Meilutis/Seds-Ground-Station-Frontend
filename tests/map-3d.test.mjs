@@ -374,7 +374,7 @@ console.log('PASS terrain light: same flat brightness, readable slopes');
   const overlap = (a, b) => Math.abs(a.x - b.x) * 2 < a.w + b.w && Math.abs(a.cy + a.dy - (b.cy + b.dy)) * 2 < a.h + b.h;
   // The layout renderLabels does: group, then one item per group, decluttered.
   const layout = stations => {
-    const groups = groupStationLabels(stations.map(s => ({...s, priority: STATION_PRIORITY[s.role]})));
+    const groups = groupStationLabels(stations.map(s => ({...s, ...labelBox('station', s.label, true), priority: STATION_PRIORITY[s.role]})));
     const items = groups.map(g => ({x: g[0].x, cy: g[0].y, roles: g.map(m => m.role), ...labelBox('station', g.map(m => [m.label, true])), priority: g[0].priority}));
     return declutterLabels(items);
   };
@@ -383,8 +383,11 @@ console.log('PASS terrain light: same flat brightness, readable slopes');
   assert.equal(close.length, 1, 'one combined badge');
   assert.deepEqual(close[0].roles, ['pad', 'gs', 'rrls']);
   assert(close[0].w > labelBox('station', 'Pad', true).w + labelBox('station', 'RRLS', true).w, 'wide enough for every name');
-  // Apart on screen (but their badges would touch): separate badges that do not overlap.
-  const apart = layout([{role: 'pad', label: 'Pad', x: 200, y: 300}, {role: 'gs', label: 'GS', x: 200 + STATION_GROUP_PX + 4, y: 304}, {role: 'rrls', label: 'RRLS', x: 200 - STATION_GROUP_PX - 6, y: 298}]);
+  // Badges that would overlap (points further apart than STATION_GROUP_PX): combined, never hidden.
+  const touching = layout([{role: 'pad', label: 'Pad', x: 200, y: 300}, {role: 'gs', label: 'GS', x: 250, y: 330}]);
+  assert.equal(touching.length, 1);assert.deepEqual(touching[0].roles, ['pad', 'gs']);assert(!touching[0].hidden);
+  // Apart on screen: separate badges that do not overlap.
+  const apart = layout([{role: 'pad', label: 'Pad', x: 200, y: 300}, {role: 'gs', label: 'GS', x: 330, y: 304}, {role: 'rrls', label: 'RRLS', x: 60, y: 298}]);
   assert.equal(apart.length, 3);
   for (const a of apart) for (const b of apart) if (a !== b) assert(!a.hidden && !b.hidden && !overlap(a, b), `${a.roles} and ${b.roles} badges do not overlap`);
   // Many positions around: whatever is shown never overlaps.
@@ -392,6 +395,7 @@ console.log('PASS terrain light: same flat brightness, readable slopes');
     const r = i => 200 + Math.sin(k * 7.1 + i * 3.3) * 60;
     const out = layout(['pad', 'gs', 'rrls'].map((role, i) => ({role, label: role === 'pad' ? 'Pad' : role.toUpperCase(), x: r(i), y: r(i + 5)})));
     for (const a of out) for (const b of out) if (a !== b && !a.hidden && !b.hidden) assert(!overlap(a, b));
+    assert(out.every(i => !i.hidden), 'no station badge hides: close ones combine');
   }
   // Style: no dashed label borders anywhere (the construction-tape look); badges in the theme's panel colours.
   assert(!/dashed/.test(LABEL_CSS), 'no dashed borders in the label styles');

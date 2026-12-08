@@ -1,6 +1,6 @@
 //! The icon beside each switch in the map's Layers sheet, drawn as the maps draw that layer: a
-//! station's badge glyph (the 2D map's `GS26_STATION_GLYPHS`, the 3D map's `STATION_GLYPHS`; a test
-//! keeps them the same), the rocket and viewer dots, and swatches of the paths and areas in the
+//! station's badge glyph (the 2D map's `GS26_STATION_GLYPHS`, the 3D map's `STATION_GLYPHS` in
+//! buildings.js; a test keeps them the same), the rocket and viewer dots, and swatches of the paths and areas in the
 //! maps' colours (docs/backend-contract.md palette). A layer without one gets an empty slot so the
 //! labels line up. Station roles are the station's: a role without a glyph has none.
 use dioxus::prelude::*;
@@ -85,9 +85,11 @@ mod tests {
     fn the_station_glyphs_are_the_maps_own() {
         let map2d = include_str!("../../../../static/ground_map/00_state_and_runtime.js");
         let map3d = include_str!("../../../../station_ui/rendering/three/map-3d.js");
+        // The 3D map's badges (buildings.js STATION_GLYPHS, re-exported by map-3d.js).
+        let badges3d = include_str!("../../../../station_ui/rendering/three/buildings.js");
         for (role, d) in [("gs", GLYPH_GS), ("rrls", GLYPH_RRLS), ("pad", GLYPH_PAD)] {
             assert!(map2d.contains(&format!("{role}: \"{d}\"")), "2D {role}");
-            assert!(map3d.contains(&format!("{role}: '{d}'")), "3D {role}");
+            assert!(badges3d.contains(&format!("{role}: '{d}'")), "3D {role}");
         }
         assert!(map3d.contains(&format!(
             "LANDING_COLOR = '{}', LANDING_FILL = '{}', LANDING_CASING = '{}'",

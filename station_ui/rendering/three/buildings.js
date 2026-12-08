@@ -645,6 +645,42 @@ export function stationModel(T, role, live = false) {
   return g;
 }
 
+// ---- station badges: glyphs and styles (the 3D map's labels)
+// The station badges' glyphs (24 x 24 strokes in the badge's text colour), shared with the 2D map
+// (static/ground_map/00_state_and_runtime.js GS26_STATION_GLYPHS; tests/map-3d.test.mjs checks they
+// stay identical): the ground station is a laptop, the pad a rocket on its launch stand beside the tower, the RRLS
+// a backpack (the relay is carried). A role without one (another station kind) has its name only.
+export const STATION_GLYPHS = Object.freeze({
+  gs: 'M4.5 15.5V6A1.5 1.5 0 0 1 6 4.5H18A1.5 1.5 0 0 1 19.5 6V15.5M2 18.5H22L20.5 15.5H3.5ZM10.5 17H13.5',
+  pad: 'M2.5 21.5H21.5M5.5 21.5V18.5H18.5V21.5M12 2.5C14 4.2 15 6.8 15 9.8V18.5H9V9.8C9 6.8 10 4.2 12 2.5ZM9 14L7 16.5V18.5M15 14L17 16.5V18.5M4 21.5V5.5M4 8.5H9.2',
+  rrls: 'M4.5 21.5V11.5A7.5 7.5 0 0 1 19.5 11.5V21.5ZM9.5 4.6V2.5H14.5V4.6M8 21.5V15H16V21.5M8 18H16M10 10.5H14',
+});
+/** A station's glyph as inline SVG ('' for a role without one). */
+export function stationGlyphSvg(role, size = 15) {
+  const d = STATION_GLYPHS[role];
+  return d ? `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true" focusable="false" style="display:block;flex:none" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>` : '';
+}
+/**
+ * The labels: station badges and marker labels as the app's panels draw them (theme background,
+ * text and border, rounded, a soft shadow), readable over light and dark imagery alike. A station
+ * badge is a pill with one part per station (a grouped badge lists several): the station's glyph
+ * on a disc (teal when its own GPS placed it, slate for a saved position) and its name. Solid
+ * borders only. A lifted label keeps a thin leader line down to its point.
+ */
+export const LABEL_CSS = `
+.gs26-map3d-label{position:absolute;transform:translate(-50%,-120%);padding:2px 7px;border-radius:6px;background:var(--gs26-panel-background,#0b1628);color:var(--gs26-app-text,#edf3ff);border:1px solid var(--gs26-border,#314156);box-shadow:0 1px 4px #0006;white-space:nowrap;font:600 11px/1.3 system-ui,sans-serif;pointer-events:none}
+.gs26-map3d-station::after,.gs26-map3d-label::after{content:"";position:absolute;left:50%;top:100%;width:2px;height:var(--gs26-lead,0px);margin-left:-1px;background:var(--gs26-app-text,#f8fafc);opacity:.85;box-shadow:0 0 2px #0009}
+.gs26-map3d-station{position:absolute;box-sizing:border-box;height:24px;transform:translate(-50%,-50%);display:flex;align-items:center;gap:6px;padding:0 8px 0 2px;border-radius:999px;background:var(--gs26-panel-background,#0b1628);color:var(--gs26-app-text,#edf3ff);border:1px solid var(--gs26-border,#314156);box-shadow:0 2px 6px #0007;font:600 12px/1 system-ui,sans-serif;white-space:nowrap;pointer-events:none}
+.gs26-map3d-station b{display:inline-flex;align-items:center;gap:4px;font-weight:600}
+.gs26-map3d-station b+b{padding-left:6px;border-left:1px solid var(--gs26-border,#314156)}
+.gs26-map3d-station i{display:grid;place-items:center;width:18px;height:18px;border-radius:50%;background:#64748b;color:#fff;flex:none}
+.gs26-map3d-station b[data-live="true"] i{background:#0f766e}
+.gs26-map3d-station b:not([data-glyph]):first-child{padding-left:6px}
+`;
+/** A station badge's inner HTML: one part per station [{role, label, live}] (names set as text after). */
+export function stationBadgeHtml(parts) {
+  return parts.map(p => {const glyph = stationGlyphSvg(p.role, 13);return `<b data-live="${p.live === true}"${glyph ? ' data-glyph=""' : ''}>${glyph ? `<i>${glyph}</i>` : ''}<span></span></b>`;}).join('');
+}
 // ---- the station badges' place on screen (the 3D map's labels; positions are computed, not measured)
 /** Which label wins a place first (lower first): the pad, then the ground station, then the RRLS. */
 export const STATION_PRIORITY = Object.freeze({pad: 1, gs: 2, rrls: 3});
@@ -664,13 +700,16 @@ export function labelBox(kind, text, glyph = false) {
 }
 /**
  * Station badges a few metres apart on the ground, or close on screen, become one badge listing
- * each (pad first): items [{x, y, priority, ...}] → groups of items, each sorted by priority. Their
- * points within STATION_GROUP_PX of a member join its group.
+ * each (pad first): items [{x, y, priority, w?, h?}] → groups of items, each sorted by priority. An
+ * item joins a group when its point is within STATION_GROUP_PX of a member's, or its own badge
+ * (w, h) would overlap a member's within two rows: badges never hide behind each other.
  */
 export function groupStationLabels(items, px = STATION_GROUP_PX) {
   const groups = [];
+  const near = (o, it) => Math.hypot(o.x - it.x, o.y - it.y) < px
+    || (Number.isFinite(o.w) && Number.isFinite(it.w) && Math.abs(o.x - it.x) * 2 < o.w + it.w && Math.abs(o.y - it.y) < (o.h + it.h));
   for (const it of [...items].sort((a, b) => a.priority - b.priority)) {
-    const g = groups.find(members => members.some(o => Math.hypot(o.x - it.x, o.y - it.y) < px));
+    const g = groups.find(members => members.some(o => near(o, it)));
     if (g) g.push(it); else groups.push([it]);
   }
   return groups;

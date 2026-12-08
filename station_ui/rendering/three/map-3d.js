@@ -64,8 +64,8 @@ export {ORBIT_RAD_PER_PX, TILT_RAD_PER_PX, GESTURE_DECIDE_PX, ROTATE_WEIGHT, ROT
 import {loadTerrain, groundOffset, placeholderTerrain, localToGps, TERRAIN_DEFAULTS, TERRAIN_LIGHT, FAR_FIELD, tileCache, TILE_CACHE_BYTES, ImageryClipmap, orthometricHeight, markerHeight, aboveGroundText} from './terrain.js';
 import {PHASE_COLORS, PHASE_LABELS, PHASE_ORDER, phaseColor, phaseAt, pointPhase, phaseRuns, trackUntil, apogeeOf, PhasedTrack} from './trajectory-path.js';
 export {PHASE_COLORS, PHASE_LABELS, PHASE_ORDER, phaseColor, phaseAt, pointPhase, phaseRuns, trackUntil, apogeeOf};
-import {BuildingsLayer, markerStandHeight, stationModel as stationModelWith, STATION_PRIORITY, STATION_GROUP_PX, labelBox, groupStationLabels, declutterLabels} from './buildings.js';
-export {markerStandHeight, STATION_PRIORITY, STATION_GROUP_PX, labelBox, groupStationLabels, declutterLabels};
+import {BuildingsLayer, markerStandHeight, stationModel as stationModelWith, STATION_PRIORITY, STATION_GROUP_PX, labelBox, groupStationLabels, declutterLabels, STATION_GLYPHS, stationGlyphSvg, LABEL_CSS, stationBadgeHtml} from './buildings.js';
+export {markerStandHeight, STATION_PRIORITY, STATION_GROUP_PX, labelBox, groupStationLabels, declutterLabels, STATION_GLYPHS, stationGlyphSvg, LABEL_CSS, stationBadgeHtml};
 /** A station's model (buildings.js stationModel) built with this view's three.js. */
 export const stationModel = (role, live = false) => stationModelWith(T, role, live);
 
@@ -84,6 +84,8 @@ export const ROCKET_PATH = 'M12 1.5C14.7 3.7 16 7.2 16 11.2V16.4L18.8 19V22.5L15
 export const ROCKET_FILL = '#f97316', ROCKET_STROKE = '#0f172a', ROCKET_WINDOW = '#f8fafc';
 /** A rocket this close to the ground (m, within GPS altitude error) stands on its point: the glyph lifted by ROCKET_STAND_PX (its fins at the point). */
 export const ROCKET_GROUNDED_M = 15, ROCKET_STAND_PX = 14;
+/** The rocket and stations this close to the viewer (m) are brought on screen when the view starts following them (frameNearby). */
+export const NEARBY_FRAME_M = 5000;
 export const USER_DOT_FILL = '#2563eb', USER_DOT_RING = '#f8fafc', USER_HEADING_FILL = '#3b82f6';
 // The guide line (viewer to rocket), as on the 2D map (static/ground_map/09_style_and_raster_fallback.js
 // guideLineLayerSpecs): the theme's accent (--gs26-info-accent), not a status red; dashed, fading toward the viewer.
@@ -91,20 +93,6 @@ export const GUIDE_FALLBACK_ACCENT = '#7cc6ff';
 export function guideLineStyle(doc = globalThis.document) {
   let accent = '';try {accent = getComputedStyle(doc.documentElement).getPropertyValue('--gs26-info-accent').trim();} catch {/* no page styles */}
   return {color: accent || GUIDE_FALLBACK_ACCENT, dashed: true, fade: [0.35, 0.9]};
-}
-// The station badges' glyphs (24 x 24 strokes in the badge's text colour), shared with the 2D map
-// (static/ground_map/00_state_and_runtime.js GS26_STATION_GLYPHS; tests/map-3d.test.mjs checks they
-// stay identical): the ground station is a laptop, the pad a rocket on its launch stand beside the tower, the RRLS
-// a backpack (the relay is carried). A role without one (another station kind) has its name only.
-export const STATION_GLYPHS = Object.freeze({
-  gs: 'M4.5 15.5V6A1.5 1.5 0 0 1 6 4.5H18A1.5 1.5 0 0 1 19.5 6V15.5M2 18.5H22L20.5 15.5H3.5ZM10.5 17H13.5',
-  pad: 'M2.5 21.5H21.5M5.5 21.5V18.5H18.5V21.5M12 2.5C14 4.2 15 6.8 15 9.8V18.5H9V9.8C9 6.8 10 4.2 12 2.5ZM9 14L7 16.5V18.5M15 14L17 16.5V18.5M4 21.5V5.5M4 8.5H9.2',
-  rrls: 'M4.5 21.5V11.5A7.5 7.5 0 0 1 19.5 11.5V21.5ZM9.5 4.6V2.5H14.5V4.6M8 21.5V15H16V21.5M8 18H16M10 10.5H14',
-});
-/** A station's glyph as inline SVG ('' for a role without one). */
-export function stationGlyphSvg(role, size = 15) {
-  const d = STATION_GLYPHS[role];
-  return d ? `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true" focusable="false" style="display:block;flex:none" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>` : '';
 }
 // The ground's and the buildings' light (terrain.js TERRAIN_LIGHT, shared with the 3D flight replay).
 export {TERRAIN_LIGHT};
@@ -219,27 +207,6 @@ export function lastMovement(points, minM = 3) {
     if (d >= minM) return [p, last];
   }
   return null;
-}
-/**
- * The labels: station badges and marker labels as the app's panels draw them (theme background,
- * text and border, rounded, a soft shadow), readable over light and dark imagery alike. A station
- * badge is a pill with one part per station (a grouped badge lists several): the station's glyph
- * on a disc (teal when its own GPS placed it, slate for a saved position) and its name. Solid
- * borders only. A lifted label keeps a thin leader line down to its point.
- */
-export const LABEL_CSS = `
-.gs26-map3d-label{position:absolute;transform:translate(-50%,-120%);padding:2px 7px;border-radius:6px;background:var(--gs26-panel-background,#0b1628);color:var(--gs26-app-text,#edf3ff);border:1px solid var(--gs26-border,#314156);box-shadow:0 1px 4px #0006;white-space:nowrap;font:600 11px/1.3 system-ui,sans-serif;pointer-events:none}
-.gs26-map3d-station::after,.gs26-map3d-label::after{content:"";position:absolute;left:50%;top:100%;width:2px;height:var(--gs26-lead,0px);margin-left:-1px;background:var(--gs26-app-text,#f8fafc);opacity:.85;box-shadow:0 0 2px #0009}
-.gs26-map3d-station{position:absolute;box-sizing:border-box;height:24px;transform:translate(-50%,-50%);display:flex;align-items:center;gap:6px;padding:0 8px 0 2px;border-radius:999px;background:var(--gs26-panel-background,#0b1628);color:var(--gs26-app-text,#edf3ff);border:1px solid var(--gs26-border,#314156);box-shadow:0 2px 6px #0007;font:600 12px/1 system-ui,sans-serif;white-space:nowrap;pointer-events:none}
-.gs26-map3d-station b{display:inline-flex;align-items:center;gap:4px;font-weight:600}
-.gs26-map3d-station b+b{padding-left:6px;border-left:1px solid var(--gs26-border,#314156)}
-.gs26-map3d-station i{display:grid;place-items:center;width:18px;height:18px;border-radius:50%;background:#64748b;color:#fff;flex:none}
-.gs26-map3d-station b[data-live="true"] i{background:#0f766e}
-.gs26-map3d-station b:not([data-glyph]):first-child{padding-left:6px}
-`;
-/** A station badge's inner HTML: one part per station [{role, label, live}] (names set as text after). */
-export function stationBadgeHtml(parts) {
-  return parts.map(p => {const glyph = stationGlyphSvg(p.role, 13);return `<b data-live="${p.live === true}"${glyph ? ' data-glyph=""' : ''}>${glyph ? `<i>${glyph}</i>` : ''}<span></span></b>`;}).join('');
 }
 const CONTROL_CSS = `
 .gs26-map3d-controls{position:absolute;right:10px;top:calc(var(--gs26-map-ctrl-top,0px) + 10px);display:flex;flex-direction:column;align-items:flex-end;gap:10px;z-index:3;pointer-events:none}
@@ -377,7 +344,6 @@ export function retireTree(o, retired) {
 }
 export const RETIRED_MAX = 256;export function flushRetired(retired) {for (const m of retired.splice(0)) m.dispose?.();}
 
-
 export class Map3dView {
   constructor(container, opts = {}) {
     this.container = container; this.opts = opts; this.doc = null; this.atMs = undefined;
@@ -482,6 +448,8 @@ export class Map3dView {
     this.pendingView = v;
     if (Number.isFinite(state.tilt)) this.phi = clampPhi(state.tilt);
     this.follow = v.follow;this.bearing = v.bearing;this.northAnim = null;
+    // The 2D map's scale is kept as handed over (no framing: frameNearby runs when following starts in 3D).
+    this.frameNearbyPending = false;
     const heightPx = this.host?.clientHeight || 600;
     this.distance = Math.max(80, Math.min(250000, distanceForZoom(v.zoom, v.lat, heightPx, this.camera?.fov || 50)));
     if (this.origin && !this.placePendingView() && !this.pendingView) this.fitCamera();
@@ -588,7 +556,11 @@ export class Map3dView {
   set bearing(b) {this.theta = thetaOfBearing(b);}
   /** off | follow | user-up; following centres the viewer, user-up also turns the map to the heading. */
   setFollowMode(mode) {
+    const was = this.follow;
     this.follow = mode === 'follow' || mode === 'user-up' ? mode : 'idle';
+    // Starting to follow the viewer: the rocket and the stations near them come into view (frameNearby).
+    if (this.follow !== 'idle' && was === 'idle') this.frameNearbyPending = true;
+    if (this.follow === 'idle') this.frameNearbyPending = false;
     if (this.follow === 'user-up' && this.distance > 6000) this.distance = 2500;
     if (this.follow !== 'idle' && this.distance > 20000) this.distance = 4000;
     this.northAnim = null;this.updateControls();this.invalidate();
@@ -601,7 +573,7 @@ export class Map3dView {
     if (this.follow === 'user-up') this.follow = 'follow';
     this.northAnim = {from: this.bearing, t0: performance.now(), ms: 300};this.updateControls();this.invalidate();
   }
-  zoomBy(f) {this.distance = clampDistance(this.distance * f);this.invalidate();}
+  zoomBy(f) {this.frameNearbyPending = false;this.distance = clampDistance(this.distance * f);this.invalidate();}
 
   /** Whether a layer is shown (the Layers sheet), and an overlay element's layer (13_layers.js; shown without the 2D runtime). */
   shown(id) {return (window.__gs26_map_layers || {})[id] !== false;}
@@ -1097,6 +1069,23 @@ export class Map3dView {
     this.host.dataset.track = this.doc?.points?.length ? 'true' : 'false';
   }
 
+  /**
+   * Centred on the viewer: zoomed out (never in) until the rocket and the stations within
+   * NEARBY_FRAME_M of them are on screen. Once each time the view starts following, as soon as
+   * something is near (a zoom by hand first cancels it). True when it framed something.
+   */
+  frameNearby() {
+    const u = this.userPosition();if (!u || !this.camera) return false;
+    const pts = [], r = this.shown('rocket') && this.rocketPosition();if (r) pts.push(r.position);
+    for (const st of this.stationStands || []) if (st.group.visible) pts.push([st.group.position.x, st.group.position.y + 10, st.group.position.z]);
+    const near = pts.filter(p => Math.hypot(p[0] - u[0], p[2] - u[2]) <= NEARBY_FRAME_M);
+    if (!near.length) return false;
+    const v = new T.Vector3();
+    const inView = () => {this.placeCamera();return near.every(p => {v.set(p[0], p[1], p[2]).project(this.camera);return v.z < 1 && Math.abs(v.x) <= 0.8 && Math.abs(v.y) <= 0.75;});};
+    this.target.set(u[0], u[1], u[2]);
+    for (let i = 0; i < 30 && !inView() && this.distance < NEARBY_FRAME_M * 3; i++) this.distance = clampDistance(this.distance * 1.2);
+    return true;
+  }
   /** The camera over the scene: the track, the plans' and predictions' tracks and markers, the pad. */
   fitCamera() {
     const marks = this.overlays.flatMap(o => [...(o?.tracks || []).flatMap(t => (t?.points || []).slice(0, 4096)), ...(o?.markers || []).map(m => [m?.lat_deg, m?.lon_deg, m?.alt_msl_m])]);
@@ -1169,7 +1158,7 @@ export class Map3dView {
    * where it is; while following, about the viewer (the centre) instead, so following goes on.
    */
   zoomAround(p, f, rect) {
-    const next = clampDistance(this.distance * f);
+    const next = clampDistance(this.distance * f);this.frameNearbyPending = false;
     if (this.follow !== 'idle' || !p || !validRect(rect)) {this.distance = next;return;}
     this.placeCamera();const {at} = this.groundUnder(p, rect);
     this.distance = next;this.reanchor(at, p, rect);
@@ -1182,7 +1171,7 @@ export class Map3dView {
   twoFingerStep(prev, now, rect, {zoom = false, rotate = false} = {}) {
     const m = twoFingerMotion(prev, now), anchor = this.follow === 'idle' && validRect(rect);
     let at = null;if (anchor) {this.placeCamera();at = this.groundUnder(m.from.mid, rect).at;}
-    if (zoom) this.distance = clampDistance(this.distance * m.zoom);
+    if (zoom) {this.distance = clampDistance(this.distance * m.zoom);this.frameNearbyPending = false;}
     // The map turns with the fingers (a clockwise twist turns it clockwise).
     if (rotate) {this.theta -= m.turn;this.northAnim = null;}
     if (at) this.reanchor(at, m.to.mid, rect);
@@ -1272,6 +1261,7 @@ export class Map3dView {
       const u = this.userPosition();
       if (u) this.target.set(u[0], u[1], u[2]);
       if (this.follow === 'user-up' && Number.isFinite(this.heading)) this.bearing = this.heading;
+      if (u && this.frameNearbyPending && this.frameNearby()) this.frameNearbyPending = false;
     }
     this.updateControls();
     this.checkCamera();
@@ -1335,7 +1325,7 @@ export class Map3dView {
     const placedStations = [];
     this.stationLabels.forEach((d, i) => {
       const s = stations[i], p = s && at(s);if (!p) {setStyle(d, 'display', 'none');return;}
-      placedStations.push({el: d, data: s, x: p[0], y: p[1], priority: STATION_PRIORITY[s.role] ?? 4});
+      placedStations.push({el: d, data: s, x: p[0], y: p[1], ...labelBox('station', s.label, !!STATION_GLYPHS[s.role]), priority: STATION_PRIORITY[s.role] ?? 4});
     });
     for (const group of groupStationLabels(placedStations)) {
       const lead = group[0], parts = group.map(g => g.data);
@@ -1343,7 +1333,9 @@ export class Map3dView {
       const box = labelBox('station', parts.map(q => [q.label, !!STATION_GLYPHS[q.role]]));
       // Above the model's top whatever the zoom (a fixed height in metres floated far off close up).
       const y = lead.y - box.h / 2 - STATION_BADGE_GAP_PX;
-      items.push({el: lead.el, kind: 'station', data: lead.data, parts, x: lead.x, y, cy: y, dy: lead.el.__gs26Lift, ...box, priority: lead.priority});
+      // Kept whole on screen near an edge (a grouped badge is wide).
+      const x = Math.min(Math.max(lead.x, box.w / 2 + 4), Math.max(box.w / 2 + 4, w - box.w / 2 - 4));
+      items.push({el: lead.el, kind: 'station', data: lead.data, parts, x, y, cy: y, dy: lead.el.__gs26Lift, ...box, priority: lead.priority});
     }
     // Track, overlay and plain station labels: just above their point.
     const all = (this.allMarkers ||= []);all.length = 0;
