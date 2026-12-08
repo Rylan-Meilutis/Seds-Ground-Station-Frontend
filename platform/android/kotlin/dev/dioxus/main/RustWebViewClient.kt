@@ -383,8 +383,13 @@ class RustWebViewClient(private val context: Context): WebViewClient() {
             headers["Cross-Origin-Resource-Policy"] = "cross-origin"
             val bytes = selectResponseStream(connection).use { it.readBytes() }
 
+            // A tile the station made up from a coarser one (it has none there yet) is shown,
+            // never kept: kept, it would stand in for the real tile when the station is away.
+            val madeUp = headers.entries.any { (key, value) ->
+                key.equals("x-gs26-tile-source", ignoreCase = true) && value.trim().startsWith("fallback", ignoreCase = true)
+            }
             if (status in 200..299 && bytes.isNotEmpty()) {
-                writeTileCache(cacheFile, bytes)
+                if (!madeUp) writeTileCache(cacheFile, bytes)
             } else if (cacheFile.exists()) {
                 return cachedTileResponse(cacheFile, mimeType, encoding)
             }
