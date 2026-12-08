@@ -62,7 +62,12 @@ view counts as on screen. A fix without a speed keeps the mode. Recovery
 power and a shared search track keep the watches at their fine settings.
 The heading runs only while a view is on screen: iOS/macOS a 1° heading
 filter, Android the rotation-vector sensor, the Apple Watch a 1° filter
-(Wear OS registers its sensor only on the compass page). The hidden mode
+(Wear OS registers its sensor only on the compass page). Every native
+heading is true north: Android adds the declination at the latest fix
+(`GeomagneticField`, as Wear OS does) to the rotation-vector heading, which
+is magnetic; iOS/macOS use CoreLocation's `trueHeading`, or before it has
+one the magnetic heading plus the last declination it showed; the Apple
+Watch likewise. The hidden mode
 still refreshes the position every minute: the station link and the
 proximity lock's foreground fallback read it.
 

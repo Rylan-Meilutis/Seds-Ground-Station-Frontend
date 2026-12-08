@@ -325,9 +325,17 @@ static const CLLocationDirection kHeadingFilterDeg = 1.0;
   if (!self.headingCb || !newHeading)
     return;
 
+  // True north for the map's cone and the compass bearing: CoreLocation's
+  // true heading when it has one (it needs a location), else the magnetic
+  // heading corrected with the last declination seen (true - magnetic); with
+  // neither yet, the magnetic heading as is.
+  static double lastDeclinationDeg = NAN;
   CLLocationDirection heading = newHeading.trueHeading;
-  if (heading < 0) {
-    heading = newHeading.magneticHeading;
+  CLLocationDirection magnetic = newHeading.magneticHeading;
+  if (heading >= 0 && magnetic >= 0) {
+    lastDeclinationDeg = remainder(heading - magnetic, 360.0);
+  } else if (heading < 0 && magnetic >= 0) {
+    heading = isnan(lastDeclinationDeg) ? magnetic : fmod(magnetic + lastDeclinationDeg + 360.0, 360.0);
   }
   if (heading < 0)
     return;

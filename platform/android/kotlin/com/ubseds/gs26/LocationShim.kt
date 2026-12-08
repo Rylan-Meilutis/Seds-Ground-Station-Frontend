@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.content.pm.PackageManager
+import android.hardware.GeomagneticField
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -35,6 +36,11 @@ object LocationShim : LocationListener, SensorEventListener {
     private var pressureSensor: Sensor? = null
     private var activity: Activity? = null
     private var started = false
+    // Magnetic declination (degrees, east positive) at the latest fix: the
+    // rotation-vector heading is magnetic; the map's cone and the compass
+    // bearing are true north (GeomagneticField, as Wear OS does). 0 before a
+    // fix (no position to look it up at).
+    private var declinationDeg = 0f
     private var permissionRequested = false
     private var smoothedHeadingDeg: Float? = null
     private var headingAccuracy: Int = SensorManager.SENSOR_STATUS_UNRELIABLE
@@ -334,7 +340,7 @@ object LocationShim : LocationListener, SensorEventListener {
             return
         }
         headingDeg = smoothHeading(headingDeg)
-        nativeOnHeadingUpdate(headingDeg)
+        nativeOnHeadingUpdate(normalizeHeading(headingDeg + declinationDeg))
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {
@@ -408,6 +414,12 @@ object LocationShim : LocationListener, SensorEventListener {
     private fun emitLocation(location: Location) {
         // A location without a fix (0, 0 or not a number) is no position.
         if (!GeoPosition.isValidLatLon(location.latitude, location.longitude)) return
+        declinationDeg = GeomagneticField(
+            location.latitude.toFloat(),
+            location.longitude.toFloat(),
+            if (location.hasAltitude()) location.altitude.toFloat() else 0f,
+            location.time,
+        ).declination
         nativeOnLocationMotion(
             if (location.hasSpeed()) location.speed.toDouble() else Double.NaN,
             if (location.hasBearing()) location.bearing.toDouble() else Double.NaN,

@@ -92,6 +92,19 @@ class LocationModes(unittest.TestCase):
         for path in ["src/telemetry_dashboard/map/map_tab.rs"]:
             self.assertIn("use_location_view()", (ROOT / path).read_text(), path)
 
+    def test_every_native_heading_is_true_north(self):
+        android = (ANDROID / "LocationShim.kt").read_text()
+        emit = method(android, "    private fun emitLocation(location: Location) {")
+        self.assertIn("declinationDeg = GeomagneticField(", emit)
+        self.assertIn("nativeOnHeadingUpdate(normalizeHeading(headingDeg + declinationDeg))", android)
+        ios = method(IOS.read_text(), "- (void)locationManager:(CLLocationManager *)manager\n       didUpdateHeading:")
+        self.assertIn("newHeading.trueHeading", ios)
+        self.assertIn("magnetic + lastDeclinationDeg", ios)
+        wear = (WEAR / "app/src/main/kotlin/com/ubseds/gs26/wear/Sensors.kt").read_text()
+        self.assertIn("GeomagneticField(", wear)
+        watch = (APPLE_WATCH / "GS26Watch/LocationService.swift").read_text()
+        self.assertIn("newHeading.trueHeading", watch)
+
     def test_watches_switch_on_the_fix_speed(self):
         wear = (WEAR / "app/src/main/kotlin/com/ubseds/gs26/wear/Sensors.kt").read_text()
         self.assertIn("LocationMode.next(mode.value, true, speed", wear)
