@@ -313,8 +313,20 @@ pub(super) fn _js_setup_js_geolocation_watch() {
                   longitude: c.longitude,
                   altitude_m: Number.isFinite(c.altitude) ? c.altitude : null,
                   accuracy_m: Number.isFinite(c.accuracy) && c.accuracy >= 0 ? c.accuracy : null,
+                  // Speed and course (null when standing still or unknown) let the map's dot
+                  // glide between fixes (static/ground_map/15_user_motion.js).
+                  speed_mps: Number.isFinite(c.speed) && c.speed >= 0 ? c.speed : null,
+                  course_deg: Number.isFinite(c.heading) && c.heading >= 0 ? c.heading : null,
                   at: Number.isFinite(pos.timestamp) ? pos.timestamp : Date.now()
                 };
+                // Straight to the map's dot, without waiting for the app's next position poll.
+                try {
+                  const f = window.__gs26_device_fix;
+                  if (window.GS26 && typeof window.GS26.pushGroundMapUserFix === "function") {
+                    window.GS26.pushGroundMapUserFix({lat: f.latitude, lon: f.longitude, atMs: f.at,
+                      accuracyM: f.accuracy_m, speedMps: f.speed_mps, courseDeg: f.course_deg});
+                  }
+                } catch (e) {}
               },
               (err) => {
                 try {

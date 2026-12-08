@@ -118,7 +118,8 @@ class CompassLayoutUse(unittest.TestCase):
         self.assertIn("camera.moveAbout(", page)
         self.assertIn("onDoubleTap = if (showMap)", page)
         self.assertIn("MapCamera.DOUBLE_TAP_LEVELS", page)
-        self.assertIn("camera.rotate(deg, headingTrue, center)", page)
+        # About the drawn (smoothed) heading, as the map is drawn (SmoothMotion.kt).
+        self.assertIn("camera.rotate(deg, drawnHeading, center)", page)
         self.assertIn(".onRotaryScrollEvent", page)
         # Rotary input zooms (core MapCrown), tiles cached or not; it never pages.
         self.assertIn("if (visible) zoomBy(event.verticalScrollPixels.toDouble())", page)
@@ -232,7 +233,8 @@ class CompassLayoutUse(unittest.TestCase):
         self.assertIn("followPoint(selected: target.id, user: user)", pending)
         self.assertNotIn("location.", pending)
         wear = read(WEAR / "app/src/main/kotlin/com/ubseds/gs26/wear/ui/CompassPage.kt")
-        self.assertIn("val mapCenter = camera.viewCenter(userPos ?: selectedPos)", wear)
+        # The drawn (gliding) dot, else the target (SmoothMotion.kt, docs/user-motion.md).
+        self.assertIn("val mapCenter = camera.viewCenter(drawnUser ?: selectedPos)", wear)
         self.assertIn("val keys = viewTiles.ifEmpty { fallbackTiles }", wear)
         self.assertIn("delay(MAP_TILE_RETRY_MS)", wear)
         self.assertIn("viewTiles = keys", wear)

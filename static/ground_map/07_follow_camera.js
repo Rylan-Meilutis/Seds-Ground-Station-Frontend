@@ -449,6 +449,8 @@ function applyGroundMapRuntimeActive() {
     if (!groundMap) return;
     // The track and overlays that changed while the map was not drawn.
     scheduleOverlaySourceSync();
+    // The dot where its track is now (it may still be moving).
+    scheduleUserMotionFrames();
     syncMapOverlaysNow();
     if (hasUsableUserHeading()) {
         scheduleHeadingAnimation();
@@ -469,154 +471,77 @@ function resetUserMotionSmoothing(latLng) {
     scheduleOverlaySourceSync();
 }
 
-function shouldSnapUserGpsJump(from, target, previousTarget, previousFixAtMs) {
-    if (!Array.isArray(from) || !Array.isArray(target)) return false;
-    const visualDistanceM = distanceMetersBetween(from, target);
-    if (!Number.isFinite(visualDistanceM) || visualDistanceM < USER_GPS_SNAP_DISTANCE_M) {
-        return false;
+// The viewer's dot between fixes (15_user_motion.js): one track, drawn on display frames only while
+// the dot moves on screen (a fade onto a new fix, or dead reckoning within its horizon). A standing
+// viewer, or the same fix again, draws nothing and keeps no frame or timer running.
+let userMotionTrack = userMotionCreate();
+let userMotionLastDrawAt = 0;
+
+/** The richer fix behind (lat, lon) when the geolocation source left one (speed, course, accuracy, time). */
+function userFixDetailsFor(latLng) {
+    let fix = null;
+    try {
+        fix = window.__gs26_device_fix;
+    } catch (e) {
     }
-    if (!Array.isArray(previousTarget) || !Number.isFinite(previousFixAtMs)) {
-        return true;
-    }
-    const dtSec = Math.max(0.001, (Date.now() - previousFixAtMs) / 1000.0);
-    const fixDistanceM = distanceMetersBetween(previousTarget, target);
-    const speedMps = Number.isFinite(fixDistanceM) ? fixDistanceM / dtSec : Infinity;
-    return speedMps >= USER_GPS_SNAP_SPEED_MPS;
+    if (!fix || Number(fix.latitude) !== latLng[0] || Number(fix.longitude) !== latLng[1]) return null;
+    return {atMs: Number(fix.at), accuracyM: fix.accuracy_m, speedMps: fix.speed_mps, courseDeg: fix.course_deg};
 }
 
-function animateUserMarkerTo(targetLatLng) {
+function animateUserMarkerTo(targetLatLng, details = null) {
     if (!Array.isArray(targetLatLng)) return;
-    const target = [targetLatLng[0], targetLatLng[1]];
-    if (!userMarkerHasLiveFix) {
-        userMarkerHasLiveFix = true;
-        resetUserMotionSmoothing(target);
-        return;
-    }
-    const from = currentUserMarkerVisualLatLng() || target;
-    const distanceM = distanceMetersBetween(from, target);
-    const previousTarget = userMarkerAnimation && Array.isArray(userMarkerAnimation.target) ? userMarkerAnimation.target : null;
-    const previousFixAtMs = userMarkerAnimation && Number.isFinite(userMarkerAnimation.targetFixAtMs) ? userMarkerAnimation.targetFixAtMs : NaN;
-
-    if (shouldSnapUserGpsJump(from, target, previousTarget, previousFixAtMs)) {
-        resetUserMotionSmoothing(target);
-        snapFollowCameraTo(target);
-        return;
-    }
-
-    if (!Number.isFinite(distanceM) || distanceM <= USER_MARKER_SMOOTH_SKIP_M) {
-        cancelUserMarkerAnimation();
-        setUserMarkerVisualLatLng(target);
-        return;
-    }
-
     const nowMs = Date.now();
-    let velocityLatPerMs = 0.0;
-    let velocityLonPerMs = 0.0;
-    let fixSpeedMps = 0.0;
-    let smoothedIntervalMs = userMarkerAnimation && Number.isFinite(userMarkerAnimation.smoothedIntervalMs) ? userMarkerAnimation.smoothedIntervalMs : USER_MARKER_SMOOTH_MAX_MS;
-    if (Array.isArray(previousTarget) && Number.isFinite(previousFixAtMs)) {
-        const dtMs = Math.max(1.0, nowMs - previousFixAtMs);
-        if (dtMs <= 10_000) {
-            const fixDistanceM = distanceMetersBetween(previousTarget, target);
-            fixSpeedMps = Number.isFinite(fixDistanceM) ? fixDistanceM / (dtMs / 1000.0) : 0.0;
-            velocityLatPerMs = (target[0] - previousTarget[0]) / dtMs;
-            let lonDiff = target[1] - previousTarget[1];
-            if (lonDiff > 180.0) lonDiff -= 360.0;
-            if (lonDiff < -180.0) lonDiff += 360.0;
-            velocityLonPerMs = lonDiff / dtMs;
-            smoothedIntervalMs = Math.max(USER_MARKER_SMOOTH_MIN_MS, Math.min(USER_MARKER_SMOOTH_MAX_MS, smoothedIntervalMs * 0.7 + dtMs * 0.3));
-        }
+    const extra = details || userFixDetailsFor(targetLatLng) || {};
+    const result = userMotionAddFix(userMotionTrack, {...extra, lat: targetLatLng[0], lon: targetLatLng[1]}, nowMs);
+    if (!result) return;
+    if (!userMarkerHasLiveFix || result === "snap") {
+        userMarkerHasLiveFix = true;
+        const p = userMotionPositionAt(userMotionTrack, nowMs);
+        resetUserMotionSmoothing([p.lat, p.lon]);
+        if (p.moving) scheduleUserMotionFrames();
+        return;
     }
-    userMarkerAnimation = {
-        target,
-        targetFixAtMs: nowMs,
-        velocityLatPerMs,
-        velocityLonPerMs,
-        fixSpeedMps,
-        smoothedIntervalMs,
-        lastFrameAt: performance.now(),
-    };
+    if (result === "same" && userMarkerAnimationFrame == null) return;
+    scheduleUserMotionFrames();
+}
 
-    if (userMarkerAnimationFrame != null) return;
-
+/** Draws the dot (and with it the guide line and the follow camera) on frames while it moves. */
+function scheduleUserMotionFrames() {
+    if (!mapRuntimeActive || userMarkerAnimationFrame != null || !userMotionTrack.fix) return;
+    userMarkerAnimation = {track: userMotionTrack};
     const step = safeMapCallback("user marker animation frame", () => {
-        const anim = userMarkerAnimation;
-        if (!mapRuntimeActive || !anim) {
-            userMarkerAnimationFrame = null;
+        userMarkerAnimationFrame = null;
+        if (!mapRuntimeActive || !userMotionTrack.fix) {
+            userMarkerAnimation = null;
             return;
         }
         const now = performance.now();
-        const rawDtMs = Math.max(1.0, now - (anim.lastFrameAt || now));
-        if (rawDtMs < USER_MARKER_FRAME_MIN_INTERVAL_MS) {
+        if (now - userMotionLastDrawAt < USER_MARKER_FRAME_MIN_INTERVAL_MS) {
             userMarkerAnimationFrame = requestAnimationFrame(step);
             return;
         }
-        const dtMs = Math.max(1.0, Math.min(80.0, rawDtMs));
-        anim.lastFrameAt = now;
-        const current = currentUserMarkerVisualLatLng() || anim.target;
-        const fixAgeMs = Math.max(0.0, Date.now() - (anim.targetFixAtMs || Date.now()));
-        const staleAtMs = Math.max(USER_MARKER_SMOOTH_MIN_MS, anim.smoothedIntervalMs * USER_MARKER_PREDICTION_STALE_RATIO);
-        if (rawDtMs >= USER_MARKER_FRAME_STALL_SNAP_MS) {
-            setUserMarkerVisualLatLng(anim.target, {
-                followTarget: anim.target, holdCenter: followUserEnabled,
-            });
+        userMotionLastDrawAt = now;
+        const p = userMotionPositionAt(userMotionTrack, Date.now());
+        const latLng = [p.lat, p.lon];
+        setUserMarkerVisualLatLng(latLng, {followTarget: latLng, holdCenter: followUserEnabled});
+        if (p.moving) {
+            userMarkerAnimationFrame = requestAnimationFrame(step);
+        } else {
             userMarkerAnimation = null;
-            userMarkerAnimationFrame = null;
-            return;
         }
-        const predictiveLeadMs = fixAgeMs <= staleAtMs && (Number(anim.fixSpeedMps) || 0.0) >= 0.05
-            ? Math.max(
-                USER_MARKER_PREDICTION_MIN_MS,
-                Math.min(
-                    USER_MARKER_PREDICTION_MAX_MS,
-                    Math.max(fixAgeMs, anim.smoothedIntervalMs * USER_MARKER_PREDICTION_RATIO),
-                ),
-            )
-            : 0.0;
-        const predictedTarget = [clampLat(anim.target[0] + anim.velocityLatPerMs * predictiveLeadMs), clampLon(anim.target[1] + anim.velocityLonPerMs * predictiveLeadMs),];
-        const durationMs = Math.max(
-            USER_MARKER_RATE_MIN_CATCHUP_MS,
-            Math.min(
-                USER_MARKER_RATE_MAX_CATCHUP_MS,
-                Math.max(anim.smoothedIntervalMs * USER_MARKER_RATE_INTERVAL_RATIO, USER_MARKER_VISUAL_CATCHUP_MS),
-            ),
-        );
-        const alpha = 1.0 - Math.exp(-dtMs / durationMs);
-        const remainingToPredictionM = distanceMetersBetween(current, predictedTarget);
-        const dynamicSpeedMps = Math.max(
-            USER_MARKER_VISUAL_MIN_SPEED_MPS,
-            Math.min(
-                USER_MARKER_VISUAL_MAX_SPEED_MPS,
-                Math.max(
-                    (Number(anim.fixSpeedMps) || 0.0) * USER_MARKER_VISUAL_SPEED_GAIN,
-                    Number.isFinite(remainingToPredictionM) ? remainingToPredictionM / (durationMs / 1000.0) : 0.0,
-                ),
-            ),
-        );
-        const maxStepM = dynamicSpeedMps * (dtMs / 1000.0);
-        const easedTarget = blendLatLngToward(current, predictedTarget, alpha);
-        const next = speedLimitedLatLngToward(current, easedTarget, maxStepM);
-        const remainingDistanceM = distanceMetersBetween(next, anim.target);
-        if (!Array.isArray(next) || !Number.isFinite(remainingDistanceM)) {
-            setUserMarkerVisualLatLng(anim.target);
-            userMarkerAnimation = null;
-            userMarkerAnimationFrame = null;
-            return;
-        }
-        if (fixAgeMs > staleAtMs && remainingDistanceM <= USER_MARKER_TARGET_SETTLE_DISTANCE_M) {
-            setUserMarkerVisualLatLng(anim.target);
-            userMarkerAnimation = null;
-            userMarkerAnimationFrame = null;
-            return;
-        }
-        setUserMarkerVisualLatLng(next, {
-            followTarget: next, holdCenter: followUserEnabled,
-        });
-        userMarkerAnimationFrame = requestAnimationFrame(step);
     });
     userMarkerAnimationFrame = requestAnimationFrame(step);
 }
 
+/** A fix from a geolocation source ({lat, lon, atMs, accuracyM, speedMps, courseDeg}), straight to the dot. */
+function pushGroundMapUserFix(fix) {
+    if (!fix || !isUsableUserLatLng(fix.lat, fix.lon)) return;
+    const latLng = [Number(fix.lat), Number(fix.lon)];
+    lastUserLatLng = latLng;
+    prefetchUserLatLng = latLng;
+    if (!groundMap) return;
+    animateUserMarkerTo(latLng, fix);
+}
 
 // ---- the view across the 2D/3D switch (station_ui/rendering/three/map-3d.js viewState/setViewState)
 /** The 2D view: {lat, lon, zoom, bearing, pitch (degrees, 0 flat), follow: idle | follow | user-up}; null before the map has one. */

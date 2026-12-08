@@ -19,4 +19,5 @@ pub(crate) const GROUND_MAP_JS: &str = concat!(
     include_str!("../static/ground_map/12_overlays.js"),
     include_str!("../static/ground_map/13_layers.js"),
     include_str!("../static/ground_map/14_api.js"),
+    include_str!("../static/ground_map/15_user_motion.js"),
 );

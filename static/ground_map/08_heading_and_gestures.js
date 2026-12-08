@@ -58,68 +58,25 @@ function scheduleHeadingAnimation() {
         let visualChanged = false;
         let mapChanged = false;
 
+        // One shortest-arc low-pass (15_user_motion.js userHeadingStep) from the heading samples to
+        // the arrow, the cone and the heading-up camera: it follows a turn within a few frames,
+        // never overshoots, and stops asking for frames once it has arrived.
         const arrowTarget = Number.isFinite(userHeadingDegRaw) ? userHeadingDegRaw : fusedHeadingTarget();
+        let arrowSettled = true;
         if (Number.isFinite(arrowTarget)) {
-            if (!Number.isFinite(userHeadingArrowDeg)) {
-                userHeadingArrowDeg = normalizeAngle(arrowTarget);
-                visualChanged = true;
-            } else {
-                const arrowDiff = shortestAngleDiff(userHeadingArrowDeg, arrowTarget);
-                if (Math.abs(arrowDiff) >= USER_ORIENTATION_ARROW_DEADZONE_DEG) {
-                    const alpha = 1.0 - Math.exp(-dtMs / USER_ORIENTATION_ARROW_CATCHUP_MS);
-                    const arrowStep = Math.max(-USER_ORIENTATION_MAX_STEP_DEG * 2.0, Math.min(USER_ORIENTATION_MAX_STEP_DEG * 2.0, arrowDiff * alpha));
-                    userHeadingArrowDeg = normalizeAngle(userHeadingArrowDeg + arrowStep);
-                    visualChanged = true;
-                }
-            }
-        }
-
-        if (Number.isFinite(arrowTarget)) {
-            if (!Number.isFinite(userHeadingDeg)) {
-                userHeadingDeg = normalizeAngle(arrowTarget);
-            } else {
-                const filterDiff = shortestAngleDiff(userHeadingDeg, arrowTarget);
-                const absFilterDiff = Math.abs(filterDiff);
-                if (absFilterDiff >= USER_ORIENTATION_ARROW_DEADZONE_DEG) {
-                    const gain = absFilterDiff >= USER_ORIENTATION_INPUT_DEADZONE_DEG ? (Number.isFinite(nativeHeadingDeg) ? Math.min(0.42, Math.max(0.12, absFilterDiff / 105.0)) : Math.min(0.22, Math.max(0.06, absFilterDiff / 190.0))) : USER_ORIENTATION_SMALL_ERROR_GAIN;
-                    const filterStep = Math.max(-USER_ORIENTATION_MAX_STEP_DEG, Math.min(USER_ORIENTATION_MAX_STEP_DEG, filterDiff * gain));
-                    userHeadingDeg = normalizeAngle(userHeadingDeg + filterStep);
-                }
-            }
-        }
-
-        if (Number.isFinite(userHeadingDeg)) {
-            if (!Number.isFinite(userHeadingDisplayDeg)) {
-                userHeadingDisplayDeg = userHeadingDeg;
-            } else {
-                const displayDiff = shortestAngleDiff(userHeadingDisplayDeg, userHeadingDeg);
-                if (Math.abs(displayDiff) >= USER_ORIENTATION_DISPLAY_DEADZONE_DEG) {
-                    const alpha = 1.0 - Math.exp(-dtMs / USER_ORIENTATION_DISPLAY_CATCHUP_MS);
-                    const displayStep = Math.max(-USER_ORIENTATION_MAX_STEP_DEG, Math.min(USER_ORIENTATION_MAX_STEP_DEG, displayDiff * alpha));
-                    userHeadingDisplayDeg = normalizeAngle(userHeadingDisplayDeg + displayStep);
-                }
-            }
+            const before = userHeadingArrowDeg;
+            const next = userHeadingStep(userHeadingArrowDeg, arrowTarget, dtMs);
+            userHeadingArrowDeg = next.deg;
+            arrowSettled = next.settled;
+            if (before !== next.deg) visualChanged = true;
+            userHeadingDeg = userHeadingArrowDeg;
+            userHeadingDisplayDeg = userHeadingArrowDeg;
         }
 
         const indicatorTarget = Number.isFinite(userHeadingArrowDeg) ? userHeadingArrowDeg : (Number.isFinite(userHeadingDisplayDeg) ? userHeadingDisplayDeg : userHeadingDeg);
-        if (Number.isFinite(indicatorTarget)) {
-            if (followUserEnabled && orientationMode === "user") {
-                if (!Number.isFinite(userHeadingIndicatorDeg) || Math.abs(shortestAngleDiff(userHeadingIndicatorDeg, indicatorTarget)) >= USER_ORIENTATION_ARROW_DEADZONE_DEG) {
-                    userHeadingIndicatorDeg = indicatorTarget;
-                    visualChanged = true;
-                }
-            } else if (!Number.isFinite(userHeadingIndicatorDeg)) {
-                userHeadingIndicatorDeg = indicatorTarget;
-                visualChanged = true;
-            } else {
-                const indicatorDiff = shortestAngleDiff(userHeadingIndicatorDeg, indicatorTarget);
-                if (Math.abs(indicatorDiff) >= USER_ORIENTATION_INDICATOR_DEADZONE_DEG) {
-                    const alpha = 1.0 - Math.exp(-dtMs / USER_ORIENTATION_INDICATOR_CATCHUP_MS);
-                    const indicatorStep = Math.max(-USER_ORIENTATION_MAX_STEP_DEG, Math.min(USER_ORIENTATION_MAX_STEP_DEG, indicatorDiff * alpha));
-                    userHeadingIndicatorDeg = normalizeAngle(userHeadingIndicatorDeg + indicatorStep);
-                    visualChanged = true;
-                }
-            }
+        if (Number.isFinite(indicatorTarget) && userHeadingIndicatorDeg !== indicatorTarget) {
+            userHeadingIndicatorDeg = indicatorTarget;
+            visualChanged = true;
         }
 
         if (followUserEnabled && orientationMode === "user" && Number.isFinite(userHeadingDisplayDeg) && !isOrientationModeAnimationActive()) {
@@ -130,9 +87,7 @@ function scheduleHeadingAnimation() {
             }
             const cameraDiff = shortestAngleDiff(userHeadingCameraDeg, nextBearing);
             if (pendingUserUpRealign || Math.abs(cameraDiff) >= USER_ORIENTATION_CAMERA_SETTLE_DEG) {
-                const alpha = 1.0 - Math.exp(-dtMs / USER_ORIENTATION_CAMERA_CATCHUP_MS);
-                const cameraStep = Math.max(-USER_ORIENTATION_MAX_STEP_DEG, Math.min(USER_ORIENTATION_MAX_STEP_DEG, cameraDiff * alpha));
-                userHeadingCameraDeg = normalizeAngle(userHeadingCameraDeg + cameraStep);
+                userHeadingCameraDeg = userHeadingStep(userHeadingCameraDeg, nextBearing, dtMs, USER_ORIENTATION_CAMERA_CATCHUP_MS).deg;
                 mapBearingDeg = userHeadingCameraDeg;
                 pendingUserUpRealign = false;
                 mapChanged = true;
@@ -148,13 +103,9 @@ function scheduleHeadingAnimation() {
             updateUserMarkerRotationThrottled();
         }
 
-        const displaySettled = !Number.isFinite(userHeadingDeg) || !Number.isFinite(userHeadingDisplayDeg) || Math.abs(shortestAngleDiff(userHeadingDisplayDeg, userHeadingDeg)) < USER_ORIENTATION_DISPLAY_DEADZONE_DEG;
-        const arrowSettled = !Number.isFinite(arrowTarget) || !Number.isFinite(userHeadingArrowDeg) || Math.abs(shortestAngleDiff(userHeadingArrowDeg, arrowTarget)) < USER_ORIENTATION_ARROW_DEADZONE_DEG;
-        const filterSettled = !Number.isFinite(arrowTarget) || !Number.isFinite(userHeadingDeg) || Math.abs(shortestAngleDiff(userHeadingDeg, arrowTarget)) < USER_ORIENTATION_ARROW_DEADZONE_DEG;
-        const indicatorSettled = !Number.isFinite(indicatorTarget) || !Number.isFinite(userHeadingIndicatorDeg) || Math.abs(shortestAngleDiff(userHeadingIndicatorDeg, indicatorTarget)) < USER_ORIENTATION_INDICATOR_DEADZONE_DEG;
         const bearingSettled = orientationMode !== "user" || !followUserEnabled || !Number.isFinite(userHeadingDisplayDeg) || (Number.isFinite(userHeadingCameraDeg) && Math.abs(shortestAngleDiff(userHeadingCameraDeg, userHeadingDisplayDeg)) < USER_ORIENTATION_CAMERA_SETTLE_DEG);
 
-        if (!(arrowSettled && filterSettled && displaySettled && indicatorSettled && bearingSettled)) {
+        if (!(arrowSettled && bearingSettled)) {
             headingAnimationFrame = requestAnimationFrame(step);
         }
     });
@@ -215,17 +166,18 @@ function applyFusedHeading() {
 
     userHeadingDegRaw = target;
     publishUserHeading(target);
+    // The same heading again (a steady compass): nothing to turn, no frame.
+    if (headingAnimationFrame == null && Number.isFinite(userHeadingArrowDeg)
+        && Math.abs(shortestAngleDiff(userHeadingArrowDeg, target)) < USER_HEADING_SETTLE_DEG
+        && (orientationMode !== "user" || !followUserEnabled || (Number.isFinite(userHeadingCameraDeg)
+            && Math.abs(shortestAngleDiff(userHeadingCameraDeg, target)) < USER_ORIENTATION_CAMERA_SETTLE_DEG))) {
+        return;
+    }
 
+    // The first sample is drawn as it is; later ones are followed on frames (scheduleHeadingAnimation).
     if (!Number.isFinite(userHeadingDeg)) {
         userHeadingDeg = target;
-    } else {
-        const diff = shortestAngleDiff(userHeadingDeg, target);
-        const absDiff = Math.abs(diff);
-        if (absDiff >= USER_ORIENTATION_ARROW_DEADZONE_DEG) {
-            const gain = absDiff >= USER_ORIENTATION_INPUT_DEADZONE_DEG ? (Number.isFinite(nativeHeadingDeg) ? Math.min(0.42, Math.max(0.12, absDiff / 105.0)) : Math.min(0.22, Math.max(0.06, absDiff / 190.0))) : USER_ORIENTATION_SMALL_ERROR_GAIN;
-            const step = Math.max(-USER_ORIENTATION_MAX_STEP_DEG, Math.min(USER_ORIENTATION_MAX_STEP_DEG, diff * gain));
-            userHeadingDeg = normalizeAngle(userHeadingDeg + step);
-        }
+        userHeadingArrowDeg = target;
     }
 
     if (!Number.isFinite(userHeadingDisplayDeg)) {

@@ -340,15 +340,10 @@ function applyGroundMapMarkers(rLat, rLon, uLat, uLon) {
     }
 
     if (hasUser) {
-        let userMarkerCreated = false;
-        if (!userMarkerHasLiveFix || !Array.isArray(userMarkerDisplayedLatLng)) {
-            const seedUserLatLng = lastUserLatLng;
-            resetUserMotionSmoothing(seedUserLatLng);
-            userMarkerHasLiveFix = true;
-            userMarkerCreated = true;
-        } else {
-            animateUserMarkerTo(lastUserLatLng);
-        }
+        const userMarkerCreated = !userMarkerHasLiveFix || !Array.isArray(userMarkerDisplayedLatLng);
+        if (userMarkerCreated) userMarkerHasLiveFix = false;
+        // The first fix draws the dot there; later ones glide (07_follow_camera.js, 15_user_motion.js).
+        animateUserMarkerTo(lastUserLatLng);
         syncRequestedMapControlState();
         if (userMarkerCreated && followUserEnabled) {
             applyFollowUserIfPossible();

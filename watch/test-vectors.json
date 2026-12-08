@@ -6322,5 +6322,536 @@
   "wear_top": 26,
   "wear_bottom": 16,
   "wear_bottom_no_dots": 10
+ },
+ "user_motion": {
+  "_comment": "docs/user-motion.md: static/ground_map/15_user_motion.js generated these; Wear core UserMotion and WatchCore UserMotion must match",
+  "position": [
+   {
+    "name": "glide onto a fix 10 m north, no speed: continuous, ends on it",
+    "fixes": [
+     {
+      "fix": {
+       "lat": 32.99,
+       "lon": -106.97
+      },
+      "now": 0
+     },
+     {
+      "fix": {
+       "lat": 32.9900898311175,
+       "lon": -106.97
+      },
+      "now": 1000
+     }
+    ],
+    "added": [
+     "snap",
+     "blend"
+    ],
+    "expect": [
+     {
+      "t": 1000,
+      "lat": 32.99,
+      "lon": -106.97,
+      "moving": true
+     },
+     {
+      "t": 1100,
+      "lat": 32.99000251527129,
+      "lon": -106.97,
+      "moving": true
+     },
+     {
+      "t": 1300,
+      "lat": 32.99001940352138,
+      "lon": -106.97,
+      "moving": true
+     },
+     {
+      "t": 1600,
+      "lat": 32.99005821056414,
+      "lon": -106.97,
+      "moving": true
+     },
+     {
+      "t": 2000,
+      "lat": 32.9900898311175,
+      "lon": -106.97,
+      "moving": false
+     },
+     {
+      "t": 2200,
+      "lat": 32.9900898311175,
+      "lon": -106.97,
+      "moving": false
+     },
+     {
+      "t": 3000,
+      "lat": 32.9900898311175,
+      "lon": -106.97,
+      "moving": false
+     }
+    ]
+   },
+   {
+    "name": "walking east at 1.5 m/s: dead reckoning, stops at the 2 s horizon",
+    "fixes": [
+     {
+      "fix": {
+       "lat": 32.99,
+       "lon": -106.97,
+       "atMs": 0,
+       "speedMps": 1.5,
+       "courseDeg": 90,
+       "accuracyM": 50
+      },
+      "now": 0
+     }
+    ],
+    "added": [
+     "snap"
+    ],
+    "expect": [
+     {
+      "t": 0,
+      "lat": 32.99,
+      "lon": -106.97,
+      "moving": true
+     },
+     {
+      "t": 500,
+      "lat": 32.99,
+      "lon": -106.96999196756077,
+      "moving": true
+     },
+     {
+      "t": 1000,
+      "lat": 32.99,
+      "lon": -106.96998393512153,
+      "moving": true
+     },
+     {
+      "t": 2000,
+      "lat": 32.99,
+      "lon": -106.96996787024308,
+      "moving": false
+     },
+     {
+      "t": 2500,
+      "lat": 32.99,
+      "lon": -106.96996787024308,
+      "moving": false
+     },
+     {
+      "t": 10000,
+      "lat": 32.99,
+      "lon": -106.96996787024308,
+      "moving": false
+     }
+    ]
+   },
+   {
+    "name": "fast with a 5 m accuracy radius: never past it",
+    "fixes": [
+     {
+      "fix": {
+       "lat": 32.99,
+       "lon": -106.97,
+       "atMs": 0,
+       "speedMps": 20,
+       "courseDeg": 0,
+       "accuracyM": 5
+      },
+      "now": 0
+     }
+    ],
+    "added": [
+     "snap"
+    ],
+    "expect": [
+     {
+      "t": 100,
+      "lat": 32.990017966223505,
+      "lon": -106.97,
+      "moving": true
+     },
+     {
+      "t": 250,
+      "lat": 32.99004491555875,
+      "lon": -106.97,
+      "moving": false
+     },
+     {
+      "t": 1000,
+      "lat": 32.99004491555875,
+      "lon": -106.97,
+      "moving": false
+     },
+     {
+      "t": 1500,
+      "lat": 32.99004491555875,
+      "lon": -106.97,
+      "moving": false
+     }
+    ]
+   },
+   {
+    "name": "invalid course: the raw fix",
+    "fixes": [
+     {
+      "fix": {
+       "lat": 32.99,
+       "lon": -106.97,
+       "atMs": 0,
+       "speedMps": 3,
+       "courseDeg": -1
+      },
+      "now": 0
+     }
+    ],
+    "added": [
+     "snap"
+    ],
+    "expect": [
+     {
+      "t": 0,
+      "lat": 32.99,
+      "lon": -106.97,
+      "moving": false
+     },
+     {
+      "t": 1500,
+      "lat": 32.99,
+      "lon": -106.97,
+      "moving": false
+     }
+    ]
+   },
+   {
+    "name": "under 0.4 m/s is standing: the raw fix",
+    "fixes": [
+     {
+      "fix": {
+       "lat": 32.99,
+       "lon": -106.97,
+       "atMs": 0,
+       "speedMps": 0.3,
+       "courseDeg": 10
+      },
+      "now": 0
+     }
+    ],
+    "added": [
+     "snap"
+    ],
+    "expect": [
+     {
+      "t": 1500,
+      "lat": 32.99,
+      "lon": -106.97,
+      "moving": false
+     }
+    ]
+   },
+   {
+    "name": "the same fix again changes nothing",
+    "fixes": [
+     {
+      "fix": {
+       "lat": 32.99,
+       "lon": -106.97
+      },
+      "now": 0
+     },
+     {
+      "fix": {
+       "lat": 32.99,
+       "lon": -106.97
+      },
+      "now": 1000
+     },
+     {
+      "fix": {
+       "lat": 32.99,
+       "lon": -106.97
+      },
+      "now": 2000
+     }
+    ],
+    "added": [
+     "snap",
+     "same",
+     "same"
+    ],
+    "expect": [
+     {
+      "t": 2000,
+      "lat": 32.99,
+      "lon": -106.97,
+      "moving": false
+     },
+     {
+      "t": 600000,
+      "lat": 32.99,
+      "lon": -106.97,
+      "moving": false
+     }
+    ]
+   },
+   {
+    "name": "a fix 200 m away snaps",
+    "fixes": [
+     {
+      "fix": {
+       "lat": 32.99,
+       "lon": -106.97
+      },
+      "now": 0
+     },
+     {
+      "fix": {
+       "lat": 32.99179662234999,
+       "lon": -106.97
+      },
+      "now": 1000
+     }
+    ],
+    "added": [
+     "snap",
+     "snap"
+    ],
+    "expect": [
+     {
+      "t": 1000,
+      "lat": 32.99179662234999,
+      "lon": -106.97,
+      "moving": false
+     }
+    ]
+   },
+   {
+    "name": "walking then a new fix: fades from the dead-reckoned dot",
+    "fixes": [
+     {
+      "fix": {
+       "lat": 32.99,
+       "lon": -106.97,
+       "atMs": 0,
+       "speedMps": 1.4,
+       "courseDeg": 0,
+       "accuracyM": 10
+      },
+      "now": 0
+     },
+     {
+      "fix": {
+       "lat": 32.9900107797341,
+       "lon": -106.9699967870243,
+       "atMs": 1000,
+       "speedMps": 1.4,
+       "courseDeg": 10,
+       "accuracyM": 10
+      },
+      "now": 1000
+     }
+    ],
+    "added": [
+     "snap",
+     "blend"
+    ],
+    "expect": [
+     {
+      "t": 1000,
+      "lat": 32.99001257635645,
+      "lon": -106.97,
+      "moving": true
+     },
+     {
+      "t": 1200,
+      "lat": 32.99001486656639,
+      "lon": -106.96999914511832,
+      "moving": true
+     },
+     {
+      "t": 1500,
+      "lat": 32.99001787069194,
+      "lon": -106.96999709168156,
+      "moving": true
+     },
+     {
+      "t": 1800,
+      "lat": 32.99002087481749,
+      "lon": -106.96999503824469,
+      "moving": true
+     },
+     {
+      "t": 2500,
+      "lat": 32.9900293576741,
+      "lon": -106.9699928815322,
+      "moving": true
+     },
+     {
+      "t": 3100,
+      "lat": 32.99003555032077,
+      "lon": -106.96999157970151,
+      "moving": false
+     },
+     {
+      "t": 5000,
+      "lat": 32.99003555032077,
+      "lon": -106.96999157970151,
+      "moving": false
+     }
+    ]
+   },
+   {
+    "name": "a fix stamped in the future counts from now",
+    "fixes": [
+     {
+      "fix": {
+       "lat": 32.99,
+       "lon": -106.97,
+       "atMs": 5000,
+       "speedMps": 2,
+       "courseDeg": 180,
+       "accuracyM": 20
+      },
+      "now": 0
+     }
+    ],
+    "added": [
+     "snap"
+    ],
+    "expect": [
+     {
+      "t": 0,
+      "lat": 32.99,
+      "lon": -106.97,
+      "moving": true
+     },
+     {
+      "t": 1000,
+      "lat": 32.9899820337765,
+      "lon": -106.97,
+      "moving": true
+     },
+     {
+      "t": 3000,
+      "lat": 32.989964067553004,
+      "lon": -106.97,
+      "moving": false
+     }
+    ]
+   }
+  ],
+  "heading_step": [
+   {
+    "from": 359,
+    "to": 1,
+    "dt_ms": 16,
+    "deg": 359.32574313727855,
+    "settled": false
+   },
+   {
+    "from": 1,
+    "to": 359,
+    "dt_ms": 16,
+    "deg": 0.6742568627215064,
+    "settled": false
+   },
+   {
+    "from": 0,
+    "to": 90,
+    "dt_ms": 16,
+    "deg": 14.658441177531245,
+    "settled": false
+   },
+   {
+    "from": 350,
+    "to": 80,
+    "dt_ms": 33,
+    "deg": 17.626344192220245,
+    "settled": false
+   },
+   {
+    "from": 200,
+    "to": 20,
+    "dt_ms": 16,
+    "deg": 229.3168823550625,
+    "settled": false
+   },
+   {
+    "from": 10,
+    "to": 190.5,
+    "dt_ms": 16,
+    "deg": 340.7645534292571,
+    "settled": false
+   },
+   {
+    "from": 123,
+    "to": 123,
+    "dt_ms": 16,
+    "deg": 123,
+    "settled": true
+   },
+   {
+    "from": 90,
+    "to": 90.1,
+    "dt_ms": 16,
+    "deg": 90.10000000000002,
+    "settled": true
+   },
+   {
+    "from": 0,
+    "to": 180,
+    "dt_ms": 1000,
+    "deg": 180,
+    "settled": true
+   },
+   {
+    "from": 45,
+    "to": -30,
+    "dt_ms": 16,
+    "deg": 32.78463235205726,
+    "settled": false
+   },
+   {
+    "from": null,
+    "to": 40,
+    "dt_ms": 16,
+    "deg": 40,
+    "settled": true
+   }
+  ],
+  "heading_settle": [
+   {
+    "from": 0,
+    "to": 90,
+    "frame_ms": 16,
+    "settled_ms": 576,
+    "max_ms": 700
+   },
+   {
+    "from": 350,
+    "to": 80,
+    "frame_ms": 16,
+    "settled_ms": 576,
+    "max_ms": 700
+   },
+   {
+    "from": 200,
+    "to": 20,
+    "frame_ms": 16,
+    "settled_ms": 640,
+    "max_ms": 700
+   },
+   {
+    "from": 10,
+    "to": 190.5,
+    "frame_ms": 16,
+    "settled_ms": 640,
+    "max_ms": 700
+   }
+  ]
  }
 }

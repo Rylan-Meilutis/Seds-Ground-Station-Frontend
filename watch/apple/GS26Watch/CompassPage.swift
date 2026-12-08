@@ -85,6 +85,8 @@ struct CompassPage: View {
     /// neighbours) or before the direct link was set up, or a tile the
     /// station did not serve yet, would otherwise never be asked for again.
     @State private var viewTiles: [String] = []
+    /// The dot and heading the map draws between samples (MotionSmoother).
+    @State private var smoother = MotionSmoother()
     /// Until when the map says "No compass · drag to turn" (a tap on the
     /// orientation button that had nothing to switch to).
     @State private var noCompassNoticeUntil: Date?
@@ -353,19 +355,27 @@ struct CompassPage: View {
         }
         let pivot = CGPoint(x: size.width / 2, y: size.height / 2 + centerOffsetY)
         let fit = fittedZoom(distanceM: selected.distanceM, user: user)
+        let _ = smoother.update(user: user, fix: location.location, nowMs: currentTimeMs())
+        let _ = smoother.setHeading(heading)
         ZStack {
-            MapBackground(
-                tiles: link.tiles,
-                state: MapViewState(center: center, zoom: zoom, rotationDeg: rotation, user: user?.position,
-                                    bearingTrue: selected.bearingTrue, headingTrue: heading,
-                                    centerOffsetY: centerOffsetY, userFromPhone: user?.source == .phone),
-                markers: markers,
-                size: size,
-                onVisible: { keys in
-                    viewTiles = keys
-                    if visible { link.fetchMissingTiles(keys) }
-                }
-            )
+            // Animation frames only while the dot glides or the heading turns (MotionSmoother).
+            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !smoother.needsFrames(nowMs: currentTimeMs()))) { tl in
+                let drawn = smoother.frame(nowMs: currentTimeMs(tl.date), user: user)
+                let drawnCenter = camera.follow && user != nil ? (drawn.user ?? center) : center
+                MapBackground(
+                    tiles: link.tiles,
+                    state: MapViewState(center: drawnCenter, zoom: zoom,
+                                        rotationDeg: camera.rotationDeg(headingTrue: drawn.heading),
+                                        user: drawn.user, bearingTrue: selected.bearingTrue, headingTrue: drawn.heading,
+                                        centerOffsetY: centerOffsetY, userFromPhone: user?.source == .phone),
+                    markers: markers,
+                    size: size,
+                    onVisible: { keys in
+                        viewTiles = keys
+                        if visible { link.fetchMissingTiles(keys) }
+                    }
+                )
+            }
             // One finger on the map, as in a maps app: a drag from the
             // interior pans it and stops following, a drag from the left or
             // right edge changes page as soon as it has gone far enough

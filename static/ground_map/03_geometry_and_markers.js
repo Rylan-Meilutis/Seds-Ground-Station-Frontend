@@ -267,25 +267,6 @@ function overlayFeatureCollection(rocketLatLng, userLatLng, headingDeg, stations
     };
 }
 
-function blendLatLngToward(fromLatLng, toLatLng, alpha) {
-    if (!Array.isArray(fromLatLng) || !Array.isArray(toLatLng)) return Array.isArray(toLatLng) ? [toLatLng[0], toLatLng[1]] : null;
-    const clampedAlpha = Math.max(0.0, Math.min(1.0, Number(alpha) || 0));
-    const fromLon = clampLon(fromLatLng[1]);
-    let lonDiff = clampLon(toLatLng[1]) - fromLon;
-    if (lonDiff > 180.0) lonDiff -= 360.0;
-    if (lonDiff < -180.0) lonDiff += 360.0;
-    return [clampLat(fromLatLng[0] + (toLatLng[0] - fromLatLng[0]) * clampedAlpha), clampLon(fromLon + lonDiff * clampedAlpha),];
-}
-
-function speedLimitedLatLngToward(fromLatLng, toLatLng, maxDistanceM) {
-    const distanceM = distanceMetersBetween(fromLatLng, toLatLng);
-    if (!Number.isFinite(distanceM)) return Array.isArray(toLatLng) ? [toLatLng[0], toLatLng[1]] : null;
-    if (distanceM <= 0.001) return [toLatLng[0], toLatLng[1]];
-    const allowedM = Math.max(0.0, Number(maxDistanceM) || 0.0);
-    if (allowedM >= distanceM) return [toLatLng[0], toLatLng[1]];
-    return blendLatLngToward(fromLatLng, toLatLng, allowedM / distanceM);
-}
-
 function createMarkerCanvas(size, draw) {
     const canvas = document.createElement("canvas");
     canvas.width = size;

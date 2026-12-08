@@ -1527,6 +1527,12 @@ settings) but never got a tile.
   map tiles here · tiles cover 10 km around ground station". Crown zoom,
   panning and the buttons still work, so the map stays usable around the
   target.
+* Between samples (docs/user-motion.md, `user_motion` vectors): the watch
+  dot glides onto each new fix and dead-reckons up to 2 s from the watch's
+  own speed and course (never past its accuracy), the map follows the drawn
+  dot, and the heading turns the short way round through a low-pass with no
+  overshoot. Animation frames run only while either moves: none for a
+  standing wearer with a steady compass.
 * First frame: the map is drawn only once the page has its size (Apple
   Watch: the canvas draws nothing until its size matches the page's
   geometry; Wear OS: nothing at a zero size), so the watch dot and the

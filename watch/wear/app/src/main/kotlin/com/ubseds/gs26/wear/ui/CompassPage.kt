@@ -205,6 +205,9 @@ fun CompassPage(
     val user = MapGeometry.userPosition(fix?.let { LatLon(it.latitude, it.longitude) }, snapshot.phoneFix, state.receivedAtMs, now)
     val userPos = user?.position
     val fromPhone = user?.source == PositionSource.PHONE
+    // What the map draws: the dot gliding between fixes, the heading turning smoothly (SmoothMotion.kt).
+    val drawnUser = rememberSmoothedUser(userPos, fix, fromPhone)
+    val drawnHeading = rememberSmoothedHeading(headingTrue)
     val view = Compass.view(
         targets[selected], userPos, headingTrue, declination,
         settings, state.receivedAtMs, now,
@@ -224,9 +227,9 @@ fun CompassPage(
     val fitZoom = if (userPos != null && view.distanceM != null) {
         MapTiles.autoFitZoom(view.distanceM!!, userPos.lat, 70.0, MapTiles.MIN_FIT_ZOOM, MapTiles.MAX_FIT_ZOOM)
     } else 15.0
-    val mapCenter = camera.viewCenter(userPos ?: selectedPos)
+    val mapCenter = camera.viewCenter(drawnUser ?: selectedPos)
     val zoom = camera.viewZoom(fitZoom, zoomRange)
-    val rotation = camera.rotationDeg(headingTrue)
+    val rotation = camera.rotationDeg(drawnHeading)
     val showMap = MapCamera.showsMap(settings.map.enabled, mapCenter != null, cachedKeys.isNotEmpty(), compassWorks)
     // A page that draws no map yet (no tile cached and a working compass)
     // still asks for the tiles a map here would need, so the map can appear.
@@ -263,15 +266,15 @@ fun CompassPage(
     // move builds on the previous one.
     val panEnabled by rememberUpdatedState(!talkBack)
     val onPan by rememberUpdatedState { d: Offset ->
-        camera.viewCenter(userPos ?: selectedPos)?.let { from ->
-            camera = camera.pan(d.x.toDouble(), d.y.toDouble(), from, camera.viewZoom(fitZoom, zoomRange), headingTrue)
+        camera.viewCenter(drawnUser ?: selectedPos)?.let { from ->
+            camera = camera.pan(d.x.toDouble(), d.y.toDouble(), from, camera.viewZoom(fitZoom, zoomRange), drawnHeading)
         }
     }
     // A zoom and turn about a point (px from the view centre): two fingers, a double tap.
     val moveAbout by rememberUpdatedState { levels: Double, deg: Double, from: ScreenOffset, to: ScreenOffset, release: Boolean ->
-        camera.viewCenter(userPos ?: selectedPos)?.let { center ->
+        camera.viewCenter(drawnUser ?: selectedPos)?.let { center ->
             val before = camera.viewZoom(fitZoom, zoomRange)
-            camera = camera.moveAbout(levels, deg, from, to, center, fitZoom, zoomRange, headingTrue, release)
+            camera = camera.moveAbout(levels, deg, from, to, center, fitZoom, zoomRange, drawnHeading, release)
             // A tick at every whole zoom level, like the crown's detents.
             if (floor(before) != floor(camera.viewZoom(fitZoom, zoomRange))) {
                 haptics.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
@@ -339,8 +342,8 @@ fun CompassPage(
                 cache = link.tiles,
                 cachedKeys = cachedKeys,
                 view = MapView(
-                    mapCenter!!, zoom, rotation, userPos,
-                    bearingTrueDeg = view.bearingTrueDeg, headingTrueDeg = headingTrue, userFromPhone = fromPhone,
+                    mapCenter!!, zoom, rotation, drawnUser,
+                    bearingTrueDeg = view.bearingTrueDeg, headingTrueDeg = drawnHeading, userFromPhone = fromPhone,
                 ),
                 markers = markers,
                 onVisible = { keys ->
@@ -421,7 +424,7 @@ fun CompassPage(
                 },
                 // Turning by hand stops following, as on the phone's map.
                 onTurn = { deg ->
-                    camera.viewCenter(userPos ?: selectedPos)?.let { center -> camera = camera.rotate(deg, headingTrue, center) }
+                    camera.viewCenter(drawnUser ?: selectedPos)?.let { center -> camera = camera.rotate(deg, drawnHeading, center) }
                 },
                 onLocate = { camera = camera.tapLocate() },
             )
