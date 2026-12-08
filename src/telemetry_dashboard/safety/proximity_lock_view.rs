@@ -194,18 +194,26 @@ fn ForegroundLocation() -> Element {
     #[cfg(target_arch = "wasm32")]
     {
         use_future(move || async move {
-            let mut script = document::eval(
+            let mut script = document::eval(&format!(
+                "const REFRESH_MS = {};{}",
+                model::FOREGROUND_FIX_REFRESH_MS,
                 r#"
                 if (!('geolocation' in navigator)) { dioxus.send({ok:false, code:0}); }
                 else {
-                    const id = navigator.geolocation.watchPosition(
-                        p => dioxus.send({ok:true, lat:p.coords.latitude, lon:p.coords.longitude, acc:p.coords.accuracy, t:p.timestamp}),
-                        e => dioxus.send({ok:false, code:e.code}),
+                    const ok = p => dioxus.send({ok:true, lat:p.coords.latitude, lon:p.coords.longitude, acc:p.coords.accuracy, t:p.timestamp});
+                    const err = e => dioxus.send({ok:false, code:e.code});
+                    const id = navigator.geolocation.watchPosition(ok, err,
                         {enableHighAccuracy:true, maximumAge:10000, timeout:30000});
-                    window.__gs26ProximityStop = () => navigator.geolocation.clearWatch(id);
+                    // A watch reports only movement: on a device that stays put the
+                    // fix would age past OWN_FIX_FRESH_MS and the station would see
+                    // "cannot tell" (which does not block) every 5 min. Ask for a
+                    // fresh fix every minute so it never ages out while location works.
+                    const refresh = setInterval(() => navigator.geolocation.getCurrentPosition(ok, err,
+                        {enableHighAccuracy:true, maximumAge:0, timeout:30000}), REFRESH_MS);
+                    window.__gs26ProximityStop = () => { navigator.geolocation.clearWatch(id); clearInterval(refresh); };
                 }
-                "#,
-            );
+                "#
+            ));
             while let Ok(message) = script.recv::<serde_json::Value>().await {
                 if message["ok"].as_bool() == Some(true) {
                     let fix = OwnFix {

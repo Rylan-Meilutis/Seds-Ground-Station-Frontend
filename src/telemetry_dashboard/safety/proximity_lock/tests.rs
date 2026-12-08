@@ -631,3 +631,35 @@ fn own_state_lines() {
         .contains("no pad location")
     );
 }
+
+#[test]
+fn a_stationary_browser_refreshes_its_fix_long_before_it_ages_out() {
+    // Several refreshes (each with up to a 30 s timeout) fit inside the fix's
+    // freshness, so one slow or failed refresh never ages it into "cannot tell".
+    assert!(FOREGROUND_FIX_REFRESH_MS + 30_000 < OWN_FIX_FRESH_MS / 2);
+    let geofence = Geofence::of(&Settings::default());
+    let pad = LatLon::new(43.0, -78.8);
+    let now = 1_800_000_000_000;
+    // The same position, refreshed every minute for an hour: always in range.
+    for minute in 0..60 {
+        let at = now + minute * FOREGROUND_FIX_REFRESH_MS;
+        let fix = OwnFix {
+            lat: 43.0,
+            lon: -78.8,
+            accuracy_m: Some(10.0),
+            at_ms: at - 1_000,
+        };
+        for second in 0..60 {
+            assert_eq!(
+                evaluate(
+                    &geofence,
+                    Some(true),
+                    Some(fix),
+                    ReferencePoint::Pad(pad),
+                    at + second * 1_000
+                ),
+                Ok(true)
+            );
+        }
+    }
+}

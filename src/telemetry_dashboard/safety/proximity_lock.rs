@@ -37,6 +37,11 @@ pub(crate) const UNKNOWN_ACCURACY_M: f64 = 100.0;
 /// valid older one.
 pub(crate) const OWN_FIX_FRESH_MS: i64 = 300_000;
 pub(crate) const HEARTBEAT_MS: i64 = 15_000;
+/// How often the browser asks for a fresh fix besides its position watch,
+/// which reports only movement. Well inside [`OWN_FIX_FRESH_MS`], so a device
+/// that stays put never ages into "cannot tell".
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub(crate) const FOREGROUND_FIX_REFRESH_MS: i64 = 60_000;
 
 // ---------------------------------------------------------------------------
 // Wire: the station's status (GET /api/proximity, websocket ProximityLock)
