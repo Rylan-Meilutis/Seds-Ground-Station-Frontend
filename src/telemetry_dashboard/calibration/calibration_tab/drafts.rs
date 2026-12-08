@@ -31,9 +31,35 @@ pub(crate) struct CalibrationSensorSpec {
     /// (`/api/calibration_config` `sensors[].sender_id`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) sender_id: Option<String>,
+    /// Where this sensor's calibration lives
+    /// (`/api/calibration_config` `sensors[].store`). Omitted: the station
+    /// calibration at [`DEFAULT_CALIBRATION_ENDPOINT`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) store: Option<CalibrationStoreSpec>,
 }
 
+/// A calibration document the station serves for some sensors: `GET
+/// endpoint` returns it in the shape of `/api/calibration`, `POST endpoint`
+/// takes the same one-channel save. The tab edits one document at a time.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub(crate) struct CalibrationStoreSpec {
+    pub(super) id: String,
+    pub(super) endpoint: String,
+}
+
+/// The station calibration document (load cells, PTs).
+pub(super) const DEFAULT_CALIBRATION_ENDPOINT: &str = "/api/calibration";
+
 impl CalibrationSensorSpec {
+    /// The endpoint of the document this sensor's calibration is in.
+    pub(super) fn store_endpoint(&self) -> &str {
+        self.store
+            .as_ref()
+            .map(|store| store.endpoint.trim())
+            .filter(|endpoint| endpoint.starts_with('/'))
+            .unwrap_or(DEFAULT_CALIBRATION_ENDPOINT)
+    }
+
     /// The sender this sensor is read from: the station's `sender_id`; for a
     /// station that names none, [`LOAD_CELL_SENDER`] for a load cell and any
     /// sender otherwise. A named sender is read only while fresh (2 s).
@@ -149,6 +175,28 @@ pub(super) struct CalibrationDraft {
     pub(super) calibration: CalibrationFile,
     pub(super) fit_mode: String,
     pub(super) preserve_regression_on_zero_change: bool,
+    /// The document the draft edits (missing in older drafts: the default).
+    #[serde(default = "default_calibration_endpoint")]
+    pub(super) store_endpoint: String,
+    /// The sensor being edited, selected again when the draft is restored.
+    #[serde(default)]
+    pub(super) sensor_id: String,
+}
+
+pub(super) fn default_calibration_endpoint() -> String {
+    DEFAULT_CALIBRATION_ENDPOINT.into()
+}
+
+/// Cache key part of a document: none for the default one (its cache key
+/// predates other documents), else the endpoint.
+fn store_key(endpoint: &str) -> String {
+    if endpoint == DEFAULT_CALIBRATION_ENDPOINT {
+        return String::new();
+    }
+    endpoint
+        .chars()
+        .map(|ch| if ch.is_ascii_alphanumeric() { ch } else { '_' })
+        .collect()
 }
 
 pub(super) fn calibration_storage_key_suffix() -> String {
@@ -199,11 +247,12 @@ pub(super) fn calibration_layout_cache_storage_key() -> String {
     )
 }
 
-pub(super) fn calibration_file_cache_storage_key() -> String {
+pub(super) fn calibration_file_cache_storage_key(endpoint: &str) -> String {
     format!(
-        "{}{}",
+        "{}{}{}",
         CALIBRATION_FILE_CACHE_STORAGE_KEY_PREFIX,
-        calibration_storage_key_suffix()
+        calibration_storage_key_suffix(),
+        store_key(endpoint)
     )
 }
 
@@ -221,18 +270,18 @@ pub(super) fn save_cached_calibration_layout(layout: &CalibrationTabLayout) {
     }
 }
 
-pub(super) fn load_cached_calibration_file() -> Option<CalibrationFile> {
-    let raw = persist::get_string(&calibration_file_cache_storage_key())?;
+pub(super) fn load_cached_calibration_file(endpoint: &str) -> Option<CalibrationFile> {
+    let raw = persist::get_string(&calibration_file_cache_storage_key(endpoint))?;
     let mut cfg = serde_json::from_str::<CalibrationFile>(&raw).ok()?;
     sanitize_calibration_file(&mut cfg);
     Some(cfg)
 }
 
-pub(super) fn save_cached_calibration_file(cfg: &CalibrationFile) {
+pub(super) fn save_cached_calibration_file(endpoint: &str, cfg: &CalibrationFile) {
     let mut cfg = cfg.clone();
     sanitize_calibration_file(&mut cfg);
     if let Ok(raw) = serde_json::to_string(&cfg) {
-        persist::set_string(&calibration_file_cache_storage_key(), &raw);
+        persist::set_string(&calibration_file_cache_storage_key(endpoint), &raw);
     }
 }
 

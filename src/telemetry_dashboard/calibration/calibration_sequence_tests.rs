@@ -280,6 +280,8 @@ fn a_save_names_the_revision_and_reference_the_draft_was_edited_from() {
         calibration: loaded_document(),
         fit_mode: "best".into(),
         preserve_regression_on_zero_change: true,
+        store_endpoint: default_calibration_endpoint(),
+        sensor_id: "KG1000".into(),
     };
     let restored: CalibrationDraft =
         serde_json::from_str(&serde_json::to_string(&draft).unwrap()).unwrap();
@@ -394,4 +396,83 @@ fn newer_local_edits_move_to_the_revision_the_station_just_wrote() {
         saved.clone()
     ));
     assert_eq!(current, saved);
+}
+
+/// A sensor's document comes from the station's config alone: a sensor with
+/// a `store` is edited in that document, one without in /api/calibration.
+#[test]
+fn sensors_name_the_document_their_calibration_is_in() {
+    let layout: CalibrationTabLayout = serde_json::from_value(serde_json::json!({
+        "sensors": [
+            {"id": "KG1000", "label": "1000kg", "data_type": "KG1000", "channel": "ch1"},
+            {"id": "htfp_pt", "label": "HTFP Chamber PT", "data_type": "HTFP_PT_V",
+             "channel": "htfp_pt", "sender_id": "HTFP", "raw_label": "V", "expected_label": "psi",
+             "store": {"id": "htfp", "endpoint": "/api/calibration/htfp"},
+             "requires_paired": "HTFP", "pressure_role_labels": {"chamber": "HTFP Chamber PT"}},
+            {"id": "bad", "label": "x", "data_type": "X", "channel": "x",
+             "store": {"id": "x", "endpoint": "not-a-path"}}
+        ]
+    }))
+    .unwrap();
+    let sensors = sensors_from_layout(&layout);
+    assert_eq!(sensors[0].store_endpoint(), DEFAULT_CALIBRATION_ENDPOINT);
+    assert_eq!(sensors[1].store_endpoint(), "/api/calibration/htfp");
+    assert_eq!(sensors[1].reading_sender(), Some("HTFP"));
+    assert_eq!(sensors[2].store_endpoint(), DEFAULT_CALIBRATION_ENDPOINT);
+    // Volts or millivolts from the station's raw unit, for any data type.
+    let unit = |s: &CalibrationSensorSpec| {
+        calibration_capture::sensor_reading_unit(&s.data_type, &s.raw_label, "amp2")
+    };
+    assert_eq!(unit(&sensors[1]), calibration_capture::ReadingUnit::Volts);
+    // A draft from before documents edits the default one.
+    let old: CalibrationDraft = serde_json::from_value(serde_json::json!({
+        "calibration": {"version": 2}, "fit_mode": "best",
+        "preserve_regression_on_zero_change": true
+    }))
+    .unwrap();
+    assert_eq!(old.store_endpoint, DEFAULT_CALIBRATION_ENDPOINT);
+    assert!(old.sensor_id.is_empty());
+    // A station document other than /api/calibration has the same shape.
+    let htfp: CalibrationFile = serde_json::from_value(serde_json::json!({
+        "version": 2, "revision": 3,
+        "extra_channels": {"htfp_pt": {"linear": {"m": 200.0, "b": 0.0}, "fit": {"type": "linear"}}}
+    }))
+    .unwrap();
+    let body = serde_json::to_value(CalibrationSaveRequest::new("htfp_pt".into(), htfp)).unwrap();
+    assert_eq!(body["revision"], 3);
+    assert!(body.get("fitted_mcp_vref_v").is_none());
+    assert_eq!(
+        body["calibration"]["extra_channels"]["htfp_pt"]["linear"]["m"],
+        200.0
+    );
+}
+
+/// A document that names its channels' sources shows them as text.
+#[test]
+fn a_channel_source_reads_as_operator_text() {
+    let doc: CalibrationFile = serde_json::from_value(serde_json::json!({
+        "version": 2, "revision": 2, "extra_channels": {},
+        "channel_sources": {
+            "htfp_kg50": {"origin": "htfp", "at_ms": 5, "base_revision": 1},
+            "htfp_pt": {"origin": "station", "at_ms": 6, "by": "rylan"}
+        }
+    }))
+    .unwrap();
+    let time = |ms: i64| format!("t{ms}");
+    assert_eq!(
+        doc.channel_sources["htfp_kg50"].text(time),
+        "HTFP upload, t5"
+    );
+    assert_eq!(
+        doc.channel_sources["htfp_pt"].text(time),
+        "Saved here by rylan, t6"
+    );
+    // The load-cell document has none and serialises none.
+    let plain = CalibrationFile::default();
+    assert!(
+        serde_json::to_value(&plain)
+            .unwrap()
+            .get("channel_sources")
+            .is_none()
+    );
 }

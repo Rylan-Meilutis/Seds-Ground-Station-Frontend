@@ -85,6 +85,9 @@ pub fn CalibrationTab(
     };
 
     let cfg = use_signal(|| None::<CalibrationFile>);
+    // The document `cfg` is (the selected sensor's `store`; load cells and
+    // PTs: /api/calibration).
+    let cfg_store = use_signal(default_calibration_endpoint);
     let mut context_loaded = use_signal(|| false);
     let mut confirm_discard = use_signal(|| false);
     let can_edit = can_edit && (context_epoch.is_none() || context_loaded());
@@ -200,8 +203,10 @@ pub fn CalibrationTab(
         let mut dirty = dirty;
         let mut fit_mode = fit_mode;
         let mut preserve_regression_on_zero_change = preserve_regression_on_zero_change;
+        let mut cfg_store = cfg_store;
+        let mut selected_sensor_id = selected_sensor_id;
         use_future(move || async move {
-            if let Some(cached_cfg) = load_cached_calibration_file() {
+            if let Some(cached_cfg) = load_cached_calibration_file(DEFAULT_CALIBRATION_ENDPOINT) {
                 cfg.set(Some(cached_cfg));
                 if status.read().starts_with("Loading calibration") {
                     status.set("Showing cached calibration data".to_string());
@@ -209,15 +214,19 @@ pub fn CalibrationTab(
             }
             if let Some(draft) = load_calibration_draft() {
                 cfg.set(Some(draft.calibration));
+                cfg_store.set(draft.store_endpoint);
+                if !draft.sensor_id.is_empty() {
+                    selected_sensor_id.set(draft.sensor_id);
+                }
                 fit_mode.set(draft.fit_mode);
                 preserve_regression_on_zero_change.set(draft.preserve_regression_on_zero_change);
                 dirty.set(true);
                 status.set("Restored unsaved calibration changes from this device".to_string());
             }
-            match settings_owner
-                .get::<CalibrationFile>("/api/calibration")
-                .await
-            {
+            let endpoint = cfg_store.peek().clone();
+            match settings_owner.get::<CalibrationFile>(&endpoint).await {
+                // The selected sensor's document changed meanwhile.
+                Ok(_) if *cfg_store.peek() != endpoint => {}
                 Ok(mut v) => {
                     let input_mismatch = context_epoch.is_some()
                         && *dirty.peek()
@@ -231,7 +240,7 @@ pub fn CalibrationTab(
                         return;
                     }
                     sanitize_calibration_file(&mut v);
-                    save_cached_calibration_file(&v);
+                    save_cached_calibration_file(&endpoint, &v);
                     if *dirty.read() {
                         if cfg.read().is_none() {
                             cfg.set(Some(v));
@@ -320,6 +329,8 @@ pub fn CalibrationTab(
                         fit_mode: fit_mode.read().clone(),
                         preserve_regression_on_zero_change: *preserve_regression_on_zero_change
                             .read(),
+                        store_endpoint: cfg_store.read().clone(),
+                        sensor_id: selected_sensor_id.read().clone(),
                     });
                 }
             } else {
@@ -345,22 +356,21 @@ pub fn CalibrationTab(
             }
             last_sync_poll_ms.set(now);
             let current_cfg = cfg.read().clone();
+            let endpoint = cfg_store.read().clone();
             spawn(async move {
-                match settings_owner
-                    .get::<CalibrationFile>("/api/calibration")
-                    .await
-                {
+                match settings_owner.get::<CalibrationFile>(&endpoint).await {
                     Ok(mut remote_cfg) => {
                         if *dirty.read()
                             || *sequence_dialog_open.read()
                             || cfg.read().as_ref() != current_cfg.as_ref()
+                            || *cfg_store.peek() != endpoint
                         {
                             return;
                         }
                         context_loaded.set(true);
                         sanitize_calibration_file(&mut remote_cfg);
                         if current_cfg.as_ref() != Some(&remote_cfg) {
-                            save_cached_calibration_file(&remote_cfg);
+                            save_cached_calibration_file(&endpoint, &remote_cfg);
                             cfg.set(Some(remote_cfg));
                             status.set("Calibration synced from backend".to_string());
                         }
@@ -369,6 +379,51 @@ pub fn CalibrationTab(
                     Err(err) => {
                         if current_cfg.is_none() {
                             status.set(format!("Failed to load: {err}"));
+                        }
+                    }
+                }
+            });
+        });
+    }
+
+    {
+        // The selected sensor's calibration lives in another document: load
+        // it (never while editing: sensors are locked with unsaved changes).
+        let mut cfg = cfg;
+        let mut cfg_store = cfg_store;
+        let mut status = status;
+        use_effect(move || {
+            let target = layout_cfg.read().as_ref().and_then(|layout| {
+                let id = selected_sensor_id.read().clone();
+                let sensors = sensors_from_layout(layout);
+                sensors
+                    .iter()
+                    .find(|s| s.id == id)
+                    .or(sensors.first())
+                    .map(|s| s.store_endpoint().to_string())
+            });
+            let Some(target) = target else { return };
+            if *dirty.read() || *sequence_dialog_open.read() || *cfg_store.read() == target {
+                return;
+            }
+            cfg_store.set(target.clone());
+            cfg.set(load_cached_calibration_file(&target));
+            status.set("Loading calibration...".to_string());
+            spawn(async move {
+                match settings_owner.get::<CalibrationFile>(&target).await {
+                    Ok(mut loaded) => {
+                        if *cfg_store.peek() == target && !*dirty.peek() {
+                            sanitize_calibration_file(&mut loaded);
+                            save_cached_calibration_file(&target, &loaded);
+                            cfg.set(Some(loaded));
+                            context_loaded.set(true);
+                            status.set("Calibration loaded".to_string());
+                        }
+                    }
+                    Err(_) if !settings_owner.current() => (),
+                    Err(error) => {
+                        if *cfg_store.peek() == target {
+                            status.set(format!("Failed to load: {error}"));
                         }
                     }
                 }
@@ -399,7 +454,11 @@ pub fn CalibrationTab(
                 .as_ref()
                 .map(|c| c.kg50_input.clone())
                 .unwrap_or_else(default_kg50_input);
-            calibration_capture::reading_unit(&sensor.data_type, &kg50_input)
+            calibration_capture::sensor_reading_unit(
+                &sensor.data_type,
+                &sensor.raw_label,
+                &kg50_input,
+            )
         })
         .unwrap_or(calibration_capture::ReadingUnit::Raw);
     let channel_key = selected_sensor
@@ -814,9 +873,10 @@ pub fn CalibrationTab(
                         button {class:"gs26-modal-danger",r#type:"button",onclick:move |_|{
                             confirm_discard.set(false);
                             let mut cfg=cfg;let mut dirty=dirty;let mut status=status;
+                            let endpoint=cfg_store.peek().clone();
                             spawn(async move {
-                                match settings_owner.get::<CalibrationFile>("/api/calibration").await {
-                                    Ok(mut current)=>{sanitize_calibration_file(&mut current);save_cached_calibration_file(&current);cfg.set(Some(current));dirty.set(false);clear_calibration_draft();context_loaded.set(true);stale_save.set(None);status.set("Draft discarded; current station calibration loaded".into());},
+                                match settings_owner.get::<CalibrationFile>(&endpoint).await {
+                                    Ok(mut current)=>{sanitize_calibration_file(&mut current);save_cached_calibration_file(&endpoint,&current);cfg.set(Some(current));dirty.set(false);clear_calibration_draft();context_loaded.set(true);stale_save.set(None);status.set("Draft discarded; current station calibration loaded".into());},
                                     Err(_) if !settings_owner.current()=>(),
                                     Err(error)=>status.set(format!("Draft kept: station calibration could not be loaded: {error}")),
                                 }
@@ -897,14 +957,19 @@ pub fn CalibrationTab(
                                             return;
                                         };
                                         let Some(sensor) = selected_sensor.clone() else { return; };
+                                        let endpoint = cfg_store.peek().clone();
+                                        if sensor.store_endpoint() != endpoint {
+                                            status.set("Not saved: this sensor's calibration is not loaded. Reload the calibration.".to_string());
+                                            return;
+                                        }
                                         let request = CalibrationSaveRequest::new(sensor.channel, next.clone());
                                         status.set(format!("Saving {} calibration…", sensor.label));
                                         calibration_save_busy.set(true);
                                         spawn(async move {
-                                            match settings_owner.post::<CalibrationSaveRequest, CalibrationFile>("/api/calibration", &request).await {
+                                            match settings_owner.post::<CalibrationSaveRequest, CalibrationFile>(&endpoint, &request).await {
                                                 Ok(mut saved_cfg) => {
                                                     sanitize_calibration_file(&mut saved_cfg);
-                                                    save_cached_calibration_file(&saved_cfg);
+                                                    save_cached_calibration_file(&endpoint, &saved_cfg);
                                                     let mut current = cfg.read().clone().unwrap_or_default();
                                                     stale_save.set(None);
                                                     if accept_calibration_save(&mut current, &next, saved_cfg) {
@@ -922,7 +987,7 @@ pub fn CalibrationTab(
                                                     // Never overwrite: find out whether the station's calibration
                                                     // moved on, and if so offer a reload instead of a retry.
                                                     let station = if save_refusal_needs_station(&e) {
-                                                        settings_owner.get::<CalibrationFile>("/api/calibration").await.ok()
+                                                        settings_owner.get::<CalibrationFile>(&endpoint).await.ok()
                                                     } else {
                                                         None
                                                     };
@@ -984,6 +1049,9 @@ pub fn CalibrationTab(
                     channel_key: channel_key.clone(),
                 }
                 {metric_card(&theme, "Active Fit", fit_type_s.clone())}
+                if let Some(source) = cfg.read().as_ref().and_then(|c| c.channel_sources.get(&channel_key)).cloned() {
+                    {metric_card(&theme, "Calibration source", source.text(crate::telemetry_dashboard::format_timestamp_ms_local_datetime))}
+                }
             }
             }
 

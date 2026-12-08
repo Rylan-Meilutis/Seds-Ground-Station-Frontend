@@ -73,6 +73,38 @@ pub(super) struct CalibrationFile {
     /// document are in; a save names it as the reference its fit was made at.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) mcp_vref_v: Option<f32>,
+    /// Where each channel's calibration came from, for a document that says
+    /// so (the HTFP's: saved here, or uploaded by the HTFP's own routine).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) channel_sources: BTreeMap<String, ChannelSource>,
+}
+
+/// `channel_sources[channel]`: who set it and when.
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+pub(super) struct ChannelSource {
+    #[serde(default)]
+    pub(super) origin: String,
+    #[serde(default)]
+    pub(super) at_ms: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) by: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) base_revision: Option<u64>,
+}
+
+impl ChannelSource {
+    /// Operator text: "HTFP upload, <time>" or "Saved here by <account>, <time>".
+    pub(super) fn text(&self, time: impl Fn(i64) -> String) -> String {
+        let when = time(self.at_ms);
+        match self.origin.as_str() {
+            "htfp" => format!("HTFP upload, {when}"),
+            "station" => match self.by.as_deref().filter(|b| !b.is_empty()) {
+                Some(by) => format!("Saved here by {by}, {when}"),
+                None => format!("Saved here, {when}"),
+            },
+            other => format!("{other}, {when}"),
+        }
+    }
 }
 
 /// `POST /api/calibration`: the edited document plus where it came from.
@@ -195,6 +227,7 @@ impl Default for CalibrationFile {
             channels: BTreeMap::new(),
             revision: 0,
             mcp_vref_v: None,
+            channel_sources: BTreeMap::new(),
         }
     }
 }

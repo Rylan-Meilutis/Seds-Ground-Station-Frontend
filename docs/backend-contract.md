@@ -242,7 +242,7 @@ Browser: `localStorage` of the origin. Native: `storage.json` and
 | Station address | `gs_base_url`, `gs_skip_tls_verify_*` | yes | Native only |
 | Session token | `auth_session_v1` (per host scope, max 20) | yes, if `remember_me` | Live authority (command proxy) is never restored from cache |
 | Layout | `gs_layout_cache_v10_<base>` | yes | Shown immediately, replaced by `/api/layout` |
-| Calibration layout and file | `gs_calibration_layout_v2_*`, `gs_calibration_file_v2_*`, drafts `gs_calibration_draft_v2_*` | yes | Re-read on open; drafts are client-only |
+| Calibration layout and file | `gs_calibration_layout_v2_*`, `gs_calibration_file_v2_*` (another document than `/api/calibration`: the key plus its endpoint), drafts `gs_calibration_draft_v2_*` (with the document and sensor they edit) | yes | Re-read on open; drafts are client-only |
 | Map config, view, tiles | `gs26_ground_map_config_v1`, `gs26_ground_map_state_v3`, tile cache (`gs26_tile_cache_enabled`, budget `gs_cache_budget_mb`) | yes | Map works offline from cached tiles |
 | Telemetry rows | `gs_telemetry_rows_cache_v1` (opt-in `gs_data_cache_enabled`) | yes | Discarded on reseed; history comes from `/api/recent` |
 | Alert acks, dismissed notifications, dismissed board aborts | `gs_last_warning_ack_ts`, `gs_last_error_ack_ts`, `gs_notification_dismissed_ids_v1`, `gs_dismissed_board_aborts` | yes | Shared acks come from `AlertAckState` when enabled |
@@ -625,9 +625,11 @@ GroundStation26 detail: `docs/backend/board-resync.md`,
 
 | Method | Path | Body / response | Used by | Permission | On failure |
 | --- | --- | --- | --- | --- | --- |
-| GET | `/api/calibration_config` | → `{capture_target_samples, fit_modes[], sensors:[{id, label, data_type, channel, fit_color?, raw_label?, expected_label?, fit_modes?, formatter?, sender_id?}]}` ([detail](backend-api.md#get-apicalibration_config), [example](api-examples/calibration-config.json)) | Calibration page | can_view_calibration | cached / H |
+| GET | `/api/calibration_config` | → `{capture_target_samples, fit_modes[], sensors:[{id, label, data_type, channel, fit_color?, raw_label?, expected_label?, fit_modes?, formatter?, sender_id?, store?:{id, endpoint}, requires_paired?, pressure_role_labels?}]}` ([detail](backend-api.md#get-apicalibration_config), [example](api-examples/calibration-config.json)). The page renders exactly these sensors (labels as sent; the station leaves out sensors of unpaired hardware); a sensor with `store` is loaded from and saved to `store.endpoint` instead of `/api/calibration` | Calibration page | can_view_calibration | cached / H |
 | GET | `/api/calibration` | → `CalibrationFile` ([detail](backend-api.md#get-apicalibration), [example](api-examples/calibration-file.json)) | Calibration page, Loadcells settings (MCP VREF), network health | can_view_calibration | M |
 | POST | `/api/calibration` | `{channel, calibration, revision, fitted_mcp_vref_v?}` → `CalibrationFile` ([detail](backend-api.md#post-apicalibration)); 409 stale revision or reference, 428 no revision, 422 no reference for a load cell | Calibration page | can_edit_calibration | stale: keep the draft, show the station's reason, offer Reload (confirmed); other: M |
+| GET | `/api/calibration/htfp` (a sensor's `store.endpoint`) | → `CalibrationFile` shape `{version, revision, extra_channels, channel_sources?}` (`channel_sources[channel]`: `{origin: "station"\|"htfp", at_ms, by?, base_revision?}`, shown as the channel's Calibration source): the station-owned HTFP calibration (`htfp_kg1000`, `htfp_kg50`, `htfp_pt`, volts → kg/psi) | Calibration page (HTFP sensors) | can_view_calibration | M |
+| POST | `/api/calibration/htfp` | `{channel, calibration, revision}` → that document; 409 stale revision or unknown channel, 428 no revision; its own revision, never the load-cell one | Calibration page | can_edit_calibration | as `POST /api/calibration` |
 | GET | `/api/calibration/kg50_input` | → `Kg50BoardStatus` ([detail](backend-api.md#get-apicalibrationkg50_input)) | Data tab, Loadcells settings | view_data | H |
 | POST | `/api/calibration/kg50_input` | `{input:"amp2"\|"p6_differential"}` → any | Loadcells settings | can_edit_calibration | M |
 | POST | `/api/calibration/mcp_vref` | `{mcp_vref_v}` → any | Loadcells settings | can_edit_calibration | M |

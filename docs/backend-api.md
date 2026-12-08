@@ -818,6 +818,23 @@ same backend-defined precision. Optional `sender_id` names the board the sensor 
 temperature then take only rows from that sender received within the last 2 s. Without it a
 load cell is read from `DAQ` and any other sensor from any sender.
 
+`raw_label` is the reading's unit: `V` or `mV` show the reading (always volts on the wire) as
+volts or millivolts for any data type; anything else shows it as a raw number. `expected_label`
+is the calibrated unit (`kg`, `psi`).
+
+Optional `store: {id, endpoint}` says the sensor's calibration is in another station document
+than `/api/calibration`: the page loads it with `GET endpoint` (same shape as
+`GET /api/calibration`: `version`, `revision`, `extra_channels`) and saves one channel with
+`POST endpoint` (same body and refusals as `POST /api/calibration`). The page edits one document
+at a time; sensors are locked while it has unsaved changes. GroundStation26 serves the HTFP's
+channels this way (`/api/calibration/htfp`, its own revision).
+
+The station decides which sensors are listed and how they are labelled: `requires_paired` (the
+pairing kind of hardware the sensor belongs to) and `pressure_role_labels` are applied by the
+station before it answers (a sensor of unpaired hardware is left out, the HTFP PT is labelled
+for its current role, e.g. "HTFP Chamber PT"); the page renders `sensors` as sent and never
+filters or relabels them itself.
+
 Supported regression mode ids are:
 
 - `best`

@@ -24,7 +24,11 @@ pub(super) fn CalibrationLiveMetrics(
                 .as_ref()
                 .map(|c| c.kg50_input.clone())
                 .unwrap_or_else(default_kg50_input);
-            calibration_capture::reading_unit(&sensor.data_type, &kg50_input)
+            calibration_capture::sensor_reading_unit(
+                &sensor.data_type,
+                &sensor.raw_label,
+                &kg50_input,
+            )
         })
         .unwrap_or(calibration_capture::ReadingUnit::Raw);
     let raw_precision = sensor_raw_precision(selected_sensor.as_ref(), 6);

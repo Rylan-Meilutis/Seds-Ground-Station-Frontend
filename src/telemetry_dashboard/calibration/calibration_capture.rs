@@ -118,6 +118,24 @@ pub(super) fn reading_unit(data_type: &str, kg50_input: &str) -> ReadingUnit {
     }
 }
 
+/// [`reading_unit`] for a sensor the station describes: a sensor this
+/// function does not know reads in its `raw_label` unit (`V` or `mV`; the
+/// values are volts either way), else raw.
+pub(super) fn sensor_reading_unit(
+    data_type: &str,
+    raw_label: &str,
+    kg50_input: &str,
+) -> ReadingUnit {
+    match reading_unit(data_type, kg50_input) {
+        ReadingUnit::Raw => match raw_label.trim() {
+            "V" => ReadingUnit::Volts,
+            "mV" => ReadingUnit::Millivolts,
+            _ => ReadingUnit::Raw,
+        },
+        unit => unit,
+    }
+}
+
 impl ReadingUnit {
     pub(super) fn is_voltage(self) -> bool {
         self != ReadingUnit::Raw

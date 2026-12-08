@@ -209,6 +209,15 @@ pub(crate) const COVERED: &[&str] = &[
     "integration/htfp-live-request-chamber",
     "integration/htfp-live-request-off",
     "integration/htfp-live-status",
+    // The station-owned HTFP calibration and raw volts:
+    // `htfp_calibration_fixtures_keep_their_shape` below.
+    "integration/htfp-calibration",
+    "integration/htfp-calibration-upload-reply",
+    "integration/htfp-calibration-upload-reply-invalid",
+    "integration/htfp-calibration-upload-request",
+    "integration/htfp-live-reply-raw",
+    "integration/htfp-live-request-raw",
+    "integration/htfp-live-status-calibrated",
     "terrain/heightmap-unavailable",
     "terrain/status-empty",
     "vehicle/geometry",
@@ -389,4 +398,48 @@ fn htfp_live_ingest_fixtures_keep_their_shape() {
     assert_eq!(conflict["retry_after_ms"], 2000);
     assert!(conflict["last_accepted_utc_ms"].is_null());
     assert!(conflict["launch_clock"]["kind"].is_string());
+}
+
+/// Raw volts and the station-owned HTFP calibration (GroundStation26
+/// docs/integration/htfp-live-ingest.md section 2.6), shape only: the
+/// calibration tab edits it through `/api/calibration/htfp` like any store.
+#[test]
+fn htfp_calibration_fixtures_keep_their_shape() {
+    let calibration = fixture("integration/htfp-calibration");
+    assert!(calibration["revision"].is_u64());
+    for channel in ["htfp_kg1000", "htfp_kg50", "htfp_pt"] {
+        let value = &calibration["channels"][channel];
+        assert!(value.is_null() || value["fit"].is_object(), "{channel}");
+    }
+    assert!(calibration["channels"]["htfp_kg1000"]["linear"]["m"].is_number());
+    let request = fixture("integration/htfp-live-request-raw");
+    assert!(request["calibration_revision"].is_u64());
+    let sample = &request["samples"][0];
+    for field in ["kg1000_v", "kg50_v", "pt_v"] {
+        assert!(sample[field].is_number(), "{field}");
+    }
+    assert!(sample.get("kg1000").is_none());
+    let reply = fixture("integration/htfp-live-reply-raw");
+    let features: Vec<&str> = reply["features"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|f| f.as_str())
+        .collect();
+    for feature in ["raw_volts", "htfp_calibration", "htfp_calibration_upload"] {
+        assert!(features.contains(&feature), "{feature}");
+    }
+    assert!(reply["htfp_calibration_revision"].is_u64());
+    assert!(reply["pt_v_out_of_range"].is_u64());
+    let status = fixture("integration/htfp-live-status-calibrated");
+    assert_eq!(status["calibration_current"], true);
+    assert!(status["value_sources"].is_array());
+    let upload = fixture("integration/htfp-calibration-upload-request");
+    assert!(upload["channels"].is_object());
+    assert!(upload["base_revision"].is_u64());
+    assert!(fixture("integration/htfp-calibration-upload-reply")["revision"].is_u64());
+    assert_eq!(
+        fixture("integration/htfp-calibration-upload-reply-invalid")["code"],
+        "invalid_calibration"
+    );
 }
