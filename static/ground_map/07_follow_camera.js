@@ -533,6 +533,23 @@ function scheduleUserMotionFrames() {
     userMarkerAnimationFrame = requestAnimationFrame(step);
 }
 
+/**
+ * The location source has no fix (none yet this session, or it went away): no dot, no heading
+ * cone, no guide line, and nothing left to glide or dead-reckon from. The window copy the 3D view
+ * reads is cleared by its owner (Rust js_update_markers on native, the browser watch on the web).
+ */
+function clearGroundMapUserFix() {
+    const had = Array.isArray(lastUserLatLng) || Array.isArray(userMarkerDisplayedLatLng) || !!userMotionTrack.fix;
+    lastUserLatLng = null;
+    prefetchUserLatLng = null;
+    userMarkerDisplayedLatLng = null;
+    userMarkerHasLiveFix = false;
+    userGpsStability = null;
+    cancelUserMarkerAnimation();
+    userMotionTrack = userMotionCreate();
+    if (had) scheduleOverlaySourceSync();
+}
+
 /** A fix from a geolocation source ({lat, lon, atMs, accuracyM, speedMps, courseDeg}), straight to the dot. */
 function pushGroundMapUserFix(fix) {
     if (!fix || !isUsableUserLatLng(fix.lat, fix.lon)) return;

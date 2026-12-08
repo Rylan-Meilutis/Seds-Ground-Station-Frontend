@@ -49,6 +49,66 @@ test('a (0, 0) or missing viewer never becomes the anchor the map follows or dra
  assert.equal(read(c,'[lastRocketLatLng,lastUserLatLng]').every(v=>v===null),true);
 });
 
+// docs/native-map-and-gse.md "No fix, no dot": the viewer's dot (and its heading cone) shows only a
+// fix of this session from the location source, and goes when the source has none.
+function storedRuntime(stored){
+ const c=runtime();
+ const key=read(c,'MAP_STATE_STORAGE_KEY');
+ c.window.localStorage={getItem:k=>k===key?JSON.stringify(stored):null,setItem(k,v){c.saved=v;}};
+ return c;
+}
+const drawnUser=c=>{
+ const anchor=read(c,'currentUserAnchorLatLng()');
+ const roles=read(c,'overlayFeatureCollection(lastRocketLatLng,currentUserAnchorLatLng(),90,[],[]).features.map(f=>f.properties.role)');
+ return {anchor,roles,user:read(c,'[window.__gs26_user_lat??null,window.__gs26_user_lon??null]')};
+};
+
+test('a previous session\'s position is never restored as the viewer: restart with no fix draws no dot',()=>{
+ // Older builds stored the viewer's last position with the map view.
+ const c=storedRuntime({lat:43,lon:-78.79,zoom:15,userLat:COOKE[0],userLon:COOKE[1]});
+ vm.runInContext('loadPersistedMapState();',c);
+ assert.equal(read(c,'lastUserLatLng'),null);
+ assert.equal(read(c,'userMarkerHasLiveFix'),false);
+ // The app starts with no fix: the 2D map, its heading cone and the window copy the 3D view reads stay empty.
+ vm.runInContext('updateGroundMapMarkers(FURNAS_LAT,FURNAS_LON,NaN,NaN);'.replace('FURNAS_LAT',FURNAS[0]).replace('FURNAS_LON',FURNAS[1]),c);
+ const d=drawnUser(c);
+ assert.equal(d.anchor,null);
+ assert(!d.roles.includes('user')&&!d.roles.includes('user-heading'),JSON.stringify(d.roles));
+ assert.deepEqual(d.user,[null,null],'nothing for the 3D view to draw');
+ // And the view saved again keeps no position.
+ vm.runInContext('lastUserLatLng=['+COOKE+'];persistMapState();',c);
+ assert(c.saved&&!('userLat' in JSON.parse(c.saved))&&!('userLon' in JSON.parse(c.saved)),c.saved);
+});
+
+test('a fix draws the dot; the source losing it removes the dot, its cone and its glide',()=>{
+ const c=runtime();
+ // Each update applies at once (no marker-sync throttle between them).
+ vm.runInContext(`lastMarkerSyncAtMs=0;updateGroundMapMarkers(${FURNAS},${COOKE});`,c);
+ assert.deepEqual(read(c,'lastUserLatLng'),COOKE);
+ assert.deepEqual(read(c,'[window.__gs26_user_lat,window.__gs26_user_lon]'),COOKE);
+ // A held fix (the same fix again, standing still) stays.
+ vm.runInContext(`lastMarkerSyncAtMs=0;updateGroundMapMarkers(${FURNAS},${COOKE});`,c);
+ assert.deepEqual(read(c,'lastUserLatLng'),COOKE);
+ // The source has no fix any more.
+ vm.runInContext(`lastMarkerSyncAtMs=0;userMarkerDisplayedLatLng=[${COOKE}];updateGroundMapMarkers(${FURNAS},NaN,NaN);`,c);
+ const d=drawnUser(c);
+ assert.equal(read(c,'lastUserLatLng'),null);
+ assert.equal(d.anchor,null,'no dot');
+ assert(!d.roles.includes('user')&&!d.roles.includes('user-heading')&&!d.roles.includes('guide'),JSON.stringify(d.roles));
+ assert.equal(read(c,'userMotionTrack.fix'),null,'nothing left to dead-reckon from');
+ assert.equal(read(c,'userGpsStability'),null,'no accepted position held back for the next empty update');
+ // A later empty update does not bring the old position back.
+ vm.runInContext(`lastMarkerSyncAtMs=0;updateGroundMapMarkers(${FURNAS},NaN,NaN);`,c);
+ assert.equal(read(c,'currentUserAnchorLatLng()'),null);
+});
+
+test('the 3D view reads the window position, which the native bridge clears with the fix',()=>{
+ const bridge=fs.readFileSync(path.join(__dirname,'../src/telemetry_dashboard/map/map_tab/js_bridge.rs'),'utf8');
+ assert.match(bridge,/delete window\.__gs26_user_lat; delete window\.__gs26_user_lon;/);
+ const scene=fs.readFileSync(path.join(__dirname,'../station_ui/rendering/three/map-3d.js'),'utf8');
+ assert.match(scene,/pair\('__gs26_user_lat', '__gs26_user_lon'\)/,'the 3D dot comes only from the window position');
+});
+
 test('stations served at (0, 0) or without coordinates are not drawn',()=>{
  const c=runtime();
  const kept=read(c,'normalizeStationMarkers([{role:"gs",lat:0,lon:0},{role:"rrls",lat:null,lon:null},{role:"pad",lat:43.00193,lon:-78.78707}])');

@@ -79,9 +79,34 @@ pub(crate) const fn user_altitude_reference() -> &'static str {
     }
 }
 
-pub(crate) fn js_update_markers(r_lat: f64, r_lon: f64, u_lat: f64, u_lon: f64) {
-    // Always cache the most recent values so the JS side can apply them later.
-    js_eval(&format!(
+/// Whether Rust owns the viewer's window position (`__gs26_user_lat/lon`, which the 3D view reads):
+/// on native builds the app's own location source feeds it only through here; on the web the
+/// browser's geolocation watch writes it (js_setup.rs) and Rust only reads it back.
+const RUST_OWNS_USER_WINDOW: bool = !cfg!(target_arch = "wasm32");
+
+/// The script that hands the markers to the window. No viewer fix clears the viewer's window
+/// position where Rust owns it, so the 3D view drops the dot together with the 2D map and the
+/// "User location unavailable" banner (docs/native-map-and-gse.md "No fix, no dot").
+pub(super) fn markers_js(
+    r_lat: f64,
+    r_lon: f64,
+    u_lat: f64,
+    u_lon: f64,
+    owns_user: bool,
+) -> String {
+    let fmt = |v: f64| {
+        if v.is_finite() {
+            v.to_string()
+        } else {
+            "NaN".to_string()
+        }
+    };
+    let clear_user = if owns_user {
+        "else { try { delete window.__gs26_user_lat; delete window.__gs26_user_lon; } catch (e) { window.__gs26_user_lat = NaN; window.__gs26_user_lon = NaN; } }"
+    } else {
+        ""
+    };
+    format!(
         r#"
         (function() {{
           try {{
@@ -96,16 +121,27 @@ pub(crate) fn js_update_markers(r_lat: f64, r_lon: f64, u_lat: f64, u_lon: f64) 
             if (Number.isFinite(window.__gs26_pending_u_lat) && Number.isFinite(window.__gs26_pending_u_lon)) {{
               window.__gs26_user_lat = window.__gs26_pending_u_lat;
               window.__gs26_user_lon = window.__gs26_pending_u_lon;
-            }}
+            }} {clear_user}
             // The 3D map places the viewer and the rocket from these.
             window.dispatchEvent(new CustomEvent("gs26-map-markers"));
           }} catch (e) {{}}
         }})();
         "#,
-        r_lat = r_lat,
-        r_lon = r_lon,
-        u_lat = u_lat,
-        u_lon = u_lon,
+        r_lat = fmt(r_lat),
+        r_lon = fmt(r_lon),
+        u_lat = fmt(u_lat),
+        u_lon = fmt(u_lon),
+    )
+}
+
+pub(crate) fn js_update_markers(r_lat: f64, r_lon: f64, u_lat: f64, u_lon: f64) {
+    // Always cache the most recent values so the JS side can apply them later.
+    js_eval(&markers_js(
+        r_lat,
+        r_lon,
+        u_lat,
+        u_lon,
+        RUST_OWNS_USER_WINDOW,
     ));
 
     if !can_dispatch_map_markers() {
@@ -217,5 +253,21 @@ mod marker_altitude_tests {
                 .contains("__gs26_user_alt=null;")
         );
         assert!(["mean_sea_level", "ellipsoid", "unknown"].contains(&user_altitude_reference()));
+    }
+
+    #[test]
+    fn no_viewer_fix_clears_the_window_position_the_3d_view_reads() {
+        let lost = markers_js(43.0, -78.8, f64::NAN, f64::NAN, true);
+        assert!(lost.contains("__gs26_pending_u_lat = NaN;"));
+        assert!(lost.contains("delete window.__gs26_user_lat; delete window.__gs26_user_lon;"));
+        assert!(lost.contains("gs26-map-markers"));
+        // A fix sets it; the web leaves it to the browser watch that owns it.
+        let fix = markers_js(43.0, -78.8, 42.99, -78.79, true);
+        assert!(fix.contains("__gs26_pending_u_lat = 42.99;"));
+        assert!(
+            !markers_js(43.0, -78.8, f64::NAN, f64::NAN, false)
+                .contains("delete window.__gs26_user_lat")
+        );
+        assert_eq!(RUST_OWNS_USER_WINDOW, !cfg!(target_arch = "wasm32"));
     }
 }

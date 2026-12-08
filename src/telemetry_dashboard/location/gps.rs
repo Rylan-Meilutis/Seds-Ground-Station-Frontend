@@ -113,6 +113,52 @@ pub fn latest_device_motion() -> Option<DeviceMotion> {
     None
 }
 
+/// When this app session started (wall clock, ms), on its first use: a fix
+/// measured before it is a previous session's cached position (CoreLocation's
+/// `location`, Android's last-known location), never the viewer's own fix
+/// (docs/native-map-and-gse.md "No fix, no dot").
+static SESSION_START_MS: std::sync::OnceLock<i64> = std::sync::OnceLock::new();
+
+/// Clock slack for a fix measured just before the session's first use (a GPS
+/// time a little behind the system clock).
+pub const SESSION_FIX_SLACK_MS: i64 = 5_000;
+
+fn now_unix_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+pub fn session_start_ms() -> i64 {
+    *SESSION_START_MS.get_or_init(now_unix_ms)
+}
+
+/// Whether a fix measured at `fix_at_ms` belongs to the session that started
+/// at `session_start_ms`. A fix with no time is no fix of this session.
+pub fn fix_of_this_session(fix_at_ms: i64, session_start_ms: i64) -> bool {
+    fix_at_ms > 0 && fix_at_ms >= session_start_ms - SESSION_FIX_SLACK_MS
+}
+
+/// What the native location poll writes to the viewer's position signal:
+/// `Some(value)` to write, `None` to leave it. `source` is the platform's fix
+/// of this session (none before one, or once the source went away: permission
+/// revoked); `last_written` what the poll last took from it. A new fix is
+/// written; a held fix stays (a viewer standing still keeps it); a source that
+/// went away clears the position it put there, never a manual one typed since.
+pub fn native_position_update(
+    current: Option<(f64, f64)>,
+    last_written: Option<(f64, f64)>,
+    source: Option<(f64, f64)>,
+) -> Option<Option<(f64, f64)>> {
+    match source {
+        Some(fix) if current != Some(fix) && last_written != Some(fix) => Some(Some(fix)),
+        Some(_) => None,
+        None if last_written.is_some() && current == last_written => Some(None),
+        None => None,
+    }
+}
+
 /// Location views on screen (the map tab, which also holds the recovery
 /// search sheet). The native location runs its faster modes and the heading
 /// only while one is (docs/native-map-and-gse.md "Location modes").
@@ -240,14 +286,22 @@ pub fn GpsDriver(
 
         #[cfg(any(target_os = "android", target_os = "ios", target_os = "macos"))]
         use_effect(move || {
+            let _ = session_start_ms();
+            let mut user_gps = user_gps;
             spawn(async move {
+                // The source's fix of this session, or none once it went away
+                // (docs/native-map-and-gse.md "No fix, no dot").
+                let mut last_written: Option<(f64, f64)> = None;
                 loop {
                     #[cfg(target_os = "android")]
-                    if let Some((lat, lon)) =
-                        crate::telemetry_dashboard::gps_android::latest_location()
-                    {
-                        user_gps.set(Some((lat, lon)));
+                    let source = crate::telemetry_dashboard::gps_android::session_location();
+                    #[cfg(any(target_os = "ios", target_os = "macos"))]
+                    let source = crate::telemetry_dashboard::gps_apple::session_location();
+                    let current = *user_gps.peek();
+                    if let Some(next) = native_position_update(current, last_written, source) {
+                        user_gps.set(next);
                     }
+                    last_written = source;
 
                     #[cfg(any(target_os = "ios", target_os = "macos"))]
                     if let Some(mut alt_signal) = user_altitude_m {
@@ -332,7 +386,65 @@ mod imp {
 
 #[cfg(test)]
 mod tests {
-    use super::{DeviceFix, DeviceMotion};
+    use super::{DeviceFix, DeviceMotion, fix_of_this_session, native_position_update};
+
+    const COOKE: (f64, f64) = (42.9999829, -78.7915133);
+    const FURNAS: (f64, f64) = (43.00193, -78.78707);
+
+    #[test]
+    fn a_previous_sessions_cached_fix_is_no_fix() {
+        let start = 1_800_000_000_000;
+        // CoreLocation's `location` / Android's last-known location from
+        // yesterday, or from a minute before the app started.
+        assert!(!fix_of_this_session(start - 86_400_000, start));
+        assert!(!fix_of_this_session(start - 60_000, start));
+        assert!(!fix_of_this_session(0, start), "no time, no fix");
+        // A fix of this session, a GPS clock a little behind included.
+        assert!(fix_of_this_session(start + 1, start));
+        assert!(fix_of_this_session(start - 2_000, start));
+    }
+
+    #[test]
+    fn restart_without_a_fix_draws_no_dot() {
+        // A fresh session: the signal starts empty and the source has no fix
+        // of this session (the cached one was dropped), so nothing is written.
+        assert_eq!(native_position_update(None, None, None), None);
+    }
+
+    #[test]
+    fn fix_then_unavailable_clears_the_dot_and_a_held_fix_stays() {
+        let first = native_position_update(None, None, Some(COOKE));
+        assert_eq!(first, Some(Some(COOKE)));
+        // Standing still: the same fix every poll, nothing rewritten, never aged out.
+        assert_eq!(
+            native_position_update(Some(COOKE), Some(COOKE), Some(COOKE)),
+            None
+        );
+        // Walking: the new fix.
+        assert_eq!(
+            native_position_update(Some(COOKE), Some(COOKE), Some(FURNAS)),
+            Some(Some(FURNAS))
+        );
+        // Permission revoked: the source has no fix, the dot goes.
+        assert_eq!(
+            native_position_update(Some(FURNAS), Some(FURNAS), None),
+            Some(None)
+        );
+        // Then nothing more to do.
+        assert_eq!(native_position_update(None, None, None), None);
+        // The iOS callback wrote the fix first: the poll leaves it.
+        assert_eq!(native_position_update(Some(COOKE), None, Some(COOKE)), None);
+    }
+
+    #[test]
+    fn a_manual_position_is_never_cleared_by_the_source() {
+        let manual = (43.1, -78.7);
+        assert_eq!(
+            native_position_update(Some(manual), Some(COOKE), None),
+            None
+        );
+        assert_eq!(native_position_update(Some(manual), None, None), None);
+    }
 
     #[test]
     fn motion_keeps_only_what_the_system_gave() {

@@ -51,9 +51,14 @@ function stabilizeLatLng(stateName, lat, lon) {
     };
     const isUsable = stateName === "user" ? isUsableUserLatLng(lat, lon) : isUsableLatLng(lat, lon);
     if (!isUsable) {
+        // No viewer fix is no viewer: the dot never outlives its source.
+        if (stateName === "user") {
+            userGpsStability = null;
+            return null;
+        }
         nextState.candidate = null;
         nextState.count = 0;
-        if (stateName === "rocket") rocketGpsStability = nextState; else userGpsStability = nextState;
+        rocketGpsStability = nextState;
         return nextState.accepted ? nextState.acceptedLatLng : null;
     }
 

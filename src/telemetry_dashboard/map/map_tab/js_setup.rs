@@ -9,13 +9,12 @@ pub(super) fn js_hydrate_persisted_map_state() {
         return;
     };
 
+    // The viewer's position is never kept across sessions: the map draws the
+    // dot only from a fix of this session (docs/native-map-and-gse.md "No fix,
+    // no dot"). Older builds stored it here; drop it.
     if let Some(object) = parsed.as_object_mut() {
-        let user_lat = object.get("userLat").and_then(|value| value.as_f64());
-        let user_lon = object.get("userLon").and_then(|value| value.as_f64());
-        if !is_usable_persisted_user_latlon(user_lat, user_lon) {
-            object.insert("userLat".to_string(), serde_json::Value::Null);
-            object.insert("userLon".to_string(), serde_json::Value::Null);
-        }
+        object.remove("userLat");
+        object.remove("userLon");
     }
 
     let sanitized_raw = serde_json::to_string(&parsed).unwrap_or(raw.clone());
@@ -45,14 +44,6 @@ pub(super) fn js_hydrate_persisted_map_state() {
         key_js = key_js,
         raw_js = raw_js,
     ));
-}
-
-pub(super) fn is_usable_persisted_user_latlon(lat: Option<f64>, lon: Option<f64>) -> bool {
-    let (Some(lat), Some(lon)) = (lat, lon) else {
-        return false;
-    };
-    // The map's Web Mercator stops at ±85.05°.
-    crate::geo_position::valid_lat_lon(lat, lon) && lat.abs() <= 85.051_128_78
 }
 
 pub(super) fn js_hydrate_persisted_map_max_zoom() {
@@ -330,7 +321,23 @@ pub(super) fn _js_setup_js_geolocation_watch() {
               },
               (err) => {
                 try {
-                  if (err && (err.code === 1 || err.code === 2 || err.code === 3)) return;
+                  // Permission denied: the source is gone, and with it the dot
+                  // (docs/native-map-and-gse.md "No fix, no dot"). A position
+                  // that is briefly unavailable or late keeps the held fix.
+                  if (err && err.code === 1) {
+                    try {
+                      delete window.__gs26_user_lat;
+                      delete window.__gs26_user_lon;
+                      delete window.__gs26_device_fix;
+                    } catch (e) {
+                      window.__gs26_user_lat = NaN;
+                      window.__gs26_user_lon = NaN;
+                      window.__gs26_device_fix = null;
+                    }
+                    try { window.dispatchEvent(new CustomEvent("gs26-map-markers")); } catch (e) {}
+                    return;
+                  }
+                  if (err && (err.code === 2 || err.code === 3)) return;
                 } catch (e) {}
                 console.warn("geolocation watch error:", err);
               },

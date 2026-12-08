@@ -34,6 +34,15 @@ extern "C" fn on_loc(lat: f64, lon: f64, alt_m: f64) {
     if !crate::geo_position::valid_lat_lon(lat, lon) {
         return;
     }
+    // A previous session's cached location (CoreLocation's `location`, often
+    // the first delivery after start) is no fix of this one (gps.rs).
+    let at_s = unsafe { gs26_last_location_unix_s() };
+    if !crate::telemetry_dashboard::gps::fix_of_this_session(
+        (at_s * 1000.0) as i64,
+        crate::telemetry_dashboard::gps::session_start_ms(),
+    ) {
+        return;
+    }
     LAT_BITS.store(lat.to_bits(), Ordering::Relaxed);
     LON_BITS.store(lon.to_bits(), Ordering::Relaxed);
     if alt_m.is_finite() {
@@ -102,6 +111,23 @@ pub fn stop() {
     }
 }
 
+/// CoreLocation's authorization status values that mean no location at all
+/// (location services off reads as denied).
+const AUTH_RESTRICTED: i32 = 1;
+const AUTH_DENIED: i32 = 2;
+
+/// The viewer's fix of this session for the map, or none once location is
+/// denied or restricted (the held fix is dropped with it). gps.rs polls it.
+pub fn session_location() -> Option<(f64, f64)> {
+    let status = unsafe { gs26_location_auth_status() };
+    if status == AUTH_DENIED || status == AUTH_RESTRICTED {
+        LAT_BITS.store(f64::NAN.to_bits(), Ordering::Relaxed);
+        LON_BITS.store(f64::NAN.to_bits(), Ordering::Relaxed);
+        return None;
+    }
+    latest_location()
+}
+
 #[cfg(any(target_os = "ios", target_os = "macos"))]
 #[allow(dead_code)]
 pub fn latest_location() -> Option<(f64, f64)> {
@@ -151,8 +177,8 @@ pub fn latest_heading_deg() -> Option<f64> {
 pub async fn one_shot(
     timeout: std::time::Duration,
 ) -> Result<crate::telemetry_dashboard::gps::DeviceFix, String> {
-    const RESTRICTED: i32 = 1;
-    const DENIED: i32 = 2;
+    const RESTRICTED: i32 = AUTH_RESTRICTED;
+    const DENIED: i32 = AUTH_DENIED;
     unsafe { gs26_location_start(on_loc) };
     let deadline = tokio::time::Instant::now() + timeout;
     loop {

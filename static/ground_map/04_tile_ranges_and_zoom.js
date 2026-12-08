@@ -404,29 +404,9 @@ function loadPersistedMapState() {
         if (Number.isFinite(parsed.bearingDeg)) {
             mapBearingDeg = normalizeAngle(parsed.bearingDeg);
         }
-        if (isUsableUserLatLng(parsed.userLat, parsed.userLon)) {
-            lastUserLatLng = [Number(parsed.userLat), Number(parsed.userLon)];
-            userMarkerDisplayedLatLng = [lastUserLatLng[0], lastUserLatLng[1]];
-            userMarkerHasLiveFix = true;
-            userGpsStability = {
-                candidate: lastUserLatLng,
-                count: GPS_STABLE_FIX_REQUIRED,
-                accepted: true,
-                acceptedLatLng: lastUserLatLng,
-            };
-        } else {
-            lastUserLatLng = null;
-            userMarkerDisplayedLatLng = null;
-            userMarkerHasLiveFix = false;
-            userGpsStability = null;
-            try {
-                delete window.__gs26_user_lat;
-                delete window.__gs26_user_lon;
-            } catch (e) {
-                window.__gs26_user_lat = NaN;
-                window.__gs26_user_lon = NaN;
-            }
-        }
+        // The viewer's position is never restored (older builds stored
+        // userLat/userLon): the dot shows only a fix of this session, from the
+        // app's location source (updateGroundMapMarkers, pushGroundMapUserFix).
     } catch (e) {
     }
 }
@@ -474,8 +454,6 @@ function persistMapState() {
             orientationMode,
             followUserEnabled,
             bearingDeg: mapBearingDeg,
-            userLat: Array.isArray(lastUserLatLng) && isUsableUserLatLng(lastUserLatLng[0], lastUserLatLng[1]) ? lastUserLatLng[0] : null,
-            userLon: Array.isArray(lastUserLatLng) && isUsableUserLatLng(lastUserLatLng[0], lastUserLatLng[1]) ? lastUserLatLng[1] : null,
         };
         const raw = JSON.stringify(payload);
         window.__gs26_ground_map_state_json = raw;

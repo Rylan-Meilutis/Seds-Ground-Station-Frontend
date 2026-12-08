@@ -105,6 +105,8 @@ test('common location validators and persisted absent ground values reject coerc
  assert.equal(r.read('lastUserLatLng'),null);
  stored={userLat:0,userLon:0};vm.runInContext('loadPersistedMapState()',r.context);
  assert.equal(reads,2);assert.equal(r.read('lastUserLatLng'),null,'a persisted (0, 0) is no fix');
+ stored={userLat:43.0,userLon:-78.79};vm.runInContext('loadPersistedMapState()',r.context);
+ assert.equal(reads,3);assert.equal(r.read('lastUserLatLng'),null,'nor is a previous session\'s position');
 });
 // Runs every queued timer/idle callback until the job settles.
 async function drive(r,until,steps=20000,any=false){

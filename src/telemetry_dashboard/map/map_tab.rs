@@ -231,12 +231,12 @@ pub fn MapTab(
         let mut browser_user_gps = browser_user_gps;
         use_future(move || async move {
             loop {
-                if crate::telemetry_dashboard::dashboard_page_visible()
-                    && let Some((lat, lon)) = js_read_user_latlon_from_window()
-                {
-                    let current_browser_gps = *browser_user_gps.read();
-                    if current_browser_gps != Some((lat, lon)) {
-                        browser_user_gps.set(Some((lat, lon)));
+                if crate::telemetry_dashboard::dashboard_page_visible() {
+                    // The watch's fix, or none once it went away (permission
+                    // denied): the dot and the distance follow it.
+                    let next = js_read_user_latlon_from_window();
+                    if *browser_user_gps.peek() != next {
+                        browser_user_gps.set(next);
                     }
                 }
 

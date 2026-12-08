@@ -60,6 +60,16 @@ static volatile int g_gs26_heading_callback_seen = 0;
 static volatile int g_gs26_last_location_error_code = -1; // -1: none yet
 static volatile double g_gs26_last_horizontal_accuracy = NAN;
 static volatile double g_gs26_last_location_unix_s = NAN;
+// When this process started (wall clock): CoreLocation's cached `location`
+// (handed over on resume, and often the first delivery after start) can be a
+// previous session's position, which is no fix of this one (docs/
+// native-map-and-gse.md "No fix, no dot"; the same rule as gps.rs
+// fix_of_this_session, with its 5 s clock slack).
+static double g_gs26_session_start_unix_s = NAN;
+static const NSTimeInterval kSessionFixSlackS = 5.0;
+__attribute__((constructor)) static void gs26_note_session_start(void) {
+  g_gs26_session_start_unix_s = [[NSDate date] timeIntervalSince1970];
+}
 static volatile double g_gs26_last_speed_mps = NAN;
 static volatile double g_gs26_last_course_deg = NAN;
 // Until Rust says which view is on screen, the full rate (the old behaviour).
@@ -307,6 +317,10 @@ static const CLLocationDirection kHeadingFilterDeg = 1.0;
     return;
   // No fix (an invalid or zeroed coordinate) is no position.
   if (!gs26_valid_lat_lon(last.coordinate.latitude, last.coordinate.longitude))
+    return;
+  // A previous session's cached location is no fix of this one.
+  if (!isnan(g_gs26_session_start_unix_s) &&
+      last.timestamp.timeIntervalSince1970 < g_gs26_session_start_unix_s - kSessionFixSlackS)
     return;
   g_gs26_location_callback_seen = 1;
   g_gs26_last_horizontal_accuracy =

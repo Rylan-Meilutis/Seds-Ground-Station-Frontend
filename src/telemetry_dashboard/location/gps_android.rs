@@ -7,7 +7,7 @@ use ::jni::strings::JNIString;
 use ::jni::sys::{jdouble, jfloat, jint, jlong};
 use ::jni::{Env, EnvUnowned, JavaVM};
 use ndk_context::android_context;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 static LAT_BITS: AtomicU64 = AtomicU64::new(f64::NAN.to_bits());
 static LON_BITS: AtomicU64 = AtomicU64::new(f64::NAN.to_bits());
@@ -21,6 +21,13 @@ static FIX_TIME_MS: AtomicU64 = AtomicU64::new(0);
 /// from LocationShim.nativeOnLocationMotion, sent just before each location.
 static SPEED_BITS: AtomicU64 = AtomicU64::new(f64::NAN.to_bits());
 static COURSE_BITS: AtomicU64 = AtomicU64::new(f64::NAN.to_bits());
+/// The location permission (LocationShim events): without it there is no
+/// source, and the held fix is dropped.
+static PERMITTED: AtomicBool = AtomicBool::new(true);
+// LocationShim.kt event codes (location_diag.rs android_location_event).
+const EVENT_STARTED: i32 = 1;
+const EVENT_PERMISSION_MISSING: i32 = 3;
+const EVENT_PERMISSION_REFUSED: i32 = 4;
 
 const LOCATION_SHIM_CLASS_DOT: &str = "com.ubseds.gs26.LocationShim";
 
@@ -135,6 +142,15 @@ pub fn latest_heading_deg() -> Option<f64> {
     if v.is_finite() { Some(v) } else { None }
 }
 
+/// The viewer's fix of this session for the map, or none without the
+/// location permission. gps.rs polls it.
+pub fn session_location() -> Option<(f64, f64)> {
+    if !PERMITTED.load(Ordering::Acquire) {
+        return None;
+    }
+    latest_location()
+}
+
 pub fn latest_location() -> Option<(f64, f64)> {
     let lat = f64::from_bits(LAT_BITS.load(Ordering::Relaxed));
     let lon = f64::from_bits(LON_BITS.load(Ordering::Relaxed));
@@ -198,7 +214,15 @@ pub extern "system" fn Java_com_ubseds_gs26_LocationShim_nativeOnLocationUpdate(
     accuracy_m: jdouble,
     fix_time_ms: jlong,
 ) {
-    // A location without a fix (0, 0 or not a number) never replaces the last fix.
+    // A location without a fix (0, 0 or not a number) never replaces the last
+    // fix, nor does a previous session's last-known location (gps.rs).
+    let this_session = crate::telemetry_dashboard::gps::fix_of_this_session(
+        fix_time_ms,
+        crate::telemetry_dashboard::gps::session_start_ms(),
+    );
+    if !this_session {
+        return;
+    }
     if crate::geo_position::valid_lat_lon(lat, lon) {
         LAT_BITS.store(lat.to_bits(), Ordering::Relaxed);
         LON_BITS.store(lon.to_bits(), Ordering::Relaxed);
@@ -234,6 +258,15 @@ pub extern "system" fn Java_com_ubseds_gs26_LocationShim_nativeOnLocationEvent(
     code: jint,
     value: jint,
 ) {
+    match code {
+        EVENT_STARTED => PERMITTED.store(true, Ordering::Release),
+        EVENT_PERMISSION_MISSING | EVENT_PERMISSION_REFUSED => {
+            PERMITTED.store(false, Ordering::Release);
+            LAT_BITS.store(f64::NAN.to_bits(), Ordering::Relaxed);
+            LON_BITS.store(f64::NAN.to_bits(), Ordering::Relaxed);
+        }
+        _ => {}
+    }
     super::location_diag::log_android_event(code, value);
 }
 

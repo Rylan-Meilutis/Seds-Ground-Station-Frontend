@@ -60,6 +60,35 @@ the viewer. Coordinate text (Data tab, positions, proximity pad, launch site,
 flight review, exports) goes through one formatter (`format_lat_lon` and
 friends) and reads "No fix" rather than "0.000000, 0.000000".
 
+## No fix, no dot
+
+The viewer's dot, its heading cone, the guide line and the 3D marker show only
+a fix of this app session that the location source still holds, so they always
+agree with the "User location unavailable" banner and the distance chip (all
+read the same position: `effective_user` in `map_tab.rs`):
+
+- No previous session's position: the saved map view keeps no viewer position
+  (older builds stored `userLat`/`userLon`; the hydrate step removes them), and
+  a cached operating-system location measured before the session started is
+  dropped: CoreLocation's `location` (handed over on resume, often the first
+  delivery after start; `LocationShim.m`) and Android's last-known location
+  (`gps_android.rs`), by `gps::fix_of_this_session` (5 s clock slack).
+- The source goes away: location denied or restricted (iOS/macOS, also with
+  Location Services off), the permission missing or refused (Android), or
+  denied in the browser. The native poll (`gps::native_position_update`) then
+  clears the position it put there (never a manual one typed since); the 2D
+  map drops the dot, its glide and dead reckoning (`clearGroundMapUserFix`);
+  the window position the 3D view reads is cleared with it
+  (`js_update_markers` on native, the browser watch on the web).
+- A held fix stays: standing still sends no new fix, and the last one is kept
+  (it never ages out for that). A position briefly unavailable or a timeout
+  keeps it too.
+
+Tests: `tests/map-no-fix.test.cjs` (restart with a stored position and no
+fix: no dot; fix then lost: no dot), `gps.rs` tests (session rule, native
+poll), `js_bridge.rs` (window position cleared), `tests/test_no_fix_no_dot.py`
+(every source applies the rule).
+
 ## Location modes
 
 The device's own position runs only as hard as the screen needs, switched by

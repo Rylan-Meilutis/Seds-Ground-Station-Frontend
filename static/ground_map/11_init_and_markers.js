@@ -326,7 +326,7 @@ function applyGroundMapMarkers(rLat, rLon, uLat, uLon) {
         } catch (e) {
         }
     } else {
-        prefetchUserLatLng = null;
+        clearGroundMapUserFix();
     }
     publishTilePrefetchContextState();
     if (usingRasterFallback()) {
