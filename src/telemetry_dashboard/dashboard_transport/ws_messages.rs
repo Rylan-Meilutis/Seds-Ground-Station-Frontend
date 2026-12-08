@@ -283,9 +283,19 @@ pub(in crate::telemetry_dashboard) fn handle_ws_message(
 
     match msg {
         WsInMsg::DashboardReset | WsInMsg::CalibrationChanged => {
+            let station_reset = matches!(msg, WsInMsg::DashboardReset);
             GRAPH_HISTORY_GENERATION.fetch_add(1, Ordering::Relaxed);
             if let Ok(mut queue) = TELEMETRY_QUEUE.lock() {
                 queue.clear();
+            }
+            // A station reset blanks the display; a calibration change only
+            // reseeds the history (the station sends one on every connect):
+            // the cards keep their last values until the reseed and the next
+            // live rows replace them.
+            if station_reset {
+                telemetry_reseed_continuity::retire_display_for_station_reset();
+            } else {
+                fence_live_values_at_calibration_change();
             }
             bump_seed_epoch();
         }

@@ -469,6 +469,7 @@ same as the matching HTTP route, so you can share code.
 | `LaunchClock` | launch clock | `GET /api/launch_clock` |
 | `StationModeChanged` | `{"mode"?, "label"?}` | makes the UI re-read the layout |
 | `DashboardReset` | none | clears charts and reloads `/api/recent` |
+| `CalibrationChanged` | none | reloads `/api/recent`; shown values stay until replaced |
 
 ### Pushing status instead of being polled (optional)
 

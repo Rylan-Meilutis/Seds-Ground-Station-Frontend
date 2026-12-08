@@ -91,9 +91,28 @@ pub(in crate::telemetry_dashboard) fn synchronize() {
     state.authority = None;
     state.advance();
     drop(state);
-    if had_owner {
-        retire_display(identity_changed);
+    if retires_display(had_owner, identity_changed) {
+        retire_display(true);
     }
+}
+/// Whether a changed owner blanks what the dashboard shows. Only a new
+/// station, sign-in, connection or view does: its rows are not this owner's.
+/// A graph or clear epoch alone (a calibration change, an operator clear, a
+/// station reset, the display clock moving back) only fences seeds in flight
+/// here; the paths that must clear the display clear it themselves, and a
+/// calibration change keeps every card on its last value while the reseed
+/// and the next live rows replace it (a cleared store flashed "—" and
+/// "Waiting for telemetry" on every card until then).
+pub(in crate::telemetry_dashboard) fn retires_display(
+    had_owner: bool,
+    identity_changed: bool,
+) -> bool {
+    had_owner && identity_changed
+}
+/// A station data reset (`DashboardReset`): what was shown before it is no
+/// longer the station's data.
+pub(in crate::telemetry_dashboard) fn retire_display_for_station_reset() {
+    retire_display(false);
 }
 fn retire_display(clear_queue: bool) {
     if clear_queue && let Ok(mut queue) = TELEMETRY_QUEUE.lock() {
@@ -196,6 +215,15 @@ mod tests {
     use super::*;
     fn authority(instance: &str, reset: &str) -> (String, String) {
         (instance.into(), reset.into())
+    }
+    #[test]
+    fn only_a_new_identity_blanks_the_display() {
+        assert!(retires_display(true, true));
+        assert!(
+            !retires_display(true, false),
+            "a graph or clear epoch (CalibrationChanged) keeps the last values shown"
+        );
+        assert!(!retires_display(false, true), "nothing shown yet");
     }
     #[test]
     fn first_identity_fences_seeds_without_retiring_unbound_observations() {

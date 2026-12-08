@@ -322,7 +322,8 @@ Inbound (backend to UI), every variant the UI handles:
 | `RecordingStatus` | same as `GET /api/recording_status` | Recording indicator |
 | `NetworkTime` | same as `GET /api/network_time` | Network clock offset |
 | `StationModeChanged` | `{mode?, label?, policy_epoch?, layout_revision?}` | Re-read `/api/layout` and mode status; keep session |
-| `DashboardReset`, `CalibrationChanged` | none | Clear chart history and reseed from `/api/recent` |
+| `DashboardReset` | none | The station reset its data: clear what is shown and reseed from `/api/recent` |
+| `CalibrationChanged` | none | Reseed the history from `/api/recent`. Cards keep their last values until the reseed and the next live rows replace them (never a blank or no-data state while samples arrive); the station also sends it on every connect |
 | `ResourceSnapshot` | `{version: 1, paths: string[], resources: Resource[]}` | First frame of a connection to a current station: the status routes it pushes to this session (capability flag) and their current replies. Those routes stop being polled (section 4.1.1) |
 | `Resource` | `{path, status, body}` | One pushed route's new reply: `status` is the HTTP status the route would answer, `body` its JSON (a refusal's text as a JSON string) |
 

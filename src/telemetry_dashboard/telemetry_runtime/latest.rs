@@ -161,18 +161,55 @@ pub(in crate::telemetry_dashboard) fn update_latest_telemetry_batch(rows: &[Tele
     note_sender_packet_count_batch(rows);
 }
 
+/// Monotonic time of the last calibration change (`CalibrationChanged`).
+/// Values received live before it were computed with the old calibration.
+pub(in crate::telemetry_dashboard) static CALIBRATION_FENCE_MONO_MS: AtomicI64 =
+    AtomicI64::new(i64::MIN);
+
+/// A calibration change: live values received until now keep showing (never
+/// a blank card) but no longer outrank the station's snapshot.
+pub(in crate::telemetry_dashboard) fn fence_live_values_at_calibration_change() {
+    CALIBRATION_FENCE_MONO_MS.store(monotonic_now_ms() as i64, Ordering::Relaxed);
+    if let Ok(mut store) = UI_TELEMETRY_STORE.lock() {
+        store.demote_live_rows();
+    }
+}
+
 // History snapshots must not roll back values received live while they load.
+#[cfg(test)]
 pub(in crate::telemetry_dashboard) fn rebuild_latest_preserving_live(
     latest: &mut HashMap<LatestTelemetryKey, LatestTelemetrySample>,
     latest_by_type: &mut HashMap<TelemetryTextId, LatestTelemetrySample>,
     rows: &[TelemetryRow],
     now_mono_ms: i64,
 ) {
-    let known_live = |sample: &LatestTelemetrySample| {
+    rebuild_latest_preserving_live_since(latest, latest_by_type, rows, now_mono_ms, i64::MIN);
+}
+
+/// [`rebuild_latest_preserving_live`] after a calibration change at
+/// `fence_mono_ms`: a value received live before it is the old calibration's,
+/// so the snapshot's value for its stream wins; it stays shown only where the
+/// snapshot has none (a card never blanks for a reseed).
+pub(in crate::telemetry_dashboard) fn rebuild_latest_preserving_live_since(
+    latest: &mut HashMap<LatestTelemetryKey, LatestTelemetrySample>,
+    latest_by_type: &mut HashMap<TelemetryTextId, LatestTelemetrySample>,
+    rows: &[TelemetryRow],
+    now_mono_ms: i64,
+    fence_mono_ms: i64,
+) {
+    let received_live = |sample: &LatestTelemetrySample| {
         sample
             .live_received_mono_ms
             .is_some_and(|received| received <= now_mono_ms)
     };
+    let known_live = |sample: &LatestTelemetrySample| {
+        received_live(sample)
+            && sample
+                .live_received_mono_ms
+                .is_some_and(|received| received > fence_mono_ms)
+    };
+    let before_fence =
+        |sample: &LatestTelemetrySample| received_live(sample) && !known_live(sample);
     let live: Vec<_> = latest
         .iter()
         .filter(|(_, sample)| known_live(sample))
@@ -183,10 +220,26 @@ pub(in crate::telemetry_dashboard) fn rebuild_latest_preserving_live(
         .filter(|(_, sample)| known_live(sample))
         .map(|(key, sample)| (*key, sample.clone()))
         .collect();
+    let floor: Vec<_> = latest
+        .iter()
+        .filter(|(_, sample)| before_fence(sample))
+        .map(|(key, sample)| (key.clone(), sample.clone()))
+        .collect();
+    let floor_by_type: Vec<_> = latest_by_type
+        .iter()
+        .filter(|(_, sample)| before_fence(sample))
+        .map(|(key, sample)| (*key, sample.clone()))
+        .collect();
     latest.clear();
     latest_by_type.clear();
     for row in rows {
         update_latest_telemetry_locked(latest, latest_by_type, row);
+    }
+    for (key, sample) in floor {
+        latest.entry(key).or_insert(sample);
+    }
+    for (key, sample) in floor_by_type {
+        latest_by_type.entry(key).or_insert(sample);
     }
     let keep_original = |original: &LatestTelemetrySample,
                          candidate: Option<&LatestTelemetrySample>| {
@@ -218,11 +271,12 @@ pub(in crate::telemetry_dashboard) fn reseed_latest_telemetry(rows: &[TelemetryR
     if let Ok(mut latest) = LATEST_TELEMETRY.lock()
         && let Ok(mut latest_by_type) = LATEST_TELEMETRY_BY_TYPE.lock()
     {
-        rebuild_latest_preserving_live(
+        rebuild_latest_preserving_live_since(
             &mut latest,
             &mut latest_by_type,
             rows,
             monotonic_now_ms() as i64,
+            CALIBRATION_FENCE_MONO_MS.load(Ordering::Relaxed),
         );
     }
     display_filter::reseed_latest(rows);

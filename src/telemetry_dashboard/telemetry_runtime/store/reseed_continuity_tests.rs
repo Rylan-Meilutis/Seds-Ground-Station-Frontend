@@ -149,3 +149,76 @@ fn repeated_reseed_reindexes_without_duplicate_extrema_or_lost_provenance() {
         None
     );
 }
+/// A calibration change keeps every shown value (no blank card while the
+/// reseed loads) but the station's snapshot outranks a value received live
+/// with the old calibration; a value received after the change stays live.
+#[test]
+fn calibration_change_keeps_values_shown_and_lets_the_snapshot_win() {
+    let before = row(4000, 441.);
+    let mut quiet = row(4000, 7.);
+    quiet.data_type = "KG50".into();
+    quiet.refresh_interned_ids();
+    let after = row(4100, 442.);
+    let rest = row(1000, 1.);
+    let fence = 150;
+    let rebuild = |live: &TelemetryRow, received_mono: i64| {
+        let mut latest = HashMap::new();
+        let mut by_type = HashMap::new();
+        update_latest_telemetry_with_provenance(
+            &mut latest,
+            &mut by_type,
+            live,
+            Some(received_mono),
+        );
+        update_latest_telemetry_with_provenance(&mut latest, &mut by_type, &quiet, Some(100));
+        rebuild_latest_preserving_live_since(
+            &mut latest,
+            &mut by_type,
+            std::slice::from_ref(&rest),
+            60_000,
+            fence,
+        );
+        by_type
+    };
+    // Received before the change: the snapshot wins; a stream the snapshot
+    // does not hold keeps its last value shown.
+    let by_type = rebuild(&before, 100);
+    assert_eq!(
+        by_type[&before.interned_data_type_id()].values.as_ref(),
+        &[Some(1.)]
+    );
+    assert_eq!(
+        by_type[&quiet.interned_data_type_id()].values.as_ref(),
+        &[Some(7.)]
+    );
+    // Received after it: live as before.
+    let by_type = rebuild(&after, 200);
+    assert_eq!(
+        by_type[&after.interned_data_type_id()].values.as_ref(),
+        &[Some(442.)]
+    );
+    // The chart store: rows received before the change are no longer a
+    // floor over the snapshot, but stay shown until it lands.
+    let mut store = UiTelemetryStore::default();
+    store.apply_live_rows(vec![before.clone()]);
+    store.demote_live_rows();
+    assert!(store.live_snapshot().is_empty());
+    assert_eq!(store.snapshot(), vec![before.clone()]);
+    let merged = merge_reseed_with_local_rows(vec![rest.clone()], store.live_snapshot());
+    store.replace_from_reseed(&merged);
+    assert_eq!(store.snapshot(), vec![rest.clone()]);
+    // Without a calibration change the live value is kept as always.
+    let mut latest = HashMap::new();
+    let mut by_type = HashMap::new();
+    update_latest_telemetry_with_provenance(&mut latest, &mut by_type, &before, Some(100));
+    rebuild_latest_preserving_live(
+        &mut latest,
+        &mut by_type,
+        std::slice::from_ref(&rest),
+        60_000,
+    );
+    assert_eq!(
+        by_type[&before.interned_data_type_id()].values.as_ref(),
+        &[Some(441.)]
+    );
+}

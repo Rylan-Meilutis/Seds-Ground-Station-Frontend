@@ -169,6 +169,14 @@ impl UiTelemetryStore {
             .map(|entry| entry.row.clone())
             .collect()
     }
+    /// A calibration change: rows received live so far were computed with the
+    /// old calibration. They stay shown, but no longer act as a floor over the
+    /// station's next snapshot.
+    pub(in crate::telemetry_dashboard) fn demote_live_rows(&mut self) {
+        for entry in self.rows.values_mut() {
+            entry.locally_received_live = false;
+        }
+    }
     pub(in crate::telemetry_dashboard) fn replace_from_reseed(&mut self, rows: &[TelemetryRow]) {
         // Reuse the existing map. No copied payload/key ledger is required to
         // retain provenance only when the ORIGINAL row wins the replacement.
