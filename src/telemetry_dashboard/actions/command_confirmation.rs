@@ -20,6 +20,8 @@ static PENDING: GlobalSignal<Option<PendingCommand>> = Signal::global(|| None);
 // click cannot activate a different control newly exposed underneath. This
 // bounds protection to the existing activation interval, not arbitrary OS
 // double-click settings. The rest of the screen, including Stop, stays usable.
+// The hit area is never drawn: the panel leaves the screen in the same frame
+// as its backdrop (see `retired_style`), so dismissal looks instant.
 #[derive(Clone)]
 struct RetiredDialog {
     identity: std::sync::Arc<()>,
@@ -46,6 +48,15 @@ fn remaining_burst_ms(retired_ms: f64, now_ms: f64) -> u32 {
             .ceil() as u32
     } else {
         super::COMMAND_ACTIVATION_DEDUP_MS as u32
+    }
+}
+/// (backdrop background, backdrop pointer-events, panel opacity) for an open or a
+/// retired dialog. A retired dialog clears its backdrop and its panel together.
+fn retired_style(inert: bool) -> (&'static str, &'static str, &'static str) {
+    if inert {
+        ("transparent", "none", "0")
+    } else {
+        ("#000a", "auto", "1")
     }
 }
 fn same_retirement(a: &RetiredDialog, b: &RetiredDialog) -> bool {
@@ -223,8 +234,7 @@ pub(in crate::telemetry_dashboard) fn CommandConfirmation() -> Element {
         (None, None) => return rsx! {},
     };
     let inert = pending.is_none();
-    let pointer_events = if inert { "none" } else { "auto" };
-    let backdrop = if inert { "transparent" } else { "#000a" };
+    let (backdrop, pointer_events, opacity) = retired_style(inert);
     rsx! {
         div {
             style: "position:fixed;inset:0;z-index:200000;background:{backdrop};pointer-events:{pointer_events};display:flex;align-items:center;justify-content:center;padding:20px;box-sizing:border-box;",
@@ -232,8 +242,9 @@ pub(in crate::telemetry_dashboard) fn CommandConfirmation() -> Element {
             div {
                 class: "gs26-modal",
                 "data-confirmation-retired": if inert { "true" } else { "false" },
+                "aria-hidden": if inert { "true" },
                 role: "alertdialog", "aria-modal": !inert, "aria-labelledby": "gs26-command-confirm-title", "aria-describedby": "gs26-command-confirm-message",
-                style: "pointer-events:auto;width:min(100%,480px);max-height:90vh;overflow:auto;background:var(--gs26-panel-background,#142534);color:var(--gs26-app-text,#e5e7eb);border:1px solid var(--gs26-border,#526579);border-radius:14px;padding:22px;box-sizing:border-box;box-shadow:0 12px 60px #0008;",
+                style: "pointer-events:auto;opacity:{opacity};width:min(100%,480px);max-height:90vh;overflow:auto;background:var(--gs26-panel-background,#142534);color:var(--gs26-app-text,#e5e7eb);border:1px solid var(--gs26-border,#526579);border-radius:14px;padding:22px;box-sizing:border-box;box-shadow:0 12px 60px #0008;",
                 h2 { id: "gs26-command-confirm-title", style: "margin:0 0 14px;font-size:20px;", "{title}" }
                 p { id: "gs26-command-confirm-message", style: "line-height:1.5;", "{message}" }
                 div { style: "display:flex;justify-content:flex-end;gap:12px;margin-top:22px;",
@@ -281,6 +292,14 @@ mod retired_dialog_tests {
         assert_eq!(remaining_burst_ms(100.0, 549.0), 1);
         assert_eq!(remaining_burst_ms(100.0, 550.0), 0);
         assert_eq!(remaining_burst_ms(100.0, 900.0), 0);
+    }
+
+    #[test]
+    fn a_retired_dialog_clears_its_panel_with_its_backdrop() {
+        // Open: dark backdrop, drawn panel. Retired (burst shield): the backdrop and
+        // the panel both stop being drawn at once; only the invisible hit area stays.
+        assert_eq!(retired_style(false), ("#000a", "auto", "1"));
+        assert_eq!(retired_style(true), ("transparent", "none", "0"));
     }
 
     #[test]

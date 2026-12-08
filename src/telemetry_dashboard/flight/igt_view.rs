@@ -274,7 +274,7 @@ pub(in crate::telemetry_dashboard) fn IgtTicketControl(
                         }
                     }
                     div { style: "display:flex;gap:var(--gs-space-2);flex-wrap:wrap;justify-content:flex-end;",
-                        button { r#type: "button", class: "gs-btn", autofocus: true, disabled: sending(), onclick: move |_| confirming.set(false), "Cancel" }
+                        button { r#type: "button", class: "gs-btn", autofocus: true, onmounted: move |event| async move { let _ = event.data().set_focus(true).await; }, disabled: sending(), onclick: move |_| confirming.set(false), "Cancel" }
                         button { r#type: "button", class: if live { "gs-btn gs26-modal-danger" } else { "gs-btn gs-btn--primary" },
                             disabled: sending() || (live && !phrase_ok),
                             onclick: move |_| {
@@ -310,7 +310,9 @@ pub(in crate::telemetry_dashboard) fn IgtTicketControl(
 
 const DIALOG_STYLE: &str = "background:var(--gs26-panel-background,#142534);color:var(--gs26-app-text,#e5e7eb);border:2px solid #b45309;font:inherit;padding:var(--gs-space-5);border-radius:var(--gs-radius-lg);width:min(100%,600px);max-height:calc(100dvh - 40px);display:flex;flex-direction:column;gap:var(--gs-space-3);overflow-y:auto;box-sizing:border-box;overflow-wrap:anywhere;";
 
-/// A modal confirm with the effect spelled out.
+/// A modal confirm with the effect spelled out. Cancel takes focus when it mounts
+/// (autofocus is not applied to a dialog inserted after load), so Escape closes this
+/// dialog rather than the sheet or page under it.
 #[component]
 pub(in crate::telemetry_dashboard) fn ConfirmDialog(
     id: String,
@@ -338,7 +340,7 @@ pub(in crate::telemetry_dashboard) fn ConfirmDialog(
                     p { key: "{index}", style: "margin:0;", "{line}" }
                 }
                 div { style: "display:flex;gap:var(--gs-space-2);flex-wrap:wrap;justify-content:flex-end;",
-                    button { r#type: "button", class: "gs-btn", autofocus: true, disabled: busy, onclick: move |_| on_cancel.call(()), "Cancel" }
+                    button { r#type: "button", class: "gs-btn", autofocus: true, onmounted: move |event| async move { let _ = event.data().set_focus(true).await; }, disabled: busy, onclick: move |_| on_cancel.call(()), "Cancel" }
                     button { r#type: "button", class: "gs-btn gs-btn--primary", "data-confirm": "true", disabled: busy,
                         onclick: move |_| on_confirm.call(()),
                         if busy { "Saving…" } else { "{confirm_label}" }
