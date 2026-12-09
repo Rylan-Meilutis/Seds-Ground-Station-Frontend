@@ -152,6 +152,24 @@ class Identifiers(unittest.TestCase):
         project = yaml.safe_load((APPLE / "project.yml").read_text())
         self.assertIn({"path": "Kit"}, project["targets"]["GS26LiveActivityKit"]["sources"])
 
+    def test_bridge_builds_warning_free_on_the_ios_27_sdk(self):
+        # The TestFlight build makes Swift warnings fatal (b47's first release
+        # run failed here). The iOS 27 SDK adds ActivityState.pending, so an
+        # `@unknown default` switch warns "switch must be exhaustive"; Xcode 26
+        # jobs don't know `.pending`, so it is matched by name under `default`.
+        bridge = (APPLE / "Kit" / "LiveActivityBridge.swift").read_text()
+        kind = bridge[bridge.index("func liveActivityStateKind"):]
+        kind = kind[:kind.index("\n}\n")]
+        self.assertNotIn("@unknown default", kind)
+        self.assertIn('String(describing: state) == "pending" ? .pending : .unknown', kind)
+        # NSLock.lock()/unlock() are unavailable from async contexts; the
+        # activityStateUpdates loop takes the lock with withLock.
+        task = bridge[bridge.index("for await state in activity.activityStateUpdates"):]
+        task = task[:task.index("func endAll()")]
+        self.assertNotIn(".lock()", task)
+        self.assertNotIn(".unlock()", task)
+        self.assertIn("self.lock.withLock {", task)
+
     def test_every_refusal_is_logged_and_left_overs_are_adopted(self):
         bridge = (APPLE / "Kit" / "LiveActivityBridge.swift").read_text()
         self.assertIn('Logger(subsystem: "com.UBSEDS.GS26", category: "LiveActivity")', bridge)

@@ -132,7 +132,9 @@ func liveActivityStateKind(_ state: ActivityState) -> LiveActivityStateKind {
     case .stale: return .stale
     case .ended: return .ended
     case .dismissed: return .dismissed
-    @unknown default: return .unknown
+    // The iOS 27 SDK adds `.pending` (requested, not yet shown); Xcode 26 jobs
+    // don't know it, so match it by name and keep the switch exhaustive on both.
+    default: return String(describing: state) == "pending" ? .pending : .unknown
     }
 }
 
@@ -250,9 +252,9 @@ final class LiveActivityController: @unchecked Sendable {
             for await state in activity.activityStateUpdates {
                 let next = liveActivityStateKind(state)
                 guard let self = self else { return }
-                self.lock.lock()
-                let line = self.tracker.stateChanged(id: id, station: station, from: previous, to: next)
-                self.lock.unlock()
+                let line = self.lock.withLock {
+                    self.tracker.stateChanged(id: id, station: station, from: previous, to: next)
+                }
                 self.note(line)
                 previous = next
                 if !next.isLive { break }
