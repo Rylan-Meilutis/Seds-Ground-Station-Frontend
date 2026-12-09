@@ -1718,8 +1718,8 @@ the altitude chart ([replay-bundle.md](replay-bundle.md#predicted-bundles-flight
 The motor/flight review of a custom window and its exports
 (`GET /api/flight_review/recording/{id}?from_ms&to_ms`, `.../motor_export`,
 `.../flight_export` with a window) are computed on the device from the
-bundle's `derived/review_inputs.json` and hybrid motor model, as the station
-answers them with `raster=false`
+bundle's `derived/review_inputs.json`, as a station without the hybrid motor
+model's files answers them with `raster=false`
 ([replay-bundle.md](replay-bundle.md#review-of-a-custom-window)).
 
 ## 11. Demo mode: a local reference station

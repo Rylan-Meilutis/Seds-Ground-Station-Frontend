@@ -2,8 +2,8 @@
 //! `GET /api/flight_review/recording/{id}?from_ms&to_ms` and its
 //! `.../motor_export` / `.../flight_export` (as the station sends them with
 //! `raster=false`), computed here from the bundle's
-//! `derived/review_inputs.json` (and `models/hybrid_motor/*.json` for the
-//! burn report's predicted curve).
+//! `derived/review_inputs.json`. The burn report has a predicted curve only
+//! with `models/hybrid_motor/*.json`, which only earlier stations put in a bundle.
 //!
 //! The review is the station's, ported from GroundStation26
 //! `backend/src/flight_review*` and `burn_report*`:
@@ -318,11 +318,7 @@ fn load(
             archive: None,
         },
     );
-    let missing = burn::model_was_missing();
     burn::use_model(None);
-    if missing {
-        return Err((NEED_STATION, "This bundle has no hybrid motor model for the burn's predicted curve; this window needs the station.".into()));
-    }
     review.flight = flight::compute(&data, review.provenance.as_deref());
     if let Some(f) = &mut review.flight {
         f.simulated |= review.flight_simulated;

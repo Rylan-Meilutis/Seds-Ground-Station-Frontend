@@ -8,11 +8,11 @@ use super::phases;
 use super::tank_source;
 use super::thrust::{self, Flag};
 use serde::{Deserialize, Serialize};
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
-/// The hybrid motor model a bundle carries (`models/hybrid_motor/*.json`).
+/// The hybrid motor model a bundle of an earlier station carries (`models/hybrid_motor/*.json`).
 pub(crate) struct Model {
     pub spec: serde_json::Value,
     pub data: super::hybrid::ModelData,
@@ -36,18 +36,11 @@ impl Model {
 
 thread_local! {
     static MODEL: RefCell<Option<Rc<Model>>> = const { RefCell::new(None) };
-    static MODEL_MISSING: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Sets the model the predictions on this thread use; clears the "missing" mark.
+/// Sets the model the predictions on this thread use.
 pub(crate) fn use_model(model: Option<Rc<Model>>) {
     MODEL.with(|m| *m.borrow_mut() = model);
-    MODEL_MISSING.with(|m| m.set(false));
-}
-
-/// A prediction needed the model and the bundle had none.
-pub(crate) fn model_was_missing() -> bool {
-    MODEL_MISSING.with(Cell::get)
 }
 
 const LIVE_AFTER_START_MS: i64 = 40_000;
@@ -481,10 +474,8 @@ pub(crate) fn predict_for(
     if !(fill_kg > 0.1 && tank_c.is_finite()) {
         return None;
     }
-    let Some(model) = MODEL.with(|m| m.borrow().clone()) else {
-        MODEL_MISSING.with(|m| m.set(true));
-        return None;
-    };
+    // Without the model: the measured burn with no predicted curve, as the station answers.
+    let model = MODEL.with(|m| m.borrow().clone())?;
     let grain = grain
         .filter(|g| model.spec["grains"].get(*g).is_some())
         .unwrap_or(model.fire_grain());

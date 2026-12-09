@@ -132,7 +132,7 @@ and `manifest.label`; its `replay.json` has `"predicted": true`. The flight repl
 shows a Predicted badge for either. The offline workspace passes these entries to
 the player as the document's `replay_extras` (`local_station/bundle.rs`).
 | `derived/review_inputs.json` | no | what the motor/flight review reads from the recording, for its whole span (see "Review of a custom window"); left out with `?review=false` | review and review exports of any window offline |
-| `models/hybrid_motor/hybrid_motor.json`, `sweet_v6_cea.json`, `sweet_v6_grain.json` | no | the station's hybrid motor model files (GroundStation26 `shared/flight_predictor/src/model/`), only when the recording has load cells and a tank PT | the burn report's predicted curve in a custom window |
+| `models/hybrid_motor/hybrid_motor.json`, `sweet_v6_cea.json`, `sweet_v6_grain.json` | no | only in bundles of earlier stations: the hybrid motor model files. They are private, so do not share such a bundle; export the recording again | the burn report's predicted curve in a custom window |
 | `exports/report.xlsx`, `exports/report.pdf` | no (`?reports=true`) | `GET /api/recordings/report` with `{"recording": id, "format": "xlsx"/"pdf", "channels": null}` (all channels, whole recording), document time pinned to `created_ms` | the station's own Excel/PDF report offline |
 | `exports/reports.json` | no (`?reports=true`) | `{format: {path, filename, bytes, generated_ms}}`, or `{format: {skipped, status?}}` for a report the station could not make or that exceeded the budget | which standard reports the bundle holds |
 | `tiles/{z}/{x}/{y}.jpg` | no | `GET /tiles/{z}/{x}/{y}.jpg` around the track | map background |
@@ -355,9 +355,9 @@ Not offline:
   `provenance.json` notes "PNG/PDF not requested.". The export form does not
   send `raster`; a connected station renders them as before, the local
   station never does.
-- A custom review window whose burn has a predicted curve, in a bundle without
-  the hybrid motor model (made before the model entries, or from a recording
-  without load cells and a tank PT): 501.
+- The hybrid motor model's predicted curve in a custom review window: bundles
+  do not carry the model. The window shows the measured burn, and the applied
+  plan's curve if there is one, as a station without the model files does.
 - Time-range CSV and reports of an SD-resolved recording (its CSV has
   `canonical_utc_ms` and `provenance_json` columns): 501. Their CSV is on the
   resolved timeline, while the station's range export reads the receipt rows.
@@ -447,7 +447,7 @@ differ in the last digits of the predicted curve.
 | Recording | Rows | Recording database | Bundle |
 | --- | --- | --- | --- |
 | Contract fixture (nominal 10k ft flight, 0.5 Hz) | 601 | — | 106 KB (13 KB of it the flight review export, 4.6 KB the review inputs, about 35 KB the five replay-view layouts) |
-| Contract fixture test-fire capture (40 Hz telemetry, 200 Hz DAQ launch file) | 2,962 + 6,000 DAQ | — | 430 KB (39 KB review inputs, 183 KB hybrid motor model) |
+| Contract fixture test-fire capture (40 Hz telemetry, 200 Hz DAQ launch file) | 2,962 + 6,000 DAQ | — | 315 KB (39 KB review inputs) |
 | Contract fixture flight capture (20 Hz) | 11,471 | — | 485 KB (65 KB review inputs) |
 | Synthetic ten-minute capture at flight rates (100 Hz IMU, 50 Hz loadcell/PT/baro, 5 Hz GPS) | 154,200 | 20.3 MB | 6.3 MB (about 2 MB of it `derived/review_inputs.json`; 4.3 MB with `?review=false`) |
 
