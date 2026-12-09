@@ -426,7 +426,7 @@ mod tests {
         assert!(get("Loaded fill").starts_with("8.20 kg"));
         assert!(get("Tank pressure").starts_with("720 psi"));
         assert!(get("Rocket mass (wet)").ends_with(" kg"));
-        assert!(get("Model").starts_with("version 1"));
+        assert!(get("Model").starts_with("version 2"));
         assert_eq!(kind_label("assumed"), "assumption");
     }
 }

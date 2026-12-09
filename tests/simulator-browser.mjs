@@ -63,7 +63,7 @@ fixture+=String.raw`try {
    const dialog=page.getByRole('dialog');await dialog.waitFor();const about=await dialog.innerText();
    assert.match(about,/90 % interval/);
    for(const c of t.flight.apogee_band.contributors)assert.ok(about.includes(c.label+' '+c.spread),c.label);
-   await page.keyboard.press('Escape');await dialog.waitFor({state:'detached'});
+   await dialog.getByRole('button',{name:'Close',exact:true}).click();await dialog.waitFor({state:'detached'});
    assert.ok((await page.locator('[data-sim-compare]').innerText()).includes('(target '+alt(3048)+')'));
    assert.equal(await page.locator('[data-sim-landing-source]').getAttribute('data-sim-landing-source'),status.landing.area.source);
    await page.getByText(status.landing.area.source_label,{exact:true}).waitFor();

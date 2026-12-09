@@ -103,7 +103,8 @@ pub(in crate::telemetry_dashboard) fn band_info(flight: &Value, unit: &str) -> O
         })
         .unwrap_or_default();
     if !rows.is_empty() {
-        paras.push(format!("Inputs, largest share first:\n{}", rows.join("\n")));
+        paras.push("Inputs, largest share first:".into());
+        paras.extend(rows);
     }
     if let Some(m) = b["method"].as_str() {
         let motor = flight["motor_model"].as_str().filter(|m| !m.is_empty());
