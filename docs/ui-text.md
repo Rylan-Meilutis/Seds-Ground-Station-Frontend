@@ -25,6 +25,33 @@ the installed base only; flashing resets the board"), the HITL retraction
 note from the station, "Disconnected from Ground Station" on Network Topology.
 Why a control is disabled is a short `.gs-disabled-reason` beside it.
 
+## Floating notices
+
+A problem that must stay in view but would otherwise push the page down
+floats over it instead (`src/telemetry_dashboard/floating_notice.rs`): the
+station link ("Station connection": connecting, disconnected with "Next
+attempt in N s." and the last reason under "Connection details", or a saved
+dashboard in use; Reconnect now / Reload, Change station on the native apps,
+Dismiss for the saved dashboard) and, on the map, the device's location
+("Your location": "User location unavailable…", the iOS "Compass
+unavailable…"; warn-only, `role="status"`).
+
+- They share one stack fixed at the bottom of the screen (no layout height:
+  the header, the page and the map keep their size), at most half the screen
+  high, clear of the header and ABORT at the top and, on the map, of the map's
+  control column. Over the full-screen map too.
+- The **–** button minimizes a notice to a chip that stays visible: a red
+  "Disconnected · retry N s" (or "Connecting…", "Saved dashboard"), an amber
+  "No location" / "No compass". A tap on the chip expands it.
+- A minimize holds only for that problem: once the station reconnects or the
+  location returns, the next disconnect or lost location shows expanded.
+- Data stays marked stale as before; nothing here changes what may be sent.
+
+Tests: `floating_notice_tests.rs`, `tests/dashboard-connection-banner.mjs`
+(production CSS, 320–1280 px, both notices, map controls),
+`tests/station-disconnect-popup-browser.mjs` (the real app at 390x844 and
+1280x800), `tests/test_floating_notices.py`.
+
 ## Live, last value and unverified states do not flicker
 
 A reading, status or mode shows as live or current while the station keeps

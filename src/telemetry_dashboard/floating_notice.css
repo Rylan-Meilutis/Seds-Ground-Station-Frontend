@@ -1,0 +1,28 @@
+/* Floating notices (floating_notice.rs) live in the toast dock: fixed at the
+   bottom right (controls.css .gs26-toast-dock), out of the layout, so the page
+   keeps its height. The header (and Abort in it) is at the top; the notices
+   never take more than half the screen. */
+.gs26-floating-stack{display:flex;flex-direction:column;align-items:flex-end;gap:8px;width:100%;max-height:min(50vh,520px);min-height:0;pointer-events:none;box-sizing:border-box}
+.gs26-floating-stack:empty{display:none}
+/* Over the full-screen map (9999) while it shows. */
+.gs26-toast-dock[data-floating-over=fullscreen]{z-index:10000 !important}
+/* On the map, clear of its control column (44 px buttons, 10 px from the
+   map's right edge): layers, search, 2D/3D, full screen, zoom, recenter, north. */
+.gs26-toast-dock[data-floating-map=true]{right:max(72px,calc(env(safe-area-inset-right) + 62px)) !important;width:min(420px,calc(100vw - 84px)) !important}
+.gs26-floating-stack>*{pointer-events:auto;flex:none}
+/* Two expanded notices share the height: each scrolls inside itself. */
+.gs26-floating-stack>.gs26-floating-notice{flex:0 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}
+.gs26-floating-notice>*{flex:none}
+.gs26-floating-notice.gs26-layout-notice{width:100%;margin:0;gap:8px;padding:10px 12px;box-shadow:0 10px 28px #0008}
+.gs26-floating-notice-head{display:flex;align-items:center;gap:8px;min-width:0}
+.gs26-floating-notice-head strong{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+.gs26-floating-minimize{flex:none;display:grid;place-items:center;width:44px;height:44px !important;min-height:44px;margin:-8px -6px -8px 0;padding:0 !important;border:0 !important;border-radius:10px;background:transparent !important;color:inherit !important;cursor:pointer;touch-action:manipulation}
+.gs26-floating-minimize svg{width:18px;height:18px}
+.gs26-floating-minimize:focus-visible{outline:2px solid #60a5fa;outline-offset:-2px}
+.gs26-floating-chip-icon{flex:none;width:18px;height:18px}
+.gs26-floating-chip{display:inline-flex;align-items:center;gap:6px;max-width:100%;min-height:44px;height:auto !important;padding:6px 14px !important;border:1px solid;border-radius:999px !important;box-shadow:0 6px 18px #0007;font:700 13px/1.2 var(--gs-font,system-ui),sans-serif;cursor:pointer;touch-action:manipulation;box-sizing:border-box}
+.gs26-floating-chip-text{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.gs26-floating-chip:focus-visible{outline:2px solid #60a5fa;outline-offset:2px}
+.gs26-floating-retry{font-variant-numeric:tabular-nums;opacity:.9}
+@media(max-width:600px){.gs26-floating-stack{max-height:45vh}}
+@media(max-height:500px){.gs26-floating-stack{max-height:30vh}}

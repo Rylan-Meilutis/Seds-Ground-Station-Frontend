@@ -86,7 +86,7 @@ const RUST_OWNS_USER_WINDOW: bool = !cfg!(target_arch = "wasm32");
 
 /// The script that hands the markers to the window. No viewer fix clears the viewer's window
 /// position where Rust owns it, so the 3D view drops the dot together with the 2D map and the
-/// "User location unavailable" banner (docs/native-map-and-gse.md "No fix, no dot").
+/// "User location unavailable" notice (docs/native-map-and-gse.md "No fix, no dot").
 pub(super) fn markers_js(
     r_lat: f64,
     r_lon: f64,

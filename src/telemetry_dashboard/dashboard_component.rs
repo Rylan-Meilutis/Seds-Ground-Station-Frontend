@@ -2756,6 +2756,10 @@ pub(super) fn TelemetryDashboardInner() -> Element {
         layout_snapshot.is_some()
             && layout_error_dismissed_snapshot.as_deref() != Some(msg.as_str())
     });
+    // Over the dashboard only: without a layout, the page itself says why.
+    let station_notice_shown = layout_snapshot.is_some()
+        && (!*WS_CONNECTED_SIGNAL.read() || layout_cached_error_banner.is_some());
+    let (dock_reload_button, dock_connect_button) = (reload_button.clone(), connect_button.clone());
     let layout_loading_snapshot = *layout_loading.read();
     let version_overlay_open = *show_version_overlay.read();
     let version_overlay: Element = {
@@ -3715,33 +3719,6 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                         fc_estimator_notice::FcEstimatorNotice {theme:theme.clone()}
                         radio_reject_test::RadioTestRuntime {}
                         radio_reject_test::RadioTestBanner {theme:theme.clone()}
-                        if !*WS_CONNECTED_SIGNAL.read() || layout_cached_error_banner.is_some() {
-                            aside {
-                                role:"alert", class:"gs26-connection-notice gs26-layout-notice",
-                                style:"border-color:{theme.error_border};background:{theme.error_background};color:{theme.error_text};",
-                                div {class:"gs26-layout-notice-body",
-                                    strong {"Station connection"}
-                                    if let Some(msg)=layout_cached_error_banner.clone() {
-                                        p {"Using a saved dashboard. The station layout could not be refreshed."}
-                                        crate::telemetry_dashboard::RememberedDetails { section_id: "dashboard.saved_layout.connection_details", summary: rsx! {"Connection details"}, pre {"{msg}"}}
-                                    } else {
-                                        p {
-                                            if DASHBOARD_HAS_CONNECTED.load(Ordering::Relaxed) {
-                                                {format!("{} disconnected. Reconnecting automatically; displayed data may be stale.", auth::station_name())}
-                                            } else { {format!("Connecting to {}…", auth::station_name())} }
-                                        }
-                                    }
-                                }
-                                div {class:"gs26-layout-notice-actions",
-                                    if layout_cached_error_banner.is_some() { {reload_button.clone()} }
-                                    else {button {onclick:move |_|reconnect_and_reload_ui(),"Reconnect now"}}
-                                    {connect_button.clone()}
-                                    if let Some(msg)=layout_cached_error_banner.clone() {
-                                        super::dismiss::DismissButton {onclick:move |_|layout_error_dismissed.set(Some(msg.clone()))}
-                                    }
-                                }
-                            }
-                        }
                         if *streamer_mode.read() {
                             button { title:"Exit streamer mode", style:"position:fixed;top:8px;right:8px;z-index:1000;opacity:0.65;border:1px solid #526071;border-radius:8px;background:#101923;color:white;padding:6px;cursor:pointer;",
                                 onclick:move |_| {let mut streamer_mode=streamer_mode;streamer_mode.set(false);let mut active_main_tab=active_main_tab;active_main_tab.set(*return_main_tab.read());}, "Exit streamer"
@@ -4485,8 +4462,23 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                         }
                     }
                     }
-                    // Bottom-right, never over the status header and its T clock.
-                    div { class:"gs26-toast-dock", style:"position:fixed; bottom:16px; right:16px; z-index:2200; width:min(420px, calc(100vw - 32px)); display:flex; flex-direction:column-reverse; gap:8px; pointer-events:none;",
+                    // Bottom-right, never over the status header and its T clock; on the map,
+                    // clear of its control column (floating_notice.rs NoticeDock).
+                    floating_notice::NoticeDock {
+                        // First child, so lowest: the station link and the map's location float over
+                        // the page (floating_notice.rs), no layout height, minimizable to a chip.
+                        floating_notice::FloatingStack {
+                            if station_notice_shown {
+                                floating_notice::StationNotice {
+                                    cached_error: layout_cached_error_banner.clone(),
+                                    reload_button: dock_reload_button.clone(),
+                                    connect_button: dock_connect_button.clone(),
+                                    on_dismiss_cached: move |msg: String| layout_error_dismissed.set(Some(msg)),
+                                    colors: floating_notice::NoticeColors::error(&theme),
+                                }
+                            }
+                            floating_notice::LocationNotice { colors: floating_notice::NoticeColors::warning(&theme) }
+                        }
                         if active_warning_alert && latest_warning_ts > *warning_toast_dismissed.read() && !workspace.contains(MainTab::Warnings) {
                             super::toast::ToastFrame {key:"warning-{latest_warning_ts}",severity:"warning",ttl_ms:None,role:"alert".to_string(),class:"gs26-warning-toast gs26-message-card",
                                 style:"font-family:{dashboard_font_stack};width:100%;padding:12px;box-sizing:border-box;border:1px solid #a68a42;background:#302711;color:#fff3c4;display:flex;gap:10px;align-items:center;",
@@ -4495,11 +4487,13 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                 button {style:"font-family:inherit;",onclick:move |_|active_main_tab.set(MainTab::Warnings),"View"}
                             }
                         }
-                        if !workspace.contains(MainTab::Notifications) && !notifications.read().is_empty() {
+                        // The station link's own notice says it is down: its "connection lost"
+                        // toast stays in the Notifications history, not over the page.
+                        if !workspace.contains(MainTab::Notifications) && notifications.read().iter().any(|n|!super::transport::network_metrics::is_ws_disconnect_notification(n)) {
                             div {
                                 class:"gs26-notification-stack",
                                 style: "width:100%; max-height:min(40vh, 280px); display:flex; flex-direction:column; gap:8px; overflow-y:auto; overflow-x:hidden; -webkit-overflow-scrolling:auto; pointer-events:none; font-family:{dashboard_font_stack};",
-                                for n in notifications.read().iter() {
+                                for n in notifications.read().iter().filter(|n|!super::transport::network_metrics::is_ws_disconnect_notification(n)) {
                                     super::toast::ToastFrame {
                                         key: "{n.id}-{n.timestamp_ms}",
                                         severity: "info",

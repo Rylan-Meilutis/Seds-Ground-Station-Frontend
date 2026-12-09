@@ -211,6 +211,7 @@ mod dashboard_connection;
 pub use dashboard_connection::*;
 mod dashboard_component;
 pub(crate) mod dismiss;
+pub(crate) mod floating_notice;
 pub(crate) mod toast;
 pub use dashboard_component::*;
 mod dashboard_transport;

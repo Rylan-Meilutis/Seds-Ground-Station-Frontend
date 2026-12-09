@@ -462,6 +462,11 @@ pub fn MapTab(
     let diagnostics_warning = native_location_warning
         .clone()
         .or_else(|| native_compass_warning.clone());
+    let warning_chip = if native_location_warning.is_some() {
+        "No location"
+    } else {
+        "No compass"
+    };
 
     // Which source the map's viewer position comes from, and whether it has
     // one, for the app's log (the banner above says the same on screen).
@@ -571,6 +576,22 @@ pub fn MapTab(
 
     let three_d = super::map_3d::view_is_3d();
     let fullscreen = *is_fullscreen.read();
+    // The location warning floats over the map with the station notice, in
+    // the page's floating stack (floating_notice.rs): it takes no map height.
+    let overlay = super::floating_notice::MapOverlay {
+        mounted: true,
+        fullscreen,
+        warning: diagnostics_warning,
+        warning_chip,
+    };
+    use_effect(use_reactive!(|overlay| {
+        if *super::floating_notice::MAP_OVERLAY.peek() != overlay {
+            *super::floating_notice::MAP_OVERLAY.write() = overlay;
+        }
+    }));
+    use_drop(|| {
+        *super::floating_notice::MAP_OVERLAY.write() = Default::default();
+    });
     let layers_shown = *layers_open.read();
     let search_shown = *search_open.read();
     let search = super::recovery_search_view::Summary::read();
@@ -622,11 +643,6 @@ pub fn MapTab(
             class: "{card_class}",
             "data-map-fullscreen-card": "{fullscreen}",
             style: "{outer_style}",
-            if let Some(warning_text) = diagnostics_warning {
-                div { style: "margin:{notice_margin}; padding:6px 8px; border-radius:10px; border:1px solid {theme.warning_border}; background:{theme.warning_background}; color:{theme.warning_text}; font-size:0.82rem; font-weight:700; line-height:1.15;",
-                    "{warning_text}"
-                }
-            }
             if let Some(map_error_text) = visible_map_runtime_error {
                 div { style: "margin:{notice_margin}; display:flex; align-items:flex-start; justify-content:space-between; gap:8px; padding:8px 10px; border-radius:10px; border:1px solid {theme.error_border}; background:{theme.error_background}; color:{theme.error_text}; font-size:0.82rem; font-weight:700; line-height:1.2;",
                     span { style: "flex:1 1 auto; min-width:0; overflow-wrap:anywhere; word-break:break-word;", "{map_error_text}" }

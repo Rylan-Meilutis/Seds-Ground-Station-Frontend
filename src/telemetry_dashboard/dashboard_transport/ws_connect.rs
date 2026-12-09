@@ -247,6 +247,8 @@ pub(in crate::telemetry_dashboard) async fn connect_ws_supervisor(
         let reconnect_delay_ms =
             ws_reconnect_delay_ms(&mut backoff, visible, link_resilience::jitter_unit());
         let wait_until_ms = monotonic_now_ms() + reconnect_delay_ms as f64;
+        // The station notice counts down to it (floating_notice.rs).
+        crate::telemetry_dashboard::floating_notice::set_retry_at(Some(wait_until_ms));
         let mut network_seen = network_seen;
         loop {
             let remaining_ms = (wait_until_ms - monotonic_now_ms()).max(0.0) as u64;
@@ -262,6 +264,7 @@ pub(in crate::telemetry_dashboard) async fn connect_ws_supervisor(
             }
             // Path went down: no point trying before it returns or the timer ends.
         }
+        crate::telemetry_dashboard::floating_notice::set_retry_at(None);
     }
     if let Some(summary) = error_log.flush() {
         log!("{summary}");

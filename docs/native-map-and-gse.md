@@ -64,8 +64,10 @@ friends) and reads "No fix" rather than "0.000000, 0.000000".
 
 The viewer's dot, its heading cone, the guide line and the 3D marker show only
 a fix of this app session that the location source still holds, so they always
-agree with the "User location unavailable" banner and the distance chip (all
-read the same position: `effective_user` in `map_tab.rs`):
+agree with the "User location unavailable" notice (floating over the map,
+minimizable to a "No location" chip; docs/ui-text.md "Floating notices") and
+the distance chip (all read the same position: `effective_user` in
+`map_tab.rs`):
 
 - No previous session's position: the saved map view keeps no viewer position
   (older builds stored `userLat`/`userLon`; the hydrate step removes them), and

@@ -40,6 +40,9 @@ TOGGLES_NOT_SECTIONS = {
     # The map's Layers button opens a modal dialog (a sheet over the map), not a
     # section; the layer choices in it are remembered by map_layers.rs.
     "telemetry_dashboard/map/map_tab/header.rs",
+    # A floating notice's minimize holds only for the problem it was made for:
+    # a new disconnect or lost location must show expanded, never remembered.
+    "telemetry_dashboard/floating_notice.rs",
 }
 
 # Sections that may hold an alert, with the reason.
