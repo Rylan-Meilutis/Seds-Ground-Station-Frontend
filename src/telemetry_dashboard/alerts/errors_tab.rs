@@ -12,6 +12,11 @@ pub fn ErrorsTab(
         .read()
         .visible_active_errors(&super::DISMISSED_BOARD_ABORTS.read());
 
+    let abort_progress = super::BOARD_ABORT_SIGNAL
+        .read()
+        .abort_progress
+        .clone()
+        .filter(|progress| !progress.boards.is_empty());
     let history_error = super::BOARD_ABORT_SIGNAL
         .read()
         .history_error_message()
@@ -62,6 +67,9 @@ pub fn ErrorsTab(
                         small {"A current station report must confirm that saved history is healthy. Acknowledging messages does not clear this error."}
                     }
                 }
+                if let Some(progress) = abort_progress.as_ref() {
+                    AbortProgressCard { progress: progress.clone(), theme: theme.clone() }
+                }
                 super::alert_condition_panel::ConditionRows {severity:super::alert_conditions::Severity::Error,theme:theme.clone()}
                 for error in active.iter() {
                     div { key: "{error.source}", role: "alert", class: "gs26-alert-card", "data-severity": "error",
@@ -109,6 +117,46 @@ pub fn ErrorsTab(
                 }
                 if errors.read().is_empty() && active.is_empty() && history_error.is_none() && condition_view.may_show_empty_history(super::alert_conditions::Severity::Error) {
                     div { style: "color:{theme.text_muted};", "{translate_text(\"No errors.\")}" }
+                }
+            }
+        }
+    }
+}
+
+/// The latest operator Abort, board by board: sent, acknowledged (the board
+/// reports an Abort latch) or confirmed (the board's own report of this
+/// Abort). Only the station's confirmed stage reads as confirmed.
+#[component]
+fn AbortProgressCard(progress: super::AbortProgress, theme: ThemeConfig) -> Element {
+    let all = progress.boards.iter().all(|row| row.confirmed());
+    let rows: Vec<(String, &'static str, String)> = progress
+        .boards
+        .iter()
+        .map(|row| {
+            let stage = if row.confirmed() {
+                "confirmed"
+            } else {
+                "pending"
+            };
+            (row.board.clone(), stage, row.stage_text())
+        })
+        .collect();
+    let title = if all {
+        "Abort confirmed by every board"
+    } else {
+        "Abort sent: waiting for board confirmation"
+    };
+    rsx! {
+        div { role: "status", class: "gs26-abort-progress", "aria-label": "Abort progress",
+            style: "border:1px solid {theme.error_border}; background:{theme.panel_background}; color:{theme.text_primary}; padding:10px; border-radius:var(--gs-radius-lg,14px);",
+            strong { "{title}" }
+            small { style: "display:block; opacity:0.85;", "Sent {format_timestamp_ms_clock(progress.sent_ms as i64)}" }
+            ul { style: "margin:6px 0 0 0; padding-left:18px;",
+                for (board, stage, text) in rows {
+                    li { key: "{board}", "data-stage": stage,
+                        strong { "{board}" }
+                        " {text}"
+                    }
                 }
             }
         }
@@ -344,5 +392,66 @@ mod backend_contract_tests {
         let reply: super::ClearHistoryReply =
             crate::backend_contract::decode("alerts/history-clear");
         assert!(reply.cleared_through_ms > 0);
+    }
+}
+
+#[cfg(test)]
+mod abort_progress_tests {
+    use super::super::{AbortProgress, BoardAbortProgress};
+
+    fn row(
+        stage: &str,
+        ack: Option<u64>,
+        confirmed: Option<u64>,
+        by: Option<&str>,
+    ) -> BoardAbortProgress {
+        BoardAbortProgress {
+            board: "FC".into(),
+            board_label: "Flight Computer".into(),
+            stage: stage.into(),
+            acknowledged_ms: ack,
+            confirmed_ms: confirmed,
+            confirmed_by: by.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn each_stage_reads_as_the_station_reported_it() {
+        assert_eq!(
+            row("sent", None, None, None).stage_text(),
+            "Sent, not yet acknowledged"
+        );
+        assert_eq!(
+            row("acknowledged", Some(400), None, None).stage_text(),
+            "Acknowledged 0.4 s, not yet confirmed"
+        );
+        let report = row("confirmed", Some(400), Some(1_250), Some("board_report"));
+        assert_eq!(report.stage_text(), "Confirmed 1.2 s (board report)");
+        assert!(report.confirmed());
+        assert_eq!(
+            row("confirmed", Some(400), Some(2_000), Some("readback")).stage_text(),
+            "Confirmed 2.0 s (readback)"
+        );
+    }
+
+    #[test]
+    fn nothing_but_a_timed_confirmed_stage_reads_as_confirmed() {
+        // A confirmed stage without its time, an unknown stage or a bare
+        // confirmation time never shows as confirmed.
+        let no_time = row("confirmed", Some(300), None, Some("board_report"));
+        assert!(!no_time.confirmed());
+        assert_eq!(
+            no_time.stage_text(),
+            "Acknowledged 0.3 s, not yet confirmed"
+        );
+        let unknown = row("latched", Some(300), Some(900), None);
+        assert!(!unknown.confirmed());
+        assert_eq!(unknown.stage_text(), "Sent, not yet acknowledged");
+        let parsed: AbortProgress = serde_json::from_str(
+            r#"{"epoch":3,"sent_ms":1000,"boards":[{"board":"RF","board_label":"RF Board","stage":"confirmed","acknowledged_ms":800,"confirmed_ms":800,"confirmed_by":"board_report"},{"board":"PB","stage":"sent"}]}"#,
+        )
+        .unwrap();
+        assert!(parsed.boards[0].confirmed());
+        assert!(!parsed.boards[1].confirmed());
     }
 }

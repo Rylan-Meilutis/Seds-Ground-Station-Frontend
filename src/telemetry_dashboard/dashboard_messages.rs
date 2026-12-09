@@ -578,6 +578,10 @@ pub(super) struct BoardAbortSnapshot {
     /// Server verdict: HITL reports unreadable Abort history without blocking.
     #[serde(default = "server_launch_gate_default")]
     pub(super) history_blocks_launch: bool,
+    /// The latest operator Abort's per-board progress while the station is
+    /// Aborted (sent, acknowledged, confirmed); absent otherwise.
+    #[serde(default)]
+    pub(super) abort_progress: Option<AbortProgress>,
     #[serde(skip)]
     pub(super) source_epoch: Option<u64>,
     #[serde(skip)]
@@ -607,6 +611,63 @@ pub(super) struct RetractionInterlock {
     pub(super) phase: String,
     pub(super) remaining_ms: Option<u32>,
     pub(super) message: String,
+}
+
+/// The station's progress of the latest operator Abort (`abort_progress`).
+/// Only the station's `confirmed` stage means the board itself reported this
+/// Abort: the UI never derives a confirmation from anything else.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+pub(super) struct AbortProgress {
+    #[serde(default)]
+    pub(super) epoch: u64,
+    #[serde(default)]
+    pub(super) sent_ms: u64,
+    #[serde(default)]
+    pub(super) boards: Vec<BoardAbortProgress>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+pub(super) struct BoardAbortProgress {
+    pub(super) board: String,
+    #[serde(default)]
+    pub(super) board_label: String,
+    /// "sent", "acknowledged" or "confirmed"; anything else reads as sent.
+    #[serde(default)]
+    pub(super) stage: String,
+    #[serde(default)]
+    pub(super) acknowledged_ms: Option<u64>,
+    #[serde(default)]
+    pub(super) confirmed_ms: Option<u64>,
+    /// "board_report" or "readback".
+    #[serde(default)]
+    pub(super) confirmed_by: Option<String>,
+}
+
+impl BoardAbortProgress {
+    /// The stage line: "Confirmed 1.2 s (board report)", "Acknowledged 0.4 s,
+    /// not yet confirmed" or "Sent, not yet acknowledged". A confirmed stage
+    /// without its time is shown as acknowledged at most.
+    pub(super) fn stage_text(&self) -> String {
+        let secs = |ms: u64| format!("{:.1} s", ms as f64 / 1000.0);
+        match (self.stage.as_str(), self.confirmed_ms, self.acknowledged_ms) {
+            ("confirmed", Some(at), _) => format!(
+                "Confirmed {} ({})",
+                secs(at),
+                match self.confirmed_by.as_deref() {
+                    Some("readback") => "readback",
+                    _ => "board report",
+                }
+            ),
+            ("confirmed" | "acknowledged", _, Some(at)) => {
+                format!("Acknowledged {}, not yet confirmed", secs(at))
+            }
+            _ => "Sent, not yet acknowledged".to_string(),
+        }
+    }
+    /// Whether the station reported this board's confirmation.
+    pub(super) fn confirmed(&self) -> bool {
+        self.stage == "confirmed" && self.confirmed_ms.is_some()
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
