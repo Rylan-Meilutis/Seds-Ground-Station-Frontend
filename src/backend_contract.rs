@@ -79,6 +79,13 @@ pub(crate) const COVERED: &[&str] = &[
     "los-prediction/simulate",
     // map_3d.rs: the live track, the recorded trajectory and terrain, with phases.
     "flight-phases/live",
+    // sim_runs.rs and sim_run_form.rs: the Simulator's runs and the labelled events.
+    "flight-phases/live-events",
+    "sim/catalog",
+    "sim/catalog-refused",
+    "sim/run-flight",
+    "sim/run-ground-test",
+    "sim/runs",
     // A whole-recording review's prediction accuracy (flight and test fire),
     // rendered by flight/prediction_accuracy_view_tests.rs.
     "flight-review/prediction-accuracy",

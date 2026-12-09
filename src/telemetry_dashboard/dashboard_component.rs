@@ -4485,6 +4485,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                 }
                             }
                             floating_notice::LocationNotice { colors: floating_notice::NoticeColors::warning(&theme) }
+                            sim_run_view::SimRunNotice { theme: theme.clone() }
                         }
                         if active_warning_alert && latest_warning_ts > *warning_toast_dismissed.read() && !workspace.contains(MainTab::Warnings) {
                             super::toast::ToastFrame {key:"warning-{latest_warning_ts}",severity:"warning",ttl_ms:None,role:"alert".to_string(),class:"gs26-warning-toast gs26-message-card",

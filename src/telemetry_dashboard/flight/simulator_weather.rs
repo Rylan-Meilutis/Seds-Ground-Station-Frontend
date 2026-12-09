@@ -18,6 +18,13 @@ fn num(v: &Value, digits: usize, unit: &str) -> String {
         .unwrap_or_else(|| "—".into())
 }
 
+fn with(v: &Value, text: impl Fn(f64) -> String) -> String {
+    v.as_f64()
+        .filter(|x| x.is_finite())
+        .map(text)
+        .unwrap_or_else(|| "—".into())
+}
+
 fn age_text(s: Option<f64>) -> String {
     match s {
         None => String::new(),
@@ -51,7 +58,10 @@ pub(in crate::telemetry_dashboard) struct SurfaceRow {
 }
 
 /// The surface values of `weather_detail` (empty for an older station).
-pub(in crate::telemetry_dashboard) fn surface_rows(detail: &Value) -> Vec<SurfaceRow> {
+pub(in crate::telemetry_dashboard) fn surface_rows(
+    detail: &Value,
+    units: super::sim_runs::Units,
+) -> Vec<SurfaceRow> {
     let s = &detail["surface"];
     if !s.is_object() {
         return Vec::new();
@@ -77,23 +87,27 @@ pub(in crate::telemetry_dashboard) fn surface_rows(detail: &Value) -> Vec<Surfac
             "surface_wind",
             format!(
                 "{} from {}",
-                num(&s["surface_wind"]["value"], 1, " m/s"),
+                with(&s["surface_wind"]["value"], |v| units.wind_text(v)),
                 num(&s["wind_from_deg"]["value"], 0, "°")
             ),
         ),
-        row("Gust", "gust", num(&s["gust"]["value"], 1, " m/s")),
+        row(
+            "Gust",
+            "gust",
+            with(&s["gust"]["value"], |v| units.wind_text(v)),
+        ),
         row(
             "Temperature",
             "surface_temp_c",
-            num(&s["surface_temp_c"]["value"], 1, " °C"),
+            with(&s["surface_temp_c"]["value"], |c| units.temp_text(c)),
         ),
         row(
             "Pressure",
             "surface_pressure_pa",
             format!(
                 "{pressure} · pressure altitude {} · density altitude {}",
-                num(&detail["pressure_altitude_m"], 0, " m"),
-                num(&detail["density_altitude_m"], 0, " m")
+                with(&detail["pressure_altitude_m"], |m| units.alt_text(m)),
+                with(&detail["density_altitude_m"], |m| units.alt_text(m))
             ),
         ),
         row(
@@ -104,8 +118,21 @@ pub(in crate::telemetry_dashboard) fn surface_rows(detail: &Value) -> Vec<Surfac
     ]
 }
 
+/// The winds-aloft note without the "model assumption" it would repeat.
+pub(in crate::telemetry_dashboard) fn aloft_note(detail: &Value) -> Option<String> {
+    let n = detail["layers_note"].as_str()?.trim();
+    let rest = n
+        .strip_prefix("model assumption")
+        .map(|r| r.trim_start_matches([':', ' ', '—', '-']))
+        .unwrap_or(n);
+    (!rest.is_empty()).then(|| rest.to_string())
+}
+
 /// One winds-aloft layer: height, speed, from, temperature, kind, source with age.
-pub(in crate::telemetry_dashboard) fn layer_rows(detail: &Value) -> Vec<[String; 6]> {
+pub(in crate::telemetry_dashboard) fn layer_rows(
+    detail: &Value,
+    units: super::sim_runs::Units,
+) -> Vec<[String; 6]> {
     detail["layers"]
         .as_array()
         .map(|ls| {
@@ -113,10 +140,10 @@ pub(in crate::telemetry_dashboard) fn layer_rows(detail: &Value) -> Vec<[String;
                 .map(|l| {
                     let age = age_text(l["age_s"].as_f64());
                     [
-                        num(&l["h_agl_m"], 0, " m"),
-                        num(&l["speed_mps"], 1, " m/s"),
+                        with(&l["h_agl_m"], |m| units.alt_text(m)),
+                        with(&l["speed_mps"], |v| units.wind_text(v)),
                         num(&l["from_deg"], 0, "°"),
-                        num(&l["temp_c"], 1, " °C"),
+                        with(&l["temp_c"], |c| units.temp_text(c)),
                         l["source"].as_str().unwrap_or("").to_string(),
                         if age.is_empty() {
                             l["label"].as_str().unwrap_or("—").to_string()
@@ -165,8 +192,9 @@ pub(in crate::telemetry_dashboard) fn WeatherSnapshot(
     if !detail.is_object() {
         return rsx! {};
     }
-    let surface = surface_rows(&detail);
-    let layers = layer_rows(&detail);
+    let units = super::sim_runs::Units::of_user();
+    let surface = surface_rows(&detail, units);
+    let layers = layer_rows(&detail, units);
     let sources: Vec<Value> = detail["sources"].as_array().cloned().unwrap_or_default();
     rsx! {
         div { "data-sim-weather": "", style: "display:grid;gap:6px;min-width:0;",
@@ -177,29 +205,24 @@ pub(in crate::telemetry_dashboard) fn WeatherSnapshot(
                         strong { "{s[\"label\"].as_str().unwrap_or(\"\")}: " } "{source_state(&s)}" }
                 }
             }
-            table { style: "border-collapse:collapse;font-size:13px;width:100%;",
-                caption { style: "text-align:left;", "Surface" }
-                tbody {
-                    for r in surface {
-                        tr { key: "{r.name}", "data-sim-surface": "{r.name}", "data-sim-surface-kind": "{r.kind}",
-                            td { style: "padding:2px 8px 2px 0;vertical-align:top;", "{r.name}" }
-                            td { style: "padding:2px 8px;vertical-align:top;", "{r.value}" }
-                            td { style: "padding:2px 0;color:{theme.text_muted};vertical-align:top;",
-                                span { class: "gs-badge", style: "margin-right:4px;", "{kind_label(&r.kind)}" }
-                                "{r.source}" if !r.age.is_empty() { " · {r.age}" }
-                                if !r.note.is_empty() { br {} em { "{r.note}" } }
-                            }
-                        }
+            p { style: "margin:0;font-size:13px;font-weight:700;", "Surface" }
+            ul { class: "gs26-sim-input-list", "data-sim-surface-list": "",
+                for r in surface {
+                    {
+                        let row = super::simulator_page::InputRow { name: r.name.to_string(), value: r.value.clone(), source: r.source.clone(), age: r.age.clone(), note: r.note.clone() };
+                        let kind = kind_label(&r.kind);
+                        rsx! { div { key: "{r.name}", style: "display:contents;", "data-sim-surface": "{r.name}", "data-sim-surface-kind": "{r.kind}",
+                            {super::simulator_page::input_card(&row, Some(kind))} } }
                     }
                 }
             }
             if layers.is_empty() {
                 p { "data-sim-layers": "none", style: "margin:0;font-size:13px;",
                     "Winds aloft: " strong { "model assumption" }
-                    if let Some(n) = detail["layers_note"].as_str() { " — {n}" } }
+                    if let Some(n) = aloft_note(&detail) { " — {n}" } }
             } else {
                 div { style: "overflow-x:auto;max-width:100%;",
-                    table { "data-sim-layers": "", style: "border-collapse:collapse;font-size:13px;width:100%;",
+                    table { "data-sim-layers": "", class: "gs26-sim-num-table", style: "border-collapse:collapse;font-size:13px;width:100%;",
                         caption { style: "text-align:left;", "Winds aloft by height above ground" }
                         thead { tr {
                             th { style: "text-align:right;padding:2px 8px 2px 0;", "Height" }
@@ -359,7 +382,7 @@ mod tests {
     fn every_surface_value_and_layer_has_its_source_and_age() {
         let s = status();
         let detail = &s["targets"]["inputs"]["weather_detail"];
-        let rows = surface_rows(detail);
+        let rows = surface_rows(detail, super::super::sim_runs::Units { metric: true });
         assert_eq!(rows.len(), 5);
         let wind = rows.iter().find(|r| r.name == "Surface wind").unwrap();
         assert_eq!(wind.kind, "forecast");
@@ -367,7 +390,7 @@ mod tests {
         assert_eq!(wind.age, "10 min old");
         let pressure = rows.iter().find(|r| r.name == "Pressure").unwrap();
         assert!(pressure.value.contains("density altitude"), "{pressure:?}");
-        let layers = layer_rows(detail);
+        let layers = layer_rows(detail, super::super::sim_runs::Units { metric: true });
         assert_eq!(layers[0][4], "forecast");
         assert!(layers[0][5].contains("forecast (Open-Meteo)"));
         // The manual entry is older than the fetch: available, not used.
@@ -393,7 +416,9 @@ mod tests {
             "{}",
             source_state(system)
         );
-        assert!(surface_rows(&Value::Null).is_empty());
+        assert!(
+            surface_rows(&Value::Null, super::super::sim_runs::Units { metric: true }).is_empty()
+        );
     }
 
     #[test]
@@ -405,7 +430,10 @@ mod tests {
             text.starts_with("Altitude: GPS 2403 m / baro 2397 m"),
             "{text}"
         );
-        let layers = layer_rows(&flight["inputs"]["weather_detail"]);
+        let layers = layer_rows(
+            &flight["inputs"]["weather_detail"],
+            super::super::sim_runs::Units { metric: true },
+        );
         let est = layers
             .iter()
             .find(|l| l[4] == "estimated")

@@ -34,7 +34,9 @@ attempt in N s." and the last reason under "Connection details", or a saved
 dashboard in use; Reconnect now / Reload, Change station on the native apps,
 Dismiss for the saved dashboard) and, on the map, the device's location
 ("Your location": "User location unavailable…", the iOS "Compass
-unavailable…"; warn-only, `role="status"`).
+unavailable…"; warn-only, `role="status"`) and a simulation in progress
+("SIMULATION running": the run's name, stage and progress; its chip
+"SIMULATION 40 %"; `role="status"`, on every page until the run ends).
 
 - They share one stack fixed at the bottom of the screen (no layout height:
   the header, the page and the map keep their size), at most half the screen

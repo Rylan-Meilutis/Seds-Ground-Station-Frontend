@@ -771,25 +771,29 @@ pub(super) fn ApogeePlannerView(
                     }
                 }
                 if let Some(q) = fit_quality.as_ref().filter(|q| !q.quality.is_empty()) {
-                    table { "data-fit-quality": "", style: "border-collapse:collapse;",
+                    div { style: "overflow-x:auto;max-width:100%;",
+                    table { "data-fit-quality": "", style: "border-collapse:collapse;font-variant-numeric:tabular-nums;",
                         caption { style: "text-align:left;", "Fit quality ({q.source}, reduced χ² {q.reduced_chi2:.2}, impulse ±{q.impulse_sigma_rel * 100.0:.0}%)" }
-                        thead { tr { th { "Fire" } th { "Impulse error" } th { "Thrust RMS" } th { "Tank RMS" } } }
-                        tbody {
+                        thead { style: "white-space:nowrap;", tr { th { "Fire" } th { "Impulse error" } th { "Thrust RMS" } th { "Tank RMS" } } }
+                        tbody { style: "white-space:nowrap;",
                             for f in q.quality.iter() {
                                 tr { key: "{f.fire}", td { "{f.fire}" } td { "{f.impulse_error_pct:+.1} %" } td { "{f.thrust_rms_n:.0} N" }
                                     td { match f.tank_rms_psi { Some(t) => format!("{t:.0} psi"), None => "—".to_owned() } } }
                             }
                         }
                     }
+                    }
                 }
                 if !s.motor_fit.history.is_empty() {
-                    table { style: "border-collapse:collapse;",
-                        thead { tr { th { "Fit at" } th { "c (N·s/kg)" } th { "n" } th { "Fires" } } }
-                        tbody {
+                    div { style: "overflow-x:auto;max-width:100%;",
+                    table { style: "border-collapse:collapse;font-variant-numeric:tabular-nums;",
+                        thead { style: "white-space:nowrap;", tr { th { "Fit at" } th { "c (N·s/kg)" } th { "n" } th { "Fires" } } }
+                        tbody { style: "white-space:nowrap;",
                             for h in s.motor_fit.history.iter() {
                                 tr { key: "{h.at_ms}", td { "{hhmm_utc(h.at_ms)}" } td { "{h.c_ref_ns_per_kg:.0}" } td { "{h.n:.2}" } td { "{h.fires}" } }
                             }
                         }
+                    }
                     }
                 }
             }
@@ -875,7 +879,7 @@ fn PlanPanel(theme: super::layout::ThemeConfig, plan: Plan, unit: String) -> Ele
                 for (label, value) in rows {
                     div { key: "{label}", style: "display:contents;",
                         dt { style: "font-weight:700;", "{label}" }
-                        dd { style: "margin:0;overflow-wrap:anywhere;", "{value}" }
+                        dd { style: "margin:0;overflow-wrap:break-word;font-variant-numeric:tabular-nums;", "{value}" }
                     }
                 }
             }
@@ -895,9 +899,9 @@ fn PlanPanel(theme: super::layout::ThemeConfig, plan: Plan, unit: String) -> Ele
                     table { "data-plan-sensitivity": "", style: "border-collapse:collapse;",
                         caption { style: "text-align:left;", "Apogee {band_name(plan.apogee_band_confidence)}, input by input (each at ±1σ; share of the spread)" }
                         thead { tr { th { "Input" } th { "Apogee −1σ … +1σ" } th { "Contribution" } } }
-                        tbody {
+                        tbody { style: "font-variant-numeric:tabular-nums;",
                             for (label, range, sigma) in sensitivity {
-                                tr { key: "{label}", td { "{label}" } td { "{range}" } td { "{sigma}" } }
+                                tr { key: "{label}", td { "{label}" } td { style: "white-space:nowrap;", "{range}" } td { style: "white-space:nowrap;", "{sigma}" } }
                             }
                         }
                     }

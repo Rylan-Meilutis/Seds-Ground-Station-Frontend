@@ -671,7 +671,7 @@ fn table(rows: Vec<(String, String)>, theme: &ThemeConfig) -> Element {
         dl { style: "display:grid;grid-template-columns:minmax(0,max-content) minmax(0,1fr);gap:4px 12px;margin:0;",
             for (k, v) in rows {
                 dt { style: "color:{theme.text_muted};", "{k}" }
-                dd { style: "margin:0;overflow-wrap:anywhere;", "{v}" }
+                dd { style: "margin:0;overflow-wrap:break-word;font-variant-numeric:tabular-nums;", "{v}" }
             }
         }
     }

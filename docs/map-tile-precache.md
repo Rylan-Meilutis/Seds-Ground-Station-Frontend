@@ -168,3 +168,13 @@ opened while the area was being cached (it should cost what `map-3d` does).
 work asks whether the map shows before each yield; the map's size comes from a
 ResizeObserver, so asking never forces the page to recalculate its styles
 (with the 3D view open that was a style pass per tile while its imagery loaded).
+
+## Static pictures from the cache
+
+The Simulator's landing-area map is a picture, not a map: it asks
+`GS26.cachedTileDataUrls([[z, x, y], …])` (`static/ground_map/18_cached_tiles.js`)
+for at most 36 tiles and gets each as a data URL from the memory or
+persistent tile cache, or `null` when it is not cached. It never fetches a
+tile. With none cached (a device that never showed the area, the tile cache
+off, a native store the page cannot read) the picture draws the Map's
+no-tiles base under its overlays: the themed grid and a scale bar.

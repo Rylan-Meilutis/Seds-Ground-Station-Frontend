@@ -1,14 +1,18 @@
-//! The Simulator page: a view-only window on the station's live predictor
-//! (GroundStation26 docs/live-prediction.md). It shows the fill mass and
-//! pressure targets, the apogee estimated from the loaded fill, the predicted
-//! path in flight and the landing area, each with the inputs it used (value,
-//! source, age), and the run history. It has no inputs and no controls: the
-//! station runs the predictor on its own and nothing here can change an
-//! operation. Everything shown is a prediction, never measured or simulated
-//! data; where the real value exists (the actual apogee) it wins. The Motor
-//! section (`motor_prediction_view`) shows the station's motor prediction;
-//! its run kind select is the one control, a simulator setting that changes
-//! only what is put first.
+//! The Simulator page. On top, simulation runs (`sim_run_view`): run a flight
+//! or ground-test simulation on a simulated station, its results as figures,
+//! checks, charts on one time axis, the landing area and the side profile,
+//! comparisons, and the kept runs. Every run is labelled SIMULATION; on a
+//! station flying real hardware Run is off and the station's reason shows.
+//!
+//! Below, the station's live predictor (GroundStation26
+//! docs/live-prediction.md), view-only: the fill mass and pressure targets,
+//! the apogee estimated from the loaded fill, the predicted path in flight
+//! and the landing area, each with the inputs it used (value, source, age,
+//! one card per input), and its run history. Everything there is a
+//! prediction, never measured data; where the real value exists (the actual
+//! apogee) it wins. The Motor section (`motor_prediction_view`) shows the
+//! station's motor prediction; its run kind select is a simulator setting
+//! that changes only what is put first.
 use super::layout::ThemeConfig;
 use dioxus::prelude::*;
 use serde_json::Value;
@@ -68,11 +72,24 @@ fn source_of(inputs: &Value, key: &str) -> (String, String, String) {
     )
 }
 
+fn with(v: &Value, text: impl Fn(f64) -> String) -> String {
+    v.as_f64()
+        .filter(|x| x.is_finite())
+        .map(text)
+        .unwrap_or_else(|| "—".into())
+}
+
 /// The inputs a run used (the predictor's own snapshot): every value with its
-/// source and age; a missing one says "not available" and the assumption.
-pub(in crate::telemetry_dashboard) fn input_rows(inputs: &Value) -> Vec<InputRow> {
+/// source and age, in the viewer's units (pressures in psi and hPa, the
+/// station's); a missing one says "not available" and the assumption. The
+/// vehicle and the motor read by the name the station gives them, its
+/// file or setting behind the (i).
+pub(in crate::telemetry_dashboard) fn input_rows(
+    inputs: &Value,
+    units: super::sim_runs::Units,
+) -> Vec<InputRow> {
     let w = &inputs["weather"];
-    // With the weather in detail (its own table), the weather rows are not repeated here.
+    // With the weather in detail (its own list), the weather rows are not repeated here.
     let detailed = inputs["weather_detail"].is_object();
     const WEATHER_ROWS: [&str; 4] = [
         "Surface wind",
@@ -89,7 +106,7 @@ pub(in crate::telemetry_dashboard) fn input_rows(inputs: &Value) -> Vec<InputRow
         (
             "Loaded fill mass",
             "fill_kg",
-            num(&inputs["fill_kg"], 2, " kg"),
+            with(&inputs["fill_kg"], |kg| units.mass_text(kg)),
         ),
         (
             "Tank / supercharge pressure",
@@ -99,27 +116,27 @@ pub(in crate::telemetry_dashboard) fn input_rows(inputs: &Value) -> Vec<InputRow
         (
             "Tank (N₂O) temperature",
             "tank_temp_c",
-            num(&inputs["tank_temp_c"], 1, " °C"),
+            with(&inputs["tank_temp_c"], |c| units.temp_text(c)),
         ),
         (
             "Target apogee",
             "target_apogee_m",
-            num(&inputs["target_apogee_m"], 0, " m"),
+            with(&inputs["target_apogee_m"], |m| units.alt_text(m)),
         ),
         (
             "Surface wind",
             "weather",
             format!(
                 "{} from {}, gusts {}",
-                num(&w["wind_mps"], 1, " m/s"),
+                with(&w["wind_mps"], |v| units.wind_text(v)),
                 num(&w["wind_from_deg"], 0, "°"),
-                num(&w["gust_mps"], 1, " m/s")
+                with(&w["gust_mps"], |v| units.wind_text(v))
             ),
         ),
         (
             "Surface temperature",
             "weather",
-            num(&w["surface_temp_c"], 1, " °C"),
+            with(&w["surface_temp_c"], |c| units.temp_text(c)),
         ),
         ("Surface pressure", "surface_pressure", pressure),
         ("Humidity", "humidity", humidity),
@@ -132,19 +149,33 @@ pub(in crate::telemetry_dashboard) fn input_rows(inputs: &Value) -> Vec<InputRow
         .filter(|(_, key, value)| inputs["sources"].get(*key).is_some() || value != "—")
         .map(|(name, key, value)| {
             let (source, age, note) = source_of(inputs, key);
-            InputRow {
-                name: name.into(),
-                value,
-                source,
-                age,
-                note,
+            // A named thing (the vehicle, the motor): its name is the value.
+            if value.is_empty() {
+                InputRow {
+                    name: name.into(),
+                    value: source,
+                    source: String::new(),
+                    age,
+                    note,
+                }
+            } else {
+                InputRow {
+                    name: name.into(),
+                    value,
+                    source,
+                    age,
+                    note,
+                }
             }
         })
         .collect()
 }
 
 /// Winds aloft by height (AGL): speed, direction, temperature.
-pub(in crate::telemetry_dashboard) fn wind_rows(inputs: &Value) -> Vec<[String; 4]> {
+pub(in crate::telemetry_dashboard) fn wind_rows(
+    inputs: &Value,
+    units: super::sim_runs::Units,
+) -> Vec<[String; 4]> {
     inputs["weather"]["levels"]
         .as_array()
         .map(|levels| {
@@ -152,10 +183,10 @@ pub(in crate::telemetry_dashboard) fn wind_rows(inputs: &Value) -> Vec<[String; 
                 .iter()
                 .map(|l| {
                     [
-                        num(&l["h_agl_m"], 0, " m"),
-                        num(&l["speed_mps"], 1, " m/s"),
+                        with(&l["h_agl_m"], |m| units.alt_text(m)),
+                        with(&l["speed_mps"], |v| units.wind_text(v)),
                         num(&l["from_deg"], 0, "°"),
-                        num(&l["temp_c"], 1, " °C"),
+                        with(&l["temp_c"], |c| units.temp_text(c)),
                     ]
                 })
                 .collect()
@@ -193,42 +224,80 @@ pub(in crate::telemetry_dashboard) fn headline(entry: &Value) -> String {
     }
 }
 
+/// One input as a card: the name and the value on one line (the value
+/// right-aligned in tabular digits, its number and unit kept together), the
+/// source and age as a small muted line under it, a long note behind (i).
+/// A number and its unit never break apart: the space after a digit is a
+/// non-breaking one ("3048 m", "4.0 m/s from 300°"); the value still wraps
+/// between its words.
+pub(in crate::telemetry_dashboard) fn keep_units(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut prev = ' ';
+    for c in text.chars() {
+        out.push(if c == ' ' && prev.is_ascii_digit() {
+            '\u{a0}'
+        } else {
+            c
+        });
+        prev = c;
+    }
+    out
+}
+
+pub(in crate::telemetry_dashboard) fn input_card(r: &InputRow, kind: Option<&str>) -> Element {
+    let source = match (r.source.is_empty(), r.age.is_empty()) {
+        (true, _) => String::new(),
+        (false, true) => r.source.clone(),
+        (false, false) => format!("{} · {}", r.source, r.age),
+    };
+    rsx! {
+        li { class: "gs26-sim-input", key: "{r.name}", "data-sim-input": "{r.name}",
+            div { class: "gs26-sim-input-line",
+                span { class: "gs26-sim-input-name", "{r.name}" }
+                span { class: "gs26-sim-input-value", "{keep_units(&r.value)}" }
+                if !r.note.is_empty() {
+                    span { class: "gs26-sim-input-info", "data-sim-input-note": "{r.name}",
+                        crate::telemetry_dashboard::info_modal::InfoButton { title: r.name.clone(), body: r.note.clone() }
+                    }
+                }
+            }
+            if kind.is_some() || !source.is_empty() {
+                div { class: "gs26-sim-input-source",
+                    if let Some(k) = kind { span { class: "gs-badge", "{k}" } }
+                    span { "{source}" }
+                }
+            }
+        }
+    }
+}
+
 #[component]
 fn InputsTable(theme: ThemeConfig, inputs: Value) -> Element {
-    let rows = input_rows(&inputs);
+    let units = super::sim_runs::Units::of_user();
+    let rows = input_rows(&inputs, units);
     let detailed = inputs["weather_detail"].is_object();
     let winds = if detailed {
         Vec::new()
     } else {
-        wind_rows(&inputs)
+        wind_rows(&inputs, units)
     };
     let aloft = source_of(&inputs, "winds_aloft");
     rsx! {
         div {"data-sim-inputs":"",style:"display:grid;gap:6px;min-width:0;",
             if detailed { super::simulator_weather::WeatherSnapshot {theme:theme.clone(),inputs:inputs.clone()} }
-            table {style:"border-collapse:collapse;font-size:13px;width:100%;",
-                thead {tr {th {style:"text-align:left;padding:2px 8px 2px 0;","Input"} th {style:"text-align:left;padding:2px 8px;","Value"} th {style:"text-align:left;padding:2px 0;","Source"}}}
-                tbody {
-                    for r in rows {
-                        tr {key:"{r.name}","data-sim-input":"{r.name}",
-                            td {style:"padding:2px 8px 2px 0;vertical-align:top;","{r.name}"}
-                            td {style:"padding:2px 8px;vertical-align:top;","{r.value}"}
-                            td {style:"padding:2px 0;color:{theme.text_muted};vertical-align:top;",
-                                "{r.source}" if !r.age.is_empty() {" · {r.age}"}
-                                if !r.note.is_empty() {br {} em {"{r.note}"}}
-                            }
-                        }
-                    }
-                }
+            ul { class: "gs26-sim-input-list", "data-sim-input-list": "",
+                for r in rows.iter() { {input_card(r, None)} }
             }
             if detailed {
             } else if winds.is_empty() {
                 p {"data-sim-winds":"none",style:"margin:0;font-size:13px;","Winds aloft: " strong {"not available"} if !aloft.2.is_empty() {" — {aloft.2}"}}
             } else {
-                table {"data-sim-winds":"",style:"border-collapse:collapse;font-size:13px;",
-                    caption {style:"text-align:left;","Winds aloft — {aloft.0}" if !aloft.1.is_empty() {" · {aloft.1}"}}
-                    thead {tr {th {style:"text-align:right;padding:2px 8px 2px 0;","Height AGL"} th {style:"text-align:right;padding:2px 8px;","Speed"} th {style:"text-align:right;padding:2px 8px;","From"} th {style:"text-align:right;padding:2px 0;","Temperature"}}}
-                    tbody {for (i, w) in winds.into_iter().enumerate() {tr {key:"{i}", for (j, c) in w.into_iter().enumerate() {td {key:"{j}",style:"text-align:right;padding:2px 8px 2px 0;","{c}"}}}}}
+                div { style: "overflow-x:auto;max-width:100%;",
+                    table {"data-sim-winds":"",class:"gs26-sim-num-table",style:"border-collapse:collapse;font-size:13px;",
+                        caption {style:"text-align:left;","Winds aloft — {aloft.0}" if !aloft.1.is_empty() {" · {aloft.1}"}}
+                        thead {tr {th {"Height AGL"} th {"Speed"} th {"From"} th {"Temperature"}}}
+                        tbody {for (i, w) in winds.into_iter().enumerate() {tr {key:"{i}", for (j, c) in w.into_iter().enumerate() {td {key:"{j}","{c}"}}}}}
+                    }
                 }
             }
         }
@@ -245,13 +314,33 @@ fn Card(title: String, children: Element) -> Element {
     }
 }
 
-/// Keeps every block inside the page width on a phone.
+/// Keeps every block inside the page width on a phone; the input cards
+/// (one per input, value right-aligned in tabular digits, never broken
+/// inside a number), the run form's grid and the charts' grid.
 const SIMULATOR_CSS: &str = ".gs26-simulator-page section,.gs26-simulator-page table{min-width:0;max-width:100%;box-sizing:border-box}
-.gs26-simulator-page td,.gs26-simulator-page th{overflow-wrap:anywhere}
+.gs26-simulator-page td,.gs26-simulator-page th{overflow-wrap:break-word}
+.gs26-simulator-page td[style*=\"text-align:right\"],.gs26-simulator-page th[style*=\"text-align:right\"]{white-space:nowrap;overflow-wrap:normal;font-variant-numeric:tabular-nums}
+.gs26-simulator-page table{display:block;overflow-x:auto}
 .gs26-simulator-page .gs26-sim-figures{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:8px}
-.gs26-simulator-page .gs26-sim-figure{display:grid;gap:2px}
+.gs26-simulator-page .gs26-sim-figure{display:grid;gap:2px;min-width:0}
 .gs26-simulator-page .gs26-sim-figure span{font-size:12px;color:var(--gs-text-muted)}
-.gs26-simulator-page .gs26-sim-figure strong{font-size:18px}";
+.gs26-simulator-page .gs26-sim-figure strong{font-size:18px;font-variant-numeric:tabular-nums;overflow-wrap:normal;word-break:keep-all}
+.gs26-simulator-page .gs26-sim-input-list{list-style:none;margin:0;padding:0;display:grid;gap:6px;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))}
+.gs26-simulator-page .gs26-sim-input{display:grid;gap:2px;min-width:0;padding:6px 8px;border:1px solid var(--gs-border-soft,rgba(148,163,184,.25));border-radius:8px}
+.gs26-simulator-page .gs26-sim-input-line{display:flex;align-items:baseline;gap:8px;min-width:0}
+.gs26-simulator-page .gs26-sim-input-name{flex:1 1 auto;min-width:0;font-size:13px;overflow-wrap:break-word}
+.gs26-simulator-page .gs26-sim-input-value{flex:0 1 auto;text-align:right;font-weight:700;font-size:14px;font-variant-numeric:tabular-nums;max-width:70%;overflow-wrap:normal;word-break:keep-all}
+.gs26-simulator-page .gs26-sim-input-info{flex:0 0 auto}
+.gs26-simulator-page .gs26-sim-input-source{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px;font-size:12px;color:var(--gs-text-muted);overflow-wrap:anywhere}
+.gs26-simulator-page .gs26-sim-input-source .gs-badge{flex:0 0 auto}
+.gs26-simulator-page .gs26-sim-num-table th,.gs26-simulator-page .gs26-sim-num-table td{text-align:right;padding:2px 8px;white-space:nowrap;font-variant-numeric:tabular-nums;overflow-wrap:normal}
+.gs26-simulator-page .gs26-sim-num-table th:first-child,.gs26-simulator-page .gs26-sim-num-table td:first-child{padding-left:0}
+.gs26-simulator-page .gs26-sim-num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.gs26-simulator-page .gs26-sim-form-grid{display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(min(100%,150px),1fr));align-items:end}
+.gs26-simulator-page .gs26-sim-form-grid input[type=text],.gs26-simulator-page .gs26-sim-form-grid select{width:100%;max-width:100%}
+.gs26-simulator-page .gs26-sim-charts{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))}
+.gs26-simulator-page .gs26-sim-views{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));align-items:start}
+.gs26-simulator-page .gs26-sim-section-head{display:flex;gap:8px;align-items:center;flex-wrap:wrap}";
 
 fn figure(label: &str, value: String, test: &str) -> Element {
     rsx! { div {class:"gs26-sim-figure","data-sim-figure":"{test}", span {"{label}"} strong {"{value}"}} }
@@ -366,13 +455,28 @@ pub(in crate::telemetry_dashboard) fn PreFireEstimate() -> Element {
     }
 }
 
+fn page_header(theme: &ThemeConfig) -> Element {
+    rsx! {
+        header {style:"display:grid;gap:4px;",
+            div {style:"display:flex;gap:8px;align-items:center;flex-wrap:wrap;",
+                h2 {style:"margin:0;","Simulator"}
+                {super::sim_run_view::sim_badge(theme)}
+            }
+            p {style:"margin:0;font-size:13px;color:var(--gs-text-muted);","Simulations run on the station's own models and are kept apart from real data: every run, chart, export and replay says SIMULATION, and nothing here commands hardware."}
+        }
+    }
+}
+
 #[component]
 pub(in crate::telemetry_dashboard) fn SimulatorTab(theme: ThemeConfig) -> Element {
     let mut opened = use_signal(|| None::<Result<Value, String>>);
     let status = STATUS.read().clone();
     let Some(s) = status else {
-        return rsx! { LivePredictionRuntime {} div {class:"gs26-simulator-page","data-simulator-page":"",style:"padding:var(--gs-space-3);",
-        h2 {style:"margin:0;","Simulator"} p {role:"status","Reading the station's predictor…"} } };
+        return rsx! { LivePredictionRuntime {} style {{SIMULATOR_CSS}}
+        div {class:"gs26-simulator-page","data-simulator-page":"",style:"display:grid;gap:var(--gs-space-3);padding:var(--gs-space-3);max-width:1100px;margin:0 auto;min-width:0;box-sizing:border-box;color:{theme.text_primary};",
+            {page_header(&theme)}
+            super::sim_run_view::SimRuns { theme: theme.clone() }
+            p {role:"status","Reading the station's predictor…"} } };
     };
     let targets = &s["targets"];
     let estimate = &s["estimate"];
@@ -422,12 +526,14 @@ pub(in crate::telemetry_dashboard) fn SimulatorTab(theme: ThemeConfig) -> Elemen
     rsx! {
         LivePredictionRuntime {}
         style {{SIMULATOR_CSS}}
-        div {class:"gs26-simulator-page","data-simulator-page":"",style:"display:grid;gap:var(--gs-space-3);padding:var(--gs-space-3);max-width:960px;margin:0 auto;min-width:0;box-sizing:border-box;color:{theme.text_primary};overflow-wrap:anywhere;",
-            header {style:"display:grid;gap:4px;",
-                h2 {style:"margin:0;","Simulator"}
+        div {class:"gs26-simulator-page","data-simulator-page":"",style:"display:grid;gap:var(--gs-space-3);padding:var(--gs-space-3);max-width:1100px;margin:0 auto;min-width:0;box-sizing:border-box;color:{theme.text_primary};overflow-wrap:anywhere;",
+            {page_header(&theme)}
+            super::sim_run_view::SimRuns { theme: theme.clone() }
+            header {"data-sim-predictor":"",style:"display:grid;gap:4px;",
+                h2 {style:"margin:0;font-size:20px;","Station predictor (live)"}
                 p {style:"margin:0;color:var(--gs-text-muted);",
                     span {class:"gs-badge gs-badge--warn","data-predicted-label":"",style:"margin-right:6px;","Prediction"}
-                    "The station's predictor, running on its own from live data: model estimates, not measurements. Real telemetry and the rocket's GPS always take priority. Nothing on this page changes an operation."
+                    "The station's predictor, running on its own from live data: model estimates, not measurements. Real telemetry and the rocket's GPS always take priority. Nothing here changes an operation."
                 }
                 p {style:"margin:0;font-size:13px;","Now: " strong {"{stage_label(s[\"stage_now\"].as_str().unwrap_or(\"\"))}"} " · flight state {s[\"flight_state\"].as_str().unwrap_or(\"—\")}"}
             }
@@ -443,9 +549,6 @@ pub(in crate::telemetry_dashboard) fn SimulatorTab(theme: ThemeConfig) -> Elemen
                         {band_figure(&target_label, apogee(&t["flight"]), "target-flight-apogee", super::apogee_band_view::band_info(&t["flight"], unit))}
                         {band_figure("Est. apogee from current fill", apogee(e), "estimate-apogee", super::apogee_band_view::band_info(e, unit))}
                         {figure("Loaded fill", num(&e["fill_kg"], 2, " kg"), "loaded-fill")}
-                    }
-                    if e.is_object() && t.is_object() {
-                        p {"data-sim-compare":"",style:"margin:0;","Est. apogee from current fill: " strong {"{alt(&e[\"apogee_m\"])}"} " (target {alt(&t[\"target_apogee_m\"])})"}
                     }
                     if t["reachable"] == false { p {class:"gs-notice gs-notice--warn",style:"margin:0;","The model cannot reach the target apogee in its fill range: the closest fill is shown."} }
                     p {style:"margin:0;font-size:12px;color:var(--gs-text-muted);","Shown only: fill targets are applied in Settings › Flight › Apogee planner, with its confirmation."}
@@ -548,14 +651,15 @@ mod tests {
     fn inputs_show_value_source_and_age_and_say_not_available() {
         let status = fixture("live-prediction/status");
         // With the weather in detail, its rows are in the weather table only.
-        let detailed = input_rows(&status["targets"]["inputs"]);
+        let units = super::super::sim_runs::Units { metric: true };
+        let detailed = input_rows(&status["targets"]["inputs"], units);
         assert!(detailed.iter().all(|r| r.name != "Surface wind"));
         assert!(detailed.iter().any(|r| r.name == "Target apogee"));
         // An older station (no detail): the rows and winds stay here.
         let mut legacy = status["targets"]["inputs"].clone();
         legacy.as_object_mut().unwrap().remove("weather_detail");
         let inputs = &legacy;
-        let rows = input_rows(inputs);
+        let rows = input_rows(inputs, units);
         let wind = rows.iter().find(|r| r.name == "Surface wind").unwrap();
         assert!(wind.value.contains("4.0 m/s from 300°"), "{wind:?}");
         assert!(wind.source.starts_with("forecast"), "{wind:?}");
@@ -563,8 +667,31 @@ mod tests {
         let humidity = rows.iter().find(|r| r.name == "Humidity").unwrap();
         assert_eq!(humidity.source, "not available");
         assert_eq!(humidity.note, "dry air");
-        assert_eq!(wind_rows(inputs).len(), 1);
-        assert_eq!(wind_rows(&serde_json::json!({})).len(), 0);
+        assert_eq!(wind_rows(inputs, units).len(), 1);
+        assert_eq!(wind_rows(&serde_json::json!({}), units).len(), 0);
+        // The vehicle and the motor read by their names, the file behind the (i).
+        let vehicle = detailed.iter().find(|r| r.name == "Vehicle").unwrap();
+        assert_eq!(vehicle.value, "SWEET V6");
+        assert!(vehicle.note.contains("vehicle.json"), "{vehicle:?}");
+        assert!(vehicle.source.is_empty());
+        let motor = detailed.iter().find(|r| r.name == "Motor").unwrap();
+        assert!(motor.value.starts_with("Physics model"), "{motor:?}");
+        // Imperial units: the target in feet, the temperature in °F.
+        let imperial = input_rows(
+            &status["targets"]["inputs"],
+            super::super::sim_runs::Units { metric: false },
+        );
+        let target = imperial.iter().find(|r| r.name == "Target apogee").unwrap();
+        assert_eq!(target.value, "10000 ft");
+    }
+
+    #[test]
+    fn a_number_keeps_its_unit() {
+        assert_eq!(keep_units("4.0 m/s from 300°"), "4.0\u{a0}m/s from 300°");
+        assert_eq!(
+            keep_units("standard · pressure altitude 890 m"),
+            "standard · pressure altitude 890\u{a0}m"
+        );
     }
 
     #[test]

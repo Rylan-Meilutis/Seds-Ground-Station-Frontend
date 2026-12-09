@@ -462,7 +462,7 @@ fn card(theme: &ThemeConfig, s: &LosState, viewer: Option<(f64, f64)>, metric: b
             dl { style: "display:grid;grid-template-columns:minmax(0,max-content) minmax(0,1fr);gap:2px 10px;margin:0;",
                 for (k, v) in rows {
                     dt { style: "color:{theme.text_muted};", "{k}" }
-                    dd { style: "margin:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;", "{v}" }
+                    dd { style: "margin:0;overflow-wrap:break-word;font-variant-numeric:tabular-nums;", "{v}" }
                 }
             }
         }

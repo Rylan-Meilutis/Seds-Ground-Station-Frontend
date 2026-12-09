@@ -64,13 +64,17 @@ fixture+=String.raw`try {
    assert.match(about,/90 % interval/);
    for(const c of t.flight.apogee_band.contributors)assert.ok(about.includes(c.label+' '+c.spread),c.label);
    await dialog.getByRole('button',{name:'Close',exact:true}).click();await dialog.waitFor({state:'detached'});
-   assert.ok((await page.locator('[data-sim-compare]').innerText()).includes('(target '+alt(3048)+')'));
+   // The estimate is one figure, not repeated as a sentence under it.
+   assert.equal(await sim.getByText('Est. apogee from current fill').count(),1,'the estimate shows once');
+   // The inputs are cards: the value on one line (no number broken from its unit).
+   for(const v of await sim.locator('.gs26-sim-input-value').all())assert.ok(!/\d \S/.test(await v.innerText()),'a number keeps its unit: '+await v.innerText());
    assert.equal(await page.locator('[data-sim-landing-source]').getAttribute('data-sim-landing-source'),status.landing.area.source);
    await page.getByText(status.landing.area.source_label,{exact:true}).waitFor();
    await page.locator('[data-predicted-label]').first().waitFor();
    // The weather in detail: every value and layer with its source and age.
    assert.match(await page.locator('[data-sim-surface="Surface wind"]').first().innerText(),/forecast.*10 min old/s);
-   assert.match(await page.locator('[data-sim-surface="Humidity"]').first().innerText(),/assumption.*dry air/s);
+   assert.match(await page.locator('[data-sim-surface="Humidity"]').first().innerText(),/assumption/i);
+   await page.locator('[data-sim-surface="Humidity"] [data-sim-input-note="Humidity"]').first().waitFor();
    assert.match(await page.locator('[data-sim-surface="Pressure"]').first().innerText(),/density altitude/);
    await page.locator('[data-sim-layers] [data-sim-layer-source="forecast"]').first().waitFor();
    assert.match(await page.locator('[data-sim-source="manual"]').first().innerText(),/available, not used/);
@@ -79,8 +83,12 @@ fixture+=String.raw`try {
    const entries=page.locator('[data-sim-history-entry]');assert.equal(await entries.count(),status.history.length);
    await page.locator('[data-sim-history-entry="'+stored.id+'"]').click();
    await page.locator('[data-sim-run="'+stored.id+'"] [data-sim-input="Target apogee"]').waitFor();
+   // The vehicle by the station's name, its file behind the (i).
+   assert.match(await page.locator('[data-sim-run="'+stored.id+'"] [data-sim-input="Vehicle"] .gs26-sim-input-value').innerText(),/SWEET V6/);
    // The one control: the station's run kind select (what is put first).
-   assert.equal(await sim.locator('input,select:not([data-setting-select="run_kind"]),textarea').count(),0,'no inputs on the page');
+   // No station-predictor inputs: the run form is the station's simulation runs (simulator-runs-browser.mjs), absent here.
+   assert.equal(await sim.locator('[data-sim-predictor] ~ * input, [data-sim-predictor] ~ * select:not([data-setting-select="run_kind"]), [data-sim-predictor] ~ * textarea').count(),0,'no inputs in the predictor');
+   await sim.locator('[data-sim-runs="unavailable"]').waitFor();
    // An editor (here an administrator) reaches the weather settings in a sheet.
    if(viewport.width>1000){
      await page.locator('[data-sim-edit-weather]').click();
@@ -94,7 +102,7 @@ fixture+=String.raw`try {
      await sheet.getByRole('button',{name:'Close',exact:true}).last().click();
      await sheet.waitFor({state:'detached'});
    }
-   for(const name of [/run/i,/start/i,/stop/i,/apply/i,/override/i,/reset/i])assert.equal(await sim.getByRole('button',{name}).count(),0,'no '+name+' control');
+   for(const name of [/^run/i,/start/i,/stop/i,/apply/i,/override/i,/reset/i])assert.equal(await sim.getByRole('button',{name}).count(),0,'no '+name+' control');
    const layers=await page.evaluate(()=>Object.keys(window.__gs26_pending_map_overlays||{}).concat(Object.keys(window.__gs26_map_overlays||{})));
    assert(layers.includes('landing_area')&&layers.includes('predicted_path'),'map layers: '+layers.join(','));
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),'no horizontal scroll at '+viewport.width);
@@ -111,7 +119,7 @@ fixture+=String.raw`try {
  status.stage_now='post_fill_estimate';
  const op=await contextFor({width:1280,height:900});
  await openSimulator(op.page);
- assert.equal(await op.page.locator('[data-simulator-page] input,[data-simulator-page] select:not([data-setting-select="run_kind"])').count(),0);
+ assert.equal(await op.page.locator('[data-sim-predictor] ~ * input,[data-sim-predictor] ~ * select:not([data-setting-select="run_kind"])').count(),0);
  await op.page.locator('[data-sim-edit-weather]').waitFor();
  // The pre-fire line in the Actions status area, from the station's estimate.
  const rail=op.page.getByRole('navigation',{name:'Mission navigation',includeHidden:true});
