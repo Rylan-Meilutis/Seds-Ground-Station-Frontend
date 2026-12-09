@@ -713,7 +713,7 @@ pub(super) fn ApogeePlannerView(
                 section { "data-post-flight": "", style: "display:grid;gap:6px;border:1px solid {theme.border_soft};border-radius:10px;padding:10px;",
                     h4 { style: "margin:0;", "Predicted vs actual apogee" }
                     p { style: "margin:0;",
-                        "Predicted {altitude_label(pf.predicted_apogee_m, &unit)} (±1σ {band_label(pf.band_m, &unit)}); actual "
+                        "Predicted {altitude_label(pf.predicted_apogee_m, &unit)} ({band_name(pf.band_confidence)} {band_label(pf.band_m, &unit)}); actual "
                         match pf.actual_apogee_m { Some(a) => altitude_label(a, &unit), None => "not reported yet".to_owned() }
                         if let Some(src) = pf.source.clone() { " ({src})" }
                         if let Some(err) = pf.error_m { ", error {to_unit(err, &unit):+.0} {ushort}" }
@@ -893,8 +893,8 @@ fn PlanPanel(theme: super::layout::ThemeConfig, plan: Plan, unit: String) -> Ele
             if !sensitivity.is_empty() {
                 div { style: "overflow-x:auto;max-width:100%;",
                     table { "data-plan-sensitivity": "", style: "border-collapse:collapse;",
-                        caption { style: "text-align:left;", "Apogee band, factor by factor (±1σ each)" }
-                        thead { tr { th { "Factor" } th { "Apogee −1σ … +1σ" } th { "Contribution" } } }
+                        caption { style: "text-align:left;", "Apogee {band_name(plan.apogee_band_confidence)}, input by input (each at ±1σ; share of the spread)" }
+                        thead { tr { th { "Input" } th { "Apogee −1σ … +1σ" } th { "Contribution" } } }
                         tbody {
                             for (label, range, sigma) in sensitivity {
                                 tr { key: "{label}", td { "{label}" } td { "{range}" } td { "{sigma}" } }

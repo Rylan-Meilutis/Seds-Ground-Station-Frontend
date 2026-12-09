@@ -257,6 +257,20 @@ fn figure(label: &str, value: String, test: &str) -> Element {
     rsx! { div {class:"gs26-sim-figure","data-sim-figure":"{test}", span {"{label}"} strong {"{value}"}} }
 }
 
+/// A figure with the band's (i) detail when the station served one.
+fn band_figure(label: &str, value: String, test: &str, info: Option<String>) -> Element {
+    rsx! { div {class:"gs26-sim-figure","data-sim-figure":"{test}",
+        span {"{label}"}
+        strong {"{value}"
+            if let Some(body) = info {
+                span {"data-sim-band-info":"{test}",style:"margin-left:6px;font-size:inherit;",
+                    crate::telemetry_dashboard::info_modal::InfoButton {title:"Apogee band".to_string(),body}
+                }
+            }
+        }
+    } }
+}
+
 /// Reads `/api/live_prediction` (pushed over the websocket) into [`STATUS`]
 /// and draws its layers; mounted by the Simulator page and the Map tab.
 #[component]
@@ -307,13 +321,21 @@ pub(in crate::telemetry_dashboard) fn pre_fire_line(status: &Value) -> Option<St
         return None;
     }
     let e = &status["estimate"];
-    let apogee = e["output"]["current_fill"]["apogee_m"].as_f64()?;
+    let unit = super::apogee_band_view::unit_of(status);
+    let alt = |v: f64| super::apogee_band_view::altitude(&Value::from(v), unit);
+    let current = &e["output"]["current_fill"];
+    let apogee = current["apogee_m"].as_f64()?;
+    let band = super::apogee_band_view::band_suffix(current, unit);
     let target = e["inputs"]["target_apogee_m"]
         .as_f64()
         .or_else(|| status["targets"]["output"]["targets"]["target_apogee_m"].as_f64());
     Some(match target {
-        Some(t) => format!("Est. apogee from current fill: {apogee:.0} m (target {t:.0} m)"),
-        None => format!("Est. apogee from current fill: {apogee:.0} m"),
+        Some(t) => format!(
+            "Est. apogee from current fill: {}{band} (target {})",
+            alt(apogee),
+            alt(t)
+        ),
+        None => format!("Est. apogee from current fill: {}{band}", alt(apogee)),
     })
 }
 
@@ -383,14 +405,20 @@ pub(in crate::telemetry_dashboard) fn SimulatorTab(theme: ThemeConfig) -> Elemen
     let motor = s["motor_prediction"].clone();
     let motor_first = super::motor_prediction_view::motor_first(&motor);
     let has_motor = motor.is_object();
-    let band = |f: &Value| {
-        let b = &f["apogee_band_m"];
-        if b.is_object() {
-            format!(" ({}–{})", num(&b["p05"], 0, ""), num(&b["p95"], 0, " m"))
-        } else {
-            String::new()
-        }
+    let unit = super::apogee_band_view::unit_of(&s);
+    let alt = |v: &Value| super::apogee_band_view::altitude(v, unit);
+    let apogee = |f: &Value| {
+        format!(
+            "{}{}",
+            alt(&f["apogee_m"]),
+            super::apogee_band_view::band_suffix(f, unit)
+        )
     };
+    let target_label = t["flight"]["apogee_label"]
+        .as_str()
+        .filter(|l| !l.is_empty())
+        .unwrap_or("Predicted apogee at the targets")
+        .to_string();
     rsx! {
         LivePredictionRuntime {}
         style {{SIMULATOR_CSS}}
@@ -411,13 +439,13 @@ pub(in crate::telemetry_dashboard) fn SimulatorTab(theme: ThemeConfig) -> Elemen
                     div {class:"gs26-sim-figures",
                         {figure("Fill mass target", num(&t["fill_mass_kg"], 2, " kg"), "fill-target")}
                         {figure("Pressure target", num(&t["pressure_psi"], 0, " psi"), "pressure-target")}
-                        {figure("Target apogee", num(&t["target_apogee_m"], 0, " m"), "target-apogee")}
-                        {figure("Predicted apogee at the targets", format!("{}{}", num(&t["flight"]["apogee_m"], 0, " m"), band(&t["flight"])), "target-flight-apogee")}
-                        {figure("Est. apogee from current fill", format!("{}{}", num(&e["apogee_m"], 0, " m"), band(e)), "estimate-apogee")}
+                        {figure("Target apogee", alt(&t["target_apogee_m"]), "target-apogee")}
+                        {band_figure(&target_label, apogee(&t["flight"]), "target-flight-apogee", super::apogee_band_view::band_info(&t["flight"], unit))}
+                        {band_figure("Est. apogee from current fill", apogee(e), "estimate-apogee", super::apogee_band_view::band_info(e, unit))}
                         {figure("Loaded fill", num(&e["fill_kg"], 2, " kg"), "loaded-fill")}
                     }
                     if e.is_object() && t.is_object() {
-                        p {"data-sim-compare":"",style:"margin:0;","Est. apogee from current fill: " strong {"{num(&e[\"apogee_m\"], 0, \" m\")}"} " (target {num(&t[\"target_apogee_m\"], 0, \" m\")})"}
+                        p {"data-sim-compare":"",style:"margin:0;","Est. apogee from current fill: " strong {"{alt(&e[\"apogee_m\"])}"} " (target {alt(&t[\"target_apogee_m\"])})"}
                     }
                     if t["reachable"] == false { p {class:"gs-notice gs-notice--warn",style:"margin:0;","The model cannot reach the target apogee in its fill range: the closest fill is shown."} }
                     p {style:"margin:0;font-size:12px;color:var(--gs-text-muted);","Shown only: fill targets are applied in Settings › Flight › Apogee planner, with its confirmation."}
@@ -544,12 +572,18 @@ mod tests {
         let mut status = fixture("live-prediction/status");
         assert_eq!(pre_fire_line(&status), None, "landed: no pre-fire line");
         status["stage_now"] = "post_fill_estimate".into();
-        let apogee = status["estimate"]["output"]["current_fill"]["apogee_m"]
-            .as_f64()
-            .unwrap();
+        let current = status["estimate"]["output"]["current_fill"].clone();
+        let unit = super::super::apogee_band_view::unit_of(&status);
+        let alt = |v: &Value| super::super::apogee_band_view::altitude(v, unit);
+        let band = super::super::apogee_band_view::band_suffix(&current, unit);
+        assert!(band.ends_with(", 90 %)"), "{band}");
         assert_eq!(
             pre_fire_line(&status).unwrap(),
-            format!("Est. apogee from current fill: {apogee:.0} m (target 3048 m)")
+            format!(
+                "Est. apogee from current fill: {}{band} (target {})",
+                alt(&current["apogee_m"]),
+                alt(&Value::from(3048.0))
+            )
         );
         status["estimate"] = Value::Null;
         assert_eq!(pre_fire_line(&status), None);

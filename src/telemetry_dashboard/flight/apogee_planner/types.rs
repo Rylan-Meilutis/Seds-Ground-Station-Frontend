@@ -184,6 +184,8 @@ pub(crate) struct Sensitivity {
     pub minus_apogee_m: f64,
     pub plus_apogee_m: f64,
     pub sigma_m: f64,
+    /// Share of the apogee variance (0..1; 0 from an older station).
+    pub share: f64,
 }
 
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
@@ -268,6 +270,8 @@ pub(crate) struct Plan {
     pub apogee_m: f64,
     pub apogee_band_m: [f64; 2],
     pub apogee_sigma_m: f64,
+    /// The band's confidence (0.9); 0 from an older station (a ±1σ band).
+    pub apogee_band_confidence: f64,
     pub max_achievable_apogee_m: f64,
     pub min_achievable_apogee_m: f64,
     pub rail_exit_mps: f64,
@@ -365,6 +369,8 @@ pub(crate) struct PostFlight {
     pub applied_plan_id: String,
     pub predicted_apogee_m: f64,
     pub band_m: [f64; 2],
+    /// The band's confidence (0: an older plan's ±1σ band).
+    pub band_confidence: f64,
     pub actual_apogee_m: Option<f64>,
     pub source: Option<String>,
     pub error_m: Option<f64>,

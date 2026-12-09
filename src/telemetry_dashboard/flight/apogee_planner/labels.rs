@@ -49,6 +49,16 @@ pub(crate) fn band_label(band: [f64; 2], unit: &str) -> String {
     )
 }
 
+/// The band's name from its served confidence: "90 % band", or "±1σ" for
+/// an older station's band.
+pub(crate) fn band_name(confidence: f64) -> String {
+    if confidence > 0.0 {
+        format!("{:.0} % band", confidence * 100.0)
+    } else {
+        "±1σ".into()
+    }
+}
+
 pub(crate) fn age_label(seconds: f64) -> String {
     if !seconds.is_finite() || seconds < 0.0 {
         return "unknown age".into();
@@ -175,7 +185,8 @@ pub(crate) fn preview_lines(preview: &ApplyPreview) -> Vec<String> {
     lines
 }
 
-/// "±1σ" rows of the band, factor by factor.
+/// The band's rows, input by input: the apogee at the input's ∓1σ and its
+/// 1σ effect with its share of the spread.
 pub(crate) fn sensitivity_rows(plan: &Plan, unit: &str) -> Vec<(String, String, String)> {
     plan.sensitivity
         .iter()
@@ -187,11 +198,20 @@ pub(crate) fn sensitivity_rows(plan: &Plan, unit: &str) -> Vec<(String, String, 
                     altitude_label(f.minus_apogee_m, unit),
                     altitude_label(f.plus_apogee_m, unit)
                 ),
-                format!(
-                    "±{:.0} {}",
-                    to_unit(f.sigma_m, unit),
-                    if is_feet(unit) { "ft" } else { "m" }
-                ),
+                if f.share > 0.0 {
+                    format!(
+                        "±{:.0} {} ({:.0} %)",
+                        to_unit(f.sigma_m, unit),
+                        if is_feet(unit) { "ft" } else { "m" },
+                        f.share * 100.0
+                    )
+                } else {
+                    format!(
+                        "±{:.0} {}",
+                        to_unit(f.sigma_m, unit),
+                        if is_feet(unit) { "ft" } else { "m" }
+                    )
+                },
             )
         })
         .collect()
@@ -203,9 +223,10 @@ pub(crate) fn confirm_lines(plan: &Plan, unit: &str) -> Vec<String> {
         format!("Nitrous fill mass target: {:.2} kg → {:.2} kg.", old.nitrous_target_mass_kg, plan.fill_mass_kg),
         format!("Supercharge pressure target: {:.0} psi → {:.0} psi.", old.nitrous_target_pressure_psi, plan.supercharge_psi),
         format!(
-            "Target {}; predicted {} (±1σ {}).",
+            "Target {}; predicted {} ({} {}).",
             altitude_label(plan.target_apogee_m, unit),
             altitude_label(plan.apogee_m, unit),
+            band_name(plan.apogee_band_confidence),
             band_label(plan.apogee_band_m, unit)
         ),
         format!(
@@ -266,8 +287,9 @@ pub(crate) fn plan_rows(plan: &Plan, unit: &str) -> Vec<(String, String)> {
         (
             "Predicted apogee".to_owned(),
             format!(
-                "{} (±1σ {})",
+                "{} ({} {})",
                 altitude_label(plan.apogee_m, unit),
+                band_name(plan.apogee_band_confidence),
                 band_label(plan.apogee_band_m, unit)
             ),
         ),

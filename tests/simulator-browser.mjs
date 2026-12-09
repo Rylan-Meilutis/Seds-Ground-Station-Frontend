@@ -45,14 +45,26 @@ fixture+=String.raw`try {
  }
  async function shot(page,name){if(!process.env.GS_UI_ARTIFACTS)return;const size=page.viewportSize();await page.setViewportSize({width:size.width,height:2600});await page.waitForTimeout(300);await page.screenshot({path:path.join(process.env.GS_UI_ARTIFACTS,name)});await page.setViewportSize(size);}
  const t=status.targets.output.targets,e=status.estimate.output.current_fill;
+ // Altitudes in the station's display unit; the band with its confidence.
+ const ft=status.display_unit==='ft',alt=m=>(ft?m/0.3048:m).toFixed(0)+(ft?' ft':' m'),num=m=>(ft?m/0.3048:m).toFixed(0);
+ const band=f=>' ('+num(f.apogee_band.low_m)+'–'+num(f.apogee_band.high_m)+(ft?' ft':' m')+', '+(f.apogee_band.confidence*100).toFixed(0)+' %)';
  for(const viewport of [{width:430,height:932},{width:1280,height:900}]){
    const {context,page,commands}=await contextFor(viewport);
    await openSimulator(page);
    const sim=page.locator('[data-simulator-page]');
    assert.match(await page.locator('[data-sim-figure="fill-target"]').innerText(),new RegExp(t.fill_mass_kg.toFixed(2)+' kg'));
    assert.match(await page.locator('[data-sim-figure="pressure-target"]').innerText(),new RegExp(t.pressure_psi.toFixed(0)+' psi'));
-   assert.match(await page.locator('[data-sim-figure="estimate-apogee"]').innerText(),new RegExp(e.apogee_m.toFixed(0)+' m'));
-   assert.match(await page.locator('[data-sim-compare]').innerText(),/Est\. apogee from current fill: .* \(target 3048 m\)/);
+   assert.ok((await page.locator('[data-sim-figure="estimate-apogee"]').innerText()).includes(alt(e.apogee_m)+band(e)));
+   const target=page.locator('[data-sim-figure="target-flight-apogee"]');
+   assert.ok((await target.innerText()).includes(t.flight.apogee_label),'the station labels a solved apogee');
+   assert.ok((await target.innerText()).includes(alt(t.flight.apogee_m)+band(t.flight)));
+   // The band's inputs behind its (i): every contributor with its share and source.
+   await page.locator('[data-sim-band-info="target-flight-apogee"] button').click();
+   const dialog=page.getByRole('dialog');await dialog.waitFor();const about=await dialog.innerText();
+   assert.match(about,/90 % interval/);
+   for(const c of t.flight.apogee_band.contributors)assert.ok(about.includes(c.label+' '+c.spread),c.label);
+   await page.keyboard.press('Escape');await dialog.waitFor({state:'detached'});
+   assert.ok((await page.locator('[data-sim-compare]').innerText()).includes('(target '+alt(3048)+')'));
    assert.equal(await page.locator('[data-sim-landing-source]').getAttribute('data-sim-landing-source'),status.landing.area.source);
    await page.getByText(status.landing.area.source_label,{exact:true}).waitFor();
    await page.locator('[data-predicted-label]').first().waitFor();
@@ -63,7 +75,7 @@ fixture+=String.raw`try {
    await page.locator('[data-sim-layers] [data-sim-layer-source="forecast"]').first().waitFor();
    assert.match(await page.locator('[data-sim-source="manual"]').first().innerText(),/available, not used/);
    assert.match(await page.locator('[data-sim-collected-item="Loaded fill"]').innerText(),/8\.20 kg/);
-   assert.match(await page.locator('[data-sim-collected-item="Model"]').innerText(),/version 1/);
+   assert.match(await page.locator('[data-sim-collected-item="Model"]').innerText(),/version 2/);
    const entries=page.locator('[data-sim-history-entry]');assert.equal(await entries.count(),status.history.length);
    await page.locator('[data-sim-history-entry="'+stored.id+'"]').click();
    await page.locator('[data-sim-run="'+stored.id+'"] [data-sim-input="Target apogee"]').waitFor();
@@ -105,7 +117,7 @@ fixture+=String.raw`try {
  const rail=op.page.getByRole('navigation',{name:'Mission navigation',includeHidden:true});
  await rail.getByRole('link',{name:'Actions',exact:true}).click();
  const line=op.page.locator('[data-pre-fire-estimate]');await line.waitFor();
- assert.match(await line.innerText(),new RegExp('Est\\. apogee from current fill: '+e.apogee_m.toFixed(0)+' m \\(target 3048 m\\)'));
+ assert.match(await line.innerText(),new RegExp('Est\\. apogee from current fill: '+alt(e.apogee_m)+' \\(.*90 %\\) \\(target '+alt(3048)+'\\)'));
  // Its motor numbers: impulse needed with the margin, liquid and vapour burn.
  assert.match(await op.page.locator('[data-pre-fire-motor]').innerText(),/Impulse needed .* kN·s \(margin [+-].* %\) · liquid .* s · vapour .* s/);
  await shot(op.page,'actions-pre-fire.png');
