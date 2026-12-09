@@ -167,8 +167,101 @@ pub(super) fn upsert_point_by_key(
     {
         p.raw = raw;
     } else {
-        channel.points.push(CalibrationPoint { expected, raw });
+        channel.points.push(CalibrationPoint {
+            expected,
+            raw,
+            ..Default::default()
+        });
     }
+}
+
+/// Keeps a capture beside any earlier one at the same load
+/// (`repeat_points`). It is `up` when the load is above the last captured one
+/// and `down` when below; at the same load it follows the last one. The first
+/// follows `first` (the chosen sequence direction).
+pub(super) fn add_repeat_point(
+    cfg: &mut CalibrationFile,
+    channel: &str,
+    expected: f32,
+    raw: f32,
+    first: CaptureDirection,
+    at_ms: i64,
+) {
+    let points = &mut cfg.channels.entry(channel.to_string()).or_default().points;
+    let name = |up: bool| Some(if up { "up" } else { "down" }.to_string());
+    let direction = match points.last() {
+        None => name(first == CaptureDirection::Increasing),
+        Some(last) if (last.expected - expected).abs() < 1e-6 => last.direction.clone(),
+        Some(last) => name(expected > last.expected),
+    };
+    points.push(CalibrationPoint {
+        expected,
+        raw,
+        direction,
+        at_ms: Some(at_ms),
+    });
+}
+
+/// Saves an edited or manually entered point on a `repeat_points` sensor:
+/// the selected point is updated in place, otherwise a new one is added.
+pub(super) fn edit_repeat_point(
+    cfg: &mut CalibrationFile,
+    channel: &str,
+    selected: Option<SelectedCalibrationPoint>,
+    expected: f32,
+    raw: f32,
+    first: CaptureDirection,
+    at_ms: i64,
+) {
+    if let Some(SelectedCalibrationPoint::Weighted(idx)) = selected
+        && let Some(point) = cfg
+            .channels
+            .get_mut(channel)
+            .and_then(|c| c.points.get_mut(idx))
+        && (point.expected - expected).abs() < 1e-4
+    {
+        point.raw = raw;
+        point.at_ms = Some(at_ms);
+        return;
+    }
+    add_repeat_point(cfg, channel, expected, raw, first, at_ms);
+}
+
+/// What the list says about a point besides its load and reading: direction,
+/// capture time and, for a `down` point, how far it reads from the `up` point
+/// at the same load.
+pub(super) fn point_note(
+    cfg: &CalibrationFile,
+    channel: &str,
+    idx: usize,
+    unit: &str,
+    time: impl Fn(i64) -> String,
+) -> String {
+    let Some(points) = cfg.channels.get(channel).map(|c| &c.points) else {
+        return String::new();
+    };
+    let Some(point) = points.get(idx) else {
+        return String::new();
+    };
+    let mut note = String::new();
+    if let Some(direction) = point.direction.as_deref() {
+        note.push_str(&format!(" · {direction}"));
+    }
+    if let Some(at_ms) = point.at_ms {
+        note.push_str(&format!(" · {}", time(at_ms)));
+    }
+    if point.direction.as_deref() == Some("down")
+        && let Some(up) = points[..idx].iter().rev().find(|p| {
+            p.direction.as_deref() == Some("up") && (p.expected - point.expected).abs() < 1e-4
+        })
+        && let (Some(a), Some(b)) = (
+            eval_fit_key(cfg, channel, up.raw),
+            eval_fit_key(cfg, channel, point.raw),
+        )
+    {
+        note.push_str(&format!(" · down − up {:+.3} {unit}", b - a));
+    }
+    note
 }
 
 pub(super) fn matching_point_idx(points: &[(f32, f32)], expected: f32) -> Option<usize> {

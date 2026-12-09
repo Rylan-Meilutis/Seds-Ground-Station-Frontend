@@ -54,6 +54,7 @@ fn resetting_a_channel_clears_that_sensors_temperature_captures() {
         30.0,
         0.015,
         true,
+        None,
     )
     .unwrap();
     assert!(!cfg.temperature_captures.contains_key("KG1000"));

@@ -479,6 +479,12 @@ pub fn CalibrationTab(
         .as_ref()
         .map(|s| s.id.clone())
         .unwrap_or_default();
+    let repeat_points = selected_sensor.as_ref().is_some_and(|s| s.repeat_points);
+    let reuse_note = if repeat_points {
+        "Every capture is kept, also at a mass used before: go up, then down through the same weights."
+    } else {
+        "Reusing a mass replaces that point."
+    };
     let fit_modes = selected_sensor
         .as_ref()
         .map(|s| {
@@ -499,9 +505,16 @@ pub fn CalibrationTab(
         let cfg = cfg;
         let channel_key = channel_key.clone();
         let mut fit_mode = fit_mode;
+        let endpoint = selected_sensor
+            .as_ref()
+            .map(|s| s.store_endpoint().to_string());
         use_effect(move || {
             let current = fit_mode.read().clone();
             if fit_modes.iter().any(|m| m == &current) {
+                return;
+            }
+            // Seed from the sensor's own document, not the one being replaced.
+            if cfg.read().is_none() || endpoint.as_deref() != Some(cfg_store.read().as_str()) {
                 return;
             }
             let seeded = cfg
@@ -576,6 +589,10 @@ pub fn CalibrationTab(
             };
             let next_selection = if kg.abs() <= 0.0001 && zero_raw.is_some() {
                 Some(SelectedCalibrationPoint::Zero)
+            } else if repeat_points {
+                // Several points share a load: only a click in the list
+                // selects one; typing a load starts a new point.
+                return;
             } else {
                 matching_point_idx(&points, kg).map(SelectedCalibrationPoint::Weighted)
             };
@@ -756,7 +773,17 @@ pub fn CalibrationTab(
     } else {
         display_points
             .iter()
-            .map(|(raw, expected, _)| {
+            .map(|(raw, expected, selection)| {
+                let note = match (selection, cfg.read().as_ref()) {
+                    (SelectedCalibrationPoint::Weighted(idx), Some(c)) => point_note(
+                        c,
+                        &channel_key,
+                        *idx,
+                        &expected_unit,
+                        crate::telemetry_dashboard::format_timestamp_ms_local_datetime,
+                    ),
+                    _ => String::new(),
+                };
                 let residual = cfg
                     .read()
                     .as_ref()
@@ -764,7 +791,7 @@ pub fn CalibrationTab(
                     .map(|r| format!("  residual {r:+.3} kg"))
                     .unwrap_or_default();
                 format!(
-                    "{expected:.3} kg <- {}{residual}",
+                    "{expected:.3} kg <- {}{residual}{note}",
                     reading_unit.format(*raw, raw_precision)
                 )
             })
@@ -830,6 +857,19 @@ pub fn CalibrationTab(
                     "raw {}{residual}",
                     format_raw_with_precision(*raw, raw_precision)
                 )
+            };
+            let label = match (selection, cfg.read().as_ref()) {
+                (SelectedCalibrationPoint::Weighted(idx), Some(c)) => {
+                    label
+                        + &point_note(
+                            c,
+                            &channel_key,
+                            *idx,
+                            &expected_unit,
+                            crate::telemetry_dashboard::format_timestamp_ms_local_datetime,
+                        )
+                }
+                _ => label,
             };
             (*raw, *expected, *selection, label, raw_label)
         })
@@ -1050,9 +1090,13 @@ pub fn CalibrationTab(
                         onclick: {
                             let mut selected_sensor_id = selected_sensor_id;
                             let mut selected_point = selected_point;
+                            let mut fit_mode = fit_mode;
                             let sensor_id = sensor.id.clone();
                             move |_| {
                                 if *selected_sensor_id.peek() != sensor_id {
+                                    // Each sensor starts with its own saved (else default)
+                                    // fit, never the one chosen for another sensor.
+                                    fit_mode.set(String::new());
                                     clear_manual_entry(ManualEntrySignals {
                                         raw: manual_raw,
                                         kg: manual_kg,
@@ -1090,7 +1134,7 @@ pub fn CalibrationTab(
                     div { style: "font-size:16px; font-weight:800; color:{theme.text_primary};", "Guided calibration" }
                     super::info_modal::InfoButton {
                         title: "Guided calibration".to_string(),
-                        body: "Choose the direction that matches the physical setup. Capture at least two known loads, let each reading settle, and save only after reviewing the plotted fit.\n\nLow to high: start unloaded at zero, then add known weights in increasing order.\n\nHigh to low: start with the highest known weight, remove weight between points, and finish unloaded at zero.\n\nNew sequence replaces this sensor's points with the first capture. Continue existing adds points to the current sequence; reusing a mass replaces that point.".to_string(),
+                        body: "Choose the direction that matches the physical setup. Capture at least two known loads, let each reading settle, and save only after reviewing the plotted fit.\n\nLow to high: start unloaded at zero, then add known weights in increasing order.\n\nHigh to low: start with the highest known weight, remove weight between points, and finish unloaded at zero.\n\nNew sequence replaces this sensor's points with the first capture. Continue existing adds points to the current sequence. ".to_string() + reuse_note,
                     }
                 }
             }
@@ -1208,11 +1252,9 @@ pub fn CalibrationTab(
                                 sequence_dialog_captured_raw.set(String::new());
                                 sequence_dialog_status.set(
                                     if *sequence_direction.read() == CaptureDirection::Decreasing {
-                                        "Remove weight, let the reading settle, enter the lower remaining mass, and capture. Reusing a mass replaces that point."
-                                            .to_string()
+                                        format!("Remove weight, let the reading settle, enter the lower remaining mass, and capture. {reuse_note}")
                                     } else {
-                                        "Add weight, let the reading settle, enter the total known mass, and capture. Reusing a mass replaces that point."
-                                            .to_string()
+                                        format!("Add weight, let the reading settle, enter the total known mass, and capture. {reuse_note}")
                                     },
                                 );
                                 sequence_dialog_replace_existing.set(false);
@@ -1416,13 +1458,25 @@ pub fn CalibrationTab(
                             };
                             let selected_channel = sensor.channel.clone();
                             let mut next = cfg.read().clone().unwrap_or_default();
-                            upsert_point_by_key(
-                                &mut next,
-                                &selected_channel,
-                                kg,
-                                raw,
-                                *preserve_regression_on_zero_change.read(),
-                            );
+                            if sensor.repeat_points && kg.abs() > 1e-6 {
+                                edit_repeat_point(
+                                    &mut next,
+                                    &selected_channel,
+                                    *selected_point.peek(),
+                                    kg,
+                                    raw,
+                                    *sequence_direction.peek(),
+                                    now_ms() as i64,
+                                );
+                            } else {
+                                upsert_point_by_key(
+                                    &mut next,
+                                    &selected_channel,
+                                    kg,
+                                    raw,
+                                    *preserve_regression_on_zero_change.read(),
+                                );
+                            }
                             record_temperature_capture(&mut next, &sensor.data_type, kg, raw, *manual_temperature.read());
                             let refit_err = refresh_local_fit_preview(
                                 &mut next,
@@ -1476,6 +1530,7 @@ pub fn CalibrationTab(
                                     sensor.reading_sender().map(str::to_owned),
                                     effective_capture_sample_count,
                                     capture_calibration,
+                                    sensor.capture_limits,
                                     |completed, target| {
                                         // A sensor switch clears this capture's progress;
                                         // never write it back for the old sensor.
@@ -1498,8 +1553,9 @@ pub fn CalibrationTab(
                                         let raw = summary.mean;
                                         manual_temperature.set(temperature);
                                         manual_raw.set(reading_unit.entry_text(raw, sensor_raw_precision(Some(&sensor), 6)));
+                                        let warning = sensor.capture_limits.and_then(|l| l.warning(&summary, reading_unit)).map(|w| format!(" {w}")).unwrap_or_default();
                                         let done = format!(
-                                            "Captured averaged reading {} from {} samples on {} ({}).",
+                                            "Captured averaged reading {} from {} samples on {} ({}).{warning}",
                                             format_reading(reading_unit, raw, Some(&sensor)),
                                             summary.used, sensor.label, summary.stats_text(reading_unit)
                                         );
@@ -1961,6 +2017,7 @@ pub fn CalibrationTab(
                                                 sensor.reading_sender().map(str::to_owned),
                                                 effective_capture_sample_count,
                                                 capture_calibration,
+                                                sensor.capture_limits,
                                                 |completed, target| {
                                                     sequence_dialog_status.set(format!(
                                                         "Capturing samples for {}: {}/{}",
@@ -1974,9 +2031,11 @@ pub fn CalibrationTab(
                                                 Ok((summary, temperature)) => {
                                                     let (raw, captured) = (summary.mean, summary.used);
                                                     let stats = summary.stats_text(reading_unit);
+                                                    let warning = sensor.capture_limits.and_then(|l| l.warning(&summary, reading_unit)).map(|w| format!("{w} ")).unwrap_or_default();
                                                     let mut next = cfg.read().clone().unwrap_or_default();
                                                     if let Err(error) = apply_sequence_capture(
                                                         &mut next, &sensor.channel, mode, weight, raw, replace_existing,
+                                                        sensor.repeat_points.then(|| (*sequence_direction.peek(), now_ms() as i64)),
                                                     ) {
                                                         sequence_dialog_status.set(error);
                                                         sequence_capture_busy.set(false);
@@ -2008,7 +2067,7 @@ pub fn CalibrationTab(
                                                         }
                                                         if *sequence_direction.read() == CaptureDirection::Decreasing && !replace_existing {
                                                             sequence_dialog_status.set(format!(
-                                                                "Final zero captured as {} from {} samples on {} ({}). Review the fit, then save the calibration.",
+                                                                "{warning}Final zero captured as {} from {} samples on {} ({}). Review the fit, then save the calibration.",
                                                                 format_reading(reading_unit, raw, Some(&sensor)), captured, sensor.label, stats
                                                             ));
                                                             sequence_dialog_open.set(false);
@@ -2018,7 +2077,7 @@ pub fn CalibrationTab(
                                                             sequence_dialog_replace_existing.set(false);
                                                             sequence_dialog_confirm_reset.set(false);
                                                             sequence_dialog_status.set(format!(
-                                                                "Zero captured as {} from {} samples on {} ({}). Add the next known mass and capture again.",
+                                                                "{warning}Zero captured as {} from {} samples on {} ({}). Add the next known mass and capture again.",
                                                                 format_reading(reading_unit, raw, Some(&sensor)), captured, sensor.label, stats
                                                             ));
                                                         }
@@ -2039,7 +2098,7 @@ pub fn CalibrationTab(
                                                         sequence_dialog_replace_existing.set(false);
                                                         sequence_dialog_confirm_reset.set(false);
                                                         sequence_dialog_status.set(format!(
-                                                            "Added/updated {weight} kg as {} from {} samples on {} ({stats}). Enter the next mass and capture again.",
+                                                            "{warning}Added/updated {weight} kg as {} from {} samples on {} ({stats}). Enter the next mass and capture again.",
                                                             format_reading(reading_unit, raw, Some(&sensor)),
                                                             captured,
                                                             sensor.label
@@ -2057,6 +2116,33 @@ pub fn CalibrationTab(
                                     "Capture Zero"
                                 } else {
                                     "Capture Averaged Sample"
+                                }
+                            }
+                            if repeat_points && sequence_has_weighted_points && !*sequence_dialog_replace_existing.read() {
+                                button {
+                                    r#type: "button",
+                                    style: "{neutral_button_style}",
+                                    disabled: !can_edit || *sequence_capture_busy.read(),
+                                    onclick: {
+                                        let channel = channel_key.clone();
+                                        let mut cfg = cfg;
+                                        let mut dirty = dirty;
+                                        let mut sequence_dialog_status = sequence_dialog_status;
+                                        move |_| {
+                                            let Some(mut next) = cfg.read().clone() else { return; };
+                                            let Some(last) = next.channels.get(&channel).and_then(|c| c.points.last().cloned()) else { return; };
+                                            let index = next.channels[&channel].points.len() - 1;
+                                            remove_point_by_key(&mut next, &channel, index);
+                                            let refit = refresh_local_fit_preview(&mut next, &channel, fit_mode.read().as_str());
+                                            cfg.set(Some(next));
+                                            dirty.set(true);
+                                            sequence_dialog_status.set(match refit {
+                                                Ok(()) => format!("Removed the last point ({} kg).", last.expected),
+                                                Err(error) => format!("Removed the last point ({} kg), but the refit failed: {error}", last.expected),
+                                            });
+                                        }
+                                    },
+                                    "Remove last point"
                                 }
                             }
                             if *sequence_direction.read() == CaptureDirection::Decreasing

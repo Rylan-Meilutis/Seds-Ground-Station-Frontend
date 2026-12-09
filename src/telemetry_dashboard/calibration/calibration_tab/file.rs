@@ -19,10 +19,16 @@ pub(super) struct FitMeta {
     pub(super) x0: Option<f32>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub(super) struct CalibrationPoint {
     pub(super) expected: f32,
     pub(super) raw: f32,
+    /// `up` or `down` (how the load was moving) and the capture time, on
+    /// sensors that keep every capture (`repeat_points`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) direction: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) at_ms: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]

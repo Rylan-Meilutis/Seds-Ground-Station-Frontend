@@ -9,10 +9,12 @@ fn populated_calibration() -> CalibrationFile {
         CalibrationPoint {
             expected: 10.0,
             raw: 11.0,
+            ..Default::default()
         },
         CalibrationPoint {
             expected: 5.0,
             raw: 6.0,
+            ..Default::default()
         },
     ];
     channel.linear = ChannelLinear {
@@ -68,6 +70,7 @@ fn descending_final_zero_keeps_all_weighted_measurements() {
         20.0,
         22.0,
         true,
+        None,
     )
     .unwrap();
     apply_sequence_capture(
@@ -77,6 +80,7 @@ fn descending_final_zero_keeps_all_weighted_measurements() {
         10.0,
         12.0,
         false,
+        None,
     )
     .unwrap();
     let points = cfg.channels["LOADCELL"].points.clone();
@@ -87,6 +91,7 @@ fn descending_final_zero_keeps_all_weighted_measurements() {
         0.0,
         2.0,
         false,
+        None,
     )
     .unwrap();
     assert_eq!(cfg.channels["LOADCELL"].points, points);
@@ -106,6 +111,7 @@ fn final_zero_is_not_a_tare_that_shifts_previous_measurements() {
         0.0,
         2.0,
         false,
+        None,
     )
     .unwrap();
     assert_eq!(cfg.channels["LOADCELL"].points, points);
@@ -124,7 +130,8 @@ fn invalid_first_capture_never_erases_existing_calibration() {
                 CaptureMode::SequencePoint,
                 weight,
                 raw,
-                true
+                true,
+                None,
             )
             .is_err()
         );
@@ -169,6 +176,7 @@ fn volts_captured_at_known_masses_fit_kg_per_volt_with_residuals() {
         0.0,
         zero_v,
         true,
+        None,
     )
     .unwrap();
     // One point is off by +0.02 kg so residuals are non-trivial.
@@ -181,6 +189,7 @@ fn volts_captured_at_known_masses_fit_kg_per_volt_with_residuals() {
             kg,
             volts,
             false,
+            None,
         )
         .unwrap();
     }
@@ -233,6 +242,7 @@ fn polynomial_fit_summary_reports_mean_slope_in_kg_per_volt() {
     channel.points = vec![CalibrationPoint {
         expected: 20.0,
         raw: 0.005,
+        ..Default::default()
     }];
     let text = fit_details_text_voltage(&cfg, "kg50", calibration_capture::ReadingUnit::Millivolts)
         .unwrap();
@@ -475,4 +485,136 @@ fn a_channel_source_reads_as_operator_text() {
             .get("channel_sources")
             .is_none()
     );
+}
+
+fn htfp_cell() -> CalibrationFile {
+    // The 1000 kg cell on the HTFP: about 6.5 uV/kg.
+    let mut cfg = CalibrationFile::default();
+    set_zero_raw_by_key(&mut cfg, "htfp_kg1000", 0.0, false);
+    let volts = |kg: f32| kg / 154_000.0;
+    for (n, (kg, reads)) in [
+        (100.0, 100.0),
+        (200.0, 200.0),
+        (300.0, 300.0),
+        (300.0, 300.2),
+        (200.0, 200.6),
+        (100.0, 100.4),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        apply_sequence_capture(
+            &mut cfg,
+            "htfp_kg1000",
+            CaptureMode::SequencePoint,
+            kg,
+            volts(reads),
+            false,
+            Some((CaptureDirection::Increasing, 1_000 + n as i64)),
+        )
+        .unwrap();
+    }
+    cfg
+}
+
+#[test]
+fn repeated_points_keep_both_directions_and_show_their_difference() {
+    let mut cfg = htfp_cell();
+    let points = cfg.channels["htfp_kg1000"].points.clone();
+    assert_eq!(points.len(), 6, "a repeated load never replaces a point");
+    let directions: Vec<_> = points
+        .iter()
+        .map(|p| p.direction.as_deref().unwrap())
+        .collect();
+    // A second capture at the top load still belongs to the way up.
+    assert_eq!(directions, ["up", "up", "up", "up", "down", "down"]);
+    assert_eq!(points[5].at_ms, Some(1_005));
+    local_refit_channel(&mut cfg, "htfp_kg1000", "linear").unwrap();
+    let note = |idx| point_note(&cfg, "htfp_kg1000", idx, "kg", |ms| format!("t{ms}"));
+    assert_eq!(note(0), " · up · t1000");
+    assert!(
+        note(4).starts_with(" · down · t1004 · down − up +0.6"),
+        "{}",
+        note(4)
+    );
+    // Equal loads are no step of their own: no sensitivity warnings.
+    let pairs: Vec<_> = points.iter().map(|p| (p.raw, p.expected)).collect();
+    assert!(calibration_capture::step_consistency_warnings(&pairs).is_empty());
+    // Both fields survive the save and reload.
+    let json = serde_json::to_string(&cfg).unwrap();
+    let back: CalibrationFile = serde_json::from_str(&json).unwrap();
+    assert_eq!(back.channels["htfp_kg1000"].points, points);
+}
+
+#[test]
+fn a_repeat_point_edit_changes_only_the_selected_point() {
+    let mut cfg = htfp_cell();
+    let edit = |cfg: &mut CalibrationFile, selected, kg| {
+        edit_repeat_point(
+            cfg,
+            "htfp_kg1000",
+            selected,
+            kg,
+            0.5,
+            CaptureDirection::Increasing,
+            9,
+        )
+    };
+    let before = cfg.channels["htfp_kg1000"].points.clone();
+    edit(&mut cfg, Some(SelectedCalibrationPoint::Weighted(4)), 200.0);
+    let after = cfg.channels["htfp_kg1000"].points.clone();
+    assert_eq!(
+        (after.len(), after[4].raw, after[4].at_ms),
+        (6, 0.5, Some(9))
+    );
+    assert_eq!(after[1], before[1], "the up point at the same load is kept");
+    edit(&mut cfg, None, 200.0);
+    assert_eq!(cfg.channels["htfp_kg1000"].points.len(), 7);
+}
+
+#[test]
+fn a_sensor_without_repeat_points_still_has_one_point_per_load() {
+    let mut cfg = CalibrationFile::default();
+    for raw in [0.1, 0.2] {
+        apply_sequence_capture(
+            &mut cfg,
+            "ch1",
+            CaptureMode::SequencePoint,
+            100.0,
+            raw,
+            false,
+            None,
+        )
+        .unwrap();
+    }
+    let points = &cfg.channels["ch1"].points;
+    assert_eq!((points.len(), points[0].raw), (1, 0.2));
+    let json = serde_json::to_value(&points[0]).unwrap();
+    assert!(json.get("direction").is_none() && json.get("at_ms").is_none());
+}
+
+#[test]
+fn served_capture_limits_refuse_a_rail_and_only_warn_about_movement() {
+    use calibration_capture::{CaptureLimits, ReadingUnit, summarize_capture};
+    let limits: CaptureLimits = serde_json::from_str(
+        r#"{"rail_low":-0.025266,"rail_high":0.025266,"max_spread":0.000016,"max_settle":0.000004}"#,
+    )
+    .unwrap();
+    let warn = |samples: &[f32]| {
+        limits.check_rails(samples).unwrap();
+        let summary = summarize_capture(samples, samples, None).unwrap();
+        limits.warning(&summary, ReadingUnit::Millivolts)
+    };
+    let steady: Vec<f32> = (0..200).map(|i| 0.0039 + (i % 5) as f32 * 2.0e-7).collect();
+    assert_eq!(warn(&steady), None);
+    let creeping: Vec<f32> = (0..200).map(|i| 0.0039 - i as f32 * 5.0e-8).collect();
+    assert!(warn(&creeping).unwrap().contains("still moving"));
+    let noisy: Vec<f32> = (0..200)
+        .map(|i| 0.0039 + if i % 2 == 0 { 3.0e-5 } else { -3.0e-5 })
+        .collect();
+    assert!(warn(&noisy).unwrap().contains("noisy"));
+    // An open lead: one sample at full scale refuses the capture.
+    let mut open = steady;
+    open[17] = 0.02578;
+    assert!(limits.check_rails(&open).unwrap_err().contains("1 of 200"));
 }

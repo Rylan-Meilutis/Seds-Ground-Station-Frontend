@@ -258,6 +258,65 @@ pub(super) fn load_cell_capture_guard(data_type: &str, kg50_input: &str) -> Opti
     }
 }
 
+/// Capture limits the station serves with a sensor, in stored units (volts).
+/// A sample at a rail refuses the capture. Spread and settling only warn: a
+/// jack that creeps or a swinging weight must not stop a calibration.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct CaptureLimits {
+    rail_low: f32,
+    rail_high: f32,
+    max_spread: f32,
+    max_settle: f32,
+}
+
+impl CaptureLimits {
+    pub(super) fn check_rails(&self, raw: &[f32]) -> Result<(), String> {
+        let rails = RailLimits {
+            low: self.rail_low,
+            high: self.rail_high,
+        };
+        let railed = raw.iter().filter(|value| rails.railed(**value)).count();
+        if railed == 0 {
+            return Ok(());
+        }
+        Err(format!(
+            "Capture rejected: {railed} of {} samples were at the input's limit, so the reading does not reflect the load. Check the sensor's wiring, then capture again. Calibration was not changed.",
+            raw.len()
+        ))
+    }
+
+    /// What the operator should know about a capture that was kept.
+    pub(super) fn warning(&self, summary: &CaptureSummary, unit: ReadingUnit) -> Option<String> {
+        let mut problems = Vec::new();
+        if !(summary.settle.abs() <= self.max_settle) {
+            problems.push(format!(
+                "still moving ({} from start to end, limit {})",
+                unit.format_spread(summary.settle),
+                unit.format_spread(self.max_settle)
+            ));
+        }
+        if !(summary.mad <= self.max_spread) {
+            problems.push(format!(
+                "noisy (spread {}, limit {})",
+                unit.format_spread(summary.mad),
+                unit.format_spread(self.max_spread)
+            ));
+        }
+        if summary.rejected as f32 > summary.total as f32 * MAX_OUTLIER_FRACTION {
+            problems.push(format!(
+                "jumping ({} of {} samples were outliers)",
+                summary.rejected, summary.total
+            ));
+        }
+        (!problems.is_empty()).then(|| {
+            format!(
+                "Check this point: the reading was {}. Remove it and capture again once the load is steady.",
+                problems.join(" and ")
+            )
+        })
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct CaptureSummary {
     pub(super) mean: f32,
@@ -267,6 +326,8 @@ pub(super) struct CaptureSummary {
     pub(super) min: f32,
     pub(super) max: f32,
     pub(super) mad: f32,
+    /// Change from the first to the last third of the capture.
+    pub(super) settle: f32,
 }
 
 impl CaptureSummary {
@@ -357,15 +418,15 @@ pub(super) fn summarize_capture(
             ));
         }
     }
+    // Isolated outliers are already bounded above; judge the trend on the
+    // samples that enter the average, in capture order.
+    let kept: Vec<f32> = samples
+        .iter()
+        .copied()
+        .filter(|value| (value - median).abs() <= outlier_limit)
+        .collect();
+    let settle = settle_change(&kept);
     if let Some(guard) = guard {
-        // Isolated outliers are already bounded above; judge the trend on the
-        // samples that enter the average, in capture order.
-        let kept: Vec<f32> = samples
-            .iter()
-            .copied()
-            .filter(|value| (value - median).abs() <= outlier_limit)
-            .collect();
-        let settle = settle_change(&kept);
         if !(settle.abs() <= guard.max_settle) {
             return Err(format!(
                 "Capture rejected: the reading was still moving (the last third of the capture differs from the first third by {}, limit {}). Wait for the load to settle; if it keeps creeping, check the mount for binding or a line carrying load. Calibration was not changed.",
@@ -392,6 +453,7 @@ pub(super) fn summarize_capture(
         min,
         max,
         mad,
+        settle,
     })
 }
 
@@ -418,7 +480,21 @@ pub(super) fn step_consistency_warnings(points: &[(f32, f32)]) -> Vec<String> {
         .map(|(r, k)| (*r as f64, *k as f64))
         .collect();
     pts.sort_by(|a, b| a.1.total_cmp(&b.1));
-    pts.dedup_by(|a, b| (a.1 - b.1).abs() < 1e-6);
+    // Several captures at one load (up and down) count as their mean.
+    let mut merged: Vec<(f64, f64, f64)> = Vec::new();
+    for (reading, kg) in pts {
+        match merged.last_mut() {
+            Some(last) if (last.1 - kg).abs() < 1e-6 => {
+                last.0 += reading;
+                last.2 += 1.0;
+            }
+            _ => merged.push((reading, kg, 1.0)),
+        }
+    }
+    let pts: Vec<(f64, f64)> = merged
+        .iter()
+        .map(|(sum, kg, count)| (sum / count, *kg))
+        .collect();
     if pts.len() < 3 {
         return Vec::new();
     }

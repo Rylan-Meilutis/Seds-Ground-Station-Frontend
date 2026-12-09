@@ -819,6 +819,14 @@ same backend-defined precision. Optional `sender_id` names the board the sensor 
 temperature then take only rows from that sender received within the last 2 s. Without it a
 load cell is read from `DAQ` and any other sensor from any sender.
 
+Optional `repeat_points: true` keeps every capture, also several at the same known value: each point
+then carries `direction` (`up` or `down`, from the previous capture) and `at_ms` (capture time, UTC
+ms), and the point list shows how far a `down` point reads from the `up` point at the same value.
+Without it a repeated value replaces its point. Optional `capture_limits`
+(`rail_low`, `rail_high`, `max_spread`, `max_settle`, in the stored unit, volts) checks each capture:
+a sample at a rail refuses it, a larger spread or a reading still moving keeps the point and warns.
+The first entry of a sensor's `fit_modes` is its default until a fit is saved.
+
 `raw_label` is the reading's unit: `V` or `mV` show the reading (always volts on the wire) as
 volts or millivolts for any data type; anything else shows it as a raw number. `expected_label`
 is the calibrated unit (`kg`, `psi`).

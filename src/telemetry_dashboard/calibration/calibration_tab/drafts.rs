@@ -40,6 +40,13 @@ pub(crate) struct CalibrationSensorSpec {
     /// (`sensors[].rezero`, `POST {store endpoint}/rezero`). Omitted: no.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(super) rezero: bool,
+    /// Every capture is kept, also several at the same known value
+    /// (`sensors[].repeat_points`). Omitted: a known value has one point.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) repeat_points: bool,
+    /// What a capture is checked against (`sensors[].capture_limits`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) capture_limits: Option<calibration_capture::CaptureLimits>,
 }
 
 /// A calibration document the station serves for some sensors: `GET
@@ -127,6 +134,8 @@ pub(super) fn apply_sequence_capture(
     weight: f32,
     raw: f32,
     replace_existing: bool,
+    // A `repeat_points` sensor: the chosen direction and the capture time.
+    repeat: Option<(CaptureDirection, i64)>,
 ) -> Result<(), String> {
     if !raw.is_finite()
         || (mode == CaptureMode::SequencePoint && (!weight.is_finite() || weight.abs() <= 1e-6))
@@ -141,6 +150,8 @@ pub(super) fn apply_sequence_capture(
     if mode == CaptureMode::SequenceZero {
         // A sequence endpoint is a measured point, not a tare adjustment.
         set_zero_raw_by_key(cfg, channel, raw, false);
+    } else if let Some((direction, at_ms)) = repeat {
+        add_repeat_point(cfg, channel, weight, raw, direction, at_ms);
     } else {
         upsert_point_by_key(cfg, channel, weight, raw, false);
     }
@@ -330,6 +341,7 @@ pub(super) async fn capture_average_raw_sample<F>(
     sender: Option<String>,
     samples: usize,
     calibration: CalibrationFile,
+    limits: Option<calibration_capture::CaptureLimits>,
     mut on_progress: F,
 ) -> Result<CaptureResult, String>
 where
@@ -409,6 +421,9 @@ where
         if completed < target {
             sleep_ms(20).await;
         }
+    }
+    if let Some(limits) = limits {
+        limits.check_rails(&raw_samples)?;
     }
     let summary =
         calibration_capture::summarize_capture(&raw_samples, &captured_samples, guard.as_ref())?;

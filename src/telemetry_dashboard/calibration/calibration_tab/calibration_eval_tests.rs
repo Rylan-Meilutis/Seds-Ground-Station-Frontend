@@ -38,10 +38,12 @@ fn changing_zero_raw_shifts_existing_points_by_same_delta() {
                 CalibrationPoint {
                     expected: 5.0,
                     raw: 15.0,
+                    ..Default::default()
                 },
                 CalibrationPoint {
                     expected: 10.0,
                     raw: 20.0,
+                    ..Default::default()
                 },
             ],
             ..Default::default()
@@ -70,10 +72,12 @@ fn local_linear_refit_supports_negative_point_values() {
                 CalibrationPoint {
                     expected: -10.0,
                     raw: 1.0,
+                    ..Default::default()
                 },
                 CalibrationPoint {
                     expected: 10.0,
                     raw: 3.0,
+                    ..Default::default()
                 },
             ],
             ..Default::default()
@@ -101,6 +105,7 @@ fn changing_zero_raw_without_preserving_regression_keeps_existing_points() {
             points: vec![CalibrationPoint {
                 expected: 5.0,
                 raw: 15.0,
+                ..Default::default()
             }],
             ..Default::default()
         },
