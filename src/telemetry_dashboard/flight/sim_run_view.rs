@@ -485,6 +485,10 @@ fn Compare(
         .filter(|r| r["kind"] == "flight")
         .cloned()
         .collect();
+    let run_names: Vec<String> = runs
+        .iter()
+        .map(|r| r["name"].as_str().unwrap_or("").to_string())
+        .collect();
     let rows: Vec<(String, Vec<String>)> = {
         let all: Vec<Vec<(String, String, &'static str)>> =
             runs.iter().map(|r| stat_tiles(r, units)).collect();
@@ -517,21 +521,18 @@ fn Compare(
                 h3 { style: "margin:0;flex:1;", "Compare {runs.len()} runs" }
                 button { r#type: "button", class: "gs-btn", "data-sim-compare-close": "", onclick: move |_| on_close.call(()), "Close" }
             }
-            div { style: "overflow-x:auto;max-width:100%;",
-                table { "data-sim-compare-table": "", style: "border-collapse:collapse;font-size:13px;min-width:100%;",
-                    thead { tr {
-                        th { style: "text-align:left;padding:2px 8px 2px 0;", "" }
-                        for (i, r) in runs.iter().enumerate() {
-                            th { key: "{i}", style: "text-align:right;padding:2px 8px;white-space:nowrap;",
-                                span { style: "display:inline-block;width:12px;height:3px;background:{sr::RUN_COLORS[i % sr::RUN_COLORS.len()]};margin-right:4px;vertical-align:middle;" }
-                                "{r[\"name\"].as_str().unwrap_or(\"\")}" }
-                        }
-                    } }
-                    tbody {
-                        for (label, vals) in rows {
-                            tr { key: "{label}",
-                                td { style: "padding:2px 8px 2px 0;", "{label}" }
-                                for (i, v) in vals.into_iter().enumerate() { td { key: "{i}", class: "gs26-sim-num", style: "text-align:right;padding:2px 8px;white-space:nowrap;", "{v}" } }
+            // One card per figure, one line per run (its colour, name and value):
+            // nothing to scroll sideways on a phone.
+            ul { class: "gs26-sim-input-list", "data-sim-compare-table": "{runs.len()}",
+                for (label, vals) in rows {
+                    li { key: "{label}", class: "gs26-sim-input", "data-sim-compare-row": "{label}",
+                        span { class: "gs26-sim-input-name", style: "font-weight:700;", "{label}" }
+                        for (i, v) in vals.into_iter().enumerate() {
+                            div { key: "{i}", class: "gs26-sim-input-line",
+                                span { class: "gs26-sim-input-name", style: "font-size:12px;color:{theme.text_muted};",
+                                    span { style: "display:inline-block;width:12px;height:3px;background:{sr::RUN_COLORS[i % sr::RUN_COLORS.len()]};margin-right:4px;vertical-align:middle;" }
+                                    "{run_names[i]}" }
+                                span { class: "gs26-sim-input-value", "{super::simulator_page::keep_units(&v)}" }
                             }
                         }
                     }

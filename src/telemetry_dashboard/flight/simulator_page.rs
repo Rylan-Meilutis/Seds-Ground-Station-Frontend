@@ -227,6 +227,9 @@ pub(in crate::telemetry_dashboard) fn headline(entry: &Value) -> String {
 /// One input as a card: the name and the value on one line (the value
 /// right-aligned in tabular digits, its number and unit kept together), the
 /// source and age as a small muted line under it, a long note behind (i).
+/// A value longer than this goes on its own line under the input's name.
+const LONG_VALUE_CHARS: usize = 22;
+
 /// A number and its unit never break apart: the space after a digit is a
 /// non-breaking one ("3048 m", "4.0 m/s from 300°"); the value still wraps
 /// between its words.
@@ -245,13 +248,16 @@ pub(in crate::telemetry_dashboard) fn keep_units(text: &str) -> String {
 }
 
 pub(in crate::telemetry_dashboard) fn input_card(r: &InputRow, kind: Option<&str>) -> Element {
+    // A long value (several words) takes its own line under the name, so
+    // the name is never squeezed into breaking inside a word.
+    let long = r.value.chars().count() > LONG_VALUE_CHARS;
     let source = match (r.source.is_empty(), r.age.is_empty()) {
         (true, _) => String::new(),
         (false, true) => r.source.clone(),
         (false, false) => format!("{} · {}", r.source, r.age),
     };
     rsx! {
-        li { class: "gs26-sim-input", key: "{r.name}", "data-sim-input": "{r.name}",
+        li { class: if long { "gs26-sim-input gs26-sim-input--long" } else { "gs26-sim-input" }, key: "{r.name}", "data-sim-input": "{r.name}",
             div { class: "gs26-sim-input-line",
                 span { class: "gs26-sim-input-name", "{r.name}" }
                 span { class: "gs26-sim-input-value", "{keep_units(&r.value)}" }
@@ -292,11 +298,10 @@ fn InputsTable(theme: ThemeConfig, inputs: Value) -> Element {
             } else if winds.is_empty() {
                 p {"data-sim-winds":"none",style:"margin:0;font-size:13px;","Winds aloft: " strong {"not available"} if !aloft.2.is_empty() {" — {aloft.2}"}}
             } else {
-                div { style: "overflow-x:auto;max-width:100%;",
-                    table {"data-sim-winds":"",class:"gs26-sim-num-table",style:"border-collapse:collapse;font-size:13px;",
-                        caption {style:"text-align:left;","Winds aloft — {aloft.0}" if !aloft.1.is_empty() {" · {aloft.1}"}}
-                        thead {tr {th {"Height AGL"} th {"Speed"} th {"From"} th {"Temperature"}}}
-                        tbody {for (i, w) in winds.into_iter().enumerate() {tr {key:"{i}", for (j, c) in w.into_iter().enumerate() {td {key:"{j}","{c}"}}}}}
+                p {style:"margin:0;font-size:13px;font-weight:700;","Winds aloft — {aloft.0}" if !aloft.1.is_empty() {" · {aloft.1}"}}
+                ul { class: "gs26-sim-input-list", "data-sim-winds": "",
+                    for w in winds.iter() {
+                        {input_card(&InputRow { name: w[0].clone(), value: format!("{} from {} · {}", w[1], w[2], w[3]), source: String::new(), age: String::new(), note: String::new() }, None)}
                     }
                 }
             }
@@ -326,12 +331,13 @@ const SIMULATOR_CSS: &str = ".gs26-simulator-page section,.gs26-simulator-page t
 .gs26-simulator-page .gs26-sim-figure span{font-size:12px;color:var(--gs-text-muted)}
 .gs26-simulator-page .gs26-sim-figure strong{font-size:18px;font-variant-numeric:tabular-nums;overflow-wrap:normal;word-break:keep-all}
 .gs26-simulator-page .gs26-sim-input-list{list-style:none;margin:0;padding:0;display:grid;gap:6px;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))}
-.gs26-simulator-page .gs26-sim-input{display:grid;gap:2px;min-width:0;padding:6px 8px;border:1px solid var(--gs-border-soft,rgba(148,163,184,.25));border-radius:8px}
-.gs26-simulator-page .gs26-sim-input-line{display:flex;align-items:baseline;gap:8px;min-width:0}
-.gs26-simulator-page .gs26-sim-input-name{flex:1 1 auto;min-width:0;font-size:13px;overflow-wrap:break-word}
-.gs26-simulator-page .gs26-sim-input-value{flex:0 1 auto;text-align:right;font-weight:700;font-size:14px;font-variant-numeric:tabular-nums;max-width:70%;overflow-wrap:normal;word-break:keep-all}
+.gs26-simulator-page .gs26-sim-input{display:grid;gap:2px;min-width:0;padding:6px 8px;border:1px solid var(--gs-border-soft,rgba(148,163,184,.25));border-radius:8px;overflow-wrap:normal;word-break:normal}
+.gs26-simulator-page .gs26-sim-input-line{display:flex;align-items:baseline;gap:4px 8px;min-width:0;flex-wrap:wrap}
+.gs26-simulator-page .gs26-sim-input-name{flex:1 1 auto;min-width:min-content;font-size:13px;overflow-wrap:normal;word-break:normal;hyphens:manual}
+.gs26-simulator-page .gs26-sim-input-value{flex:0 1 auto;margin-left:auto;text-align:right;font-weight:700;font-size:14px;font-variant-numeric:tabular-nums;min-width:0;overflow-wrap:normal;word-break:keep-all}
+.gs26-simulator-page .gs26-sim-input--long .gs26-sim-input-value{flex:1 1 100%;order:3;margin-left:0;text-align:left}
 .gs26-simulator-page .gs26-sim-input-info{flex:0 0 auto}
-.gs26-simulator-page .gs26-sim-input-source{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px;font-size:12px;color:var(--gs-text-muted);overflow-wrap:anywhere}
+.gs26-simulator-page .gs26-sim-input-source{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px;font-size:12px;color:var(--gs-text-muted);min-width:0;overflow-wrap:break-word}
 .gs26-simulator-page .gs26-sim-input-source .gs-badge{flex:0 0 auto}
 .gs26-simulator-page .gs26-sim-num-table th,.gs26-simulator-page .gs26-sim-num-table td{text-align:right;padding:2px 8px;white-space:nowrap;font-variant-numeric:tabular-nums;overflow-wrap:normal}
 .gs26-simulator-page .gs26-sim-num-table th:first-child,.gs26-simulator-page .gs26-sim-num-table td:first-child{padding-left:0}

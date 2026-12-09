@@ -221,27 +221,12 @@ pub(in crate::telemetry_dashboard) fn WeatherSnapshot(
                     "Winds aloft: " strong { "model assumption" }
                     if let Some(n) = aloft_note(&detail) { " — {n}" } }
             } else {
-                div { style: "overflow-x:auto;max-width:100%;",
-                    table { "data-sim-layers": "", class: "gs26-sim-num-table", style: "border-collapse:collapse;font-size:13px;width:100%;",
-                        caption { style: "text-align:left;", "Winds aloft by height above ground" }
-                        thead { tr {
-                            th { style: "text-align:right;padding:2px 8px 2px 0;", "Height" }
-                            th { style: "text-align:right;padding:2px 8px;", "Speed" }
-                            th { style: "text-align:right;padding:2px 8px;", "From" }
-                            th { style: "text-align:right;padding:2px 8px;", "Temp" }
-                            th { style: "text-align:left;padding:2px 0;", "Source" }
-                        } }
-                        tbody {
-                            for (i, l) in layers.into_iter().enumerate() {
-                                tr { key: "{i}", "data-sim-layer-source": "{l[4]}",
-                                    td { style: "text-align:right;padding:2px 8px 2px 0;", "{l[0]}" }
-                                    td { style: "text-align:right;padding:2px 8px;", "{l[1]}" }
-                                    td { style: "text-align:right;padding:2px 8px;", "{l[2]}" }
-                                    td { style: "text-align:right;padding:2px 8px;", "{l[3]}" }
-                                    td { style: "padding:2px 0;color:{theme.text_muted};",
-                                        span { class: "gs-badge", style: "margin-right:4px;", "{kind_label(&l[4])}" } "{l[5]}" }
-                                }
-                            }
+                p { style: "margin:0;font-size:13px;font-weight:700;color:{theme.text_primary};", "Winds aloft by height above ground" }
+                // One card per height: the wind and temperature on one line, the source under it.
+                ul { class: "gs26-sim-input-list", "data-sim-layers": "",
+                    for (i, l) in layers.into_iter().enumerate() {
+                        div { key: "{i}", style: "display:contents;", "data-sim-layer-source": "{l[4]}",
+                            {super::simulator_page::input_card(&super::simulator_page::InputRow { name: l[0].clone(), value: format!("{} from {} · {}", l[1], l[2], l[3]), source: l[5].clone(), age: String::new(), note: String::new() }, Some(kind_label(&l[4])))}
                         }
                     }
                 }

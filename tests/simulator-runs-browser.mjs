@@ -71,6 +71,28 @@ fixture+=String.raw`try {
  // The dashboard scrolls inside its own container: a tall viewport shows a whole section.
  async function shot(page,locator,name){if(!out)return;const size=page.viewportSize();await page.setViewportSize({width:size.width,height:4200});await page.waitForTimeout(600);await locator.screenshot({path:path.join(out,name)});await page.setViewportSize(size);await page.waitForTimeout(300);}
  async function fullShot(page,name){if(!out)return;await page.waitForTimeout(400);await page.screenshot({path:path.join(out,name)});const size=page.viewportSize();await page.setViewportSize({width:size.width,height:3200});await page.waitForTimeout(400);await page.screenshot({path:path.join(out,name.replace('.png','-full.png'))});await page.setViewportSize(size);await page.waitForTimeout(200);}
+ // No label broken inside a word (a label is never narrower than its longest
+ // word) and nothing past its container's right edge or scrolling sideways.
+ async function fitsAndKeepsWords(scope,what){
+   const bad=await scope.evaluate(root=>{
+     const out=[],canvas=document.createElement('canvas').getContext('2d');
+     for(const el of root.querySelectorAll('.gs26-sim-input-name,figcaption,h3,legend,label')){
+       const style=getComputedStyle(el);if(!el.offsetParent)continue;
+       canvas.font=style.fontWeight+' '+style.fontSize+' '+style.fontFamily;
+       const words=(el.innerText||'').split(/\s+/).filter(Boolean);
+       const longest=Math.max(0,...words.map(w=>canvas.measureText(w).width));
+       if(el.getBoundingClientRect().width+1<longest)out.push('word broken: '+el.innerText.slice(0,60));
+     }
+     const rr=root.getBoundingClientRect();
+     for(const el of root.querySelectorAll('*')){
+       if(!el.offsetParent||el.closest('svg')&&el.tagName!=='svg')continue;
+       if(el.scrollWidth>el.clientWidth+1&&getComputedStyle(el).overflowX!=='visible'&&el.clientWidth>0)out.push('scrolls sideways: '+el.tagName+'.'+el.className+' '+el.scrollWidth+'>'+el.clientWidth);
+       const r=el.getBoundingClientRect();if(r.width&&r.right>rr.right+1)out.push('past the edge: '+el.tagName+'.'+el.className+' '+(el.innerText||'').slice(0,40)+' '+r.right+'>'+rr.right);
+     }
+     return out.slice(0,12);
+   });
+   assert.deepEqual(bad,[],what);
+ }
  const noScroll=async(page,w)=>assert(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),'no horizontal scroll at '+w);
  const stats=flightRun.result.stats;
  for(const viewport of [{width:390,height:844},{width:1440,height:900}]){
@@ -160,6 +182,7 @@ fixture+=String.raw`try {
    await profile.locator('[data-sim-level]').waitFor({state:'attached'});
    await profile.locator('[data-sim-point="apogee"]').waitFor();
    await noScroll(page,viewport.width);
+   await fitsAndKeepsWords(page.locator('[data-sim-result]'),'result');
    await shot(page,page.locator('[data-sim-result]'),'after-result-'+tag+'.png');
    // Compare: two runs overlaid.
    await page.locator('[data-sim-pick="'+flightRun.id+'"]').check();
@@ -169,7 +192,8 @@ fixture+=String.raw`try {
    const cmp=page.locator('[data-sim-compare-view="2"]');
    await cmp.waitFor();
    assert.equal(await cmp.locator('[data-sim-chart="Thrust"] polyline').count(),2,'both thrust curves');
-   assert.equal(await cmp.locator('[data-sim-compare-table] thead th').count(),3);
+   assert.equal(await cmp.locator('[data-sim-compare-row]').first().locator('.gs26-sim-input-line').count(),2,'one line per run');
+   await fitsAndKeepsWords(cmp,'compare');
    await cmp.locator('[data-sim-landing-map]').waitFor();
    await noScroll(page,viewport.width);
    await shot(page,cmp,'after-compare-'+tag+'.png');
@@ -187,6 +211,10 @@ fixture+=String.raw`try {
    await vehicle.locator('[data-sim-input-note] button').waitFor();
    const aloft=await inputs.locator('[data-sim-layers]').first().innerText();
    if(aloft.includes('Winds aloft:'))assert.equal(aloft.split('model assumption').length-1,1,'the winds-aloft assumption shows once: '+aloft);
+   await fitsAndKeepsWords(inputs.locator('xpath=ancestor::section[1]'),'inputs');
+   // The winds aloft: one card per height, the source under it.
+   const layers=inputs.locator('[data-sim-layers] [data-sim-layer-source]');
+   if(await layers.count())await layers.first().locator('.gs26-sim-input-source .gs-badge').waitFor();
    await noScroll(page,viewport.width);
    await shot(page,page.locator('[data-sim-inputs]').first().locator('xpath=ancestor::section[1]'),'after-inputs-'+tag+'.png');
    assert.deepEqual(commands,[],'no commands');
