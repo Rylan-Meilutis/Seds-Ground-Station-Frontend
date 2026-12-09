@@ -47,6 +47,47 @@ fn the_flight_prediction_tabs_read_the_local_station() {
     );
 }
 
+/// The station's labelled events in the local port: an abort per Aborted
+/// state (one per 5 s), the igniter attempts and the thrust fallback from the
+/// messages, as GroundStation26's flight_phases emits them.
+#[test]
+fn the_local_flight_phases_carry_aborts_igniter_attempts_and_fallbacks() {
+    let mut session = demo::session(0);
+    session.alerts.push(Alert {
+        t_ms: 40_000,
+        warning: false,
+        message: "Igniter fire attempt: Launch command sent; watching the igniter current for 16 s"
+            .into(),
+    });
+    session.alerts.push(Alert {
+        t_ms: 41_000,
+        warning: true,
+        message: "Thrust stream fallback: the FC is flying the predicted thrust curve for the rest of the flight".into(),
+    });
+    session.states.push((50_000, "Aborted".into()));
+    session.states.push((51_000, "Aborted".into()));
+    session.states.sort_by_key(|s| s.0);
+    let station = LocalStation::new(session, EPOCH);
+    let _ = station.frames(EPOCH + 120_000);
+    let track: crate::telemetry_dashboard::map_3d::FlightTrack =
+        serde_json::from_value(station.get_json_for_test("/api/flight_phases", EPOCH + 120_000))
+            .unwrap();
+    let labelled: Vec<(&str, &str)> = track
+        .events
+        .iter()
+        .filter_map(|e| Some((e.kind.as_str(), e.label.as_deref()?)))
+        .collect();
+    assert_eq!(
+        labelled,
+        vec![
+            ("igniter_attempt", "Igniter fire sent"),
+            ("fallback", "Thrust fallback: predicted curve"),
+            ("abort", "Abort"),
+        ]
+    );
+    assert!(track.events.windows(2).all(|w| w[0].t_ms <= w[1].t_ms));
+}
+
 /// An SD-resolved recording's bundle: the resolved CSV is the recording's
 /// CSV route, the rows as received answer the time range, and a bundle
 /// without them (an older station's) says the range needs the station.

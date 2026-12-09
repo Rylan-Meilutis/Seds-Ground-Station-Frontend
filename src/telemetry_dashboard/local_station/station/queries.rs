@@ -198,7 +198,28 @@ impl LocalStation {
             let stamp = clock.wall_of(base + t);
             json!({"timestamp_ms": stamp, "latitude": lat, "longitude": lon, "altitude_m": alt, "phase": phase_at(stamp)})
         }).collect();
-        json!({"points": points, "phases": segments, "events": [], "source_sender_id": "FC", "current_phase": phases.last().map(|p| p.0.clone()), "sampled": false})
+        let mut events: Vec<(i64, Value)> = Vec::new();
+        // The station's labelled events (GroundStation26 flight_phases.rs): an
+        // abort per Aborted report (one per 5 s), the igniter attempts and the
+        // thrust-stream fallback from its messages.
+        let mut last_abort: Option<i64> = None;
+        for (t, state) in self.session.states.iter().filter(|(t, _)| *t <= at) {
+            if state == "Aborted" && last_abort.is_none_or(|a| t - a >= 5_000) {
+                last_abort = Some(*t);
+                events.push((
+                    *t,
+                    json!({"kind": "abort", "t_ms": clock.wall_of(base + t), "label": "Abort"}),
+                ));
+            }
+        }
+        for alert in self.session.alerts.iter().filter(|a| a.t_ms <= at) {
+            if let Some((kind, label)) = message_event(&alert.message) {
+                events.push((alert.t_ms, json!({"kind": kind, "t_ms": clock.wall_of(base + alert.t_ms), "label": label, "detail": alert.message})));
+            }
+        }
+        events.sort_by_key(|e| e.0);
+        let events: Vec<Value> = events.into_iter().map(|e| e.1).collect();
+        json!({"points": points, "phases": segments, "events": events, "source_sender_id": "FC", "current_phase": phases.last().map(|p| p.0.clone()), "sampled": false})
     }
 
     /// `GET /api/antenna/status` from the station positions a replay carries
@@ -333,4 +354,23 @@ impl LocalStation {
             k += 1;
         }
     }
+}
+
+/// The labelled event a station message stands for (the station's
+/// `flight_phases::message_event`): igniter attempts and outcomes, the
+/// thrust-stream fallback.
+pub(super) fn message_event(text: &str) -> Option<(&'static str, &'static str)> {
+    Some(if text.starts_with("Igniter fire attempt:") {
+        ("igniter_attempt", "Igniter fire sent")
+    } else if text.starts_with("Igniter fired:") {
+        ("igniter_current", "Igniter current seen")
+    } else if text.starts_with("Igniter fire attempted, no current seen") {
+        ("igniter_no_current", "Igniter: no current")
+    } else if text.starts_with("Igniter fire attempted, current not checked") {
+        ("igniter_no_current", "Igniter: current not checked")
+    } else if text.starts_with("Thrust stream fallback") {
+        ("fallback", "Thrust fallback: predicted curve")
+    } else {
+        return None;
+    })
 }
