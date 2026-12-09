@@ -1,0 +1,94 @@
+/* The 3D replay page (replay_view.rs): the Map page's card with the replay bar at its bottom
+   and the replay's chips in the map's top-left chip column. Colours are the map chrome's
+   (map_tab/header.rs MAP_CHROME_CSS); phone width first. */
+.gs26-replay-page{height:100%;width:100%;min-height:0;display:flex;flex-direction:column;box-sizing:border-box}
+.gs26-replay-page>.gs26-map-card{flex:1 1 auto}
+
+/* ---- chips over the map (top left; the map's controls are top right) */
+.gs26-replay-source{pointer-events:auto;max-width:min(260px,100%);min-height:32px;padding:4px 26px 4px 10px !important;cursor:pointer;
+  appearance:none;-webkit-appearance:none;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%) !important;
+  background-position:calc(100% - 14px) 52%,calc(100% - 9px) 52% !important;background-size:5px 5px,5px 5px !important;background-repeat:no-repeat !important;
+  background-color:var(--gs26-panel-background,#142033) !important}
+.gs26-replay-readouts,.gs26-replay-camera{pointer-events:auto;position:relative;max-width:100%}
+.gs26-replay-readouts>summary,.gs26-replay-camera>summary{list-style:none;display:inline-flex;align-items:center;gap:6px;min-height:32px;cursor:pointer;font-variant-numeric:tabular-nums}
+.gs26-replay-readouts>summary::-webkit-details-marker,.gs26-replay-camera>summary::-webkit-details-marker,.gs26-replay-events>summary::-webkit-details-marker{display:none}
+.gs26-replay-camera>summary svg{width:15px;height:15px;flex:none}
+/* Open: the card replaces the chip (tap its head to fold it again). */
+.gs26-replay-readouts[open]>summary{display:none}
+.gs26-replay-card{box-sizing:border-box;width:max-content;min-width:170px;max-width:min(260px,100%);padding:8px 10px;border-radius:12px;
+  background:var(--gs26-panel-background,#142033);border:1px solid var(--gs26-border,#46566e);box-shadow:0 3px 12px #0003;color:var(--gs26-app-text,#e2e8f0);
+  font:600 12px/1.35 system-ui,sans-serif;font-variant-numeric:tabular-nums;cursor:pointer}
+.gs26-replay-card-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:4px}
+.gs26-replay-card-clock{font:800 16px/1.1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.01em}
+.gs26-replay-card-state{font-weight:800;font-size:12px;opacity:.9}
+.gs26-replay-rows{display:grid;grid-template-columns:auto auto;column-gap:12px;row-gap:1px;margin:0}
+.gs26-replay-rows dt{color:var(--gs26-muted,#94a3b8);font-weight:600}
+.gs26-replay-rows dd{margin:0;text-align:right;font-weight:800}
+.gs26-replay-dot{display:inline-block;width:9px;height:9px;border-radius:50%;flex:none;box-shadow:0 0 0 1px #0f172a}
+.gs26-replay-dot[hidden]{display:none}
+.gs26-replay-menu{position:absolute;left:0;top:calc(100% + 6px);z-index:6;display:flex;flex-direction:column;min-width:190px;max-height:min(60vh,360px);overflow-y:auto;padding:4px;
+  border-radius:12px;background:var(--gs26-panel-background,#142033);border:1px solid var(--gs26-border,#46566e);box-shadow:0 10px 28px #0008}
+.gs26-replay-menu button,.gs26-replay-event{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;padding:6px 10px;border:0;border-radius:8px;
+  background:transparent;color:var(--gs26-app-text,#e2e8f0);font:700 14px/1.2 system-ui,sans-serif;text-align:left;cursor:pointer;touch-action:manipulation}
+.gs26-replay-menu button:hover,.gs26-replay-menu button:focus-visible{background:var(--gs26-button-background,#1e293b);outline:none}
+.gs26-replay-menu button[aria-checked="true"]{color:#60a5fa}
+.gs26-replay-event{border-left:4px solid var(--mark,#e2e8f0) !important;border-radius:4px 8px 8px 4px}
+.gs26-replay-event-at{font:700 12px ui-monospace,SFMono-Regular,Menlo,monospace;opacity:.8}
+.gs26-replay-none{margin:8px 10px;font-size:13px;opacity:.8}
+
+/* ---- the bar under the map: time, the timeline, the controls */
+.gs26-replay-bar{flex:none;display:flex;flex-direction:column;gap:6px;padding:6px 10px max(10px,env(safe-area-inset-bottom));box-sizing:border-box;
+  border-top:1px solid var(--gs26-border,#46566e);color:var(--gs26-app-text,#e2e8f0);font:600 13px/1.2 system-ui,sans-serif}
+.gs26-replay-time{display:flex;align-items:center;gap:10px;min-width:0;font-variant-numeric:tabular-nums}
+.gs26-replay-clock{font:800 17px/1.1 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:nowrap}
+.gs26-replay-state{display:inline-flex;align-items:center;gap:5px;min-width:0;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gs26-replay-elapsed{margin-left:auto;opacity:.75;white-space:nowrap;font:600 12px ui-monospace,SFMono-Regular,Menlo,monospace}
+/* The timeline: a 44 px tall touch strip, the phase band in its middle. */
+.gs26-replay-track{position:relative;height:44px;touch-action:none;cursor:pointer;outline:none;-webkit-user-select:none;user-select:none}
+.gs26-replay-track:focus-visible{box-shadow:0 0 0 2px #60a5fa;border-radius:8px}
+.gs26-replay-band{position:absolute;left:0;right:0;top:19px;height:8px;border-radius:4px;overflow:hidden;background:#334155}
+.gs26-replay-phase{position:absolute;top:0;bottom:0;opacity:.55}
+.gs26-replay-played{position:absolute;left:0;top:0;bottom:0;width:0;background:#ffffff40;box-shadow:inset 0 -2px 0 #fff8}
+.gs26-replay-marks{position:absolute;inset:0;pointer-events:none}
+.gs26-replay-mark{position:absolute;top:13px;width:3px;height:20px;margin-left:-1.5px;border-radius:2px;background:var(--mark,#e2e8f0);box-shadow:0 0 0 1px #0f172a}
+.gs26-replay-t0{background:#fff;width:2px;margin-left:-1px;top:6px;height:30px}
+.gs26-replay-t0 span{position:absolute;top:-6px;left:3px;font:800 9px/1 system-ui,sans-serif;color:#fff;white-space:nowrap}
+.gs26-replay-thumb{position:absolute;top:13px;width:20px;height:20px;margin-left:-10px;border-radius:50%;background:#fff;border:3px solid #0ea5e9;box-sizing:border-box;box-shadow:0 1px 4px #000a;pointer-events:none}
+.gs26-replay-page[data-scrubbing="true"] .gs26-replay-thumb{transform:scale(1.15)}
+.gs26-replay-controls{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px}
+.gs26-replay-btn{display:inline-flex;align-items:center;justify-content:center;gap:1px;min-width:44px;height:44px;padding:0 6px;box-sizing:border-box;border-radius:10px;
+  border:1px solid var(--gs26-border,#46566e);background:var(--gs26-button-background,#1e293b);color:var(--gs26-button-text,#e2e8f0);font:800 12px/1 system-ui,sans-serif;cursor:pointer;touch-action:manipulation;list-style:none}
+.gs26-replay-btn svg{width:18px;height:18px;display:block}
+.gs26-replay-btn:focus-visible,.gs26-replay-speed:focus-visible,.gs26-replay-live:focus-visible{outline:2px solid #60a5fa;outline-offset:1px}
+.gs26-replay-btn-n{font-variant-numeric:tabular-nums}
+.gs26-replay-play{min-width:52px;background:#0ea5e9;border-color:#0ea5e9;color:#04111d}
+.gs26-replay-play svg{width:22px;height:22px;fill:currentColor}
+.gs26-replay-icon-pause{display:none}
+.gs26-replay-page[data-playing="true"] .gs26-replay-icon-play{display:none}
+.gs26-replay-page[data-playing="true"] .gs26-replay-icon-pause{display:block}
+.gs26-replay-speed{height:44px;min-width:60px;padding:0 6px;border-radius:10px;border:1px solid var(--gs26-border,#46566e);background:var(--gs26-button-background,#1e293b);
+  color:var(--gs26-button-text,#e2e8f0);font:800 13px system-ui,sans-serif;font-variant-numeric:tabular-nums;cursor:pointer}
+.gs26-replay-events{position:relative}
+.gs26-replay-menu-up{top:auto;bottom:calc(100% + 6px);left:auto;right:0}
+.gs26-replay-live{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 12px;border-radius:999px;border:1px solid #991b1b;background:#450a0a;color:#fecaca;
+  font:800 12px/1 system-ui,sans-serif;letter-spacing:.04em;text-transform:uppercase;cursor:pointer;touch-action:manipulation}
+.gs26-replay-live-dot{width:8px;height:8px;border-radius:50%;background:#94a3b8}
+.gs26-replay-page[data-following="true"] .gs26-replay-live{background:#b91c1c;border-color:#ef4444;color:#fff}
+.gs26-replay-page[data-following="true"] .gs26-replay-live-dot{background:#fff}
+.gs26-replay-empty{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px}
+.gs26-replay-error{margin:0;color:#fca5a5;font-size:12px}
+/* Wide: the time sits beside the timeline. */
+@media (min-width:760px){
+  .gs26-replay-bar{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"time time" "track controls";column-gap:12px;align-items:center}
+  .gs26-replay-time{grid-area:time}
+  .gs26-replay-track{grid-area:track}
+  .gs26-replay-controls{grid-area:controls;flex-wrap:nowrap}
+}
+
+/* ---- the tools sheet */
+.gs26-replay-sheet-backdrop{position:fixed;inset:0;z-index:10050;display:grid;place-items:end center;background:#0009;padding:12px}
+.gs26-replay-sheet{width:min(560px,100%);max-height:calc(var(--gs26-app-height,100dvh) - 24px);overflow:auto;box-sizing:border-box;padding:14px 16px 18px;border-radius:16px;border:1px solid;display:flex;flex-direction:column;gap:12px}
+.gs26-replay-sheet-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.gs26-replay-open-file{display:inline-flex;align-items:center;min-height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--gs26-border,#46566e);cursor:pointer}
+.gs26-replay-open-file input{position:absolute;width:1px;height:1px;opacity:0}
+@media (min-width:760px){.gs26-replay-sheet-backdrop{place-items:center}}

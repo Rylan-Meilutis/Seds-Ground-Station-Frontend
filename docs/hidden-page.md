@@ -97,9 +97,9 @@ WebGL context (`forceContextLoss`), observers and listeners. The 2D map's
 MapLibre instance is removed (`releaseDetachedGroundMap` in
 `static/ground_map/07_follow_camera.js`, once its container has left the page):
 its WebGL context, tile requests and decoding, gesture hooks and window
-listeners go with it, after the view is saved. The flight replay panel disposes
-its player and scene; the saved-recording viewer stops its frame loop and
-releases its context. Going back to the Map builds both maps again from the
+listeners go with it, after the view is saved. The 3D replay page is the same
+map; leaving it also disposes its player (its frame pacer, listeners and the bar's
+observer) and clears the replay cursor. Going back to the Map builds both maps again from the
 saved view and the tile caches (no tile is asked for again).
 
 What keeps running by design: the map tile pre-cache's area phase continues
@@ -113,7 +113,7 @@ which do nothing without a map and do not pile up per visit.
 this at 430x932 against a synthetic station (slow imagery tiles, heightmaps,
 buildings, the nominal 10k flight): it opens the Map in 3D and leaves while the
 ground is still loading, opens it again fully loaded, hides and shows the page,
-plays a recording on the 3D replay page with the flight replay mounted, and
+plays a recording on the 3D replay page (the map with the replay cursor), and
 returns to the Map. After each visit a 5 s window on Actions must show no
 animation frame, timer or observer from map or 3D code, no WebGL call, no tile
 (other than the pre-cache's, within its pace), terrain or buildings request, no

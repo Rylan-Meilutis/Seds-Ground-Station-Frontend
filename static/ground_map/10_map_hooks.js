@@ -264,6 +264,8 @@ function installMapHooks() {
         syncMapOverlaysNow();
         updateGraticule();
         maybeAutoCenterOnUser();
+        // The replay's cursor and its pending whole-flight fit (17_replay_cursor.js).
+        if (typeof replayCursor !== "undefined" && replayCursor) setGroundMapReplayCursor(replayCursor);
         setTimeout(safeMapCallback("map load deferred prefetch", () => {
             scheduleTrackingTilePrefetch();
             scheduleHighResTilePrefetch();

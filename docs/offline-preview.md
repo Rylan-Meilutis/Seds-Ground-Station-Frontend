@@ -239,9 +239,13 @@ sent.").
 ```sh
 cargo test --bin groundstation_frontend -- local_station offline_preview
 dx build --platform web --release
-node scripts/serve-static.mjs target/dx/groundstation_frontend/release/web/public 19096 &
+node scripts/serve-static.mjs target/dx/groundstation_frontend/release/web/public 19096 station_ui/rendering &
 node tests/offline-preview-browser.mjs
 ```
+
+On a local station the maps and the 3D replay load their modules from the page's own
+`/assets/three/` (a station serves them next to the bundle; the native apps carry them),
+so the preview server is given `station_ui/rendering` for those paths.
 
 The browser test drives the live tabs (Dashboard, Data, System overview,
 Connection Status, Checklists, Data Export, 3D replay, Map, Actions) in demo

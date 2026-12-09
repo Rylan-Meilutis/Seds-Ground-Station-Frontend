@@ -26,6 +26,10 @@ pub(crate) struct MapOverlay {
 
 pub(crate) static MAP_OVERLAY: GlobalSignal<MapOverlay> = Signal::global(MapOverlay::default);
 
+/// The 3D replay page shows its bar at the bottom: the dock floats above it
+/// (`--gs26-replay-bar-h`, set by the replay player), never over the timeline.
+pub(crate) static REPLAY_BAR: GlobalSignal<bool> = Signal::global(|| false);
+
 /// When the next station reconnect attempt starts (monotonic ms), while the
 /// link waits between attempts; `None` while connected or attempting.
 pub(crate) static WS_RETRY_AT_MS: GlobalSignal<Option<f64>> = Signal::global(|| None);
@@ -129,12 +133,14 @@ impl NoticeColors {
 #[component]
 pub(crate) fn NoticeDock(children: Element) -> Element {
     let map = MAP_OVERLAY.read().clone();
+    let replay = *REPLAY_BAR.read();
     rsx! {
         style { {FLOATING_NOTICE_CSS} }
         div {
             class: "gs26-toast-dock",
             "data-floating-map": if map.mounted { "true" } else { "false" },
             "data-floating-over": if map.mounted && map.fullscreen { "fullscreen" } else { "page" },
+            "data-floating-replay": if replay { "true" } else { "false" },
             style: "position:fixed; bottom:16px; right:16px; z-index:2200; width:min(420px, calc(100vw - 32px)); display:flex; flex-direction:column-reverse; gap:8px; pointer-events:none;",
             {children}
         }

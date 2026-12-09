@@ -501,8 +501,17 @@ at the cursor and right-drag to turn, with the same zoom, locate and compass
 buttons and the same following rules. It cannot tilt: tilting needs WebGL, so a
 two-finger slide up or down does nothing there.
 
-The 3D replays (the flight replay, its standalone file, and the vehicle replay
-in the 3D replay tab) follow the rocket by default. Pinch, double tap or scroll
+The **3D replay** page is the Map page's map (2D or 3D, the same layers and
+controls) with a replay bar under it: a timeline across the whole recording (the
+station's flight phases, T-0 and events), play/pause, ±1 s and ±10 s, 0.25×–16×,
+a jump list of events, and **Live** while the station has a flight. Drag the
+timeline to scrub; the path, the rocket and the readouts chip (T-clock, state,
+altitude, speed) follow at once. Its camera chip follows the rocket, frees the
+camera or shows the whole flight; dragging the map frees it, as on the Map page
+([docs/recorded-vehicle-replay.md](docs/recorded-vehicle-replay.md#the-3d-replay-page)).
+
+The standalone replays (the exported file and the offline workspace's flight
+replay) follow the rocket by default. Pinch, double tap or scroll
 to zoom and keep following. Pan, twist, slide two fingers up or down, or
 right-drag, and the view becomes a **free view**: the camera stays where you
 put it and the rocket flies through the scene, so you can watch from the pad,

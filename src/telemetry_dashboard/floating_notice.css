@@ -9,6 +9,9 @@
 /* On the map, clear of its control column (44 px buttons, 10 px from the
    map's right edge): layers, search, 2D/3D, full screen, zoom, recenter, north. */
 .gs26-toast-dock[data-floating-map=true]{right:max(72px,calc(env(safe-area-inset-right) + 62px)) !important;width:min(420px,calc(100vw - 84px)) !important}
+/* On the 3D replay, above its bar (timeline and controls; the player keeps the bar's height in
+   --gs26-replay-bar-h), so neither covers the other. */
+.gs26-toast-dock[data-floating-replay=true]{bottom:calc(var(--gs26-replay-bar-h,150px) + max(16px,env(safe-area-inset-bottom))) !important;max-height:calc(100dvh - var(--gs26-replay-bar-h,150px) - 32px)}
 .gs26-floating-stack>*{pointer-events:auto;flex:none}
 /* Two expanded notices share the height: each scrolls inside itself. */
 .gs26-floating-stack>.gs26-floating-notice{flex:0 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}

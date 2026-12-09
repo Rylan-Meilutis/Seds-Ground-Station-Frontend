@@ -104,7 +104,7 @@ mkdir -p "$GS_UI_ARTIFACTS"
 step "Serving the previews"
 bg node scripts/serve-static.mjs "$(preview antenna_preview)" 19091
 bg node scripts/serve-static.mjs "$(preview network_health_preview)" 19094
-bg node scripts/serve-static.mjs "$release" 19096  # offline workspace at /preview
+bg node scripts/serve-static.mjs "$release" 19096 station_ui/rendering  # offline workspace at /preview, with the station's 3D modules
 bg node scripts/serve-static.mjs "$(preview sd_health_preview)" 19097
 
 media_tests="station-broadcast.cjs station-model-animation.cjs concurrent-broadcast-browser.mjs station-voice_browser.mjs station-voice_join_failure.mjs"

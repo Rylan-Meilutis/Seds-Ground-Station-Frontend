@@ -11,7 +11,8 @@
 //   view.setBuildings(doc), view.setBuildingsEnabled(on)   GET /api/buildings (buildings.js)
 //   window.__gs26_map_overlays + 'gs26-map-overlays' event   MapOverlay[] (CONTRACT.md)
 //   window.__gs26_pending_stations + 'gs26-map-stations' event   [{role, lat, lon, live}] (gs, rrls, pad)
-//   window.__gs26_flight_track + 'gs26-flight-track' event   the same doc as setTrack
+//   window.__gs26_flight_track + 'gs26-flight-track' event   the same doc as setTrack; with the 3D replay's window.__gs26_replay_cursor
+//     ('gs26-replay-cursor', {at_ms, lat, lon, alt}, static/ground_map/17_replay_cursor.js): the track to at_ms, the rocket at its fix
 //   window.__gs26_user_lat/lon, __gs26_rocket_lat/lon + 'gs26-map-markers' event   the viewer's and the rocket's position
 //   window.__gs26_user_heading_deg + 'gs26-user-heading' event   the device heading (compass), degrees from north
 //   window.__gs26_rocket_attitude + 'gs26-rocket-attitude' event   the station's vehicle attitude {q (body to ENU, w x y z), heading_deg}
@@ -421,7 +422,7 @@ export class Map3dView {
     this.controls();this.buildControlButtons();
     this.onOverlays = () => this.setOverlays(window.__gs26_map_overlays);
     this.onStations = () => this.setStations(window.__gs26_pending_stations);
-    this.onTrack = () => this.setTrack(window.__gs26_flight_track);
+    this.onTrack = () => this.setTrack(window.__gs26_flight_track, {at_ms: window.__gs26_flight_track_at_ms});this.onReplay = () => this.setReplayCursor(window.__gs26_replay_cursor);window.addEventListener('gs26-replay-cursor', this.onReplay);this.replayFollow = false;this.readReplayCursor(window.__gs26_replay_cursor);
     this.onMarkers = () => this.setPositions();
     this.onHeading = () => this.setHeading(Number(window.__gs26_user_heading_deg));this.onAttitude = () => {this.rocketAttitude = readRocketAttitude(window.__gs26_rocket_attitude);this.invalidate();};this.rocketAttitude = readRocketAttitude(window.__gs26_rocket_attitude);window.addEventListener('gs26-rocket-attitude', this.onAttitude);this.onLayers = () => this.applyLayers();window.addEventListener('gs26-map-layers', this.onLayers);
     window.addEventListener('gs26-map-overlays', this.onOverlays);window.addEventListener('gs26-map-stations', this.onStations);window.addEventListener('gs26-flight-track', this.onTrack);
@@ -515,6 +516,11 @@ export class Map3dView {
   }
   /** Whether a new origin is far enough from the current one (1.5 km) to place the scene again. */
   farFrom(origin) {return Math.hypot(...(gpsToLocal([origin[0], origin[1], this.origin[2]], this.origin) || [1e9, 0, 0]).filter((_, i) => i !== 1)) > 1500;}
+  /** The replay's cursor (null: the live map): the track up to its time, the rocket at its fix; following it (a drag ends that); the tail from the last fix to the rocket. */
+  readReplayCursor(c) {const ok = c && typeof c === 'object' && Number.isFinite(c.at_ms);this.replay = ok ? {at_ms: c.at_ms, fix: validLatLon(Number(c.lat), Number(c.lon)) && Number.isFinite(c.alt) ? [Number(c.lat), Number(c.lon), Number(c.alt)] : null} : null;this.atMs = ok ? c.at_ms : undefined;}
+  setReplayCursor(c) {const was = !!this.replay;this.readReplayCursor(c);if (!this.replay && !was) return;if (!this.replay) this.replayFollow = false;if (this.renderer && this.origin && this.doc) this.updateTrack();this.updateReplayTail();this.invalidate();} setReplayFollow(on) {this.replayFollow = !!on;if (this.replayFollow && this.follow !== 'idle') this.setFollowMode('idle');this.invalidate();}
+  updateReplayTail() { const from = this.trackRocket?.position, to = this.replay ? this.rocketPosition()?.position : null, t = this.replayTail;if (!this.renderer) return;if (!from || !to || !this.shown('actual_path')) {if (t) t.visible = false;return;}if (!t) {const g = new T.BufferGeometry();g.setAttribute('position', new T.Float32BufferAttribute(new Float32Array(6), 3));this.replayTail = new T.Line(g, lineMaterial({color: '#ffffff', opacity: 1}));this.replayTail.name = 'replay-tail';this.replayTail.frustumCulled = false;this.world.add(this.replayTail);}const pos = this.replayTail.geometry.getAttribute('position');pos.setXYZ(0, ...from);pos.setXYZ(1, ...to);pos.needsUpdate = true;this.replayTail.material.color.set(phaseColor(this.trackRuns.at(-1)?.phase));this.replayTail.visible = true;}
+
   setOverlays(list) {this.overlays = Array.isArray(list) ? list.slice(0, MAX_OVERLAYS) : [];this.rebuildOverlays();this.renderLegend();this.invalidate();}
   setStations(list) {this.stations = Array.isArray(list) ? list : [];if (!this.origin) {this.rebuild();return;}this.rebuildStations();this.invalidate();}
   /**
@@ -854,7 +860,7 @@ export class Map3dView {
     drawn.splice(runs.length).forEach(drop);
     for (const d of drawn) if (d.line) d.line.position.y = this.offset;
     this.host.dataset.trackRuns = String(runs.length);this.host.dataset.trackPhases = [...new Set(runs.map(r => r.phase))].join(',');
-    this.updateTrackMarks(path);
+    this.updateTrackMarks(path);if (this.replay) this.updateReplayTail();
   }
   /** Drop lines, the apogee and the rocket's last fix (for its glyph and direction) from the track's samples. */
   updateTrackMarks(path) {
@@ -883,6 +889,8 @@ export class Map3dView {
    * is not above it: on the roof of a building drawn there, as the pad's marker stands).
    */
   rocketPosition() {
+    // Replaying: the cursor's fix on the drawn path (lifted with it), else no rocket; never the live one.
+    if (this.replay) {const l = this.replay.fix && this.origin ? this.local(...this.replay.fix) : null;return l ? {position: [l[0], l[1] + (this.offset || 0), l[2]], movement: this.trackRocket?.movement || null} : null;}
     if (this.trackRocket) return this.trackRocket;
     if (!this.liveRocket || !this.origin) return null;
     const at = this.placeMarker(this.liveRocket[0], this.liveRocket[1], this.rocketAlt, 2);
@@ -1203,7 +1211,7 @@ export class Map3dView {
   controls() {
     const el = this.host;
     // Panning, turning or tilting the map ends following (zoom keeps it), as on the 2D map.
-    const release = () => {if (this.follow !== 'idle') this.setFollowMode('idle');};
+    const release = () => {if (this.follow !== 'idle') this.setFollowMode('idle');if (this.replayFollow) {this.replayFollow = false;window.dispatchEvent(new CustomEvent('gs26-replay-follow', {detail: {follow: false}}));}};
     this.gestures = attachMapGestures(el, {
       pan: (from, to, rect) => this.panScreen(from, to, rect),
       orbit: (dx, dy) => {const a = orbitAngles(this.theta, this.phi, dx, dy);this.theta = a.theta;this.phi = a.phi;this.northAnim = null;},
@@ -1284,6 +1292,7 @@ export class Map3dView {
       if (this.follow === 'user-up' && Number.isFinite(this.heading)) this.bearing = this.heading;
       if (u && this.frameNearbyPending && this.frameNearby()) this.frameNearbyPending = false;
     }
+    if (this.replayFollow && this.replay) {const r = this.rocketPosition();if (r) this.target.set(r.position[0], r.position[1], r.position[2]);}
     this.updateControls();
     this.checkCamera();
     this.placeCamera();
@@ -1400,7 +1409,7 @@ export class Map3dView {
     // The rocket glyph points along the station's attitude (its nose on screen), whether or not it moves; without
     // one along its last movement on screen (upright when it has not moved).
     if (rAt) {
-      let angle = 0;const att = this.rocketAttitude;
+      let angle = 0;const att = this.replay ? null : this.rocketAttitude;
       if (att) angle = rocketScreenAngle(screen, rocket.position, attitudeNose(att), att.heading, Math.max(5, this.distance * 0.04));
       else if (rocket.movement) {const a = screen(...rocket.movement[0]), b = screen(...rocket.movement[1]);if (a && b && Math.hypot(b[0] - a[0], b[1] - a[1]) > 0.5) angle = deg(Math.atan2(b[0] - a[0], a[1] - b[1]));}
       setStyle(this.rocketEl, 'display', 'block');setStyle(this.rocketEl, 'transform', `translate(${(rAt[0] - 17).toFixed(1)}px,${(rAt[1] - 17 - rLift).toFixed(1)}px) rotate(${angle.toFixed(1)}deg)`);setData(this.rocketEl, 'angle', angle.toFixed(1));setData(this.rocketEl, 'grounded', String(rLift > 0));
@@ -1422,9 +1431,9 @@ export class Map3dView {
 
   dispose() {
     if (this.disposed) return;this.disposed = true;VIEWS.delete(this);this.pacer?.dispose();this.life?.abort();clearTimeout(this.positionsTimer);
-    window.removeEventListener('gs26-map-overlays', this.onOverlays);window.removeEventListener('gs26-map-stations', this.onStations);window.removeEventListener('gs26-flight-track', this.onTrack);
+    window.removeEventListener('gs26-map-overlays', this.onOverlays);window.removeEventListener('gs26-map-stations', this.onStations);window.removeEventListener('gs26-flight-track', this.onTrack);window.removeEventListener('gs26-replay-cursor', this.onReplay);
     window.removeEventListener('gs26-map-markers', this.onMarkers);window.removeEventListener('gs26-user-heading', this.onHeading);window.removeEventListener('gs26-rocket-attitude', this.onAttitude);window.removeEventListener('gs26-map-layers', this.onLayers);this.resizeObserver?.disconnect();
-    for (const g of [this.trackGroup, this.overlayGroup, this.stationGroup, this.guide, this.dropGroup]) disposeTree(g);
+    for (const g of [this.trackGroup, this.overlayGroup, this.stationGroup, this.guide, this.dropGroup, this.replayTail]) disposeTree(g);
     flushRetired(this.retired);this.buildings?.dispose();this.terrain?.dispose();this.clipmap?.dispose();this.renderer?.dispose();this.renderer?.forceContextLoss?.();this.host.remove();if (this.container.__gs26Map3d === this) this.container.__gs26Map3d = null;
   }
 }

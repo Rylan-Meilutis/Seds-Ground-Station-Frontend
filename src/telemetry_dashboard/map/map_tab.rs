@@ -64,6 +64,16 @@ pub fn MapTab(
     #[props(default = false)] distance_units_metric: bool,
     #[props(default)] theme: Option<ThemeConfig>,
     #[props(default)] title: Option<String>,
+    /// The 3D replay page (replay/replay_view.rs): the live flight's own feeds (the IGT track, the
+    /// signal-loss card) stay off; the track comes from the replay (map_3d::REPLAY_TRACK).
+    #[props(default = false)]
+    replay: bool,
+    /// More chips in the map's top-left chip column, after its own (the replay's readouts).
+    #[props(default)]
+    chips: Option<Element>,
+    /// Under the map, inside its card (full screen too): the replay's controls and timeline.
+    #[props(default)]
+    footer: Option<Element>,
 ) -> Element {
     let _ = *rocket_gps.read();
     let _ = *user_gps.read();
@@ -660,14 +670,18 @@ pub fn MapTab(
             // Feeds only (no rows): station markers and the flight track/terrain for both views.
             super::map_stations::MapStations {}
             super::map_3d::Map3dPanel {}
-            super::igt_view::IgtMapTrack { theme: theme.clone() }
+            if !replay {
+                super::igt_view::IgtMapTrack { theme: theme.clone() }
+            }
             super::flight_plans_view::PlanMapLegend { theme: theme.clone() }
-            super::los_prediction::LosMapCard { theme: theme.clone(), viewer: rendered_user_coords, metric: distance_units_metric }
+            if !replay {
+                super::los_prediction::LosMapCard { theme: theme.clone(), viewer: rendered_user_coords, metric: distance_units_metric }
+            }
             div { class: "gs26-map-stage", role: "region", "aria-label": "{resolved_title}",
                 style: "flex:1 1 auto; min-height:0; width:100%; overflow:hidden; position:relative; --gs26-map-ctrl-top:{control_offset}px;",
                 {map_canvas(&theme)}
                 {super::map_3d::map3d_layer()}
-                if meta_chip.is_some() || show_compass_chip || search.chip_text().is_some() || no_tiles_text.is_some() {
+                if meta_chip.is_some() || show_compass_chip || search.chip_text().is_some() || no_tiles_text.is_some() || chips.is_some() {
                     div { class: "gs26-map-chips",
                         if let Some(text) = no_tiles_text {
                             {no_tiles_chip(text, &theme)}
@@ -682,6 +696,7 @@ pub fn MapTab(
                             }
                         }
                         {search_chip(&search, EventHandler::new(open_search))}
+                        {chips}
                     }
                 }
                 {map_view_buttons(three_d, layers_shown, EventHandler::new(move |_| { search_open.set(false); layers_open.set(!layers_shown); }),
@@ -693,6 +708,7 @@ pub fn MapTab(
                 // Recovery search: its controls live in this sheet, not in a card above the map.
                 super::recovery_search_view::RecoverySearchPanel { theme: theme.clone(), open: search_shown, on_close: move |_| search_open.set(false) }
             }
+            {footer}
         }
     }
 }

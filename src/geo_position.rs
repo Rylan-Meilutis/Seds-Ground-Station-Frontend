@@ -34,18 +34,6 @@ pub(crate) fn format_lat_lon_deg(position: Option<(f64, f64)>, decimals: usize) 
     format_with_unit(position, decimals, "°")
 }
 
-/// One coordinate (`latitude` or `longitude` alone) of a position, or [`NO_FIX_TEXT`].
-pub(crate) fn format_coordinate_deg(
-    position: Option<(f64, f64)>,
-    longitude: bool,
-    decimals: usize,
-) -> String {
-    match valid_position(position) {
-        Some((lat, lon)) => format!("{:.*}°", decimals, if longitude { lon } else { lat }),
-        None => NO_FIX_TEXT.to_string(),
-    }
-}
-
 fn format_with_unit(position: Option<(f64, f64)>, decimals: usize, unit: &str) -> String {
     match valid_position(position) {
         Some((lat, lon)) => format!("{lat:.decimals$}{unit}, {lon:.decimals$}{unit}"),
@@ -91,13 +79,10 @@ mod tests {
         ] {
             assert_eq!(format_lat_lon(position, 6), "No fix");
             assert_eq!(format_lat_lon_deg(position, 5), "No fix");
-            assert_eq!(format_coordinate_deg(position, true, 6), "No fix");
         }
         let cooke = Some((42.999_982_9, -78.791_513_3));
         assert_eq!(format_lat_lon(cooke, 6), "42.999983, -78.791513");
         assert_eq!(format_lat_lon_deg(cooke, 5), "42.99998°, -78.79151°");
-        assert_eq!(format_coordinate_deg(cooke, false, 6), "42.999983°");
-        assert_eq!(format_coordinate_deg(cooke, true, 6), "-78.791513°");
     }
 
     #[test]

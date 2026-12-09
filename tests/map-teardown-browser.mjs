@@ -8,7 +8,7 @@
 // (with the stack that scheduled them), observers, fetch/XHR, sockets, every
 // WebGL call, Worker messages, image decodes and canvas read-backs. The Map
 // opens in 3D (terrain, imagery, buildings, the flight track); the 3D replay
-// page plays a recording and mounts the flight replay (terrain scene). After
+// page (the same map with the replay cursor) plays a recording in 3D. After
 // each, navigating to Actions, a 5 s window must show no animation frames or
 // timers from map/3D code, no WebGL call, no tile/terrain/buildings request, no
 // worker message, no window/document listener left by the visit, and page
@@ -198,15 +198,15 @@ try{
  assert(shown.gl>0,'shown again, the map draws '+JSON.stringify({pacer,shown}));
  const mapLeft=await leave('map',mapRun);
 
- // 3. The 3D replay: the saved recording plays, the flight replay (terrain scene) is mounted and
+ // 3. The 3D replay (the map with the replay cursor): the saved recording plays in 3D and is
  // left while its ground is still loading.
  await phase('replay');from=await mark();station.tileDelayMs=600;
  await openPage('3D replay');
- const select=page.locator('#replay-recording');await select.waitFor();await select.selectOption('flight.db');
- await page.waitForFunction(()=>document.querySelector('gs-vehicle-viewer')?.dataset.loaded==='true',null,{timeout:60000});
- await page.getByRole('button',{name:'Play',exact:true}).click();
- const flight=page.getByRole('button',{name:'Replay selected recording'});await flight.scrollIntoViewIfNeeded();await flight.click();
- await page.getByText('Flight replay loaded.').waitFor({timeout:60000});
+ const source=page.locator('.gs26-replay-source');await source.waitFor();await source.selectOption('rec:flight.db');
+ await page.waitForFunction(()=>window.__gs26Replay?.key==='rec:flight.db',null,{timeout:60000});
+ const to3dReplay=page.locator('[data-map-view="3d"]');if(await to3dReplay.count())await to3dReplay.click();
+ await page.waitForFunction(()=>{const v=window.__gs26Map3dView;return v&&!v.disposed&&v.replay&&Number(v.host.dataset.rendered)>0;},null,{timeout:120000});
+ await page.locator('[data-replay-action="toggle"]').click();
  await page.waitForTimeout(4000);
  const replayRun=await activity(from);
  assert(replayRun.gl>0,'the 3D replay drew: '+JSON.stringify(replayRun));

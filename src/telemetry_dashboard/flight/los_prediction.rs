@@ -632,7 +632,7 @@ pub(in crate::telemetry_dashboard) fn LosSettingsPanel(theme: ThemeConfig) -> El
 /// 3D replay tools on a connected station: compare the recording with a
 /// stored flight plan and simulate a signal loss at the replay position.
 #[component]
-pub(super) fn ReplayPredictionTools(
+pub(in crate::telemetry_dashboard) fn ReplayPredictionTools(
     theme: ThemeConfig,
     /// The `<gs-vehicle-viewer>` element id that gets `data-overlays`.
     viewer_element: String,

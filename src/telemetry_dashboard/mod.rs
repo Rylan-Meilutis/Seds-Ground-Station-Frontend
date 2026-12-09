@@ -82,9 +82,10 @@ use recording::{recording_download, recording_store_view};
 pub(crate) use recovery::recovery_search;
 use recovery::{recovery_marker, recovery_search_view, recovery_status, searched_area_view};
 pub(crate) use replay::offline_preview;
+#[cfg(test)]
+use replay::vehicle_replay;
 use replay::{
-    bundle_media_options, flight_replay_panel, recorded_media_view, recorded_replay_controls,
-    saved_replay, vehicle_replay,
+    bundle_media_options, recorded_media_view, recorded_replay_controls, replay_view, saved_replay,
 };
 use safety::{about_safety, proximity_lock_view};
 pub(crate) use safety::{proximity_lock, proximity_native};

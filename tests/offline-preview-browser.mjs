@@ -128,11 +128,10 @@ try {
  assert.doesNotMatch(positions,/Rocket/);
  await open('3D replay');
  const stationsRecording=JSON.parse(fs.readFileSync(fixture('replay-bundle/flight.manifest.json'),'utf8')).source.recording;
- const recordingPicker=page.locator(`select:has(option[value="${stationsRecording}"])`).first();
- if(await recordingPicker.count())await recordingPicker.selectOption(stationsRecording);
- await page.getByRole('button',{name:'Replay selected recording',exact:true}).click();
- // The station camera is offered only when the replay has station positions.
- await page.locator('[data-camera="station"]').first().waitFor({state:'attached',timeout:60000});
+ await page.locator('.gs26-replay-source').selectOption('rec:'+stationsRecording);
+ await page.waitForFunction(r=>window.__gs26Replay?.key==='rec:'+r&&window.__gs26_flight_track?.points?.length>1,stationsRecording,{timeout:60000});
+ // The replay is the Map page's map: the bundle's station markers are on it too.
+ await page.waitForFunction(()=>Array.isArray(window.__gs26_pending_stations)&&window.__gs26_pending_stations.length===2,null,{timeout:20000});
  // A portable replay file too.
  await page.getByLabel('Open replay file').setInputFiles(fixture('replay-export/flight.json'));
  await page.getByText('Replay: flight.json',{exact:true}).waitFor();

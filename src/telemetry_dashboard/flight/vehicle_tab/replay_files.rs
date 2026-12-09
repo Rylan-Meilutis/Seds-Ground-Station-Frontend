@@ -1,4 +1,4 @@
-//! Saved-replay valve mappings, replay file export and offline replay import.
+//! Saved-replay valve mappings and replay file export.
 use super::*;
 
 /// The persisted VALVE_STATE order from telemetry_task, used only when the
@@ -112,32 +112,6 @@ pub(in crate::telemetry_dashboard) fn ReplayFileExport(recording: String) -> Ele
             });
         },if busy(){"Preparing replay…"}else{"Export portable replay (all saved channels)"}}
         p {role:"status","{status}"}
-    }}
-}
-
-#[component]
-pub(super) fn OfflineReplayImport() -> Element {
-    let mut message = use_signal(String::new);
-    let id = use_hook(|| VIEWER_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
-    rsx! { section {style:"padding:12px;border:1px solid #64748b;border-radius:10px;margin-bottom:16px;",
-        crate::telemetry_dashboard::settings::info_modal::InfoHeading {title:"Import an offline replay".to_string(),info:"Open a portable .seds-replay.json file. Samples, units, schema and valve mappings come from that file; no station connection is needed.".to_string()}
-        input {r#type:"file",accept:".json,.seds-replay.json",aria_label:"Import offline replay file",onchange:move |event| {
-            let Some(file)=event.files().first().cloned() else{return;};
-            spawn(async move {
-                let result=async {
-                    if file.size()>64*1024*1024{return Err("Replay exceeds 64 MiB.".to_string());}
-                    let bytes=file.read_bytes().await.map_err(|e|e.to_string())?;
-                    if bytes.len()>64*1024*1024{return Err("Replay exceeds 64 MiB.".to_string());}
-                    let text=std::str::from_utf8(&bytes).map_err(|e|e.to_string())?;
-                    let encoded=serde_json::to_string(text).map_err(|e|e.to_string())?;
-                    let script=format!("{}\nconst root=document.getElementById('offline-replay-{id}');root.__player?.dispose();root.__player=GSOfflineReplay.mount(root,{encoded});return 'Offline replay loaded.';",super::super::recording_download::offline_replay_script()?);
-                    document::eval(&script).join::<String>().await.map_err(|e|e.to_string())
-                }.await;
-                message.set(result.unwrap_or_else(|e:String|format!("Import failed: {e}")));
-            });
-        }}
-        p {role:"status","{message}"}
-        div {id:"offline-replay-{id}",style:"min-width:0;"}
     }}
 }
 

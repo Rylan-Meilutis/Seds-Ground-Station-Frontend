@@ -364,6 +364,12 @@ function applyGroundMapMarkers(rLat, rLon, uLat, uLon) {
 }
 
 function updateGroundMapMarkers(rLat, rLon, uLat, uLon) {
+    // Replaying (17_replay_cursor.js): the rocket is the cursor's, never the live one.
+    if (typeof replayCursor !== "undefined" && replayCursor) {
+        const replayed = replayRocketLatLng();
+        rLat = replayed ? replayed[0] : NaN;
+        rLon = replayed ? replayed[1] : NaN;
+    }
     const hasRocketInput = isUsableLatLng(rLat, rLon);
     const nextRocket = hasRocketInput ? stabilizeLatLng("rocket", rLat, rLon) : null;
     if (!hasRocketInput) {

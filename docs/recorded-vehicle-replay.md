@@ -1,11 +1,76 @@
 # Recorded vehicle replay
 
-Open **3D replay**, select a recording, then use Play, Rewind, the timeline and
-0.25×–4× speed. Selecting an active recording freezes its current row boundary;
-Reload explicitly selects a new snapshot. Missing recorded channels remain
-unavailable. The live dashboard uses cameras and 2D artwork. A stream operator can explicitly select a recorded-flight scene for the audience program; this never represents live attitude or position.
+## The 3D replay page
 
-Replay reads the selected database through authenticated, read-only APIs:
+**3D replay** is the Map page's map with a replay clock: the same full-height 2D/3D map
+(imagery, terrain, buildings, the stations' markers and the flight path coloured by
+phase) and the same floating controls (layers, recovery search, 2D/3D, full screen, zoom,
+recenter, compass). The replay adds only:
+
+- **Chips** in the map's top-left column, never over its controls: the recording to replay
+  (and *Live flight* while the station has one), the readouts and the camera.
+- **Readouts**: a chip (T-clock · flight state · altitude) that opens into a small card
+  with the T-clock, the state, altitude above the pad, speed and vertical speed; tap the
+  card to fold it. A readout shows only when the recording has a fix at that time (none
+  past the end of the track or across a recorded gap). Units follow the map's distance
+  setting (m or ft). Open by default on a desktop, folded on a phone.
+- **Camera**: one chip with a menu: *Follow rocket*, *Free camera* (the default) and
+  *Show the whole flight*. Dragging the map ends following, as on the Map page.
+- **The bar** under the map (inside its card, so full screen keeps it): the T-clock, the
+  flight state and the time into the recording; the **timeline** across the whole
+  recording; and the controls: back 10 s, back 1 s, play/pause, forward 1 s, forward 10 s,
+  the speed (0.25×–16×), the **events** list (jump to T-0 or any event), **Live** (shown
+  only while the station has a live flight: follows its newest point; scrub to look back)
+  and the tools (⋯).
+
+**The timeline.** Its colours are the station's flight-phase segments (the palette below);
+the marks are T-0 and the station's events (`liftoff`, `burnout`, `apogee`, `drogue`,
+`main`, `landing`, and any other kind the station sends, such as an abort or an igniter
+attempt, shown under its `label` or its kind in words; an abort is red). T-0 is the
+station's `t0_ms` when it sends one, else the `liftoff` event; without either the clock
+reads the time from the recording's start (`Rec 02:39`). The flight state at the cursor is
+the phase segment holding it. Drag anywhere on the timeline to scrub (the cursor, the path,
+the rocket and the readouts follow at once); with the timeline focused, arrow keys step
+1 s (Shift: 10 s), Home/End go to the ends and Space plays or pauses.
+
+**Data.** A recording: `GET /api/recordings/{id}/replay` (its frozen row boundary and time
+span) and `GET /api/recordings/{id}/replay/trajectory?upper_id=N` (the rocket's fixes with
+the station's `phases` and `events`; at most 8192 points). Live: `GET /api/flight_phases`,
+the same document. The page names nothing itself: phases and events are the station's.
+Speed is the fixes' recorded GPS velocity (`velocity_ned`) when present, else the distance
+between the two fixes around the cursor over their time.
+
+**Drawing.** `src/telemetry_dashboard/replay/replay_map.js` (`GS26ReplayMap`) runs the clock
+and draws through `framePacer` (`station_ui/rendering/three/replay-scene.js`, the 3D map's
+display-rate pacer): at most one frame per display refresh, only while playing or after a
+scrub or a button, none while the page is hidden. Each frame hands the cursor to both maps
+(`window.setGroundMapReplayCursor({at_ms, lat, lon, alt})`,
+`static/ground_map/17_replay_cursor.js`; the 3D view takes it through the
+`gs26-replay-cursor` event): the path is drawn up to the cursor (appending while playing),
+a short segment joins its last fix to the rocket, and the rocket glyph stands at the
+position interpolated between the fixes. The track itself reaches the map through
+`map_3d::REPLAY_TRACK` (the map then fetches the ground and buildings around it); leaving
+the page clears both and the Map page shows the live flight again. The Map page and the
+3D replay share one map, so split view never pairs them.
+
+**Phones.** The map takes the height; the bar sits under it with 44 px controls (wrapping
+on a narrow screen); the floating notices stay above the bar (`--gs26-replay-bar-h`) and
+the header's ABORT is untouched.
+
+**Tools (⋯).** Reload recordings; *Open a replay file* (a `.gsreplay` bundle or a portable
+`.seds-replay.json` opens in the app's replay view on a local station, whose 3D replay page
+is this one); for a recording, *Export portable replay* and the signal-loss prediction tools
+at the replay time; the page's explanation behind (i).
+
+`node tests/replay-map.test.mjs` checks the player's model (scrub time to rocket, T-clock,
+state and readouts; events; the clock) and `node tests/replay-map-browser.mjs` (after
+building the web bundle) the page at 390x844 and 1440x900 against a synthetic station.
+
+## Saved-sample windows
+
+Selecting an active recording freezes its current row boundary; Reload explicitly selects
+a new snapshot. The audience programme's recorded-flight scene and the replay tools read
+recorded samples through authenticated, read-only APIs:
 
 - `GET /api/recordings/{id}/replay` returns the frozen maximum row ID and recorded
   reception-time range.
@@ -16,22 +81,13 @@ Replay reads the selected database through authenticated, read-only APIs:
   remains available when seeking.
 
 Rendering uses saved values and saved FC phase only. It never substitutes live
-telemetry, current calibration or the current flight phase. Changing the native
-app's station clears the recording selection; buffers are bound to station,
-recording and snapshot. Timeline dragging commits a window request on release.
-Animations follow the replay clock, including pause, slow motion and seeking.
-The replay timeline uses saved reception timestamps; source timestamps remain
-available in API rows and are not presented as a new monotonic time source.
-
-The real-component browser regression is `tests/saved-vehicle-replay.mjs`.
-Build with `dx build --platform web`, then run it with Node and Playwright.
-`GS_FRONTEND_PUBLIC`, `GS_REPLAY_RENDERING_ROOT`, `PLAYWRIGHT_MODULE` and `CHROME_BINARY`
-can select external build output, backend model assets and browser tooling.
-The fixture serves local APIs only and never dispatches a hardware command.
+telemetry, current calibration or the current flight phase. The replay timeline uses
+saved reception timestamps; source timestamps remain available in API rows and are not
+presented as a new monotonic time source.
 
 ## Flight scene and camera
 
-The replay uses the existing bundled Three.js renderer, with a Canvas2D compatibility
+The audience programme's recorded-flight scene and the exported players use the bundled Three.js renderer, with a Canvas2D compatibility
 preview. It loads a bounded saved GPS trajectory from
 `GET /api/recordings/{id}/replay/trajectory?upper_id=N` once per frozen snapshot,
 independently of the exact sample windows. The response contains `upper_id`,
@@ -75,15 +131,12 @@ otherwise the fixture reports the renderer actually selected by the browser.
 
 ## Flight replay
 
-**3D replay → Flight replay** plays a flight as flight states rather than positions
-over time: *Replay selected recording* loads the whole recording
-(`/replay/export`), and *Follow the live flight* follows the dashboard's own
-telemetry store with the cursor on the newest data (scrub to look back, **Go
-live** to return). The same player opens `.gsreplay` bundles and portable files
-offline (offline workspace → Replay & summary → Load 3D replay; exported HTML).
-It is `GSOfflineReplay.mount` in `station_ui/rendering/three/offline-replay.js`
-with `mountFlightScene` in `replay-scene.js`; `src/telemetry_dashboard/replay/flight_replay_panel.rs`
-hosts it on a connected station. Nothing here sends a command.
+The standalone flight replay plays a flight as flight states rather than positions
+over time, with no app or station: the exported offline HTML file and the
+offline workspace (Replay & summary → Load 3D replay). It is `GSOfflineReplay.mount`
+in `station_ui/rendering/three/offline-replay.js` with `mountFlightScene` in
+`replay-scene.js`. In the app the 3D replay page (above) replays recordings and the live
+flight on the map instead. Nothing here sends a command.
 
 **Flight state.** Phases come from the recorded `FLIGHT_STATE` rows (the `phase`
 name, else the number in `values[0]`), with the shared flight-plan vocabulary and
@@ -282,7 +335,7 @@ larger reply is left out whole) go in beside it. The GroundStation does not prod
 file, so it is not one of the exports a replay bundle reproduces byte for
 byte; exported from a replay bundle offline, it takes the bundle's heightmap and
 tiles. Choose portable JSON to import through
-**3D replay → Import an offline replay** or into the standalone HTML player.
+**3D replay → ⋯ → Open a replay file** (the app's replay view) or into the standalone HTML player.
 The file carries saved receive/source timestamps, decoded values, schema,
 export-time vehicle configuration, layout/units and explicit valve mappings.
 It does not replace historical values with live data or recalibration.

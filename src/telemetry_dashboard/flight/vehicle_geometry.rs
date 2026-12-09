@@ -220,12 +220,7 @@ pub(crate) fn current() -> Geometry {
         .unwrap_or_else(generic)
 }
 
-/// The station's reply as JSON for the 3D renderer (`None`: draw the generic rocket).
-pub(crate) fn station_json() -> Option<String> {
-    STATION.read().as_ref().map(|(text, _)| text.clone())
-}
-
-/// As `station_json`, without subscribing (async tasks).
+/// The station's reply as JSON for the 3D renderer (`None`: the generic rocket), without subscribing (async tasks).
 pub(crate) fn station_json_now() -> Option<String> {
     STATION.peek().as_ref().map(|(text, _)| text.clone())
 }

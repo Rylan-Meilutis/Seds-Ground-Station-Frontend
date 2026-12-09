@@ -28,6 +28,13 @@ impl Default for Preference {
 }
 
 fn secondary_allowed(tab: MainTab, primary: MainTab) -> bool {
+    // The 3D replay is the Map page's map: the one map can show only one of them.
+    if matches!(
+        (tab, primary),
+        (MainTab::Map, MainTab::Vehicle) | (MainTab::Vehicle, MainTab::Map)
+    ) {
+        return false;
+    }
     match tab {
         // Editors and singleton media stay primary. Next to Actions, State
         // leaves its ground controls out so there is one command surface.

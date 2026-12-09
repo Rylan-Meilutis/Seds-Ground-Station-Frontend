@@ -369,11 +369,13 @@ function syncOverlaySourcesNow() {
             : (Number.isFinite(userHeadingDisplayDeg) ? userHeadingDisplayDeg : userHeadingDeg));
     // Only what is shown (13_layers.js): a hidden layer's moves change no key, so they draw nothing.
     const show = shownOverlaySourceParts();
+    // A replayed rocket is not where it is now: no guide line to it from the viewer.
+    if (typeof replayCursor !== "undefined" && replayCursor) show.guide = false;
     const rocketLatLng = show.rocket || show.guide ? lastRocketLatLng : null;
     const drawnUserLatLng = show.me || show.guide ? userLatLng : null;
     // The rocket glyph points along the station's attitude heading, else its course on the track;
     // without either it stays upright on screen.
-    const rocketCourse = show.rocket ? rocketDisplayHeadingDeg(window.__gs26_rocket_attitude, flightTrackLatLngs()) : NaN;
+    const rocketCourse = show.rocket ? rocketDisplayHeadingDeg(typeof replayCursor !== "undefined" && replayCursor ? null : window.__gs26_rocket_attitude, flightTrackLatLngs()) : NaN;
     const track = show.simTrack ? simTrack : [];
     const overlaySyncKey = [
         pointDataKey(rocketLatLng),
@@ -440,6 +442,11 @@ function flightTrackPathState() {
     return null;
 }
 
+/** The replay's cursor time (17_replay_cursor.js), else undefined: the whole track (the Map page). */
+function replayTrackAtMs() {
+    return typeof replayCursorAtMs === "function" ? replayCursorAtMs() : undefined;
+}
+
 /** GeoJSON of a phase-segmented track: one LineString per contiguous phase run (`paths`, a PhasedTrack
  * synced to `doc`), plus the apogee. */
 function flightTrackFeatureCollection(doc, paths) {
@@ -456,7 +463,8 @@ function flightTrackFeatureCollection(doc, paths) {
 }
 
 function flightTrackApogee(doc) {
-    return (Array.isArray(doc && doc.events) ? doc.events : []).find(e => e && e.kind === "apogee" && isUsableLatLng(Number(e.latitude), Number(e.longitude))) || null;
+    const at = replayTrackAtMs();
+    return (Array.isArray(doc && doc.events) ? doc.events : []).find(e => e && e.kind === "apogee" && isUsableLatLng(Number(e.latitude), Number(e.longitude)) && (at === undefined || e.t_ms <= at)) || null;
 }
 
 function syncGroundMapFlightTrack() {
@@ -466,7 +474,8 @@ function syncGroundMapFlightTrack() {
         // Hidden: the track is kept (flightTrackDoc) and handed over when it shows again.
         if (source && !mapLayerShown("actual_path")) return;
         const paths = flightTrackPathState();
-        if (paths) paths.sync(flightTrackDoc);
+        // The replay draws the track up to its cursor (17_replay_cursor.js); the Map page all of it.
+        if (paths) paths.sync(flightTrackDoc, replayTrackAtMs());
         const apogee = flightTrackApogee(flightTrackDoc);
         // Only a grown track (the path's version) or a new apogee is drawn again.
         const key = `${paths ? paths.version : "-"}:${apogee ? `${apogee.latitude},${apogee.longitude}` : ""}`;
@@ -491,7 +500,9 @@ function syncGroundMapFlightTrack() {
 /** The current flight's track with the station's phase segmentation (null clears it). */
 /** The track's recent fixes as [lat, lon] (the rocket glyph's course). */
 function flightTrackLatLngs() {
-    const points = flightTrackDoc && Array.isArray(flightTrackDoc.points) ? flightTrackDoc.points.slice(-64) : [];
+    const at = replayTrackAtMs();
+    const all = flightTrackDoc && Array.isArray(flightTrackDoc.points) ? flightTrackDoc.points : [];
+    const points = (at === undefined ? all : all.filter(p => p && p.timestamp_ms <= at)).slice(-64);
     return points.filter(p => p && isUsableLatLng(p.latitude, p.longitude)).map(p => [p.latitude, p.longitude]);
 }
 

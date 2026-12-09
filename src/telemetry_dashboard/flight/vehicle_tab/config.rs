@@ -119,13 +119,6 @@ pub(super) fn default_scale() -> f32 {
     1.0
 }
 
-pub(super) fn value(
-    binding: &VehicleTelemetryBinding,
-    frame: &super::super::vehicle_replay::Frame,
-) -> Option<f32> {
-    frame.value(binding, false)
-}
-
 pub(in crate::telemetry_dashboard) fn backend_url(path: &str) -> String {
     if let Some(local) = crate::native_assets::station_asset_url(path) {
         return local;

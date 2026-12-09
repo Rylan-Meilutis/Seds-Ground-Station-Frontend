@@ -4,9 +4,9 @@
 use super::*;
 
 pub(super) mod bundle_media_options;
-pub(super) mod flight_replay_panel;
 pub(crate) mod offline_preview;
 pub(super) mod recorded_media_view;
 pub(super) mod recorded_replay_controls;
+pub(super) mod replay_view;
 pub(super) mod saved_replay;
 pub(super) mod vehicle_replay;

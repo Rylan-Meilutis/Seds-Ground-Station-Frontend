@@ -4369,8 +4369,15 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                     }
                                 },
                                 MainTab::Vehicle => rsx! {
+                                    // The Map page's map with a replay clock and timeline (replay_view.rs).
                                     VehicleTab {
                                         theme: theme.clone(),
+                                        user_gps: user_gps,
+                                        user_location_manual: *user_location_manual.read(),
+                                        user_heading_manual: *user_heading_manual.read(),
+                                        user_altitude_m: Some(user_gps_altitude_m),
+                                        distance_units_metric: *distance_units_metric.read(),
+                                        title: main_tab_label(&layout, MainTab::Vehicle),
                                     }
                                 },
                                 MainTab::Messages => rsx! {

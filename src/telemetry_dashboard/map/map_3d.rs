@@ -58,6 +58,10 @@ const BUILDINGS_MAX_LOW_POWER: u32 = 15_000;
 
 static MAP_VIEW_3D: GlobalSignal<bool> = Signal::global(load_view_mode);
 static MAP_BUILDINGS: GlobalSignal<bool> = Signal::global(load_buildings_enabled);
+/// The 3D replay page's track (a recording's, or the live flight it replays): while set, the
+/// map draws it instead of polling the live one, and fetches the ground around it
+/// (replay/replay_view.rs; the cursor itself goes to the views in JS, 17_replay_cursor.js).
+pub(crate) static REPLAY_TRACK: GlobalSignal<Option<FlightTrack>> = Signal::global(|| None);
 
 /// One flight-phase segment, `[start_ms, end_ms)`; `end_ms` None while it lasts.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -77,6 +81,9 @@ pub struct PhaseEvent {
     pub longitude: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub altitude_m: Option<f64>,
+    /// The station's name for the event, when it gives one (the replay timeline shows it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -89,6 +96,9 @@ pub struct FlightTrackPoint {
     pub phase: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub break_before: bool,
+    /// GPS velocity (north, east, down, m/s) when the sender reported one (the replay's speed).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub velocity_ned: Option<[f32; 3]>,
 }
 
 /// `GET /api/flight_phases` and the phase fields of `GET /api/recordings/{id}/replay/trajectory`.
@@ -106,6 +116,9 @@ pub struct FlightTrack {
     pub current_phase: Option<String>,
     #[serde(default)]
     pub sampled: bool,
+    /// T-0 when the station names one (else the replay takes the liftoff event).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub t0_ms: Option<i64>,
 }
 
 impl FlightTrack {
@@ -271,7 +284,16 @@ fn asset_url(path: &str) -> String {
     if let Some(local) = crate::native_assets::station_asset_url(path) {
         return local;
     }
+    // A local station (demo, a replay file) has no HTTP origin: the page's own copy serves.
+    if super::station_link::is_local() {
+        return path.to_string();
+    }
     format!("{}{path}", UrlConfig::base_http())
+}
+
+/// A module of station_ui/rendering/three by file name (the replay page's player imports two).
+pub(crate) fn three_module_url(name: &str) -> String {
+    asset_url(&format!("/assets/three/{name}"))
 }
 
 fn module_url() -> String {
@@ -537,10 +559,21 @@ pub(super) fn Map3dPanel() -> Element {
     let mut status = use_signal(|| None::<TerrainStatus>);
     // The station's data version (terrain_cache::station_data_version): the cache keys' version.
     let mut data_version = use_signal(String::new);
+    // The replay's track replaces the live one while the replay shows.
+    use_effect(move || {
+        if let Some(doc) = REPLAY_TRACK.read().clone()
+            && *track.peek() != doc
+        {
+            js_eval(&track_js(&doc));
+            track.set(doc);
+        }
+    });
     use_future(move || async move {
         loop {
-            if super::dashboard_page_visible()
+            if REPLAY_TRACK.peek().is_none()
+                && super::dashboard_page_visible()
                 && let Ok(next) = http_get_json::<FlightTrack>("/api/flight_phases").await
+                && REPLAY_TRACK.peek().is_none()
                 && *track.peek() != next
             {
                 js_eval(&track_js(&next));
