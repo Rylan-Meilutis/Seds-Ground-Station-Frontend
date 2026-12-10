@@ -30,6 +30,11 @@ const step = async (name, body) => {
   try { await body(); console.log('ok   ' + name); } catch (e) { failures.push(name); console.log(`FAIL ${name}: ${e.message.split('\n')[0]}`); }
 };
 
+const closeSettings = async page => {
+  await page.getByRole('button', {name: 'Close', exact: true}).click();
+  await page.locator('.gs26-dashboard-shell[data-covered="false"]').waitFor();
+};
+
 async function open(viewport, saved) {
   const phone = viewport.width <= 900;
   const context = await browser.newContext({viewport, isMobile: phone, hasTouch: phone});
@@ -107,7 +112,7 @@ async function phone() {
           await toggle.waitFor();
         }
         await closesWithin(2000, name);
-        if (name === 'Settings') { await page.evaluate(() => { window.__fault = null; }); await page.keyboard.press('Escape'); await page.locator('.gs26-dashboard-shell[data-covered="false"]').waitFor(); }
+        if (name === 'Settings') { await page.evaluate(() => { window.__fault = null; }); await closeSettings(page); }
       });
   await step('phone: the frame that shows the new page has no pop-out', async () => {
     for (const name of ['Recovery Map', 'Actions', '3D replay', 'Actions']) {
@@ -228,8 +233,7 @@ async function column(width, expanded) {
     await unchanged('Escape');
     await link('Settings').click();
     await page.locator('.gs26-dashboard-shell[data-covered="true"]').waitFor();
-    await page.keyboard.press('Escape');
-    await page.locator('.gs26-dashboard-shell[data-covered="false"]').waitFor();
+    await closeSettings(page);
     await unchanged('Settings');
     await ui.reconnect();
     await unchanged('reconnect');
