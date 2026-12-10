@@ -1370,7 +1370,7 @@ pub(in crate::telemetry_dashboard) fn SimRuns(theme: ThemeConfig) -> Element {
                                             picked.set(p);
                                         } } }
                                     if pinned { span { "data-sim-pinned": "", title: "Pinned: kept by the retention", "★" } }
-                                    button { r#type: "button", class: "gs-btn gs-btn--ghost", "data-sim-open": "{id}", style: "flex:1;min-width:0;text-align:left;font-weight:700;overflow-wrap:anywhere;",
+                                    button { r#type: "button", class: "gs-btn gs-btn--ghost", "data-sim-open": "{id}", style: "flex:1 1 min(11rem,100%);min-width:0;text-align:left;font-weight:700;overflow-wrap:anywhere;",
                                         onclick: { let id = id.clone(); move |_| open_run(id.clone()) }, "{row[\"name\"].as_str().unwrap_or(\"\")}" }
                                     span { class: "gs-badge", "{sr::kind_label(row[\"kind\"].as_str().unwrap_or(\"\"))}" }
                                     {sim_badge(&theme)}

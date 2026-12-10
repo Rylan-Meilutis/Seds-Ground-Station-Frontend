@@ -322,7 +322,8 @@ fn Card(title: String, children: Element) -> Element {
 /// Keeps every block inside the page width on a phone; the input cards
 /// (one per input, value right-aligned in tabular digits, never broken
 /// inside a number), the run form's grid and the charts' grid.
-const SIMULATOR_CSS: &str = ".gs26-simulator-page section,.gs26-simulator-page table{min-width:0;max-width:100%;box-sizing:border-box}
+const SIMULATOR_CSS: &str = ".gs26-dashboard-shell .gs26-simulator-page button:is([data-sim-open],[data-sim-history-entry]){height:auto !important;white-space:normal}
+.gs26-simulator-page section,.gs26-simulator-page table{min-width:0;max-width:100%;box-sizing:border-box}
 .gs26-simulator-page td,.gs26-simulator-page th{overflow-wrap:break-word}
 .gs26-simulator-page td[style*=\"text-align:right\"],.gs26-simulator-page th[style*=\"text-align:right\"]{white-space:nowrap;overflow-wrap:normal;font-variant-numeric:tabular-nums}
 .gs26-simulator-page table{display:block;overflow-x:auto}
@@ -479,7 +480,7 @@ pub(in crate::telemetry_dashboard) fn SimulatorTab(theme: ThemeConfig) -> Elemen
     let status = STATUS.read().clone();
     let Some(s) = status else {
         return rsx! { LivePredictionRuntime {} style {{SIMULATOR_CSS}}
-        div {class:"gs26-simulator-page","data-simulator-page":"",style:"display:grid;gap:var(--gs-space-3);padding:var(--gs-space-3);max-width:1100px;margin:0 auto;min-width:0;box-sizing:border-box;color:{theme.text_primary};",
+        div {class:"gs26-simulator-page gs-fit","data-simulator-page":"",style:"display:grid;gap:var(--gs-space-3);padding:var(--gs-space-3);max-width:1100px;margin:0 auto;min-width:0;box-sizing:border-box;color:{theme.text_primary};",
             {page_header(&theme)}
             super::sim_run_view::SimRuns { theme: theme.clone() }
             p {role:"status","Reading the station's predictor…"} } };
@@ -532,7 +533,7 @@ pub(in crate::telemetry_dashboard) fn SimulatorTab(theme: ThemeConfig) -> Elemen
     rsx! {
         LivePredictionRuntime {}
         style {{SIMULATOR_CSS}}
-        div {class:"gs26-simulator-page","data-simulator-page":"",style:"display:grid;gap:var(--gs-space-3);padding:var(--gs-space-3);max-width:1100px;margin:0 auto;min-width:0;box-sizing:border-box;color:{theme.text_primary};overflow-wrap:anywhere;",
+        div {class:"gs26-simulator-page gs-fit","data-simulator-page":"",style:"display:grid;gap:var(--gs-space-3);padding:var(--gs-space-3);max-width:1100px;margin:0 auto;min-width:0;box-sizing:border-box;color:{theme.text_primary};overflow-wrap:anywhere;",
             {page_header(&theme)}
             super::sim_run_view::SimRuns { theme: theme.clone() }
             header {"data-sim-predictor":"",style:"display:grid;gap:4px;",

@@ -4360,7 +4360,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                     }
                                 },
                                 MainTab::Simulator => rsx! {
-                                    div { style: "height:100%; width:100%; max-width:100%; min-width:0; box-sizing:border-box; overflow:auto;",
+                                    div { style: "height:100%; width:100%; max-width:100%; min-width:0; box-sizing:border-box; overflow-x:hidden; overflow-y:auto;",
                                         simulator_page::SimulatorTab { theme: theme.clone() }
                                     }
                                 },
