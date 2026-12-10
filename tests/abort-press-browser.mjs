@@ -115,6 +115,11 @@ const test=async({server,origin,browser,session,dashboardLayout,setPolicy})=>{
      assert.deepEqual(style,['1','auto',false,false],`switched on again, the button is: ${style}`);
     });
     await check(`${where}: switched off and on again by the station: one tap is sent once`,tap);
+    await check(`${where}: sent while all software controls are off`,async()=>{
+     const all=async on=>{policy.software_buttons_enabled=on;await setAbort({});};
+     await all(false);
+     try{sent=[];await press(await at(button));await page.waitForTimeout(60);await release();await total(1);}finally{await all(true);}
+    });
    }
    // A card that comes or goes during the press moves the others: the press stays ABORT.
    const shift=async on=>{

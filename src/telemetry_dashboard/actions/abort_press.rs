@@ -72,7 +72,9 @@ pub(in crate::telemetry_dashboard) fn marker(cmd: &str) -> Option<String> {
 pub(in crate::telemetry_dashboard) fn allowed(policy: &super::ActionPolicyMsg) -> bool {
     auth::can_send_command(COMMAND)
         && (auth::command_uses_primary_proxy(&auth::current_status(), COMMAND)
-            || super::action_policy_control_enabled(policy, COMMAND))
+            // Not the switch for all software controls: the station takes ABORT
+            // also while that is off.
+            || super::action_control(policy, COMMAND).is_none_or(|control| control.enabled))
 }
 
 fn show(text: String, not_sent: bool) {

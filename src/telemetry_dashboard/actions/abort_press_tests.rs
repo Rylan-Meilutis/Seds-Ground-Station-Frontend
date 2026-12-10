@@ -106,6 +106,21 @@ async fn a_press_that_is_not_sent_says_why() {
         *ACTION_POLICY_SIGNAL.write() = policy;
         assert_eq!(count(&mut rx), 0);
 
+        // All software controls off: ABORT alone is still sent.
+        ACTION_POLICY_SIGNAL.write().software_buttons_enabled = false;
+        down();
+        click();
+        dashboard::command_pointer_down("action:Dump", "Dump", 2, true, true, false);
+        dashboard::command_click_with_origin(
+            "action:Dump",
+            "Dump",
+            ClickOrigin::Pointer,
+            Some(2),
+            false,
+        );
+        assert_eq!(count(&mut rx), 1);
+        ACTION_POLICY_SIGNAL.write().software_buttons_enabled = true;
+
         // Sent again: the old text goes at once.
         down();
         click();

@@ -651,14 +651,15 @@ off.
 | Field | Meaning |
 | --- | --- |
 | `key_enabled`, `controls` | Required |
-| `software_buttons_enabled` | `false` disables every button on the Actions tab and shows "Actions are currently disabled by the ground station." (default `true`) |
+| `software_buttons_enabled` | `false` disables every button on the Actions tab except `Abort` and shows "Actions are currently disabled by the ground station." (default `true`) |
 | `controls[].cmd`, `enabled`, `blink`, `actuated` | Required per control. `blink` is `none`, `slow` or `fast`; `actuated` is `true`, `false` or `null` (unknown) and lights the button |
 | `controls[].disabled_reason` | Shown as the reason when `enabled` is `false` |
 
 **Every layout button needs a policy entry.** A button whose `cmd` is not in
 `controls` stays disabled with "Command missing from backend policy". The
 only exception is `Abort`, which stays usable without an entry (for anyone
-allowed to send commands) unless `software_buttons_enabled` is `false`.
+allowed to send commands), also while `software_buttons_enabled` is `false`: accept it
+then too. Only its own entry with `enabled: false` stops the UI from sending it.
 
 Send a fresh `ActionPolicy` over the WebSocket whenever something changes. A
 real fixture: [action-policy/get.json](../tests/fixtures/backend-contract/action-policy/get.json).
