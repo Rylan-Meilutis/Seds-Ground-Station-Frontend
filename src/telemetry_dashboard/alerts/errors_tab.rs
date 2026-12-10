@@ -12,11 +12,7 @@ pub fn ErrorsTab(
         .read()
         .visible_active_errors(&super::DISMISSED_BOARD_ABORTS.read());
 
-    let abort_progress = super::BOARD_ABORT_SIGNAL
-        .read()
-        .abort_progress
-        .clone()
-        .filter(|progress| !progress.boards.is_empty());
+    let abort_progress = super::BOARD_ABORT_SIGNAL.read().abort_progress.clone();
     let history_error = super::BOARD_ABORT_SIGNAL
         .read()
         .history_error_message()
@@ -115,7 +111,7 @@ pub fn ErrorsTab(
                         }
                     }
                 }
-                if errors.read().is_empty() && active.is_empty() && history_error.is_none() && condition_view.may_show_empty_history(super::alert_conditions::Severity::Error) {
+                if errors.read().is_empty() && active.is_empty() && abort_progress.is_none() && history_error.is_none() && condition_view.may_show_empty_history(super::alert_conditions::Severity::Error) {
                     div { style: "color:{theme.text_muted};", "{translate_text(\"No errors.\")}" }
                 }
             }
@@ -123,12 +119,45 @@ pub fn ErrorsTab(
     }
 }
 
+/// Names the boards of the station's list, never "every board": the station may
+/// leave out a board it no longer hears. An empty list confirms nothing.
+fn abort_title(rows: &[super::BoardAbortProgress]) -> String {
+    let names = |wanted: fn(&super::BoardAbortProgress) -> bool| {
+        rows.iter()
+            .filter(|row| wanted(row))
+            .map(|row| match row.board_label.trim() {
+                "" => row.board.as_str(),
+                label => label,
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let done = names(|row| row.confirmed());
+    let mut title = if done.is_empty() {
+        "Abort: no board has confirmed it".to_string()
+    } else {
+        format!("Abort confirmed by: {done}")
+    };
+    for (label, open) in [
+        (
+            "Waiting for",
+            names(|row| !row.confirmed() && !row.not_sent() && !row.unknown()),
+        ),
+        ("Not sent to", names(|row| row.not_sent())),
+        ("Unknown", names(|row| row.unknown())),
+    ] {
+        if !open.is_empty() {
+            title.push_str(&format!(". {label}: {open}"));
+        }
+    }
+    title
+}
+
 /// The latest operator Abort, board by board: sent, acknowledged (the board
 /// reports an Abort latch) or confirmed (the board's own report of this
 /// Abort). Only the station's confirmed stage reads as confirmed.
 #[component]
 fn AbortProgressCard(progress: super::AbortProgress, theme: ThemeConfig) -> Element {
-    let all = progress.boards.iter().all(|row| row.confirmed());
     let rows: Vec<(String, &'static str, String)> = progress
         .boards
         .iter()
@@ -141,15 +170,11 @@ fn AbortProgressCard(progress: super::AbortProgress, theme: ThemeConfig) -> Elem
             (row.board.clone(), stage, row.stage_text())
         })
         .collect();
-    let title = if all {
-        "Abort confirmed by every board"
-    } else {
-        "Abort sent: waiting for board confirmation"
-    };
+    let title = abort_title(&progress.boards);
     rsx! {
         div { role: "status", class: "gs26-abort-progress", "aria-label": "Abort progress",
             style: "border:1px solid {theme.error_border}; background:{theme.panel_background}; color:{theme.text_primary}; padding:10px; border-radius:var(--gs-radius-lg,14px);",
-            strong { "{title}" }
+            strong { style: "display:block; overflow-wrap:anywhere;", "data-abort-title": "", "{title}" }
             small { style: "display:block; opacity:0.85;", "Sent {format_timestamp_ms_clock(progress.sent_ms as i64)}" }
             ul { style: "margin:6px 0 0 0; padding-left:18px;",
                 for (board_key, (board, stage, text)) in crate::telemetry_dashboard::list_keys::keyed(rows, |(board, _, _)| board.to_string()) {
@@ -435,6 +460,59 @@ mod abort_progress_tests {
     }
 
     #[test]
+    fn the_title_names_the_boards_and_an_empty_list_confirms_nothing() {
+        let named = |board: &str, label: &str, done: bool| BoardAbortProgress {
+            board: board.into(),
+            board_label: label.into(),
+            ..if done {
+                row("confirmed", Some(400), Some(900), None)
+            } else {
+                row("sent", None, None, None)
+            }
+        };
+        let title = super::abort_title;
+        assert_eq!(title(&[]), "Abort: no board has confirmed it");
+        assert_eq!(
+            title(&[named("A1", "First Board", true)]),
+            "Abort confirmed by: First Board"
+        );
+        assert_eq!(
+            title(&[named("A1", "First Board", false)]),
+            "Abort: no board has confirmed it. Waiting for: First Board"
+        );
+        // Without a label the station's short name stands.
+        assert_eq!(
+            title(&[named("A1", "First Board", true), named("B2", " ", true)]),
+            "Abort confirmed by: First Board, B2"
+        );
+        assert_eq!(
+            title(&[
+                named("A1", "First Board", true),
+                named("B2", "Second Board", false)
+            ]),
+            "Abort confirmed by: First Board. Waiting for: Second Board"
+        );
+        // A board that the station could not send it to never reads as sent.
+        let mut not_sent = named("C3", "Third Board", false);
+        not_sent.stage = "not_sent".into();
+        assert_eq!(not_sent.stage_text(), "Not sent: no adapter on this link");
+        assert_eq!(
+            title(&[
+                named("A1", "First Board", true),
+                named("B2", "Second Board", false),
+                not_sent
+            ]),
+            "Abort confirmed by: First Board. Waiting for: Second Board. Not sent to: Third Board"
+        );
+        let mut unknown = named("D4", "Fourth Board", false);
+        unknown.stage = "something_new".into();
+        assert_eq!(
+            title(&[unknown]),
+            "Abort: no board has confirmed it. Unknown: Fourth Board"
+        );
+    }
+
+    #[test]
     fn nothing_but_a_timed_confirmed_stage_reads_as_confirmed() {
         // A confirmed stage without its time, an unknown stage or a bare
         // confirmation time never shows as confirmed.
@@ -446,7 +524,8 @@ mod abort_progress_tests {
         );
         let unknown = row("latched", Some(300), Some(900), None);
         assert!(!unknown.confirmed());
-        assert_eq!(unknown.stage_text(), "Sent, not yet acknowledged");
+        assert_eq!(unknown.stage_text(), "Unknown state");
+        assert_eq!(row("", None, None, None).stage_text(), "Unknown state");
         let parsed: AbortProgress = serde_json::from_str(
             r#"{"epoch":3,"sent_ms":1000,"boards":[{"board":"RF","board_label":"RF Board","stage":"confirmed","acknowledged_ms":800,"confirmed_ms":800,"confirmed_by":"board_report"},{"board":"PB","stage":"sent"}]}"#,
         )

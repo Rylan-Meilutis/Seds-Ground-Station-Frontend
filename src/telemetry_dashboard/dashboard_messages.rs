@@ -631,7 +631,7 @@ pub(super) struct BoardAbortProgress {
     pub(super) board: String,
     #[serde(default)]
     pub(super) board_label: String,
-    /// "sent", "acknowledged" or "confirmed"; anything else reads as sent.
+    /// "not_sent", "sent", "acknowledged" or "confirmed"; anything else is unknown.
     #[serde(default)]
     pub(super) stage: String,
     #[serde(default)]
@@ -661,8 +661,23 @@ impl BoardAbortProgress {
             ("confirmed" | "acknowledged", _, Some(at)) => {
                 format!("Acknowledged {}, not yet confirmed", secs(at))
             }
-            _ => "Sent, not yet acknowledged".to_string(),
+            ("not_sent", _, _) => "Not sent: no adapter on this link".to_string(),
+            ("sent" | "acknowledged" | "confirmed", _, _) => {
+                "Sent, not yet acknowledged".to_string()
+            }
+            _ => "Unknown state".to_string(),
         }
+    }
+    /// Whether the station says that it could not send the Abort to this board.
+    pub(super) fn not_sent(&self) -> bool {
+        self.stage == "not_sent"
+    }
+    /// A stage that this app does not know: it claims nothing about it.
+    pub(super) fn unknown(&self) -> bool {
+        !matches!(
+            self.stage.as_str(),
+            "not_sent" | "sent" | "acknowledged" | "confirmed"
+        )
     }
     /// Whether the station reported this board's confirmation.
     pub(super) fn confirmed(&self) -> bool {
