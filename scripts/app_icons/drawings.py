@@ -5,6 +5,7 @@ Every drawing is a list of SVG elements. Their arguments:
   theme  "dark" or "light": the background the drawing stands on ("mid" for small sizes: both)
   mono   one colour for everything, or None
   text   UBSEDS: None, "ink" (solid dark) or "cut" (an opening)
+  steel  "mid" for silver that shows on dark and on light, or None for the theme's
 """
 
 from geometry import (
@@ -117,9 +118,9 @@ def antenna(x, y, scale, lean, colour, feed, line=1.6):
     ]
 
 
-def station(theme, mono=None, text=None):
+def station(theme, mono=None, text=None, steel=None):
     """A building with UBSEDS; the dish on its roof points at the rocket."""
-    steel = mono or STEEL[theme]
+    steel = mono or STEEL[steel or theme]
     building = uni(
         path(rounded(6, 75.5, 84, 17.8)),
         path(rounded(8.5, 71.5, 15, 6)),
@@ -132,7 +133,7 @@ def station(theme, mono=None, text=None):
     )
 
 
-def pad(theme, mono=None, text=None):
+def pad(theme, mono=None, text=None, steel=None):
     """A launch pad with UBSEDS and the service tower the rocket has just left."""
     windows = [path(rounded(9.4, y, 6.2, 5.6, 0.5)) for y in (43, 51.2, 59.4, 67.6)]
     body = uni(
@@ -142,12 +143,12 @@ def pad(theme, mono=None, text=None):
         path(rounded(11.6, 33.5, 1.8, 8, 0.6)),
         path(rounded(16, 54.4, 9, 2.4, 0.6)),
     )
-    return sky(theme, mono, 53) + lettered(body, mono or STEEL[theme], text, 49, 82.3, 42)
+    return sky(theme, mono, 53) + lettered(body, mono or STEEL[steel or theme], text, 49, 82.3, 42)
 
 
-def dish(theme, mono=None, text=None):
+def dish(theme, mono=None, text=None, steel=None):
     """A big dish and the planet, no rocket."""
-    steel = mono or STEEL[theme]
+    steel = mono or STEEL[steel or theme]
     body = uni(path(rounded(8, 78, 80, 15.3)), path(parse("M18 79L24.5 64H31.5L38 79Z")))
     return (
         [fill(mono or BLUE, path_data(planet(58.5, 27, 17.8)))]

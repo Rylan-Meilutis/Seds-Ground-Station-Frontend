@@ -345,7 +345,7 @@ def build():
         if size <= 32:
             grid = 16 if size == 16 else 24
             return raster(svg(grid, tiny(icon, "mid", grid), label), size)
-        return raster(svg(96, art(icon, "dark", text), label), size)
+        return raster(svg(96, big[icon]("dark", None, text, "mid"), label), size)
 
     def android(icon, size, text="ink", one=None):
         body = big[icon]("dark", one) if one else art(icon, "dark", text)
