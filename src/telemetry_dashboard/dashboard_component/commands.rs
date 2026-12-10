@@ -458,6 +458,25 @@ pub(in crate::telemetry_dashboard) fn release_command_press(source: &str) {
     command_confirmation::request(&captured.command, owner, dispatch);
 }
 
+/// The press that this button still holds: when it began, and whether with a
+/// key. None for a touch: its click goes to the button that is under the finger
+/// on release, wherever that card stood before (`actions_tab::places`).
+pub(in crate::telemetry_dashboard) fn held_press(source: &str) -> Option<(f64, bool)> {
+    use command_owner::PressOrigin;
+    PENDING_COMMAND_PRESS
+        .lock()
+        .ok()?
+        .as_ref()
+        .filter(|press| press.source == source && !press.consumed)
+        .filter(|press| {
+            !matches!(
+                press.origin,
+                PressOrigin::Touch { .. } | PressOrigin::Pointer { touch: true, .. }
+            )
+        })
+        .map(|press| (press.started_ms, press.origin == PressOrigin::Keyboard))
+}
+
 pub(crate) fn command_click(source: &str, cmd: &str, event: &MouseEvent, proxy: bool) {
     #[cfg(target_arch = "wasm32")]
     let (origin, released_pointer) = {

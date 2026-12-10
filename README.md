@@ -720,6 +720,22 @@ MediaMTX, synthetic AAC cameras, `serve_synthetic_media`, a debugging Chrome and
 a recording clip) for the broadcast, model and voice chat tests; without it those
 are reported as skipped. See GroundStation26 `docs/backend/broadcast-studio.md`.
 
+**Before any push that touches the Actions page, the press script
+(`static/activation_gesture_guard.js`) or the command confirmation**, run the press
+comparison on the build that is pushed, with nothing else running beside it:
+
+```bash
+PLAYWRIGHT_MODULE=... CHROME_BINARY=... GS_UI_BUNDLE=<public folder of the build> \
+  node tests/actions-press-comparison-browser.mjs
+```
+
+It presses Launch, Igniter, Pilot, Dump, Start fill and Nitrous with mouse, pen,
+touch, Space and Enter, also while cards come, go and move, and compares every
+result with the app before the cards got fixed keys
+(`tests/fixtures/actions-press-before.json`). ABORT must be sent in all of these
+cases. A difference is a change of how a command is sent: it needs a decision,
+never a new recording.
+
 Run the performance and battery smoke (the release bundle against a synthetic
 station streaming at flight rates):
 

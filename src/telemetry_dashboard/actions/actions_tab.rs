@@ -15,6 +15,7 @@ use super::{
 
 mod supply;
 use supply::*;
+mod places;
 mod rows;
 pub(in crate::telemetry_dashboard) use rows::*;
 mod flight_setup;
@@ -90,6 +91,7 @@ pub fn ActionsTab(
     let mut supply_gesture = use_signal(|| None::<SupplyGesture>);
     let open_shown = use_hook(OpenShown::default);
     let open_shown_before = open_shown.begin();
+    let places = use_hook(places::Places::default);
     // The supply button that shows why a press did not open it, and the count.
     let mut closed_notice = use_signal(|| (None::<String>, 0_u32));
     // The last refused attempt on a disabled control: (command, line, detail).
@@ -514,8 +516,9 @@ pub fn ActionsTab(
                                     class: "gs26-action-pack",
                                     "data-action-pack": section.id(),
                                     // Keyed: a card that comes or goes never turns a pressed or
-                                    // focused button into another command.
-                                    {keyed_items(rows).into_iter().map(|(key, item)| match item {
+                                    // focused button into another command. A press counts only
+                                    // at its old place, ABORT everywhere (places.rs).
+                                    {places.items(*section, rows).into_iter().map(|(key, place, item)| match item {
                                                     PackedItem::ColdFlow => rsx! {
                                                         super::cold_flow::AutoColdFlow {key:"{key}",status:shared_sequence_status,disabled:abort_only_mode,theme:theme.clone()}
                                                     },
@@ -544,6 +547,7 @@ pub fn ActionsTab(
                                                         let enabled = action_enabled(&action.cmd, &dispatch_cmd, &action_policy_snapshot, self_test_confirmation.read().confirmed(), abort_only_mode)
                                                             && sd_blocked.is_none()
                                                             || is_abort && super::abort_press::allowed(&action_policy_snapshot);
+                                                        places.drawn(place, enabled);
                                                         // A Launch latched closed by a ground-test FC image says so in
                                                         // full, never clipped to the card's two lines.
                                                         let latch_reason = matches!(action.cmd.as_str(), "Launch" | "GroundStationLaunch")
@@ -636,12 +640,13 @@ pub fn ActionsTab(
                                                                     let cmd = dispatch_cmd.clone();
                                                                     let base = action.cmd.clone();
                                                                     let source = command_source.clone();
+                                                                    let places = places.clone();
                                                                     move |event| {
                                                                         if enabled {
                                                                             if is_supply && event.is_primary() && (event.pointer_type()=="touch" || event.trigger_button()==Some(dioxus::html::input_data::MouseButton::Primary)) {
                                                                                 arm_supply_gesture(&mut supply_gesture, &base, &cmd, SupplyGestureOrigin::Pointer { id:event.pointer_id(), touch_companion_pending:event.pointer_type()=="touch" }, &shown);
                                                                             }
-                                                                            super::command_pointer_down_event(&source, &cmd, &event, false);
+                                                                            super::command_pointer_down_event(&source, &cmd, &event, false); places.pressed(&source, super::held_press(&source), place);
                                                                         }
                                                                     }
                                                                 },
@@ -650,7 +655,8 @@ pub fn ActionsTab(
                                                                 onmousedown: {
                                                                     let cmd = dispatch_cmd.clone();
                                                                     let source = command_source.clone();
-                                                                    move |event| { if enabled { super::command_mouse_down_event(&source, &cmd, &event, false); } }
+                                                                    let places = places.clone();
+                                                                    move |event| { if enabled { super::command_mouse_down_event(&source, &cmd, &event, false); places.pressed(&source, super::held_press(&source), place); } }
                                                                 },
                                                                 onmouseup: {let source=command_source.clone();move |event|{super::command_mouse_up_event(&source,&event);}},
                                                                 ontouchstart: {
@@ -658,11 +664,12 @@ pub fn ActionsTab(
                                                                     let cmd = dispatch_cmd.clone();
                                                                     let base = action.cmd.clone();
                                                                     let source = command_source.clone();
+                                                                    let places = places.clone();
                                                                     move |event| {
                                                                         if enabled {
                                                                             let single = event.touches().len()==1;
                                                                             if is_supply && single { arm_supply_gesture(&mut supply_gesture, &base, &cmd, SupplyGestureOrigin::Touch, &shown); }
-                                                                            super::command_touch_start_event(&source, &cmd, &event, false);
+                                                                            super::command_touch_start_event(&source, &cmd, &event, false); places.pressed(&source, super::held_press(&source), place);
                                                                         }
                                                                     }
                                                                 },
@@ -675,13 +682,14 @@ pub fn ActionsTab(
                                                                     let cmd = dispatch_cmd.clone();
                                                                     let base = action.cmd.clone();
                                                                     let source = command_source.clone();
+                                                                    let places = places.clone();
                                                                     move |event| {
                                                                         let key = event.key();
                                                                         if matches!(key, Key::Escape | Key::Tab) {
                                                                             if is_supply { cancel_supply_gesture(&mut supply_gesture, &base); }
                                                                         } else if !event.is_auto_repeating() && (key==Key::Enter || key.to_string()==" ") && enabled {
                                                                             if is_supply { arm_supply_gesture(&mut supply_gesture, &base, &cmd, SupplyGestureOrigin::Keyboard, &shown); }
-                                                                            super::command_key_down_event(&source, &cmd, &event, false);
+                                                                            super::command_key_down_event(&source, &cmd, &event, false); places.pressed(&source, super::held_press(&source), place);
                                                                         }
                                                                     }
                                                                 },
@@ -692,10 +700,16 @@ pub fn ActionsTab(
                                                                     let source = command_source.clone();
                                                                     let line = attempt_line.clone();
                                                                     let detail = attempt_detail.clone();
+                                                                    let places = places.clone();
                                                                     move |event| {
                                                                         // A try on a disabled card: one short line at this card.
                                                                         if !enabled && !is_abort {
                                                                             if let Some(line) = line.clone() { attempt.set(Some((base.clone(), line, detail.clone()))); }
+                                                                            return;
+                                                                        }
+                                                                        if !is_abort && places.lost(&source, super::held_press(&source), place) {
+                                                                            super::command_terminal(&source, |_| true, true);
+                                                                            if is_supply { supply_gesture.set(None); }
                                                                             return;
                                                                         }
                                                                         let chosen = if is_supply {

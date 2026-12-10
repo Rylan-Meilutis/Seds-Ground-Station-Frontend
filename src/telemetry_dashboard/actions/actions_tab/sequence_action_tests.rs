@@ -270,3 +270,62 @@ fn open_needs_its_button_shown_for_a_second_without_interruption() {
     // Close is never held back.
     assert!(!shown.too_early("Nitrogen", "NitrogenClose", 9_000.));
 }
+
+#[test]
+fn a_press_counts_only_at_the_place_where_it_began() {
+    let places = super::places::Places::default();
+    let spec = |cmd: &str| -> ActionSpec {
+        serde_json::from_value(
+            serde_json::json!({"label":cmd,"cmd":cmd,"group":"","border":"#1","bg":"#2","fg":"#3"}),
+        )
+        .unwrap()
+    };
+    let draw = |cmds: &[&str], of: &str| {
+        let specs = cmds.iter().map(|cmd| spec(cmd)).collect::<Vec<_>>();
+        let refs = specs.iter().collect::<Vec<_>>();
+        let items = places.items(ActionSection::of(None), &build_action_rows(&refs));
+        items
+            .into_iter()
+            .find(|(key, _, _)| key.starts_with(of))
+            .map(|(key, place, _)| (key, place))
+            .unwrap()
+    };
+    let recover = super::super::station_recover::COMMAND;
+    let (key, at) = draw(&["CancelFill", "Launch", "Abort"], "Launch");
+    places.pressed("action:Launch", Some((1., false)), at);
+    // Drawn again, or a card behind it: the same place.
+    for cards in [
+        &["CancelFill", "Launch", "Abort"][..],
+        &["CancelFill", "Launch", "Dump", "Abort"],
+    ] {
+        assert!(!places.lost("action:Launch", Some((1., false)), draw(cards, "Launch").1));
+    }
+    // A card before it: another place, the same button.
+    let moved = draw(&[recover, "CancelFill", "Launch", "Abort"], "Launch");
+    assert_eq!(moved.0, key);
+    assert!(places.lost("action:Launch", Some((1., false)), moved.1));
+    // The mouse events after a pointer are the same press; a new press starts here.
+    places.pressed("action:Launch", Some((1., false)), moved.1);
+    assert!(places.lost("action:Launch", Some((1., false)), moved.1));
+    assert!(!places.lost("action:Launch", Some((2., false)), moved.1));
+    places.pressed("action:Launch", Some((2., false)), moved.1);
+    assert!(!places.lost("action:Launch", Some((2., false)), moved.1));
+    // A disabled card at that place in between ends a held key, not a mouse press.
+    for key in [false, true] {
+        let press = Some((if key { 4. } else { 3. }, key));
+        places.pressed("action:Launch", press, moved.1);
+        places.drawn(moved.1, true);
+        assert!(!places.lost("action:Launch", press, moved.1));
+        places.drawn(moved.1, false);
+        places.drawn(moved.1, true);
+        assert_eq!(places.lost("action:Launch", press, moved.1), key);
+    }
+    places.pressed("action:Launch", Some((2., false)), moved.1);
+    // No press (a screen reader's click) and another button are not concerned.
+    assert!(!places.lost("action:Launch", None, at));
+    assert!(!places.lost("action:Dump", Some((2., false)), at));
+    // A control with its own dialog starts again at a new place.
+    let first = draw(&[recover, "Launch"], recover).0;
+    assert_eq!(draw(&[recover, "Launch", "Dump"], recover).0, first);
+    assert_ne!(draw(&["Launch", recover], recover).0, first);
+}
