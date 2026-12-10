@@ -39,3 +39,37 @@ Groundstation_26.mobileprovision
 /liveactivity/apple/.swiftpm/
 
 watch/apple/WatchCore/.build/
+
+# Operating system metadata
+._*
+.AppleDouble
+.LSOverride
+.Spotlight-V100
+.Trashes
+.fseventsd
+Thumbs.db
+ehthumbs.db
+[Dd]esktop.ini
+$RECYCLE.BIN/
+.directory
+.Trash-*
+.nfs*
+
+# Editor files and backups
+.idea/
+*.iml
+*.swp
+*.swo
+*~
+
+# Build output and caches
+/build/
+/cmake-build*/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.venv/
+*.log
+# Recorded test data stays in git.
+!**/*fixtures*/**/*.log
