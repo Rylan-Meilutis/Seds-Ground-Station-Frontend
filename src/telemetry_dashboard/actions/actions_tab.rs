@@ -535,8 +535,10 @@ pub fn ActionsTab(
                                                         let dispatch_cmd = supply_dispatch_command(&action.cmd, control.as_ref().and_then(|c| c.actuated)).to_owned();
                                                         let dispatch_control = action_policy_snapshot.controls.iter().find(|c| c.cmd == dispatch_cmd);
                                                         let sd_blocked = sd_retry_block(&action.cmd);
+                                                        let is_abort = action.cmd == super::abort_press::COMMAND;
                                                         let enabled = action_enabled(&action.cmd, &dispatch_cmd, &action_policy_snapshot, self_test_confirmation.read().confirmed(), abort_only_mode)
-                                                            && sd_blocked.is_none();
+                                                            && sd_blocked.is_none()
+                                                            || is_abort && super::abort_press::allowed(&action_policy_snapshot);
                                                         // A Launch latched closed by a ground-test FC image says so in
                                                         // full, never clipped to the card's two lines.
                                                         let latch_reason = matches!(action.cmd.as_str(), "Launch" | "GroundStationLaunch")
@@ -604,7 +606,6 @@ pub fn ActionsTab(
                                                         let progress_detail = progress.as_ref().map(|p| p.detail.clone()).unwrap_or_default();
                                                         let progress_busy = progress.as_ref().is_some_and(|p| p.busy);
                                                         let command_source = format!("action:{}", action.cmd);
-                                                        let is_abort = action.cmd == super::abort_press::COMMAND;
                                                         let card_class = action_card_class(role.is_danger(), output_state, sequence.is_some() || progress_busy);
                                                         let animation = action_animation_style(enabled, blink, actuated);
                                                         rsx! {

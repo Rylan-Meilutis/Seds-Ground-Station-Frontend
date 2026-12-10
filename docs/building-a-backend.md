@@ -512,7 +512,11 @@ fine.) Section 8 covers what happens around a command.
 is sent, without the repeat limit of the other commands and without a
 `confirm` dialog. Accept each one. If the action policy sets `Abort` to
 `enabled: false`, the UI does not send it and shows your `disabled_reason` in
-the button.
+the button. A station with the role `rrls` gets `Abort` as `POST /api/command`
+under every policy and link state, if the account may send it; the button shows
+the outcome from `/api/rrls/control`: a `pending` `Abort` with an `error`, else a
+`last` `Abort` that is not `primary_accepted` (phase `local_stop_retained`: there
+is no main station to confirm it).
 
 ---
 

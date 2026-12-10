@@ -9,10 +9,13 @@ import fs from 'node:fs';
 const source=fs.readFileSync(new URL('./valve-toggle-browser.mjs',import.meta.url),'utf8');
 const end=source.indexOf('try {\n const commands=');
 if(end<0)throw new Error('fixture not found in valve-toggle-browser.mjs');
-const body=source.slice(0,end).replaceAll(/^import .*$/gm,'');
+const body=source.slice(0,end).replaceAll(/^import .*$/gm,'').replace("  if(pathname==='/test-camera')",`  if(session.station_role==='rrls'&&pathname==='/api/rrls/control'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify(rrls.control));return;}
+  if(session.station_role==='rrls'&&pathname==='/api/command'){let raw='';for await(const part of req)raw+=part;rrls.posts.push(JSON.parse(raw));rrls.control={...rrls.control,...rrls.reply};res.statusCode=202;res.setHeader('Content-Type','application/json');res.end(JSON.stringify(rrls.control));return;}
+  if(pathname==='/test-camera')`);
 const AsyncFunction=(async()=>{}).constructor;
 const {default:assert}=await import('node:assert/strict');
 const http=(await import('node:http')).default,path=(await import('node:path')).default;
+const rrls={control:null,reply:null,posts:[]};
 const test=async({server,origin,browser,session,dashboardLayout,setPolicy})=>{
  const repeat=Number(process.env.GS_ABORT_POLICY_MS||0),shots=process.env.GS_UI_ARTIFACTS,report=Boolean(process.env.GS_ABORT_REPORT),failed=[];
  if(shots)fs.mkdirSync(shots,{recursive:true});
@@ -164,7 +167,29 @@ const test=async({server,origin,browser,session,dashboardLayout,setPolicy})=>{
    if(shots)await page.screenshot({path:path.join(shots,`abort-${name}.png`)});
    assert.deepEqual(errors,[]);await context.close();
   }
+  // An RRLS without the main station: ABORT goes to it once, and the button says how far it got.
+  session.station_role='rrls';setPolicy({key_enabled:false,software_buttons_enabled:false,controls:[]});
+  const request=(phase,error)=>({request_id:'a1',operation:'Abort',phase,primary_accepted:phase==='accepted_by_primary',device_confirmed:false,error});
+  for(const phone of [false,true]) for(const [name,reply,later,text] of [
+   ['no link',{pending:null,last:request('local_stop_retained','Primary observation and actual board readback are pending.')},null,/cannot reach the Valve Board and Actuator Board itself/],
+   ['main station silent',{pending:request('pending_primary',null),last:null},{pending:request('pending_primary','ABORT not confirmed by the main station. Press again.')},/ABORT not confirmed by the main station\. Press again\./],
+  ]) {
+   rrls.control={supported:true,paired:false,connected:false,available:false,primary_mode:null,supported_commands:[],pending:null,last:null,reason:'No link'};rrls.reply=reply;rrls.posts.length=0;
+   const context=await browser.newContext(phone?{viewport:{width:390,height:844},hasTouch:true,isMobile:true}:{viewport:{width:1280,height:900}});
+   await context.addInitScript(({session,origin})=>{localStorage.setItem('navigation-style','tabs');localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'ui-token',session,remember_me:true}}]}));},{session,origin});
+   await context.routeWebSocket(url=>url.pathname==='/_dioxus',()=>{});
+   await context.routeWebSocket(url=>url.pathname==='/ws',()=>{});
+   const page=await context.newPage();await page.goto(origin+'/dashboard');
+   const button=page.locator(phone?'.gs26-header-abort-mobile':'.gs26-header-abort-menu');await button.waitFor();await page.waitForTimeout(1500);
+   if(phone)await button.tap();else await button.click();
+   await page.waitForTimeout(300);if(later)rrls.control={...rrls.control,...later};
+   await page.waitForFunction(([selector,source])=>new RegExp(source).test(document.querySelector(selector).innerText),[phone?'.gs26-header-abort-mobile':'.gs26-header-abort-menu',text.source],{timeout:8000});
+   assert.deepEqual(rrls.posts,['Abort']);
+   const box=await button.boundingBox();assert(box.x>=0&&box.x+box.width<=(phone?390:1280),'the text stays on the screen');
+   if(shots)await page.screenshot({path:path.join(shots,`abort-rrls-${name.replaceAll(' ','-')}-${phone?'phone':'desktop'}.png`)});
+   console.log(`ok   RRLS ${phone?'phone':'desktop'}: ${name}`);await context.close();
+  }
   if(failed.length){console.log(`${failed.length} cases failed`);process.exitCode=1;}else console.log('PASS ABORT: every press is sent once or says why not');
  } finally {await browser.close();server.closeAllConnections?.();await new Promise(resolve=>server.close(resolve));}
 };
-await new AsyncFunction('__import','assert','fs','http','path','process','test',body.replaceAll('import(','__import(')+'\nawait test({server,origin,browser,session,dashboardLayout,setPolicy:p=>{actionPolicy=p;}});')(name=>import(name),assert,fs,http,path,process,test);
+await new AsyncFunction('__import','assert','fs','http','path','process','rrls','test',body.replaceAll('import(','__import(')+'\nawait test({server,origin,browser,session,dashboardLayout,setPolicy:p=>{actionPolicy=p;}});')(name=>import(name),assert,fs,http,path,process,rrls,test);

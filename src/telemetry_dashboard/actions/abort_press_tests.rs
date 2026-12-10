@@ -152,39 +152,143 @@ async fn a_press_that_is_not_sent_says_why() {
             },
         });
         press("ABORT not sent: your account may not send it");
-        assert!(!on_page() && marker("StartFill").is_none());
+        assert!(marker("StartFill").is_none());
         assert_eq!(count(&mut rx), 0);
     });
 }
 
-#[tokio::test(flavor = "current_thread")]
-async fn rrls_without_the_primary_keeps_abort_and_says_why() {
-    if !isolated_test_child(
-        module_path!(),
-        "rrls_without_the_primary_keeps_abort_and_says_why",
-    ) {
-        return;
-    }
-    legacy_test_dom("http://station.invalid").in_scope(ScopeId::ROOT, || {
-        auth::set_current_session(auth::StoredAuthSession {
-            token: "operator".into(),
-            remember_me: false,
-            session: auth::SessionStatus {
-                authenticated: true,
-                station_role: Some("rrls".into()),
-                permissions: auth::Permissions {
-                    view_data: true,
-                    send_commands: true,
-                    ..Default::default()
-                },
+/// Answers one POST /api/command, then sends back what it received.
+fn station(reply: &str) -> (String, std::thread::JoinHandle<String>) {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let reply = reply.to_owned();
+    let thread = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let (mut request, mut buffer) = (String::new(), [0; 2048]);
+        while !request.ends_with("\"Abort\"") {
+            let read = stream.read(&mut buffer).unwrap();
+            assert_ne!(read, 0, "{request}");
+            request.push_str(std::str::from_utf8(&buffer[..read]).unwrap());
+        }
+        let (status, body) = reply.split_once('|').unwrap();
+        write!(stream, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+        request
+    });
+    (base, thread)
+}
+fn rrls(proxy: Option<auth::CommandProxyStatus>, send_commands: bool) {
+    auth::set_current_session(auth::StoredAuthSession {
+        token: "operator".into(),
+        remember_me: false,
+        session: auth::SessionStatus {
+            authenticated: true,
+            station_role: Some("rrls".into()),
+            command_proxy: proxy,
+            permissions: auth::Permissions {
+                view_data: true,
+                send_commands,
                 ..Default::default()
             },
+            ..Default::default()
+        },
+    });
+    // What an RRLS serves without a main station to mirror.
+    *ACTION_POLICY_SIGNAL.write() = serde_json::from_value(serde_json::json!({
+        "key_enabled":false,"software_buttons_enabled":false,"controls":[]}))
+    .unwrap();
+}
+fn linked() -> auth::CommandProxyStatus {
+    auth::CommandProxyStatus {
+        supported: true,
+        paired: true,
+        connected: true,
+        available: true,
+        supported_commands: vec!["Abort".into()],
+        ..Default::default()
+    }
+}
+async fn shown(dom: &mut VirtualDom) -> String {
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            if let Some(text) = dom.in_scope(ScopeId::ROOT, notice) {
+                return text;
+            }
+            let wait = std::time::Duration::from_millis(5);
+            let _ = tokio::time::timeout(wait, dom.wait_for_work()).await;
+            dom.render_immediate_to_vec();
+        }
+    })
+    .await
+    .expect("the button says what became of it")
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn rrls_sends_abort_without_the_main_station() {
+    if !isolated_test_child(module_path!(), "rrls_sends_abort_without_the_main_station") {
+        return;
+    }
+    let retained = r#"202 Accepted|{"supported":true,"primary_mode":null,"pending":null,"reason":"","last":{"request_id":"a1","operation":"Abort","phase":"local_stop_retained","error":"Primary observation and actual board readback are pending."}}"#;
+    let refused = "403 Forbidden|Command permission was revoked.";
+    for (before, at_release, reply, expected) in [
+        (None, None, retained, NO_MAIN_STATION),
+        // Not paired.
+        (
+            Some(auth::CommandProxyStatus::default()),
+            Some(auth::CommandProxyStatus::default()),
+            retained,
+            NO_MAIN_STATION,
+        ),
+        // Link lost during the press.
+        (
+            Some(linked()),
+            Some(auth::CommandProxyStatus {
+                available: false,
+                connected: false,
+                ..linked()
+            }),
+            retained,
+            NO_MAIN_STATION,
+        ),
+        (
+            None,
+            None,
+            refused,
+            "ABORT not sent: HTTP 403: Command permission was revoked",
+        ),
+    ] {
+        let (base, server) = station(reply);
+        let mut dom = legacy_test_dom(&base);
+        dom.in_scope(ScopeId::ROOT, || {
+            rrls(before, true);
+            down();
+            auth::update_command_proxy(at_release);
+            assert!(allowed(&ACTION_POLICY_SIGNAL.read()));
+            click();
         });
-        assert!(!auth::can_send_command("Abort") && on_page());
+        assert_eq!(shown(&mut dom).await, expected);
+        let request = server.join().unwrap();
+        assert!(request.starts_with("POST /api/command "), "{request}");
+    }
+    // No answer at all: it is never called sent.
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", closed.local_addr().unwrap());
+    drop(closed);
+    let mut dom = legacy_test_dom(&base);
+    dom.in_scope(ScopeId::ROOT, || {
+        rrls(None, true);
+        click();
+    });
+    let text = shown(&mut dom).await;
+    assert!(text.starts_with("ABORT not confirmed: "), "{text}");
+    // A viewer is refused here, with the reason.
+    dom.in_scope(ScopeId::ROOT, || {
+        rrls(None, false);
+        assert!(!allowed(&ACTION_POLICY_SIGNAL.read()));
         click();
         assert_eq!(
             notice().as_deref(),
-            Some("ABORT not sent: Primary GS link not ready")
+            Some("ABORT not sent: your account may not send it")
         );
     });
 }
@@ -214,4 +318,53 @@ async fn only_a_new_abort_of_the_station_ends_the_text() {
         assert!(report(None), "a reset");
         assert!(!report(Some(5)), "a new Abort");
     });
+}
+
+#[test]
+fn rrls_outcomes_of_a_forwarded_abort() {
+    let request = |operation: &str, phase: &str, error: Option<&str>| auth::CommandProxyRequest {
+        request_id: "a1".into(),
+        operation: operation.into(),
+        phase: phase.into(),
+        primary_accepted: phase == "accepted_by_primary",
+        device_confirmed: false,
+        error: error.map(Into::into),
+    };
+    let outcome = |pending, last| {
+        rrls_outcome(&auth::CommandProxyStatus {
+            pending,
+            last,
+            ..linked()
+        })
+    };
+    let last = |phase, error| outcome(None, Some(request("Abort", phase, error)));
+    let again = "ABORT not confirmed by the main station. Press again.";
+    assert_eq!(outcome(None, None), None);
+    assert_eq!(last("accepted_by_primary", None), None);
+    for error in [
+        None,
+        Some(again),
+        Some("Primary response was not confirmed."),
+    ] {
+        assert_eq!(last("unknown", error).as_deref(), Some(again));
+    }
+    assert_eq!(
+        last("local_stop_retained", Some(again)).as_deref(),
+        Some(NO_MAIN_STATION)
+    );
+    assert_eq!(
+        last("rejected_by_primary", Some("Denied")).unwrap(),
+        "ABORT refused by the main station: Denied"
+    );
+    assert_eq!(
+        last("denied", Some("Session expired.")).unwrap(),
+        "ABORT not confirmed by the main station: Session expired."
+    );
+    // A new press on the way wins over the last outcome until it is late too.
+    let old = || Some(request("Abort", "unknown", Some(again)));
+    let waiting = |error| Some(request("Abort", "pending_primary", error));
+    assert_eq!(outcome(waiting(None), old()), None);
+    assert_eq!(outcome(waiting(Some(again)), old()).as_deref(), Some(again));
+    // Another command's outcome is not ABORT's.
+    assert_eq!(outcome(None, Some(request("Dump", "unknown", None))), None);
 }

@@ -15,6 +15,10 @@ use dioxus::prelude::*;
 pub(in crate::telemetry_dashboard) const COMMAND: &str = "Abort";
 const SHOWN_MS: u64 = 15_000;
 const STEP_MS: u64 = 500;
+/// The RRLS took the press, but has no main station. Not "sent": its reply is the
+/// same whether its own radio sent anything or not. The fill system is wired to
+/// the main station.
+const NO_MAIN_STATION: &str = "ABORT not confirmed by the main station. This station cannot reach the Valve Board and Actuator Board itself. Press again, and use the main station's ABORT.";
 
 #[derive(Clone, Default)]
 struct Notice {
@@ -27,7 +31,35 @@ static NOTICE: GlobalSignal<Notice> = Signal::global(Notice::default);
 
 /// The text an ABORT button shows in place of its label.
 pub(in crate::telemetry_dashboard) fn notice() -> Option<String> {
-    NOTICE.read().text.clone()
+    let text = NOTICE.read().text.clone();
+    text.or_else(|| rrls_outcome(COMMAND_PROXY_STATUS.read().as_ref()?))
+}
+
+/// What became of the last ABORT on an RRLS, whoever pressed it. It stays until
+/// the main station accepts one or another request replaces it.
+fn rrls_outcome(status: &auth::CommandProxyStatus) -> Option<String> {
+    let abort = |request: &&auth::CommandProxyRequest| request.operation == COMMAND;
+    let pending = status.pending.as_ref().filter(abort);
+    let request = pending.or(status.last.as_ref().filter(abort))?;
+    let reason = request
+        .error
+        .as_deref()
+        .map(str::trim)
+        .filter(|reason| !reason.is_empty());
+    if request.primary_accepted || (pending.is_some() && reason.is_none()) {
+        return None;
+    }
+    Some(match (request.phase.as_str(), reason) {
+        ("local_stop_retained", _) => NO_MAIN_STATION.into(),
+        // The station's own text about this ABORT.
+        (_, Some(reason)) if reason.starts_with("ABORT") => reason.into(),
+        ("rejected_by_primary", reason) => format!(
+            "ABORT refused by the main station: {}",
+            reason.unwrap_or("no reason given")
+        ),
+        ("denied", Some(reason)) => format!("ABORT not confirmed by the main station: {reason}"),
+        _ => "ABORT not confirmed by the main station. Press again.".into(),
+    })
 }
 
 /// `data-abort-press` of an ABORT button; None for every other command.
@@ -35,10 +67,12 @@ pub(in crate::telemetry_dashboard) fn marker(cmd: &str) -> Option<String> {
     (cmd == COMMAND).then(|| NOTICE.read().not_sent.to_string())
 }
 
-/// ABORT is on the page for an account that may send it, also while the RRLS
-/// has no link to the primary: the press then says so.
-pub(in crate::telemetry_dashboard) fn on_page() -> bool {
-    auth::can_send_command(COMMAND) || auth::may_send_without_link(COMMAND)
+/// An RRLS takes ABORT under every policy: without a link to the main station
+/// it has no policy to mirror and serves one that disables everything.
+pub(in crate::telemetry_dashboard) fn allowed(policy: &super::ActionPolicyMsg) -> bool {
+    auth::can_send_command(COMMAND)
+        && (auth::command_uses_primary_proxy(&auth::current_status(), COMMAND)
+            || super::action_policy_control_enabled(policy, COMMAND))
 }
 
 fn show(text: String, not_sent: bool) {
@@ -150,10 +184,9 @@ pub(in crate::telemetry_dashboard) fn press() {
 
 fn send() -> Result<(), String> {
     if !auth::can_send_command(COMMAND) {
-        return Err(auth::primary_proxy_unavailable_reason(COMMAND)
-            .unwrap_or_else(|| "your account may not send it".into()));
+        return Err("your account may not send it".into());
     }
-    if !super::action_policy_control_enabled(&ACTION_POLICY_SIGNAL.read(), COMMAND) {
+    if !allowed(&ACTION_POLICY_SIGNAL.read()) {
         return Err(ACTION_POLICY_SIGNAL
             .read()
             .controls

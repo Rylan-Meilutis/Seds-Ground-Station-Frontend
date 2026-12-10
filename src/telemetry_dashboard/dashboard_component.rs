@@ -3800,9 +3800,9 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                         .iter()
                                         .find(|c| c.cmd == "Abort")
                                         .cloned();
-                                    let abort_visible = abort_press::on_page();
+                                    let abort_visible = auth::can_send_command("Abort");
                                     let abort_allowed =
-                                        auth::can_send_command("Abort") && action_policy_control_enabled(&action_policy.read(), "Abort");
+                                        abort_press::allowed(&action_policy.read());
                                     let abort_active = abort_control
                                         .as_ref()
                                         .and_then(|c| c.actuated)
@@ -3966,9 +3966,9 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                         .iter()
                                         .find(|c| c.cmd == "Abort")
                                         .cloned();
-                                    let abort_visible = abort_press::on_page();
+                                    let abort_visible = auth::can_send_command("Abort");
                                     let abort_allowed =
-                                        auth::can_send_command("Abort") && action_policy_control_enabled(&action_policy.read(), "Abort");
+                                        abort_press::allowed(&action_policy.read());
                                     let abort_active = abort_control
                                         .as_ref()
                                         .and_then(|c| c.actuated)

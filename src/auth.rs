@@ -134,7 +134,6 @@ mod recovery_command_permissions {
             "DeployChutes",
             "ResetFlightState",
             "ResetTClock",
-            "Abort",
         ] {
             assert!(!can_send_command_for_status(&status, cmd), "{cmd}");
         }
@@ -146,6 +145,31 @@ mod recovery_command_permissions {
 #[cfg(test)]
 mod primary_proxy_permissions {
     use super::*;
+    #[test]
+    fn rrls_abort_needs_the_operators_permission_but_no_primary() {
+        let mut status = SessionStatus {
+            station_role: Some("rrls".into()),
+            permissions: Permissions {
+                send_commands: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        // No status, not paired, no link: ABORT only.
+        for proxy in [None, Some(CommandProxyStatus::default())] {
+            status.command_proxy = proxy;
+            assert!(can_send_command_for_status(&status, "Abort"));
+            for cmd in ["Dump", "Launch", "Pilot", "NitrogenClose"] {
+                assert!(!can_send_command_for_status(&status, cmd), "{cmd}");
+            }
+        }
+        status.allowed_commands = vec!["Dump".into()];
+        assert!(!can_send_command_for_status(&status, "Abort"));
+        status.allowed_commands = vec!["Abort".into()];
+        assert!(can_send_command_for_status(&status, "Abort"));
+        status.permissions.send_commands = false;
+        assert!(!can_send_command_for_status(&status, "Abort"));
+    }
     #[test]
     fn signed_catalog_does_not_bypass_local_permission_or_availability() {
         let mut status = SessionStatus {
