@@ -244,3 +244,29 @@ fn a_section_packs_into_one_grid_without_group_or_hint_breaks() {
     assert_eq!(twice, ["Dump#1", "Pilot#1", "Dump#2"]);
     assert_eq!(keys(&[&fill[0], &fill[2]])[1], keys(&[&fill[2]])[0]);
 }
+
+#[test]
+fn open_needs_its_button_shown_for_a_second_without_interruption() {
+    let shown = OpenShown::default();
+    let draw = |cmd: &str, now_ms: f64| {
+        let before = shown.begin();
+        shown.drawn(&before, "Nitrogen", cmd, now_ms);
+    };
+    draw("NitrogenClose", 0.);
+    assert!(!shown.too_early("Nitrogen", "NitrogenClose", 0.));
+    assert!(shown.too_early("Nitrogen", "Nitrogen", 5_000.));
+    draw("Nitrogen", 5_000.);
+    draw("Nitrogen", 5_900.); // Drawn again: the same second.
+    assert!(shown.too_early("Nitrogen", "Nitrogen", 5_999.));
+    assert!(!shown.too_early("Nitrogen", "Nitrogen", 6_000.));
+    // Any change between starts the second again, also a hidden button.
+    draw("NitrogenClose", 6_100.);
+    draw("Nitrogen", 6_200.);
+    assert!(shown.too_early("Nitrogen", "Nitrogen", 7_199.));
+    assert!(!shown.too_early("Nitrogen", "Nitrogen", 7_200.));
+    shown.begin();
+    draw("Nitrogen", 9_000.);
+    assert!(shown.too_early("Nitrogen", "Nitrogen", 9_999.));
+    // Close is never held back.
+    assert!(!shown.too_early("Nitrogen", "NitrogenClose", 9_000.));
+}

@@ -88,6 +88,10 @@ pub fn ActionsTab(
     theme: ThemeConfig,
 ) -> Element {
     let mut supply_gesture = use_signal(|| None::<SupplyGesture>);
+    let open_shown = use_hook(OpenShown::default);
+    let open_shown_before = open_shown.begin();
+    // The supply button that shows why a press did not open it, and the count.
+    let mut closed_notice = use_signal(|| (None::<String>, 0_u32));
     // The last refused attempt on a disabled control: (command, line, detail).
     let mut attempt = use_signal(|| None::<(String, String, Option<String>)>);
     // Sections opened because a control was active: kept open for the session.
@@ -533,6 +537,7 @@ pub fn ActionsTab(
                                                             .cloned();
                                                         let is_supply = matches!(action.cmd.as_str(), "Nitrogen" | "Nitrous");
                                                         let dispatch_cmd = supply_dispatch_command(&action.cmd, control.as_ref().and_then(|c| c.actuated)).to_owned();
+                                                        if is_supply { open_shown.drawn(&open_shown_before, &action.cmd, &dispatch_cmd, super::monotonic_now_ms()); }
                                                         let dispatch_control = action_policy_snapshot.controls.iter().find(|c| c.cmd == dispatch_cmd);
                                                         let sd_blocked = sd_retry_block(&action.cmd);
                                                         let is_abort = action.cmd == super::abort_press::COMMAND;
@@ -627,13 +632,14 @@ pub fn ActionsTab(
                                                                 "data-sequence-state": sequence_label,
                                                                 "data-dispatch-command": "{dispatch_cmd}",
                                                                 onpointerdown: {
+                                                                    let shown = open_shown.clone();
                                                                     let cmd = dispatch_cmd.clone();
                                                                     let base = action.cmd.clone();
                                                                     let source = command_source.clone();
                                                                     move |event| {
                                                                         if enabled {
                                                                             if is_supply && event.is_primary() && (event.pointer_type()=="touch" || event.trigger_button()==Some(dioxus::html::input_data::MouseButton::Primary)) {
-                                                                                arm_supply_gesture(&mut supply_gesture, &base, &cmd, SupplyGestureOrigin::Pointer { id:event.pointer_id(), touch_companion_pending:event.pointer_type()=="touch" });
+                                                                                arm_supply_gesture(&mut supply_gesture, &base, &cmd, SupplyGestureOrigin::Pointer { id:event.pointer_id(), touch_companion_pending:event.pointer_type()=="touch" }, &shown);
                                                                             }
                                                                             super::command_pointer_down_event(&source, &cmd, &event, false);
                                                                         }
@@ -648,13 +654,14 @@ pub fn ActionsTab(
                                                                 },
                                                                 onmouseup: {let source=command_source.clone();move |event|{super::command_mouse_up_event(&source,&event);}},
                                                                 ontouchstart: {
+                                                                    let shown = open_shown.clone();
                                                                     let cmd = dispatch_cmd.clone();
                                                                     let base = action.cmd.clone();
                                                                     let source = command_source.clone();
                                                                     move |event| {
                                                                         if enabled {
                                                                             let single = event.touches().len()==1;
-                                                                            if is_supply && single { arm_supply_gesture(&mut supply_gesture, &base, &cmd, SupplyGestureOrigin::Touch); }
+                                                                            if is_supply && single { arm_supply_gesture(&mut supply_gesture, &base, &cmd, SupplyGestureOrigin::Touch, &shown); }
                                                                             super::command_touch_start_event(&source, &cmd, &event, false);
                                                                         }
                                                                     }
@@ -664,6 +671,7 @@ pub fn ActionsTab(
                                                                 onmouseleave: { let base = action.cmd.clone(); move |_| { if is_supply { cancel_supply_gesture(&mut supply_gesture, &base); } } },
                                                                 onblur: { let base = action.cmd.clone(); move |_| { if is_supply { cancel_supply_gesture(&mut supply_gesture, &base); } } },
                                                                 onkeydown: {
+                                                                    let shown = open_shown.clone();
                                                                     let cmd = dispatch_cmd.clone();
                                                                     let base = action.cmd.clone();
                                                                     let source = command_source.clone();
@@ -672,7 +680,7 @@ pub fn ActionsTab(
                                                                         if matches!(key, Key::Escape | Key::Tab) {
                                                                             if is_supply { cancel_supply_gesture(&mut supply_gesture, &base); }
                                                                         } else if !event.is_auto_repeating() && (key==Key::Enter || key.to_string()==" ") && enabled {
-                                                                            if is_supply { arm_supply_gesture(&mut supply_gesture, &base, &cmd, SupplyGestureOrigin::Keyboard); }
+                                                                            if is_supply { arm_supply_gesture(&mut supply_gesture, &base, &cmd, SupplyGestureOrigin::Keyboard, &shown); }
                                                                             super::command_key_down_event(&source, &cmd, &event, false);
                                                                         }
                                                                     }
@@ -693,7 +701,19 @@ pub fn ActionsTab(
                                                                         let chosen = if is_supply {
                                                                             let original = supply_gesture.write().take();
                                                                             let Some(gesture) = original else { super::clear_command_feedback_latches(); return; };
-                                                                            let chosen = match &gesture { SupplyGesture::Armed {command,..}=>command.clone(), SupplyGesture::Cancelled=>{super::clear_command_feedback_latches();return;} };
+                                                                            let (chosen, early) = match &gesture { SupplyGesture::Armed {command,early,..}=>(command.clone(),*early), SupplyGesture::Cancelled=>{super::clear_command_feedback_latches();return;} };
+                                                                            // The valve closed under this press, or just before it:
+                                                                            // never an Open, and the button says so.
+                                                                            if cmd == base && (early || chosen != cmd) {
+                                                                                let count = closed_notice.peek().1.wrapping_add(1);
+                                                                                closed_notice.set((Some(base.clone()), count));
+                                                                                spawn(async move {
+                                                                                    super::sleep_ms(CLOSED_NOTICE_MS).await;
+                                                                                    if closed_notice.peek().1 == count { closed_notice.set((None, count)); }
+                                                                                });
+                                                                                super::clear_command_feedback_latches();
+                                                                                return;
+                                                                            }
                                                                             // Companions cannot choose another command. Changed
                                                                             // feedback cancels this supply press; neither the old
                                                                             // Close nor a newly inferred Open is dispatched.
@@ -704,6 +724,7 @@ pub fn ActionsTab(
                                                                     }
                                                                 },
                                                                 if let Some(notice) = super::abort_press::notice().filter(|_| is_abort) { span { class: "gs26-action-name gs26-abort-notice", role: "alert", "{translate_text(&notice)}" } }
+                                                                else if is_supply && dispatch_cmd == action.cmd && closed_notice.read().0.as_ref() == Some(&action.cmd) { span { class: "gs26-action-name", role: "alert", title: "{action.label}", "{translate_text(CLOSED_NOTICE)}" } }
                                                                 else { span { class: "gs26-action-name", title: "{action.label}", "data-cosmetic": if cosmetic_output_action(&action.cmd) { "true" }, "{action.label}" } }
                                                                 span {
                                                                     class: "gs26-action-badge",

@@ -97,7 +97,7 @@ try {
  const waitFor=async(test,message)=>{for(let i=0;i<100;i++){if(test())return;await page.waitForTimeout(10);}assert.fail(message);};
  const set=(cmd,values)=>{Object.assign(controls.find(c=>c.cmd===cmd),values);for(const socket of sockets)socket.send(JSON.stringify({ty:'ActionPolicy',data:actionPolicy}));};
  for(const cmd of ['Nitrogen','Nitrous']){
-  const primary=button(cmd);await primary.waitFor();assert.equal(await primary.getAttribute('data-dispatch-command'),cmd);assert.equal(await primary.isEnabled(),true);
+  const primary=button(cmd);await primary.waitFor();assert.equal(await primary.getAttribute('data-dispatch-command'),cmd);assert.equal(await primary.isEnabled(),true);await page.waitForTimeout(1200); // Open counts once it was shown for 1 s.
   const count=requests.length;await primary.click();await waitFor(()=>requests.length===count+1,'Open request actually received');assert.equal(requests.at(-1),cmd);
   // Requested ON has no physical confirmation. The same button must close.
   set(cmd,{actuated:null});set(cmd+'Close',{actuated:null});await page.waitForFunction(cmd=>document.querySelector(`button[data-dispatch-command="${cmd}Close"]`),cmd);

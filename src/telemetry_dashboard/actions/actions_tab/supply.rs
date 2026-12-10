@@ -35,6 +35,39 @@ pub(super) fn supply_dispatch_command(cmd: &str, observed: Option<bool>) -> &str
     }
 }
 
+/// A press that came too early to mean Open says this in the button.
+pub(super) const CLOSED_NOTICE: &str = "Closed. Press again to open.";
+/// The board reports closed within 2 to 72 ms of a Close (recordings of 2026),
+/// so the second tap of a double tap already finds the Open button.
+const OPEN_SHOWN_MS: f64 = 1_000.;
+pub(super) const CLOSED_NOTICE_MS: u64 = 3_000;
+
+/// Since when each supply button has shown Open without interruption. Only the
+/// buttons of the latest drawing are kept: hidden ones start again.
+#[derive(Clone, Default)]
+pub(super) struct OpenShown(std::rc::Rc<std::cell::RefCell<BTreeMap<String, f64>>>);
+impl OpenShown {
+    /// Starts a drawing of the page; returns the previous one for `drawn`.
+    pub(super) fn begin(&self) -> BTreeMap<String, f64> {
+        std::mem::take(&mut *self.0.borrow_mut())
+    }
+    pub(super) fn drawn(&self, before: &BTreeMap<String, f64>, base: &str, cmd: &str, now_ms: f64) {
+        if base == cmd {
+            let since = before.get(base).copied().unwrap_or(now_ms);
+            self.0.borrow_mut().insert(base.into(), since);
+        }
+    }
+    /// Whether a press that starts now is too early to mean Open. Close never is.
+    pub(super) fn too_early(&self, base: &str, cmd: &str, now_ms: f64) -> bool {
+        base == cmd
+            && !self
+                .0
+                .borrow()
+                .get(base)
+                .is_some_and(|since| now_ms - since >= OPEN_SHOWN_MS)
+    }
+}
+
 pub(super) fn redundant_supply_close(cmd: &str) -> bool {
     matches!(cmd, "NitrogenClose" | "NitrousClose")
 }
@@ -84,6 +117,8 @@ pub(super) enum SupplyGesture {
         command: String,
         started_ms: f64,
         origin: SupplyGestureOrigin,
+        /// Started before Open had been shown long enough: sends nothing.
+        early: bool,
         owner: Option<std::rc::Rc<super::super::recording_download::ExportOwner>>,
     },
     Cancelled,
@@ -116,6 +151,7 @@ pub(super) fn arm_supply_gesture(
     base: &str,
     command: &str,
     next: SupplyGestureOrigin,
+    shown: &OpenShown,
 ) -> bool {
     // A new physical gesture retires abandoned intent. Only the touchstart
     // companion of an active touch pointer preserves the first chosen command.
@@ -124,11 +160,13 @@ pub(super) fn arm_supply_gesture(
     {
         return false;
     }
+    let now_ms = super::super::monotonic_now_ms();
     gesture.set(Some(SupplyGesture::Armed {
         base: base.into(),
         command: command.into(),
-        started_ms: super::super::monotonic_now_ms(),
+        started_ms: now_ms,
         origin: next,
+        early: shown.too_early(base, command, now_ms),
         owner: super::super::recording_download::ExportOwner::capture_ordinary_selected(|| true)
             .ok(),
     }));
