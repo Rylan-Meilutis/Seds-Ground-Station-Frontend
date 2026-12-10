@@ -312,7 +312,7 @@ Inbound (backend to UI), every variant the UI handles:
 | `AlertAckState` | `{warning_ack_timestamp_ms, error_ack_timestamp_ms, history_cleared_through_ms?}` | Shared acknowledgements |
 | `AlertConditions` | `alert_conditions::Snapshot` | Active-condition panel; an undecodable frame invalidates the view |
 | `BoardStatus` | `{boards: BoardStatusEntry[]}` (same as `GET /api/boards`) | Connection tab, board freshness |
-| `BoardAbort` | `BoardAbortSnapshot` (same as `GET /api/board_abort`) | Board abort banners, launch gating |
+| `BoardAbort` | `BoardAbortSnapshot` (same as `GET /api/board_abort`) | Board abort banners, launch gating. Give each entry of `active_errors` its own `source` (GroundStation26: `board_abort:<board>`); the app also shows entries that share `board` and `source` |
 | `NetworkTopology` | same as `GET /api/network_topology` | Topology tab |
 | `Notifications` | `PersistentNotification[]` | Notification centre history (never pops up) |
 | `Notification` | `PersistentNotification` | One live information popup, dedupe by `(id, timestamp_ms)`. It slides in, auto-dismisses after 5 s with a fade, and holds while the operator hovers, touches, presses or keyboard-focuses it (at least 2 s more after that ends). Example: the station's "Igniter fired: current rose to X A (estimated)" ([fixture](../tests/fixtures/backend-contract/websocket/notification-igniter-fired.json)) |

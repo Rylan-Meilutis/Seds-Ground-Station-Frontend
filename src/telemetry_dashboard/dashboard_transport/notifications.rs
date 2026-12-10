@@ -179,13 +179,14 @@ pub(in crate::telemetry_dashboard) fn apply_notifications_snapshot(
         .and_then(|raw| serde_json::from_str(&raw).ok())
         .unwrap_or_default();
     let dismissed: HashSet<_> = dismissed_notifications.read().iter().copied().collect();
-    let mut unique = HashSet::new();
     let mut active: Vec<PersistentNotification> = notifications
         .read()
         .iter()
         .filter(|n| !dismissed.contains(&notification_identity(n)))
         .cloned()
         .collect();
+    // Also without the stored list: one on the screen never shows twice.
+    let mut unique: HashSet<_> = active.iter().map(notification_identity).collect();
     active.extend(
         incoming
             .iter()

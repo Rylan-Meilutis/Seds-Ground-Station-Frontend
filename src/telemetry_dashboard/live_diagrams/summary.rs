@@ -108,8 +108,8 @@ pub(crate) fn Summary(topology: Topology, store: LiveStore) -> Element {
                 section { "data-summary-group": "links", "aria-label": "Link health",
                     h3 { "Link health" }
                     ul {
-                        for (reading, shown) in links {
-                            SummaryItem { key: "{reading.id}", reading, shown }
+                        for (reading_key, (reading, shown)) in crate::telemetry_dashboard::list_keys::keyed(links, |(reading, _)| reading.id.to_string()) {
+                            SummaryItem { key: "{reading_key}", reading, shown }
                         }
                     }
                 }
@@ -118,8 +118,8 @@ pub(crate) fn Summary(topology: Topology, store: LiveStore) -> Element {
                 section { "data-summary-group": "values", "aria-label": "Key values",
                     h3 { "Key values" }
                     ul {
-                        for (reading, shown) in values {
-                            SummaryItem { key: "{reading.id}", reading, shown }
+                        for (reading_key, (reading, shown)) in crate::telemetry_dashboard::list_keys::keyed(values, |(reading, _)| reading.id.to_string()) {
+                            SummaryItem { key: "{reading_key}", reading, shown }
                         }
                     }
                 }

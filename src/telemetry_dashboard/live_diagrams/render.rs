@@ -612,8 +612,8 @@ pub(crate) fn DiagramSvg(
                     path { d: "M0 0 L10 5 L0 10 z", style: "fill:var(--pid-muted);" }
                 }
             }
-            for frame in topology.frames.iter().filter(|f| visible(f.when, igt)) {
-                g { key: "frame-{frame.id}",
+            for (frame_key, frame) in crate::telemetry_dashboard::list_keys::keyed(topology.frames.iter().filter(|f| visible(f.when, igt)), |frame| format!("frame-{}", frame.id)) {
+                g { key: "{frame_key}",
                     rect { class: "pid-frame", x: "{frame.x}", y: "{frame.y}", width: "{frame.w}", height: "{frame.h}", rx: "14" }
                     if let Some(full) = layout.frame_full.get(&frame.id) { title { "{full}" } }
                     if let Some(line) = layout.frames.get(&frame.id) { {line_text(line, program, None)} }
@@ -622,17 +622,17 @@ pub(crate) fn DiagramSvg(
                     }
                 }
             }
-            for (edge, place, shown) in topology.edges.iter().filter(|e| visible(e.when, igt)).filter_map(|e| Some((e, layout.edges.get(&e.id)?, store.edge(&e.id)?))) {
-                EdgeView { key: "edge-{edge.id}", edge: edge.clone(), place: place.clone(), program, shown }
+            for (edge_key, (edge, place, shown)) in crate::telemetry_dashboard::list_keys::keyed(topology.edges.iter().filter(|e| visible(e.when, igt)).filter_map(|e| Some((e, layout.edges.get(&e.id)?, store.edge(&e.id)?))), |(edge, _, _)| format!("edge-{}", edge.id)) {
+                EdgeView { key: "{edge_key}", edge: edge.clone(), place: place.clone(), program, shown }
             }
-            for (node, place, shown) in topology.nodes.iter().filter(|n| visible(n.when, igt)).filter_map(|n| Some((n, layout.nodes.get(&n.id)?, store.node(&n.id)?))) {
-                NodeView { key: "node-{node.id}", node: node.clone(), place: place.clone(), program, shown }
+            for (node_key, (node, place, shown)) in crate::telemetry_dashboard::list_keys::keyed(topology.nodes.iter().filter(|n| visible(n.when, igt)).filter_map(|n| Some((n, layout.nodes.get(&n.id)?, store.node(&n.id)?))), |(node, _, _)| format!("node-{}", node.id)) {
+                NodeView { key: "{node_key}", node: node.clone(), place: place.clone(), program, shown }
             }
-            for (valve, place, shown) in topology.valves.iter().filter(|v| visible(v.when, igt)).filter_map(|v| Some((v, layout.valves.get(&v.id)?, store.valve(&v.id)?))) {
-                ValveView { key: "valve-{valve.id}", valve: valve.clone(), place: place.clone(), program, shown }
+            for (valve_key, (valve, place, shown)) in crate::telemetry_dashboard::list_keys::keyed(topology.valves.iter().filter(|v| visible(v.when, igt)).filter_map(|v| Some((v, layout.valves.get(&v.id)?, store.valve(&v.id)?))), |(valve, _, _)| format!("valve-{}", valve.id)) {
+                ValveView { key: "{valve_key}", valve: valve.clone(), place: place.clone(), program, shown }
             }
-            for (reading, place, shown) in topology.readings.iter().filter(|r| visible(r.when, igt)).filter_map(|r| Some((r, layout.readings.get(&r.id)?, store.reading(&r.id)?))) {
-                ReadingView { key: "reading-{reading.id}", reading: reading.clone(), place: place.clone(), program, shown }
+            for (reading_key, (reading, place, shown)) in crate::telemetry_dashboard::list_keys::keyed(topology.readings.iter().filter(|r| visible(r.when, igt)).filter_map(|r| Some((r, layout.readings.get(&r.id)?, store.reading(&r.id)?))), |(reading, _, _)| format!("reading-{}", reading.id)) {
+                ReadingView { key: "{reading_key}", reading: reading.clone(), place: place.clone(), program, shown }
             }
         }
     }
@@ -648,8 +648,8 @@ pub(crate) fn Legend(topology: Topology) -> Element {
     };
     rsx! {
         div { class: "gs26-pid-legend", role: "list", "aria-label": "Legend",
-            for fluid in topology.fluids.iter() {
-                span { key: "fluid-{fluid.id}", role: "listitem", class: "gs26-pid-legend-item",
+            for (fluid_key, fluid) in crate::telemetry_dashboard::list_keys::keyed(topology.fluids.iter(), |fluid| format!("fluid-{}", fluid.id)) {
+                span { key: "{fluid_key}", role: "listitem", class: "gs26-pid-legend-item",
                     {swatch(format!("var(--pid-fluid-{})", fluid.slot), if fluid.dashed { "8 4" } else { "none" })}
                     "{fluid.label}"
                 }

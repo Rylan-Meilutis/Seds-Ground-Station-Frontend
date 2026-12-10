@@ -12,6 +12,8 @@ mod remembered_details;
 use remembered_details::RememberedDetails;
 #[path = "../src/telemetry_dashboard/page_layout/layout.rs"]
 mod layout;
+#[path = "../src/telemetry_dashboard/list_keys.rs"]
+mod list_keys;
 #[path = "../src/telemetry_dashboard/network/network_health.rs"]
 mod network_health;
 #[path = "../src/telemetry_dashboard/data/over_range.rs"]

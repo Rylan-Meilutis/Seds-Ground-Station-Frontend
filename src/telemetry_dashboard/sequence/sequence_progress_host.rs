@@ -67,8 +67,8 @@ pub(in crate::telemetry_dashboard) fn SequenceHistoryTab(
                 p {class:"gs-notice","No sequence observations are retained for this station."}
             } else {
                 div {class:"gs26-sequence-history-list",
-                    for (identity,key,title,outcome,timestamp) in history {
-                        article {key:"{identity}",class:"gs-card gs26-sequence-history-item",
+                    for (identity_key, (_,key,title,outcome,timestamp)) in crate::telemetry_dashboard::list_keys::keyed(history, |(identity, _, _, _, _)| identity.to_string()) {
+                        article {key:"{identity_key}",class:"gs-card gs26-sequence-history-item",
                             div {
                                 strong {"{title}"}
                                 div {class:"gs26-sequence-history-meta",

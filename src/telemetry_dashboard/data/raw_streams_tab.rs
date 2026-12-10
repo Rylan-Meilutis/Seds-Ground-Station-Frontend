@@ -334,8 +334,8 @@ pub(crate) fn RawStreamsTab(theme: ThemeConfig) -> Element {
                 table {
                     thead { tr { th { "Type" } th { "Sender" } th { "Latest values" } th { class: "num", "Rate" } th { class: "num", "Age" } th { class: "opt", "Provenance" } th { class: "num opt", "Rows" } } }
                     tbody {
-                        for s in streams.iter() {
-                            tr { key: "{s.data_type}/{s.sender}", "data-stale": (s.last_received_ms.is_none_or(|t| now - t > 10_000)).to_string(),
+                        for (s_key, s) in crate::telemetry_dashboard::list_keys::keyed(streams.iter(), |s| format!("{}/{}", s.data_type, s.sender)) {
+                            tr { key: "{s_key}", "data-stale": (s.last_received_ms.is_none_or(|t| now - t > 10_000)).to_string(),
                                 td { class: "mono", "{s.data_type}" }
                                 td { "{s.sender}" }
                                 td { class: "mono", "{format_values(s)}" }
@@ -418,8 +418,8 @@ fn StreamTokenAdmin(theme: ThemeConfig) -> Element {
             table {
                 thead { tr { th { "Label" } th { "Scope" } th { class: "opt", "Issued by" } th { "Expires" } th { class: "opt", "Last used" } th {} } }
                 tbody {
-                    for t in tokens.read().iter() {
-                        tr { key: "{t.id}",
+                    for (t_key, t) in crate::telemetry_dashboard::list_keys::keyed(tokens.read().iter(), |t| t.id.to_string()) {
+                        tr { key: "{t_key}",
                             td { "{t.label}" }
                             td { class: "mono", {
                                 let mut scope = Vec::new();

@@ -40,6 +40,30 @@ fixture+=`try {
  push({...snap(8,[record(1,'resolved'),record(3,'resolved','error'),boardFault]),evaluated:[...known,{key:'board_abort:DAQ',source:'DAQ'}]});broadcast({ty:'Error',data:{timestamp_ms:at+2000000,message:'Correlated DAQ Abort event',condition_occurrence_id:'fixture:4',condition_authority:'fixture',condition_key:'board_abort:DAQ',condition_source:'DAQ',condition_snapshot_authority:'fixture',condition_revision:8}});
  broadcast({ty:'BoardAbort',data:{version:1,active_errors:[{source:'board_abort:DAQ',board:'DAQ',board_label:'DAQ Board',timestamp_ms:at,message:'DAQ reports Abort'}],required_boards:[],missing_required_state:[],retraction:null}});await page.getByText('Active: DAQ Board',{exact:true}).waitFor();await status.getByText('Attention',{exact:true}).waitFor();assert.equal(await page.locator('.gs26-condition-row[data-condition-key="board_abort:DAQ"]').count(),0,'authoritative active Abort renders once');
  broadcast({ty:'BoardAbort',data:{version:2,active_errors:[],required_boards:[],missing_required_state:[],retraction:null}});push({...snap(9,[record(1,'resolved'),record(3,'resolved','error'),{...boardFault,state:'resolved',resolved_at_ms:at+300}]),evaluated:[...known,{key:'board_abort:DAQ',source:'DAQ'}]});await page.locator('[data-occurrence-id="fixture:4"][data-condition-state="Resolved"]').waitFor();await status.getByText('Nominal',{exact:true}).waitFor();assert.equal(await page.getByText('Correlated DAQ Abort event',{exact:true}).count(),0,'resolved Abort correlation does not leave an unacked legacy error');
- assert.deepEqual(errors,[]);await context.close();console.log('PASS real Wasm active ack, gray resolved history/Nominal, pending journal, recurrence/stale revision, severity tabs, legacy event review and board Abort');
+ // Every board's Abort as a station sends it, then rows that share their names: each row is shown, none stays behind, and the app goes on.
+ const abortRows=${JSON.stringify(JSON.parse(fs.readFileSync('tests/fixtures/backend-contract/board-abort/status-hitl.json')).active_errors)};let version=2;
+ const abort=active_errors=>broadcast({ty:'BoardAbort',data:{version:++version,active_errors,required_boards:[],missing_required_state:[],retraction:null}});
+ const same=(board,text)=>({...abortRows[0],board,board_label:board,source:'board',message:text}),notes=page.locator('[role=alert] p').filter({hasText:/reports Abort|same name/});
+ const shown=async(want,why)=>{let got;for(let i=0;i<50;i++){got=await notes.allInnerTexts();if(JSON.stringify(got)===JSON.stringify(want)&&!errors.length)return;await page.waitForTimeout(100);}assert.deepEqual({got,errors},{got:want,errors:[]},why);};
+ // A row above goes while a button is held: the focus and the press stay with their own row, or nothing happens.
+ await tab('Errors');const card=row=>page.locator('.gs26-alert-card').filter({hasText:row.message}),rest=abortRows.slice(1),held=abortRows[4];
+ abort(abortRows);await shown(abortRows.map(row=>row.message),'every board before the held press');
+ await card(held).getByRole('button').focus();await page.keyboard.down('Space');abort(rest);await shown(rest.map(row=>row.message),'a row above goes, key held');
+ assert(await card(held).getByRole('button').evaluate(e=>e===document.activeElement),'the focus stays with its row');
+ await page.keyboard.up('Space');await shown(rest.filter(row=>row!==held).map(row=>row.message),'only the held row is dismissed');
+ const left=rest.filter(row=>row!==held),next=left[3],box=await card(next).getByRole('button').boundingBox();
+ await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();abort(rest.slice(1));await shown(left.slice(1).map(row=>row.message),'a row above goes, mouse held');
+ await page.mouse.up();await page.waitForTimeout(500);const after=await notes.allInnerTexts();for(const row of left.slice(1))if(row!==next)assert(after.includes(row.message),'the mouse never dismisses another row: '+row.board);
+ for(const name of ['Errors','Connection']){
+  const fresh=abortRows.map(row=>({...row,timestamp_ms:row.timestamp_ms+60000}));await tab(name);abort(fresh);await shown(fresh.map(row=>row.message),name+': every board of the contract example');
+  const one=same('AB','same name 1'),two=same('AB','same name 2'),three=same('VB','same name 3');
+  for(const rows of [[one,two,three],[three,two,one],[two,fresh[0],one],[one],[]]){abort(rows);await shown(rows.map(row=>row.message),name+': '+rows.length+' rows with shared names');}
+ }
+ // The same notice twice while the browser keeps nothing: one popup.
+ const notice={id:900,timestamp_ms:Date.now(),message:'Notice sent twice',persistent:false,action_label:null,action_cmd:null},popup=page.locator('.gs26-notification-stack').getByText(notice.message);
+ broadcast({ty:'Notification',data:notice});await popup.first().waitFor();
+ assert(await page.evaluate(()=>{const keys=Object.keys(localStorage).filter(key=>key.includes('gs_notification_seen_v1'));for(const key of keys)localStorage.removeItem(key);return keys.length;}),'the stored list is gone');
+ broadcast({ty:'Notification',data:notice});await page.waitForTimeout(400);assert.equal(await popup.count(),1,'one popup for one notice');
+ assert.deepEqual(errors,[]);await context.close();console.log('PASS real Wasm active ack, gray resolved history/Nominal, pending journal, recurrence/stale revision, severity tabs, legacy event review, board Abort and Abort rows that share their names');
 } finally {await browser.close();for(const socket of sockets)socket.destroy();await new Promise(resolve=>server.close(resolve));}`;
 try {await import('data:text/javascript;base64,'+Buffer.from(fixture).toString('base64'));}catch(error){console.error(error.name+': '+error.message);process.exit(1);}

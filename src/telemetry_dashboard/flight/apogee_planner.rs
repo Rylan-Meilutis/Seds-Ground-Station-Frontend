@@ -805,8 +805,8 @@ pub(super) fn ApogeePlannerView(
                 if let Some(r) = s.recovery.as_ref() {
                     div { "data-recovery": "{r.source}", style: "display:grid;gap:2px;",
                         strong { "Recovery ({r.source})" }
-                        for d in r.devices.iter() {
-                            span { key: "{d.name}", "{d.name}: Cd {d.cd:.2}, {d.area_m2:.2} m², at {d.deploy_event}"
+                        for (d_key, d) in crate::telemetry_dashboard::list_keys::keyed(r.devices.iter(), |d| d.name.clone()) {
+                            span { key: "{d_key}", "{d.name}: Cd {d.cd:.2}, {d.area_m2:.2} m², at {d.deploy_event}"
                                 if let Some(h) = d.deploy_altitude_agl_m { if d.deploy_event == "altitude" { " {h:.0} m AGL" } } }
                         }
                         for n in r.notes.iter() { span { "{n}" } }
@@ -818,8 +818,8 @@ pub(super) fn ApogeePlannerView(
                             caption { style: "text-align:left;", "The file's OpenRocket simulations flown by the station" }
                             thead { tr { th { "Simulation" } th { "OpenRocket" } th { "Station" } th { "Error" } } }
                             tbody {
-                                for c in s.openrocket_check.iter() {
-                                    tr { key: "{c.name}", td { "{c.name}" } td { "{altitude_label(c.openrocket.apogee_m, &unit)}" }
+                                for (c_key, c) in crate::telemetry_dashboard::list_keys::keyed(s.openrocket_check.iter(), |c| c.name.clone()) {
+                                    tr { key: "{c_key}", td { "{c.name}" } td { "{altitude_label(c.openrocket.apogee_m, &unit)}" }
                                         td { "{altitude_label(c.station.apogee_m, &unit)}" } td { "{c.apogee_error_pct:+.1} %" } }
                                 }
                             }

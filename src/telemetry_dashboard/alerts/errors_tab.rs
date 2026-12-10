@@ -71,8 +71,8 @@ pub fn ErrorsTab(
                     AbortProgressCard { progress: progress.clone(), theme: theme.clone() }
                 }
                 super::alert_condition_panel::ConditionRows {severity:super::alert_conditions::Severity::Error,theme:theme.clone()}
-                for error in active.iter() {
-                    div { key: "{error.source}", role: "alert", class: "gs26-alert-card", "data-severity": "error",
+                for (error_key, error) in crate::telemetry_dashboard::list_keys::keyed(active.iter(), |error| format!("{}:{}", error.board, error.source)) {
+                    div { key: "{error_key}", role: "alert", class: "gs26-alert-card", "data-severity": "error",
                         style: "border:1px solid {theme.error_border}; background:{theme.error_background}; color:{theme.error_text}; padding:10px; border-radius:var(--gs-radius-lg,14px);",
                         strong { "Active: {error.board_label}" }
                         p { "{error.message}" }
@@ -152,8 +152,8 @@ fn AbortProgressCard(progress: super::AbortProgress, theme: ThemeConfig) -> Elem
             strong { "{title}" }
             small { style: "display:block; opacity:0.85;", "Sent {format_timestamp_ms_clock(progress.sent_ms as i64)}" }
             ul { style: "margin:6px 0 0 0; padding-left:18px;",
-                for (board, stage, text) in rows {
-                    li { key: "{board}", "data-stage": stage,
+                for (board_key, (board, stage, text)) in crate::telemetry_dashboard::list_keys::keyed(rows, |(board, _, _)| board.to_string()) {
+                    li { key: "{board_key}", "data-stage": stage,
                         strong { "{board}" }
                         " {text}"
                     }

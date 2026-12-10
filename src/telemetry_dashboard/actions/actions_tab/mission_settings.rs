@@ -181,10 +181,10 @@ pub(in crate::telemetry_dashboard) fn MissionSettings(
                     h3 { style: "margin:0; color:{theme.text_primary};", "{translate_text(\"Fill targets\")}" }
                     if let Some(cfg) = fill_targets.read().clone() {
                         div { style: "display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap:10px;",
-                            for (field, title, target) in fill_target_editors(&layout, &cfg) {
+                            for (field_key, (field, title, target)) in crate::telemetry_dashboard::list_keys::keyed(fill_target_editors(&layout, &cfg), |(field, _, _)| field.to_string()) {
                                 // Keyed by fluid only: a value arriving from the station must not
                                 // remount (and wipe) a field being typed in.
-                                FillTargetEditor { key: "{field}", title, field, target, theme: theme.clone(), fill_targets: fill_targets, fill_targets_status: fill_targets_status, errors: fill_target_errors, enabled: fill_targets_editable }
+                                FillTargetEditor { key: "{field_key}", title, field, target, theme: theme.clone(), fill_targets: fill_targets, fill_targets_status: fill_targets_status, errors: fill_target_errors, enabled: fill_targets_editable }
                             }
                         }
                         super::super::apogee_planner::AppliedPlanNote { theme: theme.clone(), nitrous_mass_kg: f64::from(cfg.nitrous.target_mass_kg), nitrous_psi: f64::from(cfg.nitrous.target_pressure_psi) }

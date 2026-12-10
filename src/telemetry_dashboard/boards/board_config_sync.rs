@@ -141,8 +141,8 @@ pub(in crate::telemetry_dashboard) fn BoardConfigSyncPanel(theme: ThemeConfig) -
             if let Some(e) = error.read().clone() {
                 p { role: "status", style: "margin:0;color:{theme.text_muted};overflow-wrap:anywhere;", "Config sync status unavailable: {e}" }
             }
-            for board in boards {
-                div { key: "{board.board}", style: "display:grid;gap:6px;padding:10px;border:1px solid {theme.border_soft};border-radius:10px;min-width:0;",
+            for (board_key, board) in crate::telemetry_dashboard::list_keys::keyed(boards, |board| board.board.to_string()) {
+                div { key: "{board_key}", style: "display:grid;gap:6px;padding:10px;border:1px solid {theme.border_soft};border-radius:10px;min-width:0;",
                     div { style: "display:flex;align-items:center;gap:8px;flex-wrap:wrap;",
                         strong { "{board.board}" }
                         {
@@ -150,8 +150,8 @@ pub(in crate::telemetry_dashboard) fn BoardConfigSyncPanel(theme: ThemeConfig) -
                             rsx! { span { style: "padding:2px 10px;border-radius:999px;font-size:0.85rem;color:{fg};background:{bg};", "{state_label(&board.state)}" } }
                         }
                     }
-                    for row in board.items {
-                        div { key: "{row.item}", style: "display:grid;gap:4px;min-width:0;padding-left:8px;border-left:3px solid {theme.border_soft};",
+                    for (row_key, row) in crate::telemetry_dashboard::list_keys::keyed(board.items, |row| row.item.to_string()) {
+                        div { key: "{row_key}", style: "display:grid;gap:4px;min-width:0;padding-left:8px;border-left:3px solid {theme.border_soft};",
                             div { style: "display:flex;gap:8px;flex-wrap:wrap;align-items:baseline;",
                                 span { "{row.label}" }
                                 {

@@ -336,8 +336,8 @@ fn DaqInputHealth(
             h4 { style:"margin:0;", "DAQ input health" }
             if !fresh { p { role:"status", "Input report stale · {duration(status.received_age_ms.saturating_add(elapsed))} ago" } }
             ul { style:"list-style:none;padding:0;margin:12px 0 0;display:grid;gap:8px;",
-                for fault in status.faults.iter() {
-                    li { key:"{fault.key}", "data-fault":"{fault.key}", "data-active": if fault.active { "true" } else { "false" }, style:"min-width:0;",
+                for (fault_key, fault) in super::list_keys::keyed(status.faults.iter(), |fault| fault.key.to_string()) {
+                    li { key:"{fault_key}", "data-fault":"{fault.key}", "data-active": if fault.active { "true" } else { "false" }, style:"min-width:0;",
                         div { style:"display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;",
                             span { "{fault.label}" }
                             if fault.active {
@@ -356,8 +356,8 @@ fn DaqInputHealth(
             if !adc_lines.is_empty() {
                 h5 { style:"margin:12px 0 0;", "ADC over range" }
                 ul { "data-adc-over-range": "", style:"list-style:none;padding:0;margin:8px 0 0;display:grid;gap:8px;",
-                    for line in adc_lines {
-                        li { key:"{line.key}", "data-adc-channel":"{line.key}", "data-now": if line.now { "true" } else { "false" }, style:"min-width:0;",
+                    for (line_key, line) in super::list_keys::keyed(adc_lines, |line| line.key.to_string()) {
+                        li { key:"{line_key}", "data-adc-channel":"{line.key}", "data-now": if line.now { "true" } else { "false" }, style:"min-width:0;",
                             div { style:"display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;",
                                 span { "{line.label}" }
                                 span { role:"status", class: if line.now { "gs-badge gs-badge--danger" } else { "gs-badge gs-badge--warn" }, "{line.state}" }
@@ -598,14 +598,14 @@ pub fn NetworkHealthSection(
             if simulated {p{style:"margin:8px 0;color:{theme.text_secondary};","Simulated network"}}
             if !ws_connected { p { role: "status", "GroundStation stream unavailable" } }
             div { style: "display:grid; gap:12px; margin-top:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));",
-                for row in &rows {
+                for (row_key, row) in super::list_keys::keyed(&rows, |row| row.sender_id.to_string()) {
                     {let ok = healthy(row, ws_connected, elapsed);
                      let age = duration(row.age_ms.saturating_add(elapsed));
                      let observed = row.observed_ms.max(1);
                      let availability = 100.0 * observed.saturating_sub(row.offline_ms) as f64 / observed as f64;
                      let board_id=row.sender_id.clone();
                      rsx! {
-                        article { key: "{row.sender_id}","data-board":"{row.sender_id}",class:"gs26-board-recovery-card", style: "padding:12px; border:1px solid {theme.border_soft}; border-radius:10px; min-width:0; overflow-wrap:anywhere;",
+                        article { key: "{row_key}","data-board":"{row.sender_id}",class:"gs26-board-recovery-card", style: "padding:12px; border:1px solid {theme.border_soft}; border-radius:10px; min-width:0; overflow-wrap:anywhere;",
                             strong { "{row.sender_id}" }
                             // One indicator per aspect: a reachable board that has aborted is
                             // Network healthy but State unhealthy, never one "Healthy" badge.

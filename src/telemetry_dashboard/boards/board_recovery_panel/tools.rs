@@ -18,9 +18,9 @@ pub(super) fn boards_section(current: &Snapshot, ws_connected: bool) -> Element 
         .collect();
     rsx! {
         if boards.is_empty() {p{class:"gs-notice","No boards are reported yet."}}
-        for board in boards {
+        for (board_key, board) in crate::telemetry_dashboard::list_keys::keyed(boards, |board| board.id.to_string()) {
             {let state = if board.state_label.is_empty() {"Unknown".to_string()} else {board.state_label.clone()};
-            rsx!{article{key:"{board.id}","data-recovery-board":"{board.id}",style:"display:grid;gap:var(--gs-space-1);padding:var(--gs-space-3);border:1px solid var(--gs-line);border-radius:var(--gs-radius);min-width:0;",
+            rsx!{article{key:"{board_key}","data-recovery-board":"{board.id}",style:"display:grid;gap:var(--gs-space-1);padding:var(--gs-space-3);border:1px solid var(--gs-line);border-radius:var(--gs-radius);min-width:0;",
                 div{style:"display:flex;flex-wrap:wrap;gap:var(--gs-space-2);align-items:center;",
                     strong{"{board.id}"}
                     if !board.label.is_empty() && board.label != board.id {span{style:"color:var(--gs-text-muted);font-size:var(--gs-text-sm);","{board.label}"}}

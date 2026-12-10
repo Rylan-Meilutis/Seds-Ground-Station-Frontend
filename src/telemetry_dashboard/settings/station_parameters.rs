@@ -316,8 +316,8 @@ pub(in crate::telemetry_dashboard) fn StationParameterCards(
                 if !warnings.is_empty() {
                     section { class: "gs-card gs26-station-card", "data-station-supply-warnings": "",
                         h3 { "Set point above its regulator" }
-                        for warning in warnings {
-                            p { key: "{warning.id}", role: "alert", class: "gs-notice gs-notice--warn",
+                        for (warning_key, warning) in crate::telemetry_dashboard::list_keys::keyed(warnings, |warning| warning.id.to_string()) {
+                            p { key: "{warning_key}", role: "alert", class: "gs-notice gs-notice--warn",
                                 "data-station-supply-warning": "{warning.id}", style: "margin:0;",
                                 "{warning.message}"
                             }
@@ -327,9 +327,9 @@ pub(in crate::telemetry_dashboard) fn StationParameterCards(
                         }
                     }
                 }
-                for (name, items) in cards {
+                for (name_key, (name, items)) in crate::telemetry_dashboard::list_keys::keyed(cards, |(name, _)| name.to_string()) {
                     ParameterGroup {
-                        key: "{name}",
+                        key: "{name_key}",
                         name: name.clone(),
                         parameters: items,
                         revision: loaded.revision,

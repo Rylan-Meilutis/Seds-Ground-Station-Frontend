@@ -302,12 +302,12 @@ pub(super) fn ChecklistsTab(theme: ThemeConfig) -> Element {
         h3 {"Checklist administration"}
         label {input {r#type:"checkbox",checked:edit.enforce_before_launch,disabled:*busy.read(),onchange:move|e|{if let Some(d)=draft.write().as_mut(){d.enforce_before_launch=e.checked();}}}"Require selected checklists before launch"}
         p {"Changing text or its test link resets completion. Manual checks do not run valves or bypass interlocks."}
-        for (index,list) in edit.checklists.iter().enumerate(){
-         article {key:"{list.id}",
+        for (list_key, (index,list)) in crate::telemetry_dashboard::list_keys::keyed(edit.checklists.iter().enumerate(), |(_, list)| list.id.to_string()) {
+         article {key:"{list_key}",
           label {"Checklist name" input {value:list.title.clone(),maxlength:"120",disabled:*busy.read(),oninput:move|e|{if let Some(d)=draft.write().as_mut(){d.checklists[index].title=e.value();}}}}
           label {input {r#type:"checkbox",checked:list.required_before_launch,disabled:*busy.read(),onchange:move|e|{if let Some(d)=draft.write().as_mut(){d.checklists[index].required_before_launch=e.checked();}}}"Required before launch"}
-          for (item_index,item) in list.items.iter().enumerate(){
-           div {class:"gs26-checklist-edit-item",key:"{item.id}",
+          for (item_key, (item_index,item)) in crate::telemetry_dashboard::list_keys::keyed(list.items.iter().enumerate(), |(_, item)| item.id.to_string()) {
+           div {class:"gs26-checklist-edit-item",key:"{item_key}",
             input {"aria-label":"Checklist item",value:item.text.clone(),maxlength:"500",disabled:*busy.read(),oninput:move|e|{if let Some(d)=draft.write().as_mut(){d.checklists[index].items[item_index].text=e.value();}}}
             label {"Complete after"
              select {"aria-label":"Complete after",value:item.complete_on.clone().unwrap_or_default(),disabled:*busy.read(),onchange:move |e|{if let Some(d)=draft.write().as_mut(){let value=e.value();d.checklists[index].items[item_index].complete_on=(!value.is_empty()).then_some(value);}},
@@ -335,18 +335,18 @@ pub(super) fn ChecklistsTab(theme: ThemeConfig) -> Element {
       }else{
        div {class:"gs26-checklist-layout",
         nav {"aria-label":"Checklists",
-         for list in &document.read().checklists{
+         for (list_key, list) in crate::telemetry_dashboard::list_keys::keyed(&document.read().checklists, |list| list.id.to_string()) {
           {let list_id=list.id.clone();let active=current.as_ref().is_some_and(|c|c.id==list.id);let complete=list.items.iter().filter(|i|item_complete(&sync_state.read(),&list.id,i)).count();rsx!{
-           button {key:"{list.id}","aria-current":if active{"page"}else{"false"},onclick:move |_|selected.set(list_id.clone()),span {"{list.title}"}small {"{complete}/{list.items.len()}"}if list.required_before_launch{small {"Required"}}}
+           button {key:"{list_key}","aria-current":if active{"page"}else{"false"},onclick:move |_|selected.set(list_id.clone()),span {"{list.title}"}small {"{complete}/{list.items.len()}"}if list.required_before_launch{small {"Required"}}}
           }}
          }
         }
         if let Some(list)=current{
          section {h3 {"{list.title}"}
           if list.items.is_empty(){p {"No items in this checklist."}}
-          for item in &list.items{
+          for (item_key, item) in crate::telemetry_dashboard::list_keys::keyed(&list.items, |item| item.id.to_string()) {
            {let list_id=list.id.clone();let item_id=item.id.clone();rsx!{
-            label {class:"gs26-checklist-item",key:"{item.id}",
+            label {class:"gs26-checklist-item",key:"{item_key}",
              input {r#type:"checkbox",checked:item_complete(&sync_state.read(),&list.id,item),disabled:*busy.read()||!*loaded.read()||(sync_state.read().enabled&&(!sync_state.read().ready||sync_state.read().durability_pending))||item_conflicted(&sync_state.read(),&list.id,&item.id),onchange:move|event|{
               let request=Check{checklist_id:list_id.clone(),item_id:item_id.clone(),checked:event.checked()};busy.set(true);
               spawn(async move{let result=requests.post::<Check,Document>("/api/checklists/check",&request).await; if !requests.current(){return;} match result {Ok(value)=>{if value.revision>=document.read().revision{document.set(value);}message.set(String::new());},Err(error)=>message.set(error)}busy.set(false);});

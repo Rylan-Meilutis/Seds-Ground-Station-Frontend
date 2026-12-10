@@ -4507,9 +4507,9 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                             div {
                                 class:"gs26-notification-stack",
                                 style: "width:100%; max-height:min(40vh, 280px); display:flex; flex-direction:column; gap:8px; overflow-y:auto; overflow-x:hidden; -webkit-overflow-scrolling:auto; pointer-events:none; font-family:{dashboard_font_stack};",
-                                for n in notifications.read().iter().filter(|n|!super::transport::network_metrics::is_ws_disconnect_notification(n)) {
+                                for (n_key, n) in crate::telemetry_dashboard::list_keys::keyed(notifications.read().iter().filter(|n|!super::transport::network_metrics::is_ws_disconnect_notification(n)), |n| format!("{}-{}", n.id, n.timestamp_ms)) {
                                     super::toast::ToastFrame {
-                                        key: "{n.id}-{n.timestamp_ms}",
+                                        key: "{n_key}",
                                         severity: "info",
                                         // Every live popup auto-dismisses; the disconnect
                                         // notice stays until the link is back.

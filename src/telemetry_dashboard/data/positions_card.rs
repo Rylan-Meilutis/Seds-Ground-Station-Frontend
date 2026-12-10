@@ -59,8 +59,8 @@ pub(crate) fn PositionsCard(theme: ThemeConfig) -> Element {
             style: "display:grid; gap:4px; padding:8px 10px; border-radius:10px; border:1px solid {theme.border}; background:{theme.panel_background}; color:{theme.text_primary}; font-size:0.8rem; line-height:1.25; min-width:0;",
             h3 { style: "margin:0; font-size:0.82rem; color:{theme.text_secondary};", "Positions" }
             dl { style: "display:grid; grid-template-columns:minmax(0,max-content) minmax(0,1fr); gap:2px 10px; margin:0;",
-                for (name, coords, provenance) in rows {
-                    div { key: "{name}", style: "display:contents;",
+                for (name_key, (name, coords, provenance)) in crate::telemetry_dashboard::list_keys::keyed(rows, |(name, _, _)| name.to_string()) {
+                    div { key: "{name_key}", style: "display:contents;",
                         dt { style: "font-weight:800;", "data-position": "{name}", "{name}" }
                         dd { style: "margin:0; min-width:0; overflow-wrap:anywhere; font-variant-numeric:tabular-nums;",
                             "{coords}"

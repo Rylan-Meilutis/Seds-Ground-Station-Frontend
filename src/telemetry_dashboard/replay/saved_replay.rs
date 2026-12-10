@@ -590,15 +590,15 @@ pub(super) fn ReplayStage(props: StageProps) -> Element {
             if tab == "alerts" {
                 if alerts.is_empty() { p { "No alerts were recorded." } }
                 ul { "data-replay-alerts": "true",
-                    for a in alerts.iter() {
-                        li { key: "{a[\"timestamp_ms\"]}-{a[\"message\"]}", "data-recorded-alert": "true",
+                    for (a_key, a) in crate::telemetry_dashboard::list_keys::keyed(alerts.iter(), |a| format!("{}-{}", a["timestamp_ms"], a["message"])) {
+                        li { key: "{a_key}", "data-recorded-alert": "true",
                             "RECORDED ({a[\"severity\"].as_str().unwrap_or(\"\")}, {utc_label(a[\"timestamp_ms\"].as_i64().unwrap_or(0))}): {a[\"message\"].as_str().unwrap_or(\"\")}" }
                     }
                 }
             } else {
                 table { "data-replay-series": "{tab}", style: "width:100%;border-collapse:collapse;",
-                    for (title, origin, value, ty) in lines.iter() {
-                        tr { key: "{title}", "data-series-type": "{ty}", "data-origin": "{origin}",
+                    for (title_key, (title, origin, value, ty)) in crate::telemetry_dashboard::list_keys::keyed(lines.iter(), |(title, _, _, _)| title.clone()) {
+                        tr { key: "{title_key}", "data-series-type": "{ty}", "data-origin": "{origin}",
                             td { style: "padding:2px 6px;", "{title}" }
                             td { style: "padding:2px 6px;color:#e879f9;font-weight:700;", "{origin}" }
                             td { style: "padding:2px 6px;font-variant-numeric:tabular-nums;", "{value}" }

@@ -191,8 +191,8 @@ pub(crate) fn PhysicalPanelAdmin() -> Element {
             table {class:"admin-panel-table",
                 thead {tr {th {"Button"} th {"GPIO"} th {"Individual valve control"} th {"Sequence control"} th {"Sends now"}}}
                 tbody {
-                    for row in current.buttons.iter() {
-                        tr {key:"{row.pin}",
+                    for (row_key, row) in crate::telemetry_dashboard::list_keys::keyed(current.buttons.iter(), |row| row.pin.to_string()) {
+                        tr {key:"{row_key}",
                             td {"{row.physical}"} td {"{row.pin}"} td {"{row.valve_label}"} td {"{row.sequence_label}"}
                             td {
                                 strong {if row.current_command==row.sequence_command {"{row.sequence_label}"} else {"{row.valve_label}"}}

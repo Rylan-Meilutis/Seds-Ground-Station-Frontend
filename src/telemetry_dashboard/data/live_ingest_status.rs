@@ -551,8 +551,8 @@ pub(crate) fn LiveIngestStatusCard(board: String) -> Element {
                     p { key: "{i}", class: notice_class(tone), role: "status", "data-notice-tone": "{tone}", "{text}" }
                 }
                 dl {
-                    for r in view.rows.iter() {
-                        div { key: "{r.label}", class: "gs26-ingest-row",
+                    for (r_key, r) in crate::telemetry_dashboard::list_keys::keyed(view.rows.iter(), |r| r.label.to_string()) {
+                        div { key: "{r_key}", class: "gs26-ingest-row",
                             dt { "{r.label}" }
                             dd { "data-tone": "{r.tone}", "data-row": "{r.label}", "{r.value}" }
                         }

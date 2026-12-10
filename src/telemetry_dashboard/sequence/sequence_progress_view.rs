@@ -217,9 +217,9 @@ pub fn SequenceProgressView(
                         if let Some(step)=current {p {"{step.label}"}}else{p {"Waiting for station progress"}}
                         if let Some(step)=current {
                             if !step.watch.is_empty(){h4 {"Watching"}}
-                            for watch in &step.watch {
+                            for (watch_key, watch) in crate::telemetry_dashboard::list_keys::keyed(&step.watch, |watch| watch.id.to_string()) {
                                 {let displayed=if !terminal&&!panel.historical&&(!unavailable||transient_transport_error){super::sequence_progress_model::board_output_display(watch,&output_display)}else{None};let metadata_present=!terminal&&!panel.historical&&(!unavailable||transient_transport_error)&&super::sequence_progress_model::board_output_metadata_present(watch,&board_display);let observed=displayed.as_ref().or_else(||if fresh&&!metadata_present{panel.observed_value(watch,now_ms)}else{None});let reading=value_label(observed);let target=value_label(watch.target.as_ref());let evidence=if displayed.is_some(){"Board-reported electrical state"}else if observed.is_some(){evidence_label(watch.evidence)}else{"Unknown"};
-                                rsx!{div {class:"gs26-sequence-watch",key:"{watch.id}",
+                                rsx!{div {class:"gs26-sequence-watch",key:"{watch_key}",
                                     span {"{watch.label}"}strong {"{reading}" if let Some(unit)=&watch.unit{" {unit}"}}
                                     small {"{evidence}"}small {if watch.target.is_some(){"Planned target: {target}"}}
                                 }}}
@@ -232,16 +232,16 @@ pub fn SequenceProgressView(
                 if terminal && panel.snapshot.details_complete {p {class:"gs26-sequence-legend","Step readings below were recorded while watching each step. They are not current live readings."}}
                 if panel.snapshot.watch_history_truncated {p {class:"gs26-sequence-legend","Some earlier step readings are not retained. All step results are retained."}}
                 if terminal&&!panel.snapshot.details_complete&&!panel.loading_steps.is_empty(){
-                    ol{class:"gs26-sequence-steps","aria-label":"Recorded steps loading",for (id,label) in &panel.loading_steps{li{key:"{id}",span{"{label}"}small{"Loading final result…"}}}}
+                    ol{class:"gs26-sequence-steps","aria-label":"Recorded steps loading",for (id_key, (_,label)) in crate::telemetry_dashboard::list_keys::keyed(&panel.loading_steps, |(id, _)| id.to_string()) {li{key:"{id_key}",span{"{label}"}small{"Loading final result…"}}}}
                 }
                 ol {class:"gs26-sequence-steps","aria-label":"Sequence steps",
-                    for step in &panel.snapshot.steps {
+                    for (step_key, step) in crate::telemetry_dashboard::list_keys::keyed(&panel.snapshot.steps, |step| step.id.to_string()) {
                         {let state=if !terminal&&!fresh&&!display_authority&&matches!(step.state,StepState::Current|StepState::Watching){StepState::Unknown}else{step.state};let label=step_label(state);let glyph=step_glyph(state);
-                        rsx!{li {key:"{step.id}","data-step-state":label,
+                        rsx!{li {key:"{step_key}","data-step-state":label,
                             if terminal && !step.watch.is_empty() {
                                 crate::telemetry_dashboard::RememberedDetails { section_id: "sequence.step.{step.label}", summary: rsx! {span {"{step.label}"}small {span {class:"gs26-sequence-step-glyph","aria-hidden":"true","{glyph}"} span {class:"gs26-sequence-step-label","{label}"}}},
-                                    for watch in &step.watch {
-                                        div {class:"gs26-sequence-watch",key:"{watch.id}",
+                                    for (watch_key, watch) in crate::telemetry_dashboard::list_keys::keyed(&step.watch, |watch| watch.id.to_string()) {
+                                        div {class:"gs26-sequence-watch",key:"{watch_key}",
                                             span {"{watch.label}"}strong {"{value_label(recorded_value(watch))}" if let Some(unit)=&watch.unit{" {unit}"}}
                                             small {"Last recorded while watching"}small {"{evidence_label(watch.evidence)}"}
                                         }
