@@ -37,3 +37,5 @@ Groundstation_26.mobileprovision
 # `swift test` in liveactivity/apple
 /liveactivity/apple/.build/
 /liveactivity/apple/.swiftpm/
+
+watch/apple/WatchCore/.build/
