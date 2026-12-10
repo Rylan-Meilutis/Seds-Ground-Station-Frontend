@@ -700,8 +700,8 @@ pub(super) fn ApogeePlannerView(
                 if let Some(reason) = apply_reason.clone() {
                     p { role: "status", "data-apply-disabled-reason": "", style: "margin:0;color:{theme.text_muted};", "{reason}" }
                 }
-                for w in s.apply_preview.iter().filter(|pr| plan.as_ref().is_some_and(|p| p.id == pr.plan_id)).flat_map(|pr| pr.supply_warnings.iter()) {
-                    p { key: "{w}", role: "status", "data-apply-supply-warning": "", class: "gs-notice gs-notice--warn", style: "margin:0;", "Once applied: {w}" }
+                for (w_key, w) in crate::telemetry_dashboard::list_keys::keyed(s.apply_preview.iter().filter(|pr| plan.as_ref().is_some_and(|p| p.id == pr.plan_id)).flat_map(|pr| pr.supply_warnings.iter()), |w| w.to_string()) {
+                    p { key: "{w_key}", role: "status", "data-apply-supply-warning": "", class: "gs-notice gs-notice--warn", style: "margin:0;", "Once applied: {w}" }
                 }
             }
             if let Some(a) = s.applied.as_ref() {

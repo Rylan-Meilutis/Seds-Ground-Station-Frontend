@@ -44,7 +44,7 @@ BEFORE = {
     "telemetry_dashboard/firmware/dac_sim_patch.rs": 3,
     "telemetry_dashboard/firmware/firmware_recorded.rs": 1,
     "telemetry_dashboard/firmware/firmware_sim_panel.rs": 6,
-    "telemetry_dashboard/flight/apogee_planner.rs": 13,
+    "telemetry_dashboard/flight/apogee_planner.rs": 12,
     "telemetry_dashboard/flight/burn_report_view.rs": 4,
     "telemetry_dashboard/flight/fire_archive_view.rs": 4,
     "telemetry_dashboard/flight/flight_plans_view.rs": 2,
@@ -95,6 +95,37 @@ BEFORE = {
     "telemetry_dashboard/watch_companion/settings_section.rs": 3,
 }
 
+# `for note in notes { p { key: "{note}" } }`: the whole row is its own key, so two
+# equal texts are two equal keys. Never for a new list, whatever BEFORE allows.
+ROW = re.compile(r'\bfor &?(\w+) in ([^\n]*)')
+# These were there. No entry is a warning or an error text; a list of one value
+# ([...]), of fixed texts and a range of numbers are not searched.
+ROW_BEFORE = {
+    "telemetry_dashboard/data/custom_dashboard/editor.rs": ["section"],
+    "telemetry_dashboard/firmware/firmware_sim_panel.rs": ["name"],
+    "telemetry_dashboard/flight/igt_view.rs": ["note"],
+    "telemetry_dashboard/flight/sim_run_view.rs": ["l"],
+    "telemetry_dashboard/page_layout/info_panels.rs": ["id"],
+    "telemetry_dashboard/page_layout/layout_targets.rs": ["id"],
+    "telemetry_dashboard/recording/recording_store_view.rs": ["file"],
+    "telemetry_dashboard/replay/saved_replay.rs": ["v"],
+    "telemetry_dashboard/safety/proximity_lock_view.rs": ["name"],
+    "telemetry_dashboard/settings/data_filter_settings.rs": ["param"],
+    "telemetry_dashboard/watch_companion/layout_target.rs": ["id", "id", "id", "id"],
+}
+
+
+def row_keys(text):
+    """Loop variables that are the whole key of their own row."""
+    found = []
+    for m in KEY.finditer(text):
+        name = re.fullmatch(r"\{(\w+)\}", m.group(1) or "")
+        loops = [loop for loop in ROW.finditer(text, max(0, m.start() - 900), m.start())
+                 if name and loop.group(1) == name.group(1)]
+        if loops and not re.match(r"\[|\d+\.\.", loops[-1].group(2)):
+            found.append(name.group(1))
+    return found
+
 
 def own_keys(text):
     """Keys with a value in them that do not come from the helper."""
@@ -120,6 +151,17 @@ class ListKeys(unittest.TestCase):
         for name, count in BEFORE.items():
             with self.subTest(file=name):
                 self.assertEqual(len(now.get(name, [])), count, "fewer keys: lower the number in BEFORE")
+
+    def test_no_text_is_the_key_of_its_own_row(self):
+        now = {path.relative_to(ROOT / "src").as_posix(): keys
+               for path in sorted((ROOT / "src").rglob("*.rs")) if (keys := row_keys(path.read_text()))}
+        self.assertEqual(now, ROW_BEFORE, "use list_keys::keyed; take a changed list out of ROW_BEFORE")
+
+    def test_the_scan_sees_a_text_as_key(self):
+        warnings = 'for w in plan.iter().flat_map(|p| p.warnings.iter()) {\n p { key: "{w}", "{w}" } }'
+        self.assertEqual(row_keys(warnings), ["w"])
+        self.assertEqual(row_keys('for s in ["1", "2"] { option { key: "{s}" } }'), [])
+        self.assertEqual(row_keys('for i in 0..2_usize { div { key: "{i}" } }'), [])
 
     def test_the_scan_sees_a_list_without_the_helper(self):
         self.assertEqual(len(own_keys('for e in rows { div { key: "{e.source}" } }')), 1)

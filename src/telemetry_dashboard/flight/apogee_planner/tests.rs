@@ -367,6 +367,11 @@ fn supply_warnings_the_plan_would_raise_are_shown_in_the_stations_words() {
     let page = render_gated(false, true, true, status);
     assert!(page.contains("data-apply-supply-warning"), "{page}");
     assert_eq!(page.matches("N2O fill target 800 psi").count(), 1, "{page}");
+    // The same warning twice is shown twice and does not stop the page.
+    let mut value = preview(true, None, &[]);
+    value["supply_warnings"] = json!([station, station]);
+    let twice = render_gated(false, true, true, station_status(value));
+    assert_eq!(twice.matches("data-apply-supply-warning").count(), 2);
     // Older stations send none: nothing is shown.
     let none = render_gated(false, true, true, station_status(preview(true, None, &[])));
     assert!(!none.contains("data-apply-supply-warning"));
