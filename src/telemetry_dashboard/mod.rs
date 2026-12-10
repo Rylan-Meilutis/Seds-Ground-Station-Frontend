@@ -107,8 +107,8 @@ use command_owner::{CommandOwner, QueuedCommand};
 use mission_phase::{FLIGHT_MAXIMA, FLIGHT_STATE_DETAIL, MISSION_PHASE};
 #[cfg(test)]
 mod backend_contract_tests;
-mod live_activity;
 pub(crate) mod list_keys;
+mod live_activity;
 pub(crate) mod live_diagrams;
 pub(crate) mod local_station;
 pub(crate) mod prelude;
