@@ -2,6 +2,7 @@
 <!-- Made by scripts/generate_app_icons.py. -->
 <resources>
     <color name="ic_launcher_background">#0b1628</color>
+    <color name="ic_launcher_light_background">#ffffff</color>
     <color name="ic_launcher_dish_background">#0b1628</color>
     <color name="ic_launcher_pad_background">#0b1628</color>
     <color name="ic_launcher_mono_background">#05080f</color>

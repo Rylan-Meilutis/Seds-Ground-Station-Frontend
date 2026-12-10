@@ -19,9 +19,11 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCES = ROOT / "scripts/app_icons"
 MANIFEST = SOURCES / "files.json"
 
-# id -> name in the app. The first one is the default; "ubseds" is the icon used before these.
+# id -> name in the app. The first one is the default; "light" is the same drawing on white;
+# "ubseds" is the icon used before these. An icon looks the same in dark and in light mode.
 ICONS = {
     "station": "Ground station",
+    "light": "Ground station, light",
     "dish": "Dish and planet",
     "pad": "Launch pad",
     "mono": "One colour",
@@ -29,8 +31,8 @@ ICONS = {
 }
 DEFAULT = next(iter(ICONS))
 DRAWN = [k for k in ICONS if k != "ubseds"]
-THEMED = [k for k in DRAWN if k != "mono"]  # with a light version; "mono" is always dark
-TILE = {"dark": "#0b1628", "light": "#ffffff", "mono": "#05080f", "ubseds": "#1e1f22"}
+DARK = "#0b1628"  # background, and the icons that have another
+TILE = {"light": "#ffffff", "mono": "#05080f", "ubseds": "#1e1f22"}
 MONO = {"dark": "#edf3ff", "light": "#0f172a"}  # the one-colour symbol on dark and on light
 
 APP = "icons/app"
@@ -87,9 +89,7 @@ def ios_pictures(icon):
     """Appearance -> file. The old icon has one picture; iOS derives the others."""
     if icon == "ubseds":
         return {"any": "any.png"}
-    if icon == "mono":
-        return {"any": "any.png", "dark": "any.png", "tinted": "tinted.png"}
-    return {"any": "any.png", "dark": "dark.png", "tinted": "tinted.png"}
+    return {"any": "any.png", "dark": "any.png", "tinted": "tinted.png"}
 
 
 def expected():
@@ -103,9 +103,9 @@ def expected():
         out[f"{folder}/icon.ico"] = sorted(ICO)
         out[f"{folder}/icon.icns"] = sorted(ICNS.values())
         out[f"{folder}/favicon.png"] = (48, True)
-        for theme in ("dark", "light"):
-            out[f"{folder}/preview-{theme}.png"] = (256, False)
-            if icon in DRAWN:
+        out[f"{folder}/preview.png"] = (256, False)
+        if icon in DRAWN:
+            for theme in ("dark", "light"):
                 out[f"{folder}/symbol-{theme}.svg"] = None
                 out[f"{folder}/symbol-no-text-{theme}.svg"] = None
         if icon in DRAWN:
@@ -243,7 +243,13 @@ def build():
         "dish": drawings.small_dish,
         "pad": drawings.small_pad,
     }
-    big["mono"], small["mono"] = big[DEFAULT], small[DEFAULT]
+    badge = {
+        "station": drawings.badge_dish,
+        "dish": drawings.badge_dish,
+        "pad": drawings.badge_pad,
+    }
+    for kind in (big, small, badge):
+        kind["light"] = kind["mono"] = kind["station"]
 
     def raster(source, size):
         command = ["rsvg-convert", "-w", str(size), "-h", str(size)]
@@ -280,8 +286,8 @@ def build():
         radius = ((px - x) ** 2 + (py - y) ** 2) ** 0.5
         return box, max(max(xs) - min(xs), max(ys) - min(ys)), (x, y), radius
 
-    measures = {k: measure(k) for k in THEMED}
-    measures["mono"] = measures[DEFAULT]
+    measures = {k: measure(k) for k in ("station", "dish", "pad")}
+    measures["light"] = measures["mono"] = measures["station"]
 
     def move(x, y, scale, body):
         return [f'<g transform="translate({num(x)} {num(y)}) scale({scale:.4f})">', *body, "</g>"]
@@ -304,63 +310,55 @@ def build():
             f' fill="{colour}"/>'
         )
 
-    def colour(icon, theme="dark"):
-        return TILE[icon] if icon in TILE else TILE[theme]
+    def colour(icon):
+        return TILE.get(icon, DARK)
 
-    def square(icon, theme):
+    def theme_of(icon):
+        return "light" if icon == "light" else "dark"
+
+    def own(icon, text="ink"):
+        """The drawing in the colours for the icon's own background."""
+        return art(icon, theme_of(icon), text)
+
+    def tiny(icon, size):
+        return small[icon](theme_of(icon), size, MONO["dark"] if icon == "mono" else None)
+
+    def square(icon):
         """iOS: the whole square; the system rounds it."""
-        body = [tile(1024, colour(icon, theme))] + in_box(icon, 1024, 0.76, art(icon, theme))
-        return svg(1024, body, label)
-
-    def tiny(icon, theme, size):
-        return small[icon](theme, size, MONO[theme] if icon == "mono" else None)
+        return svg(1024, [tile(1024, colour(icon)), *in_box(icon, 1024, 0.76, own(icon))], label)
 
     def mac(icon, size):
         """macOS: a tile with the system's margin. UBSEDS from 128 px."""
         back = colour(icon)
         if size <= 32:
-            body = [tile(32, back, 1, 6)] + move(4, 4, 1, tiny(icon, "dark", 24))
+            body = [tile(32, back, 1, 6)] + move(4, 4, 1, tiny(icon, 24))
             return raster(svg(32, body, label), size)
         text = "ink" if size >= 128 else None
-        body = [tile(1024, back, 100, 185)] + in_box(icon, 1024, 0.62, art(icon, "dark", text))
+        body = [tile(1024, back, 100, 185)] + in_box(icon, 1024, 0.62, own(icon, text))
         return raster(svg(1024, body, label), size)
 
+    def tab(icon):
+        """16 px: browser tab, title bar."""
+        body = badge[icon](theme_of(icon), MONO["dark"] if icon == "mono" else None)
+        return svg(16, [tile(16, colour(icon), 0, 3), *body], label)
+
     def desktop(icon, size):
-        """Windows and Linux: no tile, colours that work on dark and light. UBSEDS from 64 px.
-        The one-colour icon needs its tile."""
-        text = "ink" if size >= 64 else None
-        if icon == "mono":
-            if size <= 32:
-                grid, room = {16: (16, 12), 24: (16, 16), 32: (24, 24)}[size]
-                at = (size - room) / 2
-                body = [tile(size, TILE["mono"], 0, size / 6)]
-                return raster(
-                    svg(size, body + move(at, at, room / grid, tiny(icon, "dark", grid)), label),
-                    size,
-                )
-            body = [tile(1024, TILE["mono"], 24, 200)]
-            return raster(
-                svg(1024, body + in_box(icon, 1024, 0.72, art(icon, "dark", text)), label), size
-            )
+        """Windows and Linux: a tile that fills the picture. UBSEDS from 64 px."""
+        back = colour(icon)
+        if size == 16:
+            return raster(tab(icon), size)
         if size <= 32:
-            grid = 16 if size == 16 else 24
-            return raster(svg(grid, tiny(icon, "mid", grid), label), size)
-        return raster(svg(96, big[icon]("dark", None, text, "mid"), label), size)
+            grid = size - 8
+            return raster(
+                svg(size, [tile(size, back, 0, size / 6), *move(4, 4, 1, tiny(icon, grid))], label),
+                size,
+            )
+        body = in_box(icon, 1024, 0.72, own(icon, "ink" if size >= 64 else None))
+        return raster(svg(1024, [tile(1024, back, 24, 200), *body], label), size)
 
     def android(icon, size, text="ink", one=None):
-        body = big[icon]("dark", one) if one else art(icon, "dark", text)
+        body = big[icon]("dark", one) if one else own(icon, text)
         return raster(svg(108, in_circle(icon, 108, 32.6 / 108, body), label), size)
-
-    def favicon(icon):
-        """Follows the browser's dark or light setting."""
-        style = (
-            "<style>.l{display:none}@media(prefers-color-scheme:light){.d{display:none}"
-            ".l{display:inline}}</style>"
-        )
-        body = [style]
-        for name, theme in (("d", "dark"), ("l", "light")):
-            body += [f'<g class="{name}">', *tiny(icon, theme, 16), "</g>"]
-        return svg(16, body, label)
 
     # The old icon, from its two pictures.
     logo = Image.open(SOURCES / "ubseds-512.png").convert("RGBA")
@@ -444,32 +442,24 @@ def build():
             out[f"{folder}/{size}.png"] = encode(picture)
         if drawn:
             out[f"{folder}/icon.ico"], out[f"{folder}/icon.icns"] = ico(icon), icns(icon)
-            out[f"{folder}/favicon.svg"] = favicon(icon).encode()
-            mini = svg(16, tiny(icon, "mid", 16), label) if icon != "mono" else None
-            picture = raster(mini, 48) if mini else desktop(icon, 48)
-            out[f"{folder}/favicon.png"] = encode(picture)
+            out[f"{folder}/favicon.svg"] = tab(icon).encode()
+            out[f"{folder}/favicon.png"] = encode(raster(tab(icon), 48))
         else:
             for name in sorted(KEPT):
                 out[name] = (ROOT / name).read_bytes()
             out[f"{folder}/favicon.png"] = out[f"{folder}/48.png"]
-        pictures = {}
-        for theme in ("dark", "light"):
-            if drawn:
+        if drawn:
+            for theme in ("dark", "light"):
                 for name, text in (("symbol", "ink"), ("symbol-no-text", None)):
                     source = svg(96, art(icon, theme, text), label)
                     out[f"{folder}/{name}-{theme}.svg"] = source.encode()
-            shown = theme if icon in THEMED else "dark"
-            picture = raster(square(icon, shown), 1024).convert("RGB") if drawn else logo_square
-            pictures[theme] = picture
-            preview = picture.resize((256, 256), Image.LANCZOS)
-            out[f"{folder}/preview-{theme}.png"] = encode(preview)
+        whole = raster(square(icon), 1024).convert("RGB") if drawn else logo_square
+        out[f"{folder}/preview.png"] = encode(whole.resize((256, 256), Image.LANCZOS))
 
         # iOS and iPadOS
         name = f"{CATALOG}/{iconset(icon)}.appiconset"
         files = ios_pictures(icon)
-        out[f"{name}/{files['any']}"] = encode(pictures["light"])
-        if icon in THEMED:
-            out[f"{name}/dark.png"] = encode(pictures["dark"])
+        out[f"{name}/{files['any']}"] = encode(whole)
         if drawn:
             body = in_box(icon, 1024, 0.76, big[icon]("dark", "#ffffff", "cut"))
             tinted = raster(svg(1024, [tile(1024, "#000000"), *body], label), 1024)
@@ -488,7 +478,7 @@ def build():
         ).encode()
         if icon == DEFAULT:
             for size_name, size in LOOSE_IOS.items():
-                picture = pictures["light"].resize((size, size), Image.LANCZOS)
+                picture = whole.resize((size, size), Image.LANCZOS)
                 out[f"assets/AppIcon{size_name}.png"] = encode(picture)
 
         # Android. UBSEDS from xxhdpi: below, the letters are too small to read.
@@ -519,7 +509,7 @@ def build():
     out["icons/icon.icns"] = out[f"{default}/icon.icns"]
     out["icons/favicon.png"] = out[f"{default}/favicon.png"]
     watch = [tile(1024, colour(DEFAULT))]
-    watch += in_circle(DEFAULT, 1024, 0.45, art(DEFAULT, "dark", None))
+    watch += in_circle(DEFAULT, 1024, 0.45, own(DEFAULT, None))
     out[WATCHOS] = encode(raster(svg(1024, watch, label), 1024).convert("RGB"))
     for name in ("ic_launcher", "ic_launcher_round"):
         out[f"{WEAR}/mipmap-anydpi/{name}.xml"] = adaptive("ic_launcher", "ic_launcher_background")

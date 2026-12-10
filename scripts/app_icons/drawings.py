@@ -2,10 +2,9 @@
 
 Change a shape or a colour here, then run scripts/generate_app_icons.py: every file follows.
 Every drawing is a list of SVG elements. Their arguments:
-  theme  "dark" or "light": the background the drawing stands on ("mid" for small sizes: both)
+  theme  "dark" or "light": the background the drawing stands on
   mono   one colour for everything, or None
   text   UBSEDS: None, "ink" (solid dark) or "cut" (an opening)
-  steel  "mid" for silver that shows on dark and on light, or None for the theme's
 """
 
 from geometry import (
@@ -35,8 +34,8 @@ CORE = "#ffc266"
 LINE = "#d5dde8"
 INK = "#171c24"  # solid lettering
 ROCKET = {"dark": "#4b525d", "light": "#343a43"}
-ROCKET_SMALL = {"dark": "#727b89", "light": "#343a43", "mid": "#5f6875"}
-STEEL = {"dark": "#b4c0ce", "light": "#8593a6", "mid": "#8e9cae"}
+ROCKET_SMALL = {"dark": "#727b89", "light": "#343a43"}
+STEEL = {"dark": "#b4c0ce", "light": "#8593a6"}
 GAP = 1.4  # between the rocket and the planet
 
 # Shapes with the nose up, around 0,0.
@@ -118,9 +117,9 @@ def antenna(x, y, scale, lean, colour, feed, line=1.6):
     ]
 
 
-def station(theme, mono=None, text=None, steel=None):
+def station(theme, mono=None, text=None):
     """A building with UBSEDS; the dish on its roof points at the rocket."""
-    steel = mono or STEEL[steel or theme]
+    steel = mono or STEEL[theme]
     building = uni(
         path(rounded(6, 75.5, 84, 17.8)),
         path(rounded(8.5, 71.5, 15, 6)),
@@ -133,7 +132,7 @@ def station(theme, mono=None, text=None, steel=None):
     )
 
 
-def pad(theme, mono=None, text=None, steel=None):
+def pad(theme, mono=None, text=None):
     """A launch pad with UBSEDS and the service tower the rocket has just left."""
     windows = [path(rounded(9.4, y, 6.2, 5.6, 0.5)) for y in (43, 51.2, 59.4, 67.6)]
     body = uni(
@@ -143,12 +142,12 @@ def pad(theme, mono=None, text=None, steel=None):
         path(rounded(11.6, 33.5, 1.8, 8, 0.6)),
         path(rounded(16, 54.4, 9, 2.4, 0.6)),
     )
-    return sky(theme, mono, 53) + lettered(body, mono or STEEL[steel or theme], text, 49, 82.3, 42)
+    return sky(theme, mono, 53) + lettered(body, mono or STEEL[theme], text, 49, 82.3, 42)
 
 
-def dish(theme, mono=None, text=None, steel=None):
+def dish(theme, mono=None, text=None):
     """A big dish and the planet, no rocket."""
-    steel = mono or STEEL[steel or theme]
+    steel = mono or STEEL[theme]
     body = uni(path(rounded(8, 78, 80, 15.3)), path(parse("M18 79L24.5 64H31.5L38 79Z")))
     return (
         [fill(mono or BLUE, path_data(planet(58.5, 27, 17.8)))]
@@ -247,3 +246,25 @@ def small_station(theme, size, mono=None):
     out = small_sky(theme, size, mono, (13.6, 8.6), False)
     out.append(fill(steel, "M1 20H4V17H6.5V20H23V24H1Z"))
     return out + small_antenna(5.4, 16.4, 1.5, 44, steel, mono or EMBER)
+
+
+# ---- 16 px on a tile with 2 px around the drawing: smaller still, with the base on whole pixels
+
+
+def badge_dish(theme, mono=None):
+    """Also for the station: its rocket, planet and dish would run together."""
+    steel = mono or STEEL[theme]
+    return [
+        fill(mono or BLUE, path_data(small_planet(SMALL[16], (10, 5), 0.6))),
+        fill(steel, "M2 12H4L5 10H7L8 12H14V14H2Z"),
+        *small_antenna(6, 9.2, 1.2, 48, steel, mono or EMBER),
+    ]
+
+
+def badge_pad(theme, mono=None):
+    return [
+        '<g transform="translate(2.3 1.6) scale(.74)">',
+        *small_sky(theme, 16, mono, (9.2, 6), True),
+        "</g>",
+        fill(mono or STEEL[theme], "M2 11V6H4V11H14V13H13V14H11V13H5V14H3V13H2Z"),
+    ]

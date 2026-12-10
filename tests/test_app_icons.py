@@ -1,5 +1,6 @@
 """The committed app icons are complete and belong to the drawings (docs/app-icons.md)."""
 import importlib.util
+import json
 import re
 import shutil
 import tempfile
@@ -45,6 +46,31 @@ class AppIcons(unittest.TestCase):
             self.assertIn("icons/app/dish/icon.icns missing", found)
             self.assertIn("icons/app/pad/128.png is (64, 64), not 128 px", found)
             self.assertIn("icons/app/pad/65.png belongs to no icon", found)
+
+    @unittest.skipIf(PIL is None, "needs Pillow")
+    def test_default_icon_is_dark_in_light_mode_too(self):
+        from PIL import Image
+        dark = tuple(bytes.fromhex(icons.DARK[1:]))
+        self.assertNotIn(icons.DEFAULT, icons.TILE)
+        catalog = ROOT / icons.CATALOG
+        for icon in icons.DRAWN:
+            folder = catalog / f"{icons.iconset(icon)}.appiconset"
+            slots = json.loads((folder / "Contents.json").read_text())["images"]
+            names = {s.get("appearances", [{"value": "any"}])[0]["value"]: s["filename"] for s in slots}
+            self.assertEqual(names, {"any": "any.png", "dark": "any.png", "tinted": "tinted.png"})
+        squares = [catalog / "AppIcon.appiconset/any.png", ROOT / icons.WATCHOS,
+                   *(ROOT / f"assets/AppIcon{name}.png" for name in icons.LOOSE_IOS)]
+        for path in squares:
+            with Image.open(path) as image:
+                self.assertEqual(image.convert("RGB").getpixel((0, 0)), dark, path)
+        # These have transparent corners: look near the middle of the upper edge.
+        for name in ["assets/icon.png", "icons/favicon.png", "icons/32x32.png", "assets/icon.ico"]:
+            with Image.open(ROOT / name) as image:
+                at = (image.width // 2, image.height // 24)
+                self.assertEqual(image.convert("RGBA").getpixel(at), (*dark, 255), name)
+        for colours in [f"{icons.ANDROID}/values/ic_launcher_colors.xml", f"{icons.WEAR}/values/colors.xml"]:
+            text = (ROOT / colours).read_text()
+            self.assertIn(f'<color name="ic_launcher_background">{icons.DARK}</color>', text)
 
     def test_android_icons_name_resources_that_exist(self):
         res = ROOT / icons.ANDROID

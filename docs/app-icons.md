@@ -9,11 +9,15 @@ The planet-and-rings mark and the UBSEDS lettering belong to UB SEDS.
 
 | Id | Name | Notes |
 | --- | --- | --- |
-| `station` | Ground station | The default |
-| `dish` | Dish and planet | Also the default's drawing at 16 px, where the station's parts run together |
-| `pad` | Launch pad | |
-| `mono` | One colour | Always on a dark background |
+| `station` | Ground station | The default, on dark blue |
+| `light` | Ground station, light | The same drawing on white |
+| `dish` | Dish and planet | On dark blue. Windows, Linux and browser tabs also use this drawing for the ground station up to 24 px, where the station's parts run together |
+| `pad` | Launch pad | On dark blue |
+| `mono` | One colour | White on near-black |
 | `ubseds` | UB SEDS | The icon used before these, from its original pictures |
+
+An icon keeps its background when the system is in light or dark mode. Only the tinted icons of iOS
+and the themed icons of Android change colour.
 
 The first entry of `ICONS` in `scripts/generate_app_icons.py` is the default icon.
 
@@ -42,11 +46,11 @@ every icon in every size, that opaque icons are opaque, and, with the hashes in
 | Files | Used by |
 | --- | --- |
 | `icons/app/<id>/symbol-{dark,light}.svg`, `symbol-no-text-*` | The app itself, on a dark or light background; without text below 64 px. Not for `ubseds` |
-| `icons/app/<id>/preview-{dark,light}.png` | Icon choice in the app: 256 px, the full square |
-| `icons/app/<id>/favicon.svg`, `favicon.png` | Browser tab. The SVG follows the browser's dark or light setting; `ubseds` has only the PNG |
-| `icons/app/<id>/<size>.png`, `icon.ico` | Linux and Windows, 16 to 512 px, no background (`mono` has its own) |
+| `icons/app/<id>/preview.png` | Icon choice in the app: 256 px, the full square |
+| `icons/app/<id>/favicon.svg`, `favicon.png` | Browser tab; `ubseds` has only the PNG |
+| `icons/app/<id>/<size>.png`, `icon.ico` | Linux and Windows, 16 to 512 px; `ubseds` has no background |
 | `icons/app/<id>/icon.icns` | macOS |
-| `assets/Assets.xcassets/AppIcon.appiconset` | iOS and iPadOS, default icon: light, dark and tinted |
+| `assets/Assets.xcassets/AppIcon.appiconset` | iOS and iPadOS, default icon: the same picture for light and dark mode, and a tinted one |
 | `assets/Assets.xcassets/AppIcon-<id>.appiconset` | iOS and iPadOS, the other icons |
 | `platform/android/res/mipmap-*/ic_launcher*` | Android, default icon: adaptive, themed (monochrome) and a plain picture for Android 7 |
 | `platform/android/res/mipmap-*/ic_launcher_<id>*` | Android, the other icons |
