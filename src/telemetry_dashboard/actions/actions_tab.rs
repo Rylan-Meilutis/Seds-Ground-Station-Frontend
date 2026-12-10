@@ -93,7 +93,7 @@ pub fn ActionsTab(
     let open_shown_before = open_shown.begin();
     let places = use_hook(places::Places::default);
     // The supply button that shows why a press did not open it, and the count.
-    let mut closed_notice = use_signal(|| (None::<String>, 0_u32));
+    let closed_notice = use_signal(|| (None::<(String, &'static str)>, 0_u32));
     // The last refused attempt on a disabled control: (command, line, detail).
     let mut attempt = use_signal(|| None::<(String, String, Option<String>)>);
     // Sections opened because a control was active: kept open for the session.
@@ -548,6 +548,12 @@ pub fn ActionsTab(
                                                             && sd_blocked.is_none()
                                                             || is_abort && super::abort_press::allowed(&action_policy_snapshot);
                                                         places.drawn(place, enabled);
+                                                        let valve_closes = is_supply && enabled && dispatch_cmd != action.cmd && control.as_ref().and_then(|c| c.actuated) == Some(true);
+                                                        // "Closed" only beside Open, "Close not sent" only beside Close.
+                                                        let supply_notice = closed_notice.read().0.as_ref()
+                                                            .filter(|(base, text)| *base == action.cmd && (*text == CLOSED_NOTICE) == (dispatch_cmd == action.cmd))
+                                                            .map(|(_, text)| *text);
+                                                        places.valve(&format!("action:{}", action.cmd), valve_closes);
                                                         // A Launch latched closed by a ground-test FC image says so in
                                                         // full, never clipped to the card's two lines.
                                                         let latch_reason = matches!(action.cmd.as_str(), "Launch" | "GroundStationLaunch")
@@ -646,7 +652,7 @@ pub fn ActionsTab(
                                                                             if is_supply && event.is_primary() && (event.pointer_type()=="touch" || event.trigger_button()==Some(dioxus::html::input_data::MouseButton::Primary)) {
                                                                                 arm_supply_gesture(&mut supply_gesture, &base, &cmd, SupplyGestureOrigin::Pointer { id:event.pointer_id(), touch_companion_pending:event.pointer_type()=="touch" }, &shown);
                                                                             }
-                                                                            super::command_pointer_down_event(&source, &cmd, &event, false); places.pressed(&source, super::held_press(&source), place);
+                                                                            super::command_pointer_down_event(&source, &cmd, &event, false); places.pressed(&source, super::held_press(&source), place); places.valve(&source, valve_closes);
                                                                         }
                                                                     }
                                                                 },
@@ -656,7 +662,7 @@ pub fn ActionsTab(
                                                                     let cmd = dispatch_cmd.clone();
                                                                     let source = command_source.clone();
                                                                     let places = places.clone();
-                                                                    move |event| { if enabled { super::command_mouse_down_event(&source, &cmd, &event, false); places.pressed(&source, super::held_press(&source), place); } }
+                                                                    move |event| { if enabled { super::command_mouse_down_event(&source, &cmd, &event, false); places.pressed(&source, super::held_press(&source), place); places.valve(&source, valve_closes); } }
                                                                 },
                                                                 onmouseup: {let source=command_source.clone();move |event|{super::command_mouse_up_event(&source,&event);}},
                                                                 ontouchstart: {
@@ -669,7 +675,7 @@ pub fn ActionsTab(
                                                                         if enabled {
                                                                             let single = event.touches().len()==1;
                                                                             if is_supply && single { arm_supply_gesture(&mut supply_gesture, &base, &cmd, SupplyGestureOrigin::Touch, &shown); }
-                                                                            super::command_touch_start_event(&source, &cmd, &event, false); places.pressed(&source, super::held_press(&source), place);
+                                                                            super::command_touch_start_event(&source, &cmd, &event, false); places.pressed(&source, super::held_press(&source), place); places.valve(&source, valve_closes);
                                                                         }
                                                                     }
                                                                 },
@@ -689,7 +695,7 @@ pub fn ActionsTab(
                                                                             if is_supply { cancel_supply_gesture(&mut supply_gesture, &base); }
                                                                         } else if !event.is_auto_repeating() && (key==Key::Enter || key.to_string()==" ") && enabled {
                                                                             if is_supply { arm_supply_gesture(&mut supply_gesture, &base, &cmd, SupplyGestureOrigin::Keyboard, &shown); }
-                                                                            super::command_key_down_event(&source, &cmd, &event, false); places.pressed(&source, super::held_press(&source), place);
+                                                                            super::command_key_down_event(&source, &cmd, &event, false); places.pressed(&source, super::held_press(&source), place); places.valve(&source, valve_closes);
                                                                         }
                                                                     }
                                                                 },
@@ -708,9 +714,15 @@ pub fn ActionsTab(
                                                                             return;
                                                                         }
                                                                         if !is_abort && places.lost(&source, super::held_press(&source), place) {
-                                                                            super::command_terminal(&source, |_| true, true);
-                                                                            if is_supply { supply_gesture.set(None); }
-                                                                            return;
+                                                                            // A held Close: kept while the valve was open the whole time. If the
+                                                                            // button means Open by now, the lines below send nothing and say so.
+                                                                            let close = is_supply && matches!(supply_gesture.peek().as_ref(), Some(SupplyGesture::Armed { base: pressed, command, .. }) if *pressed == base && *command != base);
+                                                                            if !close || cmd != base && !places.closes(&source) {
+                                                                                super::command_terminal(&source, |_| true, true);
+                                                                                if is_supply { supply_gesture.set(None); }
+                                                                                if close { show_notice(closed_notice, &base, CLOSE_LOST_NOTICE); }
+                                                                                return;
+                                                                            }
                                                                         }
                                                                         let chosen = if is_supply {
                                                                             let original = supply_gesture.write().take();
@@ -719,12 +731,7 @@ pub fn ActionsTab(
                                                                             // The valve closed under this press, or just before it:
                                                                             // never an Open, and the button says so.
                                                                             if cmd == base && (early || chosen != cmd) {
-                                                                                let count = closed_notice.peek().1.wrapping_add(1);
-                                                                                closed_notice.set((Some(base.clone()), count));
-                                                                                spawn(async move {
-                                                                                    super::sleep_ms(CLOSED_NOTICE_MS).await;
-                                                                                    if closed_notice.peek().1 == count { closed_notice.set((None, count)); }
-                                                                                });
+                                                                                show_notice(closed_notice, &base, CLOSED_NOTICE);
                                                                                 super::clear_command_feedback_latches();
                                                                                 return;
                                                                             }
@@ -738,7 +745,7 @@ pub fn ActionsTab(
                                                                     }
                                                                 },
                                                                 if let Some(notice) = super::abort_press::notice().filter(|_| is_abort) { span { class: "gs26-action-name gs26-abort-notice", role: "alert", "{translate_text(&notice)}" } }
-                                                                else if is_supply && dispatch_cmd == action.cmd && closed_notice.read().0.as_ref() == Some(&action.cmd) { span { class: "gs26-action-name", role: "alert", title: "{action.label}", "{translate_text(CLOSED_NOTICE)}" } }
+                                                                else if let Some(text) = supply_notice { span { class: "gs26-action-name", role: "alert", title: "{action.label}", "{translate_text(text)}" } }
                                                                 else { span { class: "gs26-action-name", title: "{action.label}", "data-cosmetic": if cosmetic_output_action(&action.cmd) { "true" }, "{action.label}" } }
                                                                 span {
                                                                     class: "gs26-action-badge",

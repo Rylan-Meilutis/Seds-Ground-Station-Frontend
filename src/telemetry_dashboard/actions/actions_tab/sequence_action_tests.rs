@@ -329,3 +329,25 @@ fn a_press_counts_only_at_the_place_where_it_began() {
     assert_eq!(draw(&[recover, "Launch", "Dump"], recover).0, first);
     assert_ne!(draw(&["Launch", recover], recover).0, first);
 }
+
+#[test]
+fn a_held_close_is_kept_only_while_the_valve_was_open_the_whole_time() {
+    let (source, press) = ("action:Nitrous", Some((1., true)));
+    let held = |drawings: &[bool]| {
+        let places = super::places::Places::default();
+        places.valve(source, true); // Nothing is held yet.
+        assert!(!places.closes(source));
+        places.pressed(source, press, 1);
+        for open in drawings {
+            places.valve(source, *open);
+        }
+        places.valve("action:Nitrogen", false); // Another valve does not matter.
+        assert!(places.lost(source, press, 2), "its card moved");
+        places.closes(source)
+    };
+    assert!(held(&[true, true]));
+    // Closed or unknown at the press, during it or on release.
+    for drawings in [&[false, true][..], &[true, false, true], &[true, false]] {
+        assert!(!held(drawings));
+    }
+}

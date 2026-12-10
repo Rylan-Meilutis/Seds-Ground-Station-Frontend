@@ -7,6 +7,8 @@
 //! touch belonged to no button: its click goes to the card under the finger.
 //! Launch and every other command keep exactly that (recorded from that app in
 //! tests/fixtures/actions-press-before.json); ABORT counts wherever its card is.
+//! One exception: a held Close of a supply valve is kept if the valve was reported
+//! open the whole time. It can do nothing but close.
 use super::*;
 
 /// What stands at a place. A place taken by another kind is a new place.
@@ -34,6 +36,8 @@ struct Held {
     place: u64,
     /// A disabled card stood at the place since: the browser forgets a held key.
     off: bool,
+    /// The button meant Close when the press began and in every drawing since.
+    closes: bool,
 }
 
 impl Held {
@@ -104,8 +108,28 @@ impl Places {
                 started_ms,
                 place,
                 off: false,
+                closes: true,
             });
         }
+    }
+
+    /// Whether the button with the held press is an enabled Close of a valve that
+    /// the station reports as open. Told at the press and at every drawing.
+    pub(super) fn valve(&self, source: &str, closes: bool) {
+        if let Some(held) = &mut self.0.borrow_mut().held
+            && held.source == source
+        {
+            held.closes &= closes;
+        }
+    }
+
+    /// Whether it was that the whole time.
+    pub(super) fn closes(&self, source: &str) -> bool {
+        self.0
+            .borrow()
+            .held
+            .as_ref()
+            .is_some_and(|held| held.source == source && held.closes)
     }
 
     /// Whether the held press is lost: it began at another place than its card

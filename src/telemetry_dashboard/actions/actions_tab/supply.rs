@@ -37,6 +37,9 @@ pub(super) fn supply_dispatch_command(cmd: &str, observed: Option<bool>) -> &str
 
 /// A press that came too early to mean Open says this in the button.
 pub(super) const CLOSED_NOTICE: &str = "Closed. Press again to open.";
+/// A held Close that was lost with its card, because the valve's state was not
+/// known the whole time.
+pub(super) const CLOSE_LOST_NOTICE: &str = "Close not sent: valve state unknown. Press again.";
 /// The board reports closed within 2 to 72 ms of a Close (recordings of 2026),
 /// so the second tap of a double tap already finds the Open button.
 const OPEN_SHOWN_MS: f64 = 1_000.;
@@ -198,4 +201,20 @@ pub(super) fn cancel_supply_gesture(gesture: &mut Signal<Option<SupplyGesture>>,
     if owned {
         gesture.set(Some(SupplyGesture::Cancelled));
     }
+}
+
+/// Shows `text` in the button `base` for a while.
+pub(super) fn show_notice(
+    mut notice: Signal<(Option<(String, &'static str)>, u32)>,
+    base: &str,
+    text: &'static str,
+) {
+    let count = notice.peek().1.wrapping_add(1);
+    notice.set((Some((base.into(), text)), count));
+    spawn(async move {
+        super::super::sleep_ms(CLOSED_NOTICE_MS).await;
+        if notice.peek().1 == count {
+            notice.set((None, count));
+        }
+    });
 }

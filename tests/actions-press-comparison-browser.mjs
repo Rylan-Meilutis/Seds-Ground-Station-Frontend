@@ -87,9 +87,9 @@ const test=async({server,origin,browser,session,dashboardLayout,setPolicy})=>{
   const finger=phone?'touch':'mouse',each=phone?['touch','Space','Enter']:['mouse','pen','Space','Enter'];
   // A press that a busy machine stretched past `limit` proves nothing: again.
   const line=async(label,run,{limit,want,only,known}={})=>{
-   if(want&&record)return;
+   if(want!==undefined&&record)return;
    for(let attempt=1;;attempt++){
-    await small(0);await nudge(false);for(const cmd of ['Launch','CancelFill'])of(cmd).enabled=true;of('Nitrous').actuated=false;await recover(false);await pause(false);
+    await small(0);await nudge(false);for(const cmd of ['Launch','CancelFill','NitrousClose'])of(cmd).enabled=true;of('Nitrous').actuated=false;await recover(false);await pause(false);
     await page.evaluate(()=>document.documentElement.removeAttribute('data-anchor'));
     await page.mouse.move(2,2);await wait(/Nitrous/.test(label)?1200:500);sent=[];
     let held;try{held=await run()||0;}catch(error){await page.mouse.up();throw new Error(`${part} | ${label}: ${error.message.split('\n')[0]}`,{cause:error});}await wait(700);
@@ -97,7 +97,7 @@ const test=async({server,origin,browser,session,dashboardLayout,setPolicy})=>{
     const got=sent.join(',')+(dialog?' dialog':'');
     if(dialog){await page.locator('[role=alertdialog]:visible').getByRole('button',{name:/^(Cancel|Back)$/}).click();await page.locator('[role=alertdialog]:visible').waitFor({state:'detached',timeout:5000});}
     if(limit&&held>limit){assert(attempt<8,`${label}: the machine is too slow for this test (${Math.round(held)} ms)`);continue;}
-    const right=want??(record?undefined:known??expected[label]);if(!want)results[label]=got;
+    const right=want??(record?undefined:known??expected[label]);if(want===undefined)results[label]=got;
     const ok=(record||right===got)&&(!only||record||sent.every(cmd=>cmd===only));
     if(!ok)failed.push(label);
     if(!ok||report)console.log(`${ok?'ok  ':'FAIL'} ${part} | ${label} | sent [${got}]${ok?'':` instead of [${right}]`}`);
@@ -159,9 +159,23 @@ const test=async({server,origin,browser,session,dashboardLayout,setPolicy})=>{
   for(const way of each)await line(`StartFill ${way}: Pause fill comes behind it`,async()=>{await small(20);await wait(1200);return during('StartFill',way,()=>pause(true),0);},limit);
   for(const way of each)await line(`Launch ${way}: a card comes and goes again`,()=>during('Launch',way,async()=>{await recover(true);await recover(false);},0),limit);
   for(const way of each)await line(`Launch ${way}: a card comes and goes again, the neighbour is off`,async()=>{of('CancelFill').enabled=false;push();await wait(1200);return during('Launch',way,async()=>{await recover(true);await wait(60);await recover(false);},0);},limit);
-  // A valve that is open: the button means Close.
-  const open=async()=>{of('Nitrous').actuated=true;push();await button('NitrousClose').waitFor();};
-  for(const [what,there] of [['a card comes',false],['a card goes',true]])for(const way of each)await line(`NitrousClose ${way}: ${what}, 20 px`,async()=>{await small(20);if(there)await recover(true);await open();await wait(1200);return during('NitrousClose',way,()=>recover(!there),20);},limit);
+  // A valve that is open: the button means Close. The one exception from the old app:
+  // a held Close is kept if its card moves, but the valve must be reported open the
+  // whole time. It never goes out as an Open.
+  const valve=async state=>{of('Nitrous').actuated=state;push();await button(state===false?'Nitrous':'NitrousClose').waitFor();};
+  const changes=[['a card comes',false],['a card goes',true]];
+  for(const [what,there] of changes)for(const way of each)await line(`NitrousClose ${way}: ${what}, 20 px`,async()=>{await small(20);if(there)await recover(true);await valve(true);await wait(1200);return during('NitrousClose',way,()=>recover(!there),20);},{...limit,known:'NitrousClose'});
+  const says=async text=>{const shown=await page.locator('button[data-dispatch-command^="Nitrous"]').innerText();assert(shown.includes(text),`the button says "${text}", not "${shown}"`);};
+  const pressed=async(way,change)=>{await aim('NitrousClose');if(ways[way].focus)await button('NitrousClose').focus();const start=performance.now();await ways[way].down();await wait(40);await change();await ways[way].up();return performance.now()-start;};
+  for(const way of each.filter(way=>way!=='Enter'&&way!=='touch')){
+   const start=async()=>{await small(20);await valve(true);await wait(1200);};
+   await line(`NitrousClose ${way}: a card comes, the valve closed meanwhile`,async()=>{await start();const held=await pressed(way,async()=>{await recover(true);await valve(false);});await wait(150);await says('Closed. Press again to open.');return held;},{...limit,want:''});
+   await line(`NitrousClose ${way}: a card comes, the state is unknown on release`,async()=>{await start();const held=await pressed(way,async()=>{await recover(true);of('Nitrous').actuated=null;push();await wait(80);});await wait(150);await says('Close not sent');return held;},{...limit,want:''});
+   await line(`NitrousClose ${way}: a card comes, the state was unknown for a moment`,async()=>{await start();const held=await pressed(way,async()=>{await recover(true);of('Nitrous').actuated=null;push();await wait(80);of('Nitrous').actuated=true;push();await wait(80);});await wait(150);await says('Close not sent');return held;},{...limit,want:''});
+   await line(`NitrousClose ${way}: a card comes, the state was unknown at the press`,async()=>{await start();of('Nitrous').actuated=null;push();await wait(300);const held=await pressed(way,async()=>{await recover(true);of('Nitrous').actuated=true;push();await wait(80);});await wait(150);await says('Close not sent');return held;},{...limit,want:''});
+   await line(`NitrousClose ${way}: a card comes, held for 900 ms`,async()=>{await start();await pressed(way,async()=>{await recover(true);await wait(900);});},{want:''});
+   await line(`NitrousClose ${way}: a card comes, Close was locked meanwhile`,async()=>{await start();await pressed(way,async()=>{await recover(true);of('NitrousClose').enabled=false;push();await wait(100);});},{want:''});
+  }
 
   // ABORT survives every one of these.
   const abort={want:'Abort'};
