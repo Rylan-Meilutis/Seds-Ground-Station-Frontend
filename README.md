@@ -221,7 +221,8 @@ button/gesture closes it too, staying on the current page. Choosing a page or
 Settings closes it at once, and it is always closed when the app starts,
 reconnects or is turned to a wide view. On a wider screen the sidebar is a column
 beside the page: it stays expanded or compact as you left it, also when you
-choose a page and after a restart. Telemetry values can be
+choose a page and after a restart. The header and the sidebar outline the focused
+control for keyboard users only, not after a tap or click. Telemetry values can be
 pinned to the centered status bar. The boxed active-tab selector opens the tab
 picker without pushing content down. The previous
 “My Dashboard” tab now maps to Dashboard and retains its saved cards.

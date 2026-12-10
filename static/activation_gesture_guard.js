@@ -78,6 +78,12 @@
     listen('mouseup', event => move('mouse', event.clientX, event.clientY));
   }
   listen('scroll', () => { if (gesture && scrolled(gesture)) cancel(); });
+  // How the user last acted, for focus the app sets itself (opening and closing
+  // the sidebar): a browser may outline it after a tap too. The header and the
+  // sidebar show the outline only after a key (navigation_rail.css).
+  const acted = kind => { if (document.documentElement.dataset.gsInput !== kind) document.documentElement.dataset.gsInput = kind; };
+  for (const type of ['pointerdown', 'touchstart', 'mousedown']) listen(type, () => acted('pointer'));
+  listen('keydown', event => { if (!['Shift', 'Control', 'Alt', 'Meta'].includes(event.key)) acted('keyboard'); });
   listen('blur', event => { if (event.target === window) cancel(); });
   listen('dragstart', cancel);
   // Keyboard activation has its own lifecycle, and must never inherit an old
