@@ -270,6 +270,7 @@ If your goal is to build a backend that works with this frontend, start here:
 - Per-route schemas: [`docs/backend-api.md`](docs/backend-api.md)
 - Example payloads: [`docs/api-examples`](docs/api-examples)
 - Build helper: [`build.py`](build.py)
+- App icons (drawings, files per platform, how to change them): [`docs/app-icons.md`](docs/app-icons.md)
 - Streaming `/api/recent` notes: [`docs/backend-recent-streaming.md`](docs/backend-recent-streaming.md)
 
 ## What The Frontend Expects

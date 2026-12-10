@@ -405,7 +405,7 @@ class WatchToolPreflight(unittest.TestCase):
 
 
 class WatchIcons(unittest.TestCase):
-    """The committed icons match scripts/generate_watch_icons.py's contract."""
+    """The committed icons are what each watch accepts (scripts/generate_app_icons.py)."""
 
     def test_watchos_app_icon_catalog(self):
         from PIL import Image
@@ -424,7 +424,7 @@ class WatchIcons(unittest.TestCase):
             self.assertNotIn("transparency", icon.info)
             # Everything the circular mask removes is the flat background.
             corners = {icon.getpixel(p) for p in [(0, 0), (1023, 0), (0, 1023), (1023, 1023), (150, 150)]}
-            self.assertEqual(corners, {(0x1E, 0x1F, 0x22)})
+            self.assertEqual(corners, {(0x0B, 0x16, 0x28)})
         spec_text = (apple / "project.yml").read_text()
         self.assertIn("ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon", spec_text)
         self.assertIn('deploymentTarget: "10.0"', spec_text)  # single-size icon needs watchOS 9+
@@ -439,7 +439,8 @@ class WatchIcons(unittest.TestCase):
             text = (res / "mipmap-anydpi" / f"{name}.xml").read_text()
             self.assertIn("@mipmap/ic_launcher_foreground", text)
             self.assertIn("@color/ic_launcher_background", text)
-        self.assertIn("#1E1F22", (res / "values" / "colors.xml").read_text())
+            self.assertIn("@mipmap/ic_launcher_monochrome", text)
+        self.assertIn("#0b1628", (res / "values" / "colors.xml").read_text())
         for density, factor in {"mdpi": 1, "hdpi": 1.5, "xhdpi": 2, "xxhdpi": 3, "xxxhdpi": 4}.items():
             with Image.open(res / f"mipmap-{density}" / "ic_launcher_foreground.png") as fg:
                 self.assertEqual(fg.size, (round(108 * factor),) * 2, density)

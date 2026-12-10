@@ -2957,7 +2957,6 @@ def patch_generated_android_project(frontend_dir: Path, debug_mode: bool) -> Pat
     _merge_tree(overlay_root / "res", app_src_main / "res")
     _merge_tree(overlay_root / "java", app_src_main / "java")
     _merge_tree(overlay_root / "kotlin", app_src_main / "kotlin")
-    _ensure_android_icon_compat(frontend_dir, app_src_main)
     _configure_android_app_gradle(frontend_dir, project_dir)
     _configure_android_root_gradle(project_dir)
     _configure_android_gradle_properties(project_dir)
@@ -6546,81 +6545,9 @@ def _patch_macos_bundle_icon(frontend_dir: Path) -> None:
         plistlib.dump(info, f, sort_keys=False)
 
 
-def _ensure_android_icon_compat(frontend_dir: Path, app_src_main: Path) -> None:
-    src_png = frontend_dir / "assets" / "icon_1024x1024.png"
-    if not src_png.exists():
-        src_png = frontend_dir / "assets" / "icon.png"
-    if not src_png.exists():
-        print(f"Warning: Android icon source not found: {src_png}", file=sys.stderr)
-        return
-
-    try:
-        from PIL import Image  # type: ignore
-    except Exception:
-        print(
-            "Warning: Pillow not available; leaving generated Android launcher icon unchanged.",
-            file=sys.stderr,
-        )
-        return
-
-    try:
-        img = Image.open(src_png).convert("RGBA")
-    except Exception as exc:
-        print(f"Warning: failed to open Android icon source {src_png}: {exc}", file=sys.stderr)
-        return
-
-    mipmap_sizes = {
-        "mipmap-mdpi": 48,
-        "mipmap-hdpi": 72,
-        "mipmap-xhdpi": 96,
-        "mipmap-xxhdpi": 144,
-        "mipmap-xxxhdpi": 192,
-    }
-    foreground_sizes = {
-        "mipmap-mdpi": 108,
-        "mipmap-hdpi": 162,
-        "mipmap-xhdpi": 216,
-        "mipmap-xxhdpi": 324,
-        "mipmap-xxxhdpi": 432,
-    }
-
-    res_dir = app_src_main / "res"
-    for folder, size in mipmap_sizes.items():
-        out_dir = res_dir / folder
-        out_dir.mkdir(parents=True, exist_ok=True)
-        target = out_dir / "ic_launcher.webp"
-        img.resize((size, size), Image.LANCZOS).save(target, format="WEBP", quality=100)
-
-    for folder, size in foreground_sizes.items():
-        out_dir = res_dir / folder
-        out_dir.mkdir(parents=True, exist_ok=True)
-        target = out_dir / "ic_launcher_foreground.webp"
-        img.resize((size, size), Image.LANCZOS).save(
-            target, format="WEBP", quality=100
-        )
-
-    drawable_dir = res_dir / "drawable"
-    drawable_dir.mkdir(parents=True, exist_ok=True)
-    foreground_xml = """<?xml version="1.0" encoding="utf-8"?>
-<bitmap xmlns:android="http://schemas.android.com/apk/res/android"
-    android:gravity="center"
-    android:src="@mipmap/ic_launcher_foreground" />
-"""
-    foreground_xml_path = drawable_dir / "ic_launcher_foreground.xml"
-    foreground_xml_path.write_text(foreground_xml, encoding="utf-8")
-
-    drawable_v24_dir = res_dir / "drawable-v24"
-    drawable_v24_dir.mkdir(parents=True, exist_ok=True)
-    foreground_v24_xml_path = drawable_v24_dir / "ic_launcher_foreground.xml"
-    foreground_v24_xml_path.write_text(foreground_xml, encoding="utf-8")
-
-    background_xml = """<?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <solid android:color="#0B1220" />
-</shape>
-"""
-    background_xml_path = drawable_dir / "ic_launcher_background.xml"
-    background_xml_path.write_text(background_xml, encoding="utf-8")
+def _copy_web_favicon(frontend_dir: Path) -> None:
+    """The station answers /favicon.ico with dist/public/icon.png."""
+    shutil.copy2(frontend_dir / "icons" / "favicon.png", frontend_dir / "dist" / "public" / "icon.png")
 
 
 def build_frontend(
@@ -6821,6 +6748,7 @@ def build_frontend(
             _manual_optimize_web_wasm(frontend_dir, env, max_size=max_size)
             _prune_stale_hashed_assets(frontend_dir)
             _validate_web_asset_references(frontend_dir)
+            _copy_web_favicon(frontend_dir)
             _compress_web_assets(frontend_dir, env)
         elif platform_name == "android":
             rebuild_patched_android_bundle(frontend_dir, debug_mode, env)

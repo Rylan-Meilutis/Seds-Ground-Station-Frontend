@@ -97,9 +97,8 @@ itself, so the "speaker"/"bluetooth" route setting is best effort.
    Mode enabled on both the iPhone and the watch.
 
 The app icon is `GS26Watch/Assets.xcassets/AppIcon.appiconset`: one
-1024x1024 opaque PNG (watchOS 9+ single-size icon) made from the iOS icon by
-`python3 scripts/generate_watch_icons.py`, which also writes the Wear OS
-launcher foregrounds. Rerun it after changing `assets/icon_1024x1024.png`.
+1024x1024 opaque PNG (watchOS 9+ single-size icon) made, like the Wear OS
+icon, by `scripts/generate_app_icons.py` ([docs/app-icons.md](../../docs/app-icons.md)).
 
 ## Debug launch hook
 

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Made by scripts/generate_app_icons.py. -->
+<resources>
+    <color name="ic_launcher_background">#0b1628</color>
+    <color name="ic_launcher_dish_background">#0b1628</color>
+    <color name="ic_launcher_pad_background">#0b1628</color>
+    <color name="ic_launcher_mono_background">#05080f</color>
+    <color name="ic_launcher_ubseds_background">#1e1f22</color>
+</resources>

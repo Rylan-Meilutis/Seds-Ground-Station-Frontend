@@ -66,7 +66,7 @@ screen; what matters is that nothing white shows before the page draws.
 
   ```sh
   xcrun actool assets/Assets.xcassets --compile assets --platform iphoneos \
-    --minimum-deployment-target 15.0 --app-icon AppIcon \
+    --minimum-deployment-target 15.0 --app-icon AppIcon --include-all-app-icons \
     --output-partial-info-plist /tmp/gs26-assets-partial.plist
   ```
 
