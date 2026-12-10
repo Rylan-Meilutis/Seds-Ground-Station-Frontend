@@ -31,7 +31,7 @@
     // omitted the cancelled gesture's compatibility click.
     const button = activation(event);
     if (button?.matches(abortSelector)) { gesture = null; return; } // ABORT has its own rules, below.
-    gesture = button ? { button, id, x, y, cancelled: false, offsets: offsets(button) } : null;
+    gesture = button ? { button, command: button.dataset.dispatchCommand, id, x, y, cancelled: false, offsets: offsets(button) } : null;
   };
   const move = (id, x, y) => {
     if (!gesture || gesture.id !== id) return;
@@ -89,6 +89,7 @@
   const abortHoldMs = 500, abortClickMs = 700, abortSlide = 24, abortNoteMs = 15000;
   const presses = new Map(), held = new Set();
   let abortSending = false, abortEnded = -Infinity, abortLast = false;
+  let abortOther = null; // The latest press, if it began on anything but ABORT.
   const abortOf = event => event.composedPath().find(node => node instanceof Element && node.matches(abortSelector));
   // A page redrawn during the press (a reconnect, a new card in the list) has
   // another ABORT button, and the pressed element may now be another command:
@@ -141,6 +142,7 @@
   const abortStart = (event, id, x = 0, y = 0) => {
     const button = abortOf(event);
     abortLast = Boolean(button);
+    abortOther = button ? null : { id, ended: -Infinity };
     // The same pointer or key starts anew: its last release was lost. A press
     // whose 0.5 s are not over keeps its own end and has nothing to do with this
     // one; only another press on ABORT ends it now, to count as well.
@@ -172,6 +174,7 @@
     const press = presses.get(id);
     if (press && !abortCancelled(press)) abortSend(press);
     if (held.delete(id)) abortEnded = performance.now();
+    if (abortOther?.id === id) abortOther.ended = performance.now();
   };
   // The browser took the press (scroll, system gesture): without movement the
   // 0.5 s still run and send it.
@@ -233,6 +236,16 @@
     if (presses.size || held.size || performance.now() - abortEnded < abortClickMs) {
       event.preventDefault();
       event.stopImmediatePropagation();
+      return;
+    }
+    // A tap clicks what is under the finger on release. If the list shifted, that
+    // can be ABORT although another button was pressed: never sent, and it says so.
+    const abort = abortOf(event);
+    if (abort && abortOther && performance.now() - abortOther.ended < abortClickMs) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      abort.dataset.abortNote = 'ABORT not sent: another button was pressed';
+      abortNoteLater();
     }
   });
   listen('scroll', () => { if (gesture && scrolled(gesture)) cancel(); });
@@ -252,7 +265,16 @@
     // detail zero is a keyboard/assistive/programmatic click, not a pointer tap.
     if (!current || (event.detail === 0 && !event.pointerType && !event.sourceCapabilities?.firesTouchEvents)) return;
     const button = activation(event);
-    if (button !== current.button) return;
+    if (button !== current.button) {
+      // The list shifted under the finger: a tap never acts on another command's button.
+      const command = button?.dataset.dispatchCommand;
+      if (command && command !== current.command) {
+        gesture = null;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+      return;
+    }
     gesture = null;
     if (current.cancelled || scrolled(current)) {
       event.preventDefault();

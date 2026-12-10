@@ -144,6 +144,43 @@ const test=async({server,origin,browser,session,dashboardLayout,setPolicy})=>{
     await shift(false);
    };
    await shifts('header',header);await shifts('Actions',tile);
+   // A tap clicks what is under the finger on release: pressed on another card, it is never an ABORT.
+   if(phone)await check('a tap on another card that ABORT slides under',async()=>{
+    const column=await page.addStyleTag({content:'.gs26-action-pack{display:flex!important;flex-direction:column!important;gap:0!important}.gs26-action-pack>*{flex:none!important;height:90px!important;overflow:hidden!important}.gs26-action-pack>* button{height:90px!important;min-height:0!important}*{overflow-anchor:none!important}'});
+    await shift(true);await page.waitForTimeout(800);sent=[];const point=await at(page.locator('button[data-dispatch-command="CancelFill"]'));
+    await press(point);await page.waitForTimeout(80);await shift(false);
+    assert(await page.evaluate(({x,y})=>Boolean(document.elementFromPoint(x,y).closest('[data-abort-press]')),point),'ABORT is under the finger');
+    await release();await page.waitForTimeout(800);assert.deepEqual(sent,[],`sent [${sent}]`);
+    assert.match(await tile.getAttribute('data-abort-note')||'',/not sent: another button was pressed/);
+    await press(await at(tile));await page.waitForTimeout(60);await release();await total(1); // The next press on it counts.
+    assert.equal(await tile.getAttribute('data-abort-note'),null);await column.evaluate(node=>node.remove());
+   });
+   if(phone)await check('a tap that the Recover station button slides under opens nothing',async()=>{
+    await shift(false);await page.waitForTimeout(800);sent=[];const point=await at(page.locator('button[data-dispatch-command="CancelFill"]'));
+    await press(point);await page.waitForTimeout(80);await shift(true);
+    const under=await page.evaluate(({x,y})=>document.elementFromPoint(x,y).closest('button')?.dataset.dispatchCommand,point);assert.equal(under,'RecoverStation');
+    await release();await page.waitForTimeout(800);assert.deepEqual(sent,[]);assert.equal(await page.locator('[role=alertdialog]:visible').count(),0,'no dialog');await shift(false);
+   });
+   // A press on another button that ended without a click, or still rests there, takes nothing from ABORT.
+   const card=page.locator('button[data-dispatch-command="CancelFill"]');
+   for(const before of ['nothing','a tap on another card'])await check(`a click without a press after ${before} (screen reader)`,async()=>{
+    await page.waitForTimeout(800);if(before!=='nothing'){await press(await at(card));await page.waitForTimeout(40);await release();}
+    await page.waitForTimeout(60);sent=[];await tile.evaluate(node=>node.click());await page.waitForTimeout(800);assert.deepEqual(sent.filter(cmd=>cmd==='Abort'),['Abort'],`sent [${sent}]`);sent=[];
+   });
+   const ends={cancel:()=>finger('touchCancel'),scroll:async()=>{const from=await at(card);for(let i=1;i<=6;i++){await finger('touchMove',{x:from.x,y:from.y-12*i});await page.waitForTimeout(16);}await finger('touchEnd');},
+    'release outside the window':async()=>{await page.mouse.move(-50,-50);await page.mouse.up();},'lost release':async()=>{},'hidden page':()=>page.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});document.dispatchEvent(new Event('visibilitychange'));window.dispatchEvent(new Event('blur'));delete document.hidden;document.dispatchEvent(new Event('visibilitychange'));})};
+   for(const how of phone?['cancel','scroll','hidden page']:['release outside the window','lost release','hidden page'])await check(`another press ended by: ${how}; then a press on ABORT`,async()=>{
+    await page.waitForTimeout(800);await press(await at(card));await page.waitForTimeout(40);await ends[how]();
+    if(phone&&how==='hidden page')await finger('touchCancel');
+    if(!phone&&how!=='release outside the window')await page.mouse.up(); // The test's mouse has one button: free it.
+    await page.waitForTimeout(40);sent=[];const point=await at(tile);await press(point);await page.waitForTimeout(60);await release();
+    await page.waitForTimeout(800);assert.deepEqual(sent.filter(cmd=>cmd==='Abort'),['Abort'],`sent [${sent}]`);sent=[];
+   });
+   if(phone)await check('one finger rests on another card, another presses ABORT',async()=>{
+    await page.waitForTimeout(800);sent=[];const rest={...await at(card),id:1},point={...await at(tile),id:2},touch=(type,touchPoints)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints});
+    await touch('touchStart',[rest]);await page.waitForTimeout(100);await touch('touchStart',[rest,point]);await page.waitForTimeout(80);await touch('touchEnd',[rest]);await page.waitForTimeout(100);await touch('touchEnd',[]);
+    await page.waitForTimeout(800);assert.deepEqual(sent,['Abort'],`sent [${sent}]`);sent=[];
+   });
    // Split view, a wide screen only: Actions is the second pane.
    if(!phone)await check('split view: one tap is sent once (any build)',async()=>{
     // The key names the station as the app stores it: its address, or nothing for this origin.
