@@ -7,36 +7,78 @@ pub(in crate::telemetry_dashboard) struct NavigationItem {
 }
 pub(in crate::telemetry_dashboard) static SIDEBAR_NAVIGATION: GlobalSignal<bool> =
     Signal::global(|| super::persist::get_string("navigation-style").as_deref() != Some("tabs"));
-/// Close a phone's full navigation panel after choosing a destination. Desktop
-/// navigation keeps its current expanded/compact state and saved preference.
-pub(in crate::telemetry_dashboard) fn close_after_mobile_selection(mut collapsed: Signal<bool>) {
-    spawn(async move {
-        if document::eval("return window.matchMedia('(max-width:900px)').matches;")
-            .join::<bool>()
-            .await
-            .unwrap_or(false)
-        {
-            collapsed.set(true);
+const COLUMN_COLLAPSED_KEY: &str = "navigation-rail-collapsed";
+
+/// The sidebar's two independent states; CSS decides by width which applies.
+#[derive(Clone, Copy, PartialEq)]
+pub(in crate::telemetry_dashboard) struct SidebarState {
+    /// The pop-out over the page, up to 900 px wide. Always starts closed and is
+    /// never saved. Only the header button opens it.
+    popout_open: Signal<bool>,
+    /// The column beside the page, above 900 px. Saved; only its own toggles
+    /// change it, never choosing a page.
+    column_collapsed: Signal<bool>,
+}
+
+pub(in crate::telemetry_dashboard) fn use_sidebar_state() -> SidebarState {
+    SidebarState {
+        popout_open: use_signal(|| false),
+        column_collapsed: use_signal(|| {
+            super::persist::get_string(COLUMN_COLLAPSED_KEY).as_deref() != Some("false")
+        }),
+    }
+}
+
+impl SidebarState {
+    pub fn popout_open(&self) -> bool {
+        *self.popout_open.read()
+    }
+    pub fn column_collapsed(&self) -> bool {
+        *self.column_collapsed.read()
+    }
+    /// Returns whether the pop-out is open now.
+    pub fn toggle_popout(mut self) -> bool {
+        let open = !*self.popout_open.peek();
+        self.popout_open.set(open);
+        open
+    }
+    /// Closes the pop-out in the caller's event, so the same render that shows a
+    /// chosen page removes the panel. It asks the web view nothing: an answer
+    /// can be late or lost, and the panel would stay over the page.
+    pub fn close_popout(mut self) {
+        if *self.popout_open.peek() {
+            self.popout_open.set(false);
         }
-    });
+    }
+    /// Returns whether the column is compact now.
+    pub fn toggle_column(mut self) -> bool {
+        let collapsed = !*self.column_collapsed.peek();
+        self.column_collapsed.set(collapsed);
+        super::persist::set_string(
+            COLUMN_COLLAPSED_KEY,
+            if collapsed { "true" } else { "false" },
+        );
+        collapsed
+    }
 }
 
 /// A phone's navigation pop-out while it is open: Escape, the browser's back
 /// and Android's back button or gesture close it. Opening pushes one history
 /// entry (same URL, marked state); the Android shell's back (`WryActivity`
 /// `onKeyDown`: `canGoBack` -> `goBack`) and a browser's back pop it, which
-/// reports `dismiss`. Closing any other way pops that entry again so the
+/// dismisses it. Closing any other way pops that entry again so the
 /// history never grows. Focus moves to the current page's link on open, stays
 /// inside the panel (with its toggle and the header's safety controls, such as
 /// ABORT, which stay tappable above the veil) on Tab, and returns to the toggle
-/// on close. Above 900 px wide the sidebar is a column, not a pop-out: the
-/// script waits. iOS has no back gesture in the app's web view.
+/// on close. Above 900 px wide the sidebar is a column: crossing that width
+/// closes the pop-out. iOS has no back gesture in the app's web view.
 const POPOUT_JS: &str = r#"
 window.__gs26NavPopoutEnd?.('replaced');
 const MARK = 'gs26NavPopout';
 const phone = window.matchMedia('(max-width:900px)');
 const ours = () => !!(history.state && history.state[MARK] === true);
 const toggle = () => document.querySelector('.gs26-mobile-sidebar-toggle');
+const veil = () => document.querySelector('.gs26-navigation-backdrop');
 let done = false, active = false;
 const safety = () => document.querySelectorAll('[data-safety-control]:not([disabled])');
 const items = rail => [toggle(), ...safety(), ...rail.querySelectorAll('a[href],button:not([disabled])')].filter(e => e && e.getClientRects().length);
@@ -65,7 +107,11 @@ const popEntry = () => {
 };
 const begin = async () => {
   if (window.__gs26NavBack) await window.__gs26NavBack;
-  if (done || active || !phone.matches) return;
+  if (done || active) return;
+  // Turned wide while opening: close, once the veil is in the document.
+  for (let i = 0; i < 60 && !phone.matches && !done && !veil(); i++) await new Promise(requestAnimationFrame);
+  if (done) return;
+  if (!phone.matches) { end('dismiss'); return; }
   active = true;
   if (!ours()) history.pushState({ [MARK]: true }, '', location.href);
   addEventListener('popstate', onPop);
@@ -83,14 +129,16 @@ const release = refocus => {
   const at = document.activeElement;
   if (refocus && (!at || at === document.body || rail?.contains(at))) toggle()?.focus({ preventScroll: true });
 };
-const onMedia = () => { if (phone.matches) begin(); else { release(false); popEntry(); } };
+const onMedia = () => { if (!phone.matches) { release(false); end('dismiss'); } };
 function end(reason) {
   if (done) return;
   done = true;
   phone.removeEventListener('change', onMedia);
   if (window.__gs26NavPopoutEnd === end) delete window.__gs26NavPopoutEnd;
   if (reason !== 'replaced') { release(true); popEntry(); }
-  dioxus.send(reason);
+  // Closes through the veil's own click, as a tap outside does: a message to the
+  // waiting Rust task can be lost, and the panel would stay open.
+  if (reason === 'dismiss') veil()?.click();
 }
 window.__gs26NavPopoutEnd = end;
 phone.addEventListener('change', onMedia);
@@ -166,37 +214,29 @@ pub(in crate::telemetry_dashboard) fn NavigationRail(
     title: String,
     on_navigate: EventHandler<String>,
     on_settings: EventHandler<()>,
-    collapsed: bool,
-    on_toggle: EventHandler<()>,
-    /// Close the phone pop-out (tap outside, Escape, back).
-    on_dismiss: EventHandler<()>,
+    sidebar: SidebarState,
     warning_alert: bool,
     error_alert: bool,
 ) -> Element {
-    use_effect(use_reactive((&collapsed,), move |(collapsed,)| {
-        if collapsed {
+    let collapsed = sidebar.column_collapsed();
+    let popout_open = sidebar.popout_open();
+    use_effect(move || {
+        if !sidebar.popout_open() {
             end_popout_session();
             return;
         }
-        spawn(async move {
-            let mut session = document::eval(POPOUT_JS);
-            if let Ok(message) = session.recv::<String>().await
-                && message == "dismiss"
-            {
-                on_dismiss.call(());
-            }
-        });
-    }));
+        document::eval(POPOUT_JS);
+    });
     use_drop(end_popout_session);
     rsx! {
      // Phone pop-out only (CSS hides it otherwise). It takes the whole tap
      // outside the panel, pointerdown through click, so nothing under it is
      // activated; it closes on the click, after the sequence has ended.
-     if !collapsed {
-      div {class:"gs26-navigation-backdrop","aria-hidden":"true",onclick:move |_|on_dismiss.call(())}
+     if popout_open {
+      div {class:"gs26-navigation-backdrop","aria-hidden":"true",onclick:move |_|sidebar.close_popout()}
      }
-     aside {id:"gs26-sidebar-navigation",class:"gs26-navigation-rail","aria-label":"{title} pages", "data-collapsed":collapsed.to_string(),
-      button {class:"gs26-rail-toggle",title:if collapsed {"Expand sidebar"}else{"Collapse sidebar"},"aria-label":if collapsed {"Expand sidebar"}else{"Collapse sidebar"},"aria-expanded":(!collapsed).to_string(),onclick:move |_|on_toggle.call(()),
+     aside {id:"gs26-sidebar-navigation",class:"gs26-navigation-rail","aria-label":"{title} pages", "data-collapsed":collapsed.to_string(),"data-popout":if popout_open {"open"}else{"closed"},
+      button {class:"gs26-rail-toggle",title:if collapsed {"Expand sidebar"}else{"Collapse sidebar"},"aria-label":if collapsed {"Expand sidebar"}else{"Collapse sidebar"},"aria-expanded":(!collapsed).to_string(),onclick:move |_|{sidebar.toggle_column();},
        svg {view_box:"0 0 24 24","aria-hidden":"true",path {d:if collapsed {"M9 5l7 7-7 7"}else{"M15 5l-7 7 7 7"}}}
       }
       nav {"aria-label":"Mission navigation",
@@ -204,16 +244,38 @@ pub(in crate::telemetry_dashboard) fn NavigationRail(
         if items.iter().any(|item|group(&item.id)==category) {
          div {class:"gs26-navigation-group",p {"{category}"}
           for item in items.iter().filter(|item|group(&item.id)==category) {
-           NavigationLink {item:item.clone(),active:active.clone(),on_navigate,warning_alert,error_alert}
+           NavigationLink {item:item.clone(),active:active.clone(),on_navigate:move |id|{sidebar.close_popout();on_navigate.call(id);},warning_alert,error_alert}
           }
          }
         }
        }
       }
       footer {
-       a {href:"#",onclick:move|e|{e.prevent_default();on_settings.call(());},title:"Settings","aria-label":"Settings",svg {view_box:"0 0 24 24","aria-hidden":"true",path {d:"M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1z"}} span {"Settings"}}
+       a {href:"#",onclick:move|e|{e.prevent_default();sidebar.close_popout();on_settings.call(());},title:"Settings","aria-label":"Settings",svg {view_box:"0 0 24 24","aria-hidden":"true",path {d:"M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1z"}} span {"Settings"}}
       }
      }
+    }
+}
+
+/// The header's sidebar buttons. Each changes one of the two states and CSS shows
+/// at most one: up to 900 px the pop-out's, from there to 1199 px the column's
+/// (above that the column has only its own toggle).
+#[component]
+pub(in crate::telemetry_dashboard) fn SidebarHeaderButtons(
+    sidebar: SidebarState,
+    /// The pages were just shown.
+    on_show: EventHandler<()>,
+) -> Element {
+    let button = |class: &'static str, shown: bool, toggle: fn(SidebarState) -> bool| {
+        rsx! {
+            button {class,"aria-controls":"gs26-sidebar-navigation",title:if shown {"Hide pages"}else{"Show pages"},"aria-label":if shown {"Hide navigation sidebar"}else{"Show navigation sidebar"},"aria-expanded":shown.to_string(),onclick:move |_|if toggle(sidebar) {on_show.call(())},
+             svg {view_box:"0 0 24 24","aria-hidden":"true",path {d:"M3 4h18v16H3z M9 4v16 M5 8h2 M5 12h2 M5 16h2"}}
+            }
+        }
+    };
+    rsx! {
+        {button("gs26-mobile-sidebar-toggle", sidebar.popout_open(), SidebarState::toggle_popout)}
+        {button("gs26-column-sidebar-toggle", !sidebar.column_collapsed(), |sidebar| !sidebar.toggle_column())}
     }
 }
 
@@ -247,14 +309,35 @@ mod tests {
             "addEventListener('popstate', onPop)",
             "history.back();",
             "e.key === 'Escape'",
-            "dioxus.send(reason)",
+            "if (reason === 'dismiss') veil()?.click();",
             "window.matchMedia('(max-width:900px)')",
         ] {
             assert!(POPOUT_JS.contains(needle), "{needle}");
         }
+        assert!(
+            !POPOUT_JS.contains("dioxus."),
+            "closing must not depend on a message"
+        );
         let css = include_str!("navigation_rail.css");
         assert!(css.contains(".gs26-navigation-backdrop{display:none}"));
         assert!(css.contains(":has([data-safety-control]){position:relative;z-index:2310"));
+    }
+
+    /// Choosing a page must not wait for the web view: an answer can be late or
+    /// lost, and the panel would stay over the page.
+    #[test]
+    fn closing_the_popout_asks_the_web_view_nothing() {
+        let source = include_str!("navigation_rail.rs");
+        let state = &source[source.find("impl SidebarState").unwrap()..];
+        let state = &state[..state.find("\n}\n").unwrap()];
+        for needle in ["eval(", "spawn(", "await"] {
+            assert!(!state.contains(needle), "{needle}");
+        }
+        assert_eq!(
+            state.matches("set_string").count(),
+            1,
+            "only the column is saved"
+        );
     }
 
     /// Every tab in turn; adding a tab without extending this fails to compile.

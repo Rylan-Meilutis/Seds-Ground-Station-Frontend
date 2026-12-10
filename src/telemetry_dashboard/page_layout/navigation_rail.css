@@ -5,12 +5,14 @@
 .gs26-navigation-rail a:hover{background:var(--gs26-panel-alt-background,#142033)}.gs26-navigation-rail a[aria-current=page]{background:#16354a;border-color:#284c61;color:#b8e4f3}.gs26-navigation-rail a:focus-visible{outline:2px solid #87cfe3;outline-offset:1px}
 .gs26-navigation-rail svg{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}.gs26-navigation-rail footer{border-top:1px solid var(--gs26-border);padding-top:12px}.gs26-navigation-connection{display:flex;gap:8px;align-items:center;padding:0 10px 8px;font-size:11px;color:var(--gs26-text-muted)}.gs26-navigation-connection i{width:6px;height:6px;border-radius:50%;background:#dbad68}.gs26-navigation-connection[data-connected=true] i{background:#83c8a0}
 .gs26-rail-toggle{display:flex;align-items:center;justify-content:center;background:transparent;color:inherit;border:1px solid var(--gs26-border,#334155);border-radius:8px;cursor:pointer}
-.gs26-mobile-sidebar-toggle{display:none}
+.gs26-mobile-sidebar-toggle,.gs26-column-sidebar-toggle{display:none}
 .gs26-navigation-backdrop{display:none}
 .gs26-dashboard-shell[data-navigation=sidebar] .gs26-desktop-tab-title{display:block}
 .gs26-dashboard-shell[data-navigation=sidebar] .gs26-mobile-tab-picker,.gs26-dashboard-shell[data-navigation=sidebar] .gs26-tab-picker-shell:has(#dashboard-tab-picker){display:none}
 .gs26-dashboard-shell[data-navigation=tabs] .gs26-desktop-tab-title{display:none}
-@media(max-width:1199px){.gs26-dashboard-shell[data-navigation=sidebar] .gs26-mobile-sidebar-toggle{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px}}
+/* One header button at a time: the pop-out's up to 900 px, the column's from there to 1199 px. */
+@media(max-width:1199px){.gs26-dashboard-shell[data-navigation=sidebar] .gs26-column-sidebar-toggle{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px}}
+@media(max-width:900px){.gs26-dashboard-shell[data-navigation=sidebar] .gs26-column-sidebar-toggle{display:none}.gs26-dashboard-shell[data-navigation=sidebar] .gs26-mobile-sidebar-toggle{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px}}
 /* Alert pulse animates only the opacity of an overlay, which the compositor
    runs without restyling or repainting the page every frame. */
 @keyframes gs26-alert-glow{50%{opacity:1}}
@@ -35,7 +37,7 @@
 .gs26-navigation-rail{grid-area:rail;position:static;inset:auto;width:auto !important;height:100%;min-height:0;display:flex;flex-direction:column;padding:8px !important;z-index:auto;box-shadow:none;border:1px solid var(--gs26-border,#334155);border-radius:10px;background:var(--gs26-panel-background,#0b1220)}
 .gs26-navigation-rail nav{overflow:auto;flex:1;min-height:0;scrollbar-width:thin}.gs26-navigation-rail footer{flex:none}.gs26-navigation-rail[data-collapsed=true] a>span,.gs26-navigation-rail[data-collapsed=true] .gs26-navigation-group>p,.gs26-navigation-rail[data-collapsed=true] .gs26-navigation-connection{display:none}.gs26-navigation-rail[data-collapsed=true] a{justify-content:center}.gs26-rail-toggle{margin:0 auto 8px 0;width:44px;height:44px;flex:none}
 .gs26-header-row{grid-area:toolbar}.gs26-header-secondary{grid-area:summary}.gs26-page-content{grid-area:content;min-height:0;min-width:0}.gs26-recovery-status{grid-area:recovery}.gs26-connection-notice{grid-area:connection}.gs26-operating-mode{grid-area:mode;min-width:0}.gs26-admin-menu{display:none}
-.gs26-mobile-sidebar-toggle svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+:is(.gs26-mobile-sidebar-toggle,.gs26-column-sidebar-toggle) svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 @media(max-width:900px){
  .gs26-header-row{display:flex !important;align-items:center;flex-wrap:nowrap !important;gap:8px;min-height:44px;margin-bottom:8px !important}
  .gs26-header-title{grid-area:auto;flex:1 1 auto !important;width:auto !important;min-width:0;max-width:none;justify-content:flex-start;justify-self:stretch;flex-wrap:nowrap;text-align:left;font-size:16px !important;line-height:1.2;gap:8px;overflow:hidden}
@@ -50,7 +52,8 @@
  .gs26-header-secondary{margin-bottom:8px !important}
 }
 /* Mobile navigation is a full-width overlay below the toolbar or absent.
-   Opening it never changes the active page's size or position. */
+   Opening it never changes the active page's size or position. Only data-popout
+   counts here; the column's data-collapsed has no effect at this width. */
 @media(max-width:900px){
  .gs26-dashboard-shell[data-streamer=false],
  .gs26-dashboard-shell[data-navigation=sidebar][data-streamer=false],
@@ -69,22 +72,22 @@
     never delayed: their row rises above the veil and the panel, and only the
     controls themselves take taps there; the rest of the row lets taps through
     to the veil, which closes the pop-out as before. */
- .gs26-dashboard-shell[data-navigation=sidebar][data-rail-collapsed=false]>:has([data-safety-control]){position:relative;z-index:2310 !important;pointer-events:none}
- .gs26-dashboard-shell[data-navigation=sidebar][data-rail-collapsed=false]>:has([data-safety-control]) :not([data-safety-control]){pointer-events:none !important}
- .gs26-dashboard-shell[data-navigation=sidebar][data-rail-collapsed=false] [data-safety-control]{pointer-events:auto}
+ .gs26-dashboard-shell[data-navigation=sidebar][data-popout=open]>:has([data-safety-control]){position:relative;z-index:2310 !important;pointer-events:none}
+ .gs26-dashboard-shell[data-navigation=sidebar][data-popout=open]>:has([data-safety-control]) :not([data-safety-control]){pointer-events:none !important}
+ .gs26-dashboard-shell[data-navigation=sidebar][data-popout=open] [data-safety-control]{pointer-events:auto}
  /* As tall as its pages need, up to the bottom of the screen (above the home
     indicator): every section is reachable. The page list scrolls between
     the pinned footer and the top; shadows at either end show there is more. */
  .gs26-dashboard-shell .gs26-navigation-rail{grid-area:auto;grid-row:summary-start / -1;grid-column:1;position:absolute;inset:0 0 auto;width:100% !important;height:auto;max-height:100%;min-height:0;margin:0;padding:8px 8px max(8px,env(safe-area-inset-bottom)) !important;z-index:2300;box-shadow:0 12px 28px #0008}
- .gs26-navigation-rail[data-collapsed=false] nav{flex:0 1 auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;
+ .gs26-navigation-rail[data-popout=open] nav{flex:0 1 auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;
   background:linear-gradient(var(--gs26-panel-background,#0b1220) 30%,transparent) top/100% 28px no-repeat local,
    linear-gradient(transparent,var(--gs26-panel-background,#0b1220) 70%) bottom/100% 28px no-repeat local,
    radial-gradient(farthest-side at 50% 0,#000a,transparent) top/100% 12px no-repeat scroll,
    radial-gradient(farthest-side at 50% 100%,#000a,transparent) bottom/100% 12px no-repeat scroll}
- .gs26-navigation-rail[data-collapsed=true]{display:none}
- .gs26-navigation-rail[data-collapsed=false] a>span{display:block;min-width:0;overflow-wrap:anywhere}
- .gs26-navigation-rail[data-collapsed=false] .gs26-navigation-group>p{display:block}
- .gs26-navigation-rail a{padding:9px 10px;justify-content:flex-start;font-size:14px}
+ .gs26-navigation-rail[data-popout=closed]{display:none}
+ .gs26-navigation-rail[data-popout=open] a>span{display:block;min-width:0;overflow-wrap:anywhere}
+ .gs26-navigation-rail[data-popout=open] .gs26-navigation-group>p{display:block}
+ .gs26-navigation-rail[data-popout=open] a{padding:9px 10px;justify-content:flex-start;font-size:14px}
  .gs26-navigation-rail .gs26-rail-toggle{display:none}
 }
 @media(max-width:719px){

@@ -217,7 +217,11 @@ live preview, lists the changes before saving, and has a short guide on first us
 On a phone (900 px wide or less) the sidebar button opens the pages as a
 pop-out over a light veil; tapping anywhere outside it (page or header) only
 closes it, without pressing what is underneath, and Escape or the Android back
-button/gesture closes it too, staying on the current page. Telemetry values can be
+button/gesture closes it too, staying on the current page. Choosing a page or
+Settings closes it at once, and it is always closed when the app starts,
+reconnects or is turned to a wide view. On a wider screen the sidebar is a column
+beside the page: it stays expanded or compact as you left it, also when you
+choose a page and after a restart. Telemetry values can be
 pinned to the centered status bar. The boxed active-tab selector opens the tab
 picker without pushing content down. The previous
 “My Dashboard” tab now maps to Dashboard and retains its saved cards.

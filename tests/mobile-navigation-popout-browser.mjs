@@ -28,13 +28,13 @@ const probe=()=>{
 const open=async(page,how='tap')=>{
  const toggle=page.locator('.gs26-mobile-sidebar-toggle');
  await toggle[how]();
- await page.locator('#gs26-sidebar-navigation[data-collapsed="false"]').waitFor();
+ await page.locator('#gs26-sidebar-navigation[data-popout="open"]').waitFor();
  await page.locator('.gs26-navigation-backdrop').waitFor();
  await page.waitForFunction(()=>history.state?.gs26NavPopout===true&&document.getElementById('gs26-sidebar-navigation').contains(document.activeElement));
  await page.evaluate(()=>{window.__leaks=[];window.__activated=0;});
 };
 const closed=async(page,refocus=true)=>{
- await page.locator('#gs26-sidebar-navigation[data-collapsed="true"]').waitFor({state:'attached'});
+ await page.locator('#gs26-sidebar-navigation[data-popout="closed"]').waitFor({state:'attached'});
  assert.equal(await page.locator('#gs26-sidebar-navigation').isVisible(),false,'panel hidden');
  assert.equal(await page.locator('.gs26-navigation-backdrop').count(),0,'backdrop gone');
  await page.waitForFunction(()=>history.state?.gs26NavPopout!==true,null,{timeout:5000});
@@ -133,7 +133,7 @@ try {
   const heading=rail.locator('.gs26-navigation-group>p').first();
   await heading.tap();
   await page.waitForTimeout(400);
-  assert.equal(await rail.getAttribute('data-collapsed'),'false','tap inside the panel keeps it open');
+  assert.equal(await rail.getAttribute('data-popout'),'open','tap inside the panel keeps it open');
   assert(await rail.isVisible());
 
   // The toggle itself still toggles (the tap lands on the veil over it).
@@ -175,15 +175,15 @@ try {
   await page.getByText('Demo mode — no station connected',{exact:true}).waitFor();
   assert.equal(await page.evaluate(()=>history.length),historyLength+1,'one entry pushed (then popped) per open');
   // A second back after closing is the app's own back again: nothing reopens.
-  assert.equal(await rail.getAttribute('data-collapsed'),'true');
+  assert.equal(await rail.getAttribute('data-popout'),'closed');
 
   // Reopen right after closing (pending history.back race) stays open.
   await open(page);
   await page.keyboard.press('Escape');
   await page.locator('.gs26-mobile-sidebar-toggle').tap();
-  await page.locator('#gs26-sidebar-navigation[data-collapsed="false"]').waitFor();
+  await page.locator('#gs26-sidebar-navigation[data-popout="open"]').waitFor();
   await page.waitForTimeout(1000);
-  assert.equal(await rail.getAttribute('data-collapsed'),'false','reopened pop-out survives the earlier back');
+  assert.equal(await rail.getAttribute('data-popout'),'open','reopened pop-out survives the earlier back');
   assert.equal(await page.evaluate(()=>history.state?.gs26NavPopout),true);
   await page.keyboard.press('Escape');
   await closed(page);

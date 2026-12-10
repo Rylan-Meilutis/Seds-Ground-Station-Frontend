@@ -250,8 +250,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
     let frontend_network_metrics = use_signal(FrontendNetworkMetrics::default);
     let abort_only_mode = use_signal(|| false);
     let mut tabs_expanded = use_signal(|| false);
-    let mut rail_collapsed =
-        use_signal(|| persist::get_string("navigation-rail-collapsed").as_deref() != Some("false"));
+    let sidebar = navigation_rail::use_sidebar_state();
     let mut warning_toast_dismissed = use_signal(|| 0i64);
     let header_actions_expanded = use_signal(|| false);
     let last_applied_disable_actions_default = use_signal(|| None::<bool>);
@@ -3663,7 +3662,8 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                     div {
                         class: "gs26-dashboard-shell",
                         "data-navigation":if *navigation_rail::SIDEBAR_NAVIGATION.read() {"sidebar"}else{"tabs"},
-                        "data-rail-collapsed":rail_collapsed.read().to_string(),
+                        "data-rail-collapsed":sidebar.column_collapsed().to_string(),
+                        "data-popout":if sidebar.popout_open() {"open"}else{"closed"},
                         "data-streamer": if *streamer_mode.read() { "true" } else { "false" },
                         // Settings (and the layout editor) cover the whole page:
                         // the alert pulses under them stop (navigation_rail.css).
@@ -3697,15 +3697,13 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                         if !*streamer_mode.read() && *navigation_rail::SIDEBAR_NAVIGATION.read() {
                             navigation_rail::NavigationRail {
                                 items:configured_main_tabs(&layout,*abort_only_mode.read(),*calibration_has_sensors.read(),&dashboard_customization.read()).into_iter().map(|tab|navigation_rail::NavigationItem{id:main_tab_to_str(tab).into(),label:main_tab_label(&layout,tab)}).collect(),
-                                collapsed:*rail_collapsed.read(),
-                                on_toggle:move |_|{let next=!*rail_collapsed.read();rail_collapsed.set(next);persist::set_string("navigation-rail-collapsed",if next {"true"}else{"false"});},
-                                on_dismiss:move |_|{rail_collapsed.set(true);persist::set_string("navigation-rail-collapsed","true");},
+                                sidebar,
                                 warning_alert:active_warning_alert,
                                 error_alert:active_error_alert,
                                 active:main_tab_to_str(*active_main_tab.read()).to_string(),
                                 title:navigation_title(layout.branding.app_name.as_deref(),auth::station_name),
-                                on_navigate:move|id:String|{active_main_tab.set(main_tab_from_str(&id));tabs_expanded.set(false);navigation_rail::close_after_mobile_selection(rail_collapsed);},
-                                on_settings:move |_|{let mut overlay=show_settings_overlay;overlay.set(true);navigation_rail::close_after_mobile_selection(rail_collapsed);},
+                                on_navigate:move|id:String|{active_main_tab.set(main_tab_from_str(&id));tabs_expanded.set(false);},
+                                on_settings:move |_|{let mut overlay=show_settings_overlay;overlay.set(true);},
                             }
                         }
                         station_mode::OperatingModeNotice {visible:false}
@@ -3743,7 +3741,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                 class: "gs26-header-title",
                                 style: "color:{theme.info_accent}; margin:0; font-size:22px; font-weight:800;",
                                 if *navigation_rail::SIDEBAR_NAVIGATION.read() {
-                                    button {class:"gs26-mobile-sidebar-toggle","aria-controls":"gs26-sidebar-navigation",title:if *rail_collapsed.read(){"Show pages"}else{"Hide pages"},"aria-label":if *rail_collapsed.read(){"Show navigation sidebar"}else{"Hide navigation sidebar"},"aria-expanded":(!*rail_collapsed.read()).to_string(),onclick:move |_|{let next=!*rail_collapsed.read();rail_collapsed.set(next);persist::set_string("navigation-rail-collapsed",if next{"true"}else{"false"});if !next{let mut tools=header_actions_expanded;tools.set(false);}},svg {view_box:"0 0 24 24","aria-hidden":"true",path {d:"M3 4h18v16H3z M9 4v16 M5 8h2 M5 12h2 M5 16h2"}}}
+                                    navigation_rail::SidebarHeaderButtons {sidebar,on_show:move |_|{let mut tools=header_actions_expanded;tools.set(false);}}
                                 }
                                 span {class:"gs26-desktop-tab-title", "{main_tab_label(&layout, *active_main_tab.read())}"}
                                 button {

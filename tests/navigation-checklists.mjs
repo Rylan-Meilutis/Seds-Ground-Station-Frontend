@@ -127,8 +127,8 @@ try {
  await page.setViewportSize({width:390,height:844});
  const content=page.locator('.gs26-page-content');
  const beforeWidth=await content.evaluate(e=>e.getBoundingClientRect().width);
- // The open pop-out's veil covers the toggle: the tap lands on it and closes.
- await page.getByRole('button',{name:'Hide navigation sidebar'}).click({force:true});
+ // Narrowing the window shows the pop-out's state: closed, whatever the column was.
+ assert.equal(await page.locator('.gs26-navigation-rail').isVisible(),false,'the expanded column does not open the pop-out');
  await page.getByRole('button',{name:'Show navigation sidebar'}).click();
  const bounds=await page.locator('.gs26-navigation-rail, .gs26-page-content').evaluateAll(nodes=>nodes.map(e=>{const r=e.getBoundingClientRect();return {left:r.left,right:r.right,width:r.width}}));
  assert.equal(bounds[1].width,beforeWidth,'mobile overlay preserves content width');

@@ -67,7 +67,7 @@ async function run(name, browser) {
     };
     const openDrawer = async () => {
       await tap(toggle);
-      await page.locator('#gs26-sidebar-navigation[data-collapsed="false"]').waitFor({timeout: 5000});
+      await page.locator('#gs26-sidebar-navigation[data-popout="open"]').waitFor({timeout: 5000});
     };
     const responds = async (label) => {
       const times = [];
@@ -118,14 +118,14 @@ async function run(name, browser) {
       const hit = await tap(link);
       assert.equal(hit, target, `${name} ${label}: the tap lands on the "${target}" link`);
       await page.waitForFunction(target => document.querySelector('.gs26-desktop-tab-title')?.textContent.trim() === target
-        && document.querySelector('#gs26-sidebar-navigation')?.dataset.collapsed === 'true'
+        && document.querySelector('#gs26-sidebar-navigation')?.dataset.popout === 'closed'
         && !document.getElementById('ground-map') && !document.getElementById('gs26-map-3d'), target, {timeout: 15000, polling: 20});
       const ms = Date.now() - start;
       assert(ms < 1000, `${name} ${label}: drawer navigation to ${target} completes within 1 s (${ms} ms)`);
       await responds(label + ', after leaving');
       await openDrawer();
       await tap(toggle);
-      await page.locator('#gs26-sidebar-navigation[data-collapsed="true"]').waitFor({state: 'attached', timeout: 5000});
+      await page.locator('#gs26-sidebar-navigation[data-popout="closed"]').waitFor({state: 'attached', timeout: 5000});
       return ms;
     };
     const openMap = async (view) => {
@@ -157,7 +157,7 @@ async function run(name, browser) {
     await back.waitFor();
     await tap(back);
     await page.waitForFunction(() => document.querySelector('.gs26-desktop-tab-title')?.textContent.trim() === 'Recovery Map');
-    assert.equal(await page.locator('#gs26-sidebar-navigation[data-collapsed="false"]').count(), 0, `${name}: back from Mission Live the drawer is closed`);
+    assert.equal(await page.locator('#gs26-sidebar-navigation[data-popout="open"]').count(), 0, `${name}: back from Mission Live the drawer is closed`);
     await page.waitForTimeout(2000);
     times.missionBack = await leave('Checklists', 'Map after Mission Live');
     assert.deepEqual(errors, [], `${name}: no page errors`);
