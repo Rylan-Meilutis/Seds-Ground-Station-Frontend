@@ -159,6 +159,7 @@ async fn connect_failures_say_they_could_not_connect() {
     // A port that is bound but never listened on: connecting is refused, and
     // because the socket stays bound for the whole test no parallel test can
     // be handed the same port (binding then dropping a listener raced).
+    // macOS either refuses or stays silent until the connect timeout.
     let reserved = tokio::net::TcpSocket::new_v4().unwrap();
     reserved.bind("127.0.0.1:0".parse().unwrap()).unwrap();
     let port = reserved.local_addr().unwrap().port();
@@ -170,7 +171,41 @@ async fn connect_failures_say_they_could_not_connect() {
         .unwrap_err();
     let text = describe_send_failure("/api/recent?display=true", timeout, &error);
     assert!(
-        text.starts_with("GET /api/recent: could not connect ("),
+        text.starts_with("GET /api/recent: could not connect (")
+            || (cfg!(target_os = "macos") && text == CONNECT_TIMED_OUT),
         "{text}"
+    );
+}
+
+const CONNECT_TIMED_OUT: &str = "GET /api/recent: could not connect, connect timed out";
+
+/// A full accept queue: Linux drops further connection attempts, so the
+/// connect runs into its timeout as it does with a silent station.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "current_thread")]
+async fn a_silent_station_is_a_connect_timeout() {
+    let socket = tokio::net::TcpSocket::new_v4().unwrap();
+    socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let listener = socket.listen(1).unwrap();
+    let address = listener.local_addr().unwrap();
+    let mut waiting = Vec::new();
+    while let Ok(Ok(stream)) = tokio::time::timeout(
+        Duration::from_millis(300),
+        tokio::net::TcpStream::connect(address),
+    )
+    .await
+    {
+        waiting.push(stream);
+        assert!(waiting.len() < 16, "the accept queue never filled");
+    }
+    let timeout = Duration::from_secs(8);
+    let error = client(timeout)
+        .get(format!("http://{address}/api/recent?display=true"))
+        .send()
+        .await
+        .unwrap_err();
+    assert_eq!(
+        describe_send_failure("/api/recent?display=true", timeout, &error),
+        CONNECT_TIMED_OUT
     );
 }

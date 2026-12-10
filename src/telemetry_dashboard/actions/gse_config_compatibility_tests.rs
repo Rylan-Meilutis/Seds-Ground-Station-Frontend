@@ -177,6 +177,7 @@ mod native {
                                 mode_header_rows.clone(),
                             );
                             workers.push(std::thread::spawn(move || {
+                            socket.set_nonblocking(false).unwrap();
                             socket
                                 .set_read_timeout(Some(Duration::from_secs(2)))
                                 .unwrap();

@@ -140,6 +140,7 @@ impl Server {
             while !end.load(Ordering::Acquire) {
                 match listener.accept() {
                     Ok((mut stream, _)) => {
+                        stream.set_nonblocking(false).unwrap();
                         stream
                             .set_read_timeout(Some(Duration::from_millis(500)))
                             .unwrap();

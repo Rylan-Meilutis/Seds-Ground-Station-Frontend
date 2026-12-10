@@ -25,6 +25,7 @@ impl Server {
             while !end.load(Ordering::Acquire) {
                 match listener.accept() {
                     Ok((mut stream, _)) => {
+                        stream.set_nonblocking(false).unwrap();
                         stream
                             .set_read_timeout(Some(Duration::from_millis(500)))
                             .unwrap();
@@ -280,6 +281,7 @@ impl LiveServer {
                     Ok((mut stream, _)) => {
                         let config = config.clone();
                         workers.push(std::thread::spawn(move || {
+                            stream.set_nonblocking(false).unwrap();
                             stream.set_read_timeout(Some(Duration::from_millis(500))).unwrap();
                             let mut bytes = Vec::new(); let mut buffer = [0;2048];
                             while let Ok(n) = stream.read(&mut buffer) {

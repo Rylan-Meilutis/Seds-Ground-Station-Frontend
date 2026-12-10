@@ -66,6 +66,7 @@ impl Server {
                         let (m, u, h, r, e) =
                             (m.clone(), u.clone(), h.clone(), r.clone(), e.clone());
                         workers.push(std::thread::spawn(move||{
+                            socket.set_nonblocking(false).unwrap();
                             socket.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
                             let mut bytes=Vec::new();let mut buffer=[0;4096];
                             loop {
