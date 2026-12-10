@@ -256,11 +256,14 @@ set_string "CFBundleIcons~ipad:CFBundlePrimaryIcon:CFBundleIconName" "AppIcon"
 # iPad multitasking requires a launch screen.
 # Since MinimumOSVersion >= 15, use UILaunchScreen dictionary (no storyboard file needed).
 ensure_dict "UILaunchScreen"
-set_bool_if_missing "UILaunchScreen:UILaunchScreenRequiresPersistentWiFi" "false" 2>/dev/null || true
-# The launch screen colour is a colour *asset name* in Assets.car (a hex value
-# is not read and iOS falls back to white in light mode): LaunchBackground,
-# #020617, from assets/Assets.xcassets (docs/startup-screen.md).
-set_string "UILaunchScreen:UILaunchScreenBackgroundColor" "LaunchBackground"
+# UIColorName is a colour *asset name* in Assets.car: LaunchBackground, #020617,
+# from assets/Assets.xcassets (docs/startup-screen.md). Any other key or a name
+# the catalog does not hold gives a white launch screen in light mode, and so
+# can a storyboard name without a storyboard in the bundle.
+"$PB" -c "Delete :UILaunchStoryboardName" "$PLIST" >/dev/null 2>&1 || true
+"$PB" -c "Delete :UILaunchScreen:UILaunchScreenBackgroundColor" "$PLIST" >/dev/null 2>&1 || true
+"$PB" -c "Delete :UILaunchScreen:UILaunchScreenRequiresPersistentWiFi" "$PLIST" >/dev/null 2>&1 || true
+set_string "UILaunchScreen:UIColorName" "LaunchBackground"
 
 
 # Clean up loose-icon keys if they exist (avoid validator ambiguity)
@@ -411,7 +414,7 @@ if [[ -n "${MACOSX_DEPLOYMENT_TARGET:-}" ]]; then
 fi
 
 ensure_dict "UILaunchScreen"
-set_string "UILaunchScreen:UILaunchScreenBackgroundColor" "LaunchBackground"
+set_string "UILaunchScreen:UIColorName" "LaunchBackground"
 
 # Required by App Store validation for some non-Xcode bundles
 # CFBundleSupportedPlatforms must match the validated device/simulator target.

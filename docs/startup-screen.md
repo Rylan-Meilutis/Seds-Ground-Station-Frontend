@@ -58,10 +58,11 @@ screen; what matters is that nothing white shows before the page draws.
   activity's content view, padded clear of the system bars, uses the same
   colour (`build.py`, `keepContentClearOfSystemBars`).
 - **iOS launch screen** (`scripts/patch_plist.sh`): `UILaunchScreen`
-  `UILaunchScreenBackgroundColor` names the colour asset `LaunchBackground`
+  `UIColorName` names the colour asset `LaunchBackground`
   (`assets/Assets.xcassets/LaunchBackground.colorset`, `#020617`). The key
   takes an asset name, not a hex value; a name the bundle's `Assets.car` does
-  not hold falls back to the system background (white in light mode).
+  not hold falls back to the system background (white in light mode). The
+  script also removes `UILaunchStoryboardName`, as the bundle has no storyboard.
   `Assets.car` is compiled on a Mac from `assets/Assets.xcassets`:
 
   ```sh

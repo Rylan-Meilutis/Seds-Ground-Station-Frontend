@@ -85,9 +85,13 @@ class NativeBackgrounds(unittest.TestCase):
 
     def test_ios_launch_screen_names_a_dark_colour_asset(self):
         plist = read("scripts/patch_plist.sh")
-        values = re.findall(r'"UILaunchScreen:UILaunchScreenBackgroundColor" "([^"]+)"', plist)
+        values = re.findall(r'"UILaunchScreen:UIColorName" "([^"]+)"', plist)
         self.assertTrue(values)
         self.assertEqual(set(values), {"LaunchBackground"}, "an asset name, never a hex value")
+        self.assertNotIn('set_string "UILaunchScreen:UILaunchScreenBackgroundColor"', plist)
+        self.assertIn("Delete :UILaunchStoryboardName", plist)
+        # The compiled catalog the app ships, not only its source, holds the colour.
+        self.assertIn(b"LaunchBackground", (ROOT / "assets/Assets.car").read_bytes())
         colorset = json.loads(read("assets/Assets.xcassets/LaunchBackground.colorset/Contents.json"))
         rgb = colorset["colors"][0]["color"]["components"]
         self.assertEqual("#" + "".join(f"{int(rgb[c], 16):02x}" for c in ["red", "green", "blue"]), DARK)
