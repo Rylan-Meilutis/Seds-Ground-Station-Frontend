@@ -16,6 +16,7 @@ spec.loader.exec_module(ci)
 
 SYSCALL = "warning: spurious network error (3 tries remaining): [55] Failed sending data to the peer (OpenSSL SSL_read: SSL_ERROR_SYSCALL, errno 0)"
 EOF = "warning: spurious network error (3 tries remaining): [55] Failed sending data to the peer (OpenSSL SSL_read: OpenSSL/3.6.3: error:0A000126:SSL routines::unexpected eof while reading, errno 0)"
+SLOW = "warning: spurious network error (3 tries remaining): transfer too slow: failed to transfer more than 10 bytes in 30s (transferred 0 bytes)"
 
 
 class FetchVerification(unittest.TestCase):
@@ -50,6 +51,15 @@ class FetchVerification(unittest.TestCase):
         self.assertEqual(receipts["application-fetch"]["exit"], 0)
         self.assertEqual(receipts["application-fetch-offline-verification"]["warning_lines"], 0)
 
+    def test_slow_transfers_require_one_clean_locked_offline_fetch(self):
+        text = (SLOW + "\n") * 695
+        calls, receipts, _ = self.run_fetch([(text, 0), ("", 0)])
+        self.assertEqual(calls, [["/prepared/cargo", "fetch", "--locked"],
+                                 ["/prepared/cargo", "fetch", "--locked", "--offline"]])
+        self.assertEqual(receipts["application-fetch"]["warning_lines"], 695)
+        calls, _, _ = self.run_fetch([(text, 0), ("error: cache incomplete\n", 101)], fails=True)
+        self.assertEqual(len(calls), 2)
+
     def test_mixed_compiler_and_deprecation_warnings_never_retry(self):
         for warning in ["warning: unused import: fixture", "warning[deprecated]: fixture", "warning: use of deprecated function"]:
             with self.subTest(warning=warning):
@@ -58,7 +68,8 @@ class FetchVerification(unittest.TestCase):
 
     def test_permanent_unknown_and_near_match_warnings_never_retry(self):
         for warning in ["warning: permanent fetch configuration error", SYSCALL + " extra",
-                        SYSCALL.replace("[55]", "[60]"), SYSCALL.replace("errno 0", "errno 5")]:
+                        SYSCALL.replace("[55]", "[60]"), SYSCALL.replace("errno 0", "errno 5"),
+                        SLOW + " extra", SLOW.replace("transfer too slow", "transfer refused")]:
             with self.subTest(warning=warning):
                 calls, _, _ = self.run_fetch([(warning + "\n", 0)], fails=True)
                 self.assertEqual(len(calls), 1)

@@ -121,12 +121,13 @@ XCODE_ASSERTION_FOOTER = (
 )
 WARNING = re.compile(r"(?i)(?:(?:^|\s)(?:warning(?:\[[^]]+\])?:|warn(?:ing)?\s+(?!0\b)\S|w:\s)|::warning(?: [^:]*)?::)")
 
-# Only the two observed Cargo/libcurl error-55 SSL transport diagnostics may
+# Only the observed Cargo/libcurl error-55 SSL and slow-transfer diagnostics may
 # trigger a clean offline verification after an otherwise successful fetch.
 CARGO_FETCH_TRANSIENT = re.compile(
-    r"^warning: spurious network error \([1-3] tries remaining\): \[55\] "
-    r"Failed sending data to the peer \(OpenSSL SSL_read: "
-    r"(?:SSL_ERROR_SYSCALL|OpenSSL/[0-9.]+: error:0A000126:SSL routines::unexpected eof while reading), errno 0\)$"
+    r"^warning: spurious network error \([1-3] tries remaining\): "
+    r"(?:\[55\] Failed sending data to the peer \(OpenSSL SSL_read: "
+    r"(?:SSL_ERROR_SYSCALL|OpenSSL/[0-9.]+: error:0A000126:SSL routines::unexpected eof while reading), errno 0\)"
+    r"|transfer too slow: failed to transfer more than [0-9]+ bytes in [0-9]+s \(transferred [0-9]+ bytes\))$"
 )
 
 # Gradle prints the cause tree of each failure under "* What went wrong:". A
