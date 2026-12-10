@@ -98,9 +98,10 @@ const test=async({server,origin,browser,session,dashboardLayout,setPolicy})=>{
      await page.waitForTimeout(700);const text=await button.innerText();
      const edges=await page.evaluate(()=>[...document.querySelectorAll('[data-abort-press],.gs26-header-menu-toggle')].filter(b=>b.getClientRects().length).map(b=>b.getBoundingClientRect().right-innerWidth));
      if(shots)await page.screenshot({path:path.join(shots,`abort-not-sent-${name}-${where}.png`)});
-     up=true;await linked();await release();assert.match(text,/ABORT not sent: no connection/i,`with no link the button says: ${text}`);await total(1);
+     up=true;await linked();await release();assert.match(text,/ABORT not sent: no connection/i,`with no link the button says: ${text}`);await total(0);
      assert(edges.every(over=>over<=0),`ABORT and Tools stay on the screen: ${edges}`);
-     const after=await button.innerText();assert.doesNotMatch(after,/not sent/i,`after the retry the button says: ${after}`);
+     const still=await button.innerText();assert.match(still,/ABORT not sent/i,`after the release the button says: ${still}`);
+     await tap();const after=await button.innerText();assert.doesNotMatch(after,/not sent/i,`after the next press the button says: ${after}`);
     });
     await check(`${where}: switched off by the station: the button says why`,async()=>{
      await setAbort({enabled:false,disabled_reason:'Not in this mode'});

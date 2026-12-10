@@ -188,3 +188,30 @@ async fn rrls_without_the_primary_keeps_abort_and_says_why() {
         );
     });
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn only_a_new_abort_of_the_station_ends_the_text() {
+    if !isolated_test_child(
+        module_path!(),
+        "only_a_new_abort_of_the_station_ends_the_text",
+    ) {
+        return;
+    }
+    legacy_test_dom("http://station.invalid").in_scope(ScopeId::ROOT, || {
+        let report = |epoch: Option<u64>| {
+            watch_progress(&dashboard::BoardAbortSnapshot {
+                abort_progress: epoch.map(|epoch| dashboard::AbortProgress {
+                    epoch,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            });
+            notice().is_some()
+        };
+        not_sent("no connection to the station");
+        assert!(report(Some(4)), "the first report: an Abort of before");
+        assert!(report(Some(4)), "the same Abort again");
+        assert!(report(None), "a reset");
+        assert!(!report(Some(5)), "a new Abort");
+    });
+}

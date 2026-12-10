@@ -82,11 +82,12 @@
   // ABORT: one press is one click, and no press is lost. It is sent on release,
   // or by itself after 0.5 s; every separate press sends again. Only a clear
   // slide or scroll in the first 0.5 s cancels it, and the button then says so.
-  // The browser's own click of the same press is dropped. The app raises the
-  // number in data-abort-press when it could not send: such a press is tried
-  // once more on release (the connection may be back).
-  const abortHoldMs = 500, abortClickMs = 700, abortSlide = 24;
-  const presses = new Map();
+  // It has exactly one end: sent, or reported as not sent by the app. Then it is
+  // out of `presses`, and nothing that comes later can send it: its release may
+  // be lost (another window), and the next click anywhere has the same pointer.
+  // `held` only drops what still comes of it: key repeats and the browser's click.
+  const abortHoldMs = 500, abortClickMs = 700, abortSlide = 24, abortNoteMs = 15000;
+  const presses = new Map(), held = new Set();
   let abortSending = false, abortEnded = -Infinity, abortLast = false;
   const abortOf = event => event.composedPath().find(node => node instanceof Element && node.matches(abortSelector));
   // A page redrawn during the press (a reconnect, a new card in the list) has
@@ -97,9 +98,21 @@
     const all = [...document.querySelectorAll(abortSelector)];
     return all.find(node => node.getClientRects().length) || all[0];
   };
+  // Only time on the screen counts: nobody read it on a hidden page.
+  const abortSeen = (left, gone) => setTimeout(() => {
+    if (!document.hidden) left -= 1000;
+    if (left > 0) abortSeen(left, gone); else gone();
+  }, 1000);
+  let abortNote = 0;
+  const abortNoteGone = () => {
+    abortNote++;
+    for (const node of document.querySelectorAll('[data-abort-note]')) delete node.dataset.abortNote;
+    for (const node of document.querySelectorAll('.gs26-abort-gone')) node.remove();
+  };
+  window.__gs26AbortConfirmed = abortNoteGone; // The app: the station shows an Abort.
+  const abortNoteLater = () => { const note = ++abortNote; abortSeen(abortNoteMs, () => { if (note === abortNote) abortNoteGone(); }); };
   const abortSend = press => {
-    clearTimeout(press.timer);
-    press.sent = true;
+    abortDone(press);
     const button = abortButton(press);
     if (!button) {
       const alert = document.createElement('div');
@@ -107,35 +120,41 @@
       alert.setAttribute('role', 'alert');
       alert.textContent = 'ABORT not sent: this page no longer has the ABORT button';
       document.body.append(alert);
-      setTimeout(() => alert.remove(), 15000);
+      abortNoteLater();
       return;
     }
-    delete button.dataset.abortNote;
-    press.button = button;
-    press.tries = Number(button.dataset.abortPress);
     abortSending = true;
     try { button.click(); } finally { abortSending = false; }
   };
   const abortDone = press => { clearTimeout(press.timer); presses.delete(press.id); abortEnded = performance.now(); };
+  const abortHold = press => { if (!press.taken && typeof press.id !== 'symbol') held.add(press.id); };
   const abortSlid = press => press.outside || (press.taken && (press.moved > 8 || scrolled(press))) || (press.moved > 8 && scrolled(press));
   const abortCancelled = press => {
-    if (press.sent || !abortSlid(press)) return false;
+    if (!abortSlid(press)) return false;
+    abortHold(press);
     abortDone(press);
-    const { button } = press;
+    const button = abortButton(press) || press.button;
     button.dataset.abortNote = 'ABORT not sent: slid off';
-    setTimeout(() => { delete button.dataset.abortNote; }, 5000);
+    abortNoteLater();
     return true;
   };
   const abortStart = (event, id, x = 0, y = 0) => {
     const button = abortOf(event);
     abortLast = Boolean(button);
+    // The same pointer or key starts anew: its last release was lost. A press
+    // whose 0.5 s are not over keeps its own end and has nothing to do with this
+    // one; only another press on ABORT ends it now, to count as well.
+    const lost = presses.get(id);
+    if (lost && button && !abortCancelled(lost)) abortSend(lost);
+    if (lost && !button) { presses.delete(id); lost.id = Symbol('lost'); presses.set(lost.id, lost); }
+    held.delete(id);
     // A second finger beside one that is about to send is the same press.
-    if (!button || [...presses.values()].some(press => press.id !== id && !press.sent)) return null;
-    clearTimeout(presses.get(id)?.timer);
-    const press = { button, id, x, y, box: button.getBoundingClientRect(), offsets: offsets(button), moved: 0, outside: false, taken: false, sent: false };
+    if (!button || presses.size) return null;
+    abortNoteGone();
+    const press = { button, id, x, y, box: button.getBoundingClientRect(), offsets: offsets(button), moved: 0, outside: false, taken: false };
     press.timer = setTimeout(() => {
       if (abortCancelled(press)) return;
-      if (press.taken) abortDone(press); // Its release never comes.
+      abortHold(press);
       abortSend(press);
     }, abortHoldMs);
     presses.set(id, press);
@@ -143,7 +162,7 @@
   };
   const abortMove = (id, x, y) => {
     const press = presses.get(id);
-    if (!press || press.sent) return;
+    if (!press) return;
     press.moved = Math.max(press.moved, Math.hypot(x - press.x, y - press.y));
     const { left, right, top, bottom } = press.box;
     press.outside = press.moved > abortSlide && (x < left || x > right || y < top || y > bottom);
@@ -151,21 +170,24 @@
   };
   const abortEnd = id => {
     const press = presses.get(id);
-    if (!press || abortCancelled(press)) return;
-    abortDone(press);
-    if (!press.sent || Number(abortButton(press)?.dataset.abortPress) > press.tries) abortSend(press);
+    if (press && !abortCancelled(press)) abortSend(press);
+    if (held.delete(id)) abortEnded = performance.now();
   };
   // The browser took the press (scroll, system gesture): without movement the
   // 0.5 s still run and send it.
   const abortTaken = id => {
     const press = presses.get(id);
-    if (!press) return;
-    press.taken = true;
-    if (press.sent) abortDone(press); else abortCancelled(press);
+    if (press) { press.taken = true; abortCancelled(press); }
+    if (held.delete(id)) abortEnded = performance.now();
   };
   if (window.PointerEvent) {
     listen('pointerdown', event => { if (event.button === 0) abortStart(event, event.pointerId, event.clientX, event.clientY); });
-    listen('pointermove', event => abortMove(event.pointerId, event.clientX, event.clientY));
+    // A mouse or pen that moves with no button down was released where the page
+    // did not see it: that is the release, not a slide off the button. A touch
+    // moves only while the finger is down, whatever a WebView reports here.
+    listen('pointermove', event => {
+      if (event.pointerType !== 'touch' && event.buttons === 0) abortEnd(event.pointerId); else abortMove(event.pointerId, event.clientX, event.clientY);
+    });
     listen('pointerup', event => { abortMove(event.pointerId, event.clientX, event.clientY); abortEnd(event.pointerId); });
     listen('pointercancel', event => abortTaken(event.pointerId));
   } else {
@@ -177,23 +199,28 @@
     each('touchend', (id, touch) => { touched = performance.now(); abortMove(id, touch.clientX, touch.clientY); abortEnd(id); });
     each('touchcancel', id => { touched = performance.now(); abortTaken(id); });
     listen('mousedown', event => { if (event.button === 0 && mouse(event)) abortStart(event, 'mouse', event.clientX, event.clientY); });
-    listen('mousemove', event => abortMove('mouse', event.clientX, event.clientY));
+    listen('mousemove', event => { if (event.buttons === 0) abortEnd('mouse'); else abortMove('mouse', event.clientX, event.clientY); });
     listen('mouseup', event => { abortMove('mouse', event.clientX, event.clientY); abortEnd('mouse'); });
   }
   listen('scroll', () => presses.forEach(abortCancelled));
   const act = (type, handler) => window.addEventListener(type, handler, { capture: true, passive: false });
   // Enter sends on the key down, Space like a finger; a key repeat is the same press.
   act('keydown', event => {
-    if ((event.key !== 'Enter' && event.key !== ' ') || !(abortOf(event) || (event.repeat && presses.has(`key${event.key}`)))) return;
-    event.preventDefault();
-    if (event.repeat) return;
-    const press = abortStart(event, `key${event.key}`);
-    if (press && event.key === 'Enter') abortSend(press);
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    const id = `key${event.key}`;
+    if (event.repeat) {
+      if (abortOf(event) || presses.has(id) || held.has(id)) event.preventDefault();
+      return;
+    }
+    if (abortOf(event)) event.preventDefault();
+    const press = abortStart(event, id);
+    if (press && event.key === 'Enter') { held.add(id); abortSend(press); }
   });
   act('keyup', event => {
     if (event.key !== 'Enter' && event.key !== ' ') return;
-    if (abortOf(event) || presses.has(`key${event.key}`)) event.preventDefault();
-    abortEnd(`key${event.key}`);
+    const id = `key${event.key}`;
+    if (abortOf(event) || presses.has(id) || held.has(id)) event.preventDefault();
+    abortEnd(id);
   });
   // No long-press menu and no drag may take the press.
   for (const type of ['contextmenu', 'dragstart']) act(type, event => { if (abortOf(event)) event.preventDefault(); });
@@ -203,7 +230,7 @@
     if (abortSending || !(abortOf(event) || abortLast)) return;
     // Screen readers click without a press: that one counts.
     if (event.detail === 0 && !event.pointerType) return;
-    if (presses.size || performance.now() - abortEnded < abortClickMs) {
+    if (presses.size || held.size || performance.now() - abortEnded < abortClickMs) {
       event.preventDefault();
       event.stopImmediatePropagation();
     }

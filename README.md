@@ -312,7 +312,7 @@ The app uses WebSocket for:
 - Ground Station colors only apply when the selected preset is `backend`
 - Contrast normalization for text, buttons, alerts, and panel surfaces
 - Emergency `Abort` button always rendered in red regardless of theme or Ground Station palette
-- Pressing ABORT: it is sent when the button is released, or by itself after it was held for 0.5 s; one press sends once, and every further press sends again at once. Sliding off or scrolling within the first 0.5 s cancels it. If a press was not sent, the button itself says so: "ABORT not sent: (reason)". ABORT is never confirmed first. All other command buttons keep their rules (a press of at most 0.65 s, no repeat within 0.45 s)
+- Pressing ABORT: it is sent when the button is released, or by itself after it was held for 0.5 s; one press sends once, and every further press sends again at once. Sliding off or scrolling within the first 0.5 s cancels it. Each press ends once, at the latest after 0.5 s: sent, or not sent; it is never sent later, also not when the connection comes back: press again. If a press was not sent, the button itself says so: "ABORT not sent: (reason)", until it was on the screen for 15 s, ABORT is sent or the station shows a new Abort. ABORT is never confirmed first. All other command buttons keep their rules (a press of at most 0.65 s, no repeat within 0.45 s)
 - Telemetry reseed support using either a JSON array or native streamed NDJSON from `/api/recent`
 - Graph-level reseed status notices for running, success, and failure
 - Offline native startup with locally cached layout/telemetry/GPS/map state when the configured Ground Station cannot be reached

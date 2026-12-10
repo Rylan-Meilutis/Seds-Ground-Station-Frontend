@@ -497,6 +497,7 @@ pub(in crate::telemetry_dashboard) fn handle_ws_message(
             let mut blocked = action_policy.read().clone();
             snapshot.constrain_launch_policy(&mut blocked);
             set_signal_if_changed(&mut action_policy, blocked);
+            abort_press::watch_progress(&snapshot);
             let mut signal = BOARD_ABORT_SIGNAL.signal();
             set_signal_if_changed(&mut signal, snapshot);
         }

@@ -14,11 +14,11 @@ use dioxus::prelude::*;
 
 pub(in crate::telemetry_dashboard) const COMMAND: &str = "Abort";
 const SHOWN_MS: u64 = 15_000;
+const STEP_MS: u64 = 500;
 
 #[derive(Clone, Default)]
 struct Notice {
-    /// Counts the presses that were not sent. The shell script reads it from
-    /// the button: such a press is tried once more when it is released.
+    /// Counts the presses that were not sent.
     not_sent: u32,
     shown: u32,
     text: Option<String>,
@@ -51,11 +51,39 @@ fn show(text: String, not_sent: bool) {
         notice.shown
     };
     dioxus::core::spawn_forever(async move {
-        super::sleep_ms(SHOWN_MS).await;
-        if NOTICE.peek().shown == shown {
-            NOTICE.write().text = None;
+        // Only time on the screen counts: nobody read it on a hidden page.
+        let mut left_ms = SHOWN_MS;
+        while left_ms > 0 {
+            super::sleep_ms(STEP_MS).await;
+            if NOTICE.peek().shown != shown {
+                return;
+            }
+            if super::dashboard_page_visible() {
+                left_ms = left_ms.saturating_sub(STEP_MS);
+            }
         }
+        NOTICE.write().text = None;
     });
+}
+
+/// The Abort in the station's latest report; the outer None before the first one.
+static LATEST_ABORT: std::sync::Mutex<Option<Option<u64>>> = std::sync::Mutex::new(None);
+
+/// A new operator Abort in the station's own progress (`abort_progress`) settles
+/// the text. One that was there before the link broke is not new.
+pub(in crate::telemetry_dashboard) fn watch_progress(now: &super::BoardAbortSnapshot) {
+    let epoch = now.abort_progress.as_ref().map(|progress| progress.epoch);
+    let Ok(mut latest) = LATEST_ABORT.lock() else {
+        return;
+    };
+    let before = latest.replace(epoch);
+    if epoch.is_none() || before.is_none_or(|before| before == epoch) {
+        return;
+    }
+    if NOTICE.peek().text.is_some() {
+        NOTICE.write().text = None;
+    }
+    super::js_eval("window.__gs26AbortConfirmed?.()");
 }
 
 pub(in crate::telemetry_dashboard) fn not_sent(reason: &str) {
