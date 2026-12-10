@@ -109,6 +109,13 @@ pub fn can_send_command(cmd: &str) -> bool {
     can_send_command_for_status(&current_status(), cmd)
 }
 
+/// The account may send `cmd`, whatever the RRLS's link to the primary does.
+pub fn may_send_without_link(cmd: &str) -> bool {
+    let mut status = current_status();
+    status.station_role = None;
+    can_send_command_for_status(&status, cmd)
+}
+
 /// On the RRLS, why the primary command link refuses `cmd` (None when it
 /// would carry it), so a link problem is not reported as an account refusal.
 pub fn primary_proxy_unavailable_reason(cmd: &str) -> Option<String> {

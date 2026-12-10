@@ -173,6 +173,24 @@ pub(super) fn packed_items<'a>(rows: &[ActionLayoutRow<'a>]) -> Vec<PackedItem<'
     items
 }
 
+/// `packed_items` with one key per card: the command, and its count if a
+/// layout lists it more than once.
+pub(super) fn keyed_items<'a>(rows: &[ActionLayoutRow<'a>]) -> Vec<(String, PackedItem<'a>)> {
+    let mut seen = std::collections::HashMap::<&str, usize>::new();
+    packed_items(rows)
+        .into_iter()
+        .map(|item| {
+            let name = match item {
+                PackedItem::Action(action) => action.cmd.as_str(),
+                PackedItem::ColdFlow => "cold-flow panel",
+            };
+            let count = seen.entry(name).or_default();
+            *count += 1;
+            (format!("{name}#{count}"), item)
+        })
+        .collect()
+}
+
 /// The card's classes: one card for every action. Its colours come from its
 /// role (`tile_style::card_style`); `danger` (Abort) adds the most prominent
 /// variant.

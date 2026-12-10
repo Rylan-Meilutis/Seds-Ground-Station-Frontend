@@ -231,4 +231,16 @@ fn a_section_packs_into_one_grid_without_group_or_hint_breaks() {
             |(item, spec)| matches!(item, PackedItem::Action(action) if action.cmd == spec.cmd)
         )
     );
+
+    // One key per card, also when a layout lists a command twice, and the same
+    // key after another card came before it.
+    let keys = |specs: &[&ActionSpec]| {
+        keyed_items(&build_action_rows(specs))
+            .into_iter()
+            .map(|(key, _)| key)
+            .collect::<Vec<_>>()
+    };
+    let twice = keys(&[&fill[1], &fill[2], &fill[1]]);
+    assert_eq!(twice, ["Dump#1", "Pilot#1", "Dump#2"]);
+    assert_eq!(keys(&[&fill[0], &fill[2]])[1], keys(&[&fill[2]])[0]);
 }

@@ -203,6 +203,10 @@ pub(in crate::telemetry_dashboard) async fn connect_ws_once_native(
         &owns_session,
     )
     .await;
+    // The sender is public since before the connect: a press may be queued.
+    if !matches!(connect_result, Some(Ok(Ok(_)))) {
+        abort_press::lost_with_queue(&mut rx);
+    }
     let Some(connect_result) = connect_result else {
         return Ok(());
     };
@@ -277,6 +281,9 @@ pub(in crate::telemetry_dashboard) async fn connect_ws_once_native(
         // The selected frame/command belongs to the captured session, never
         // whichever station or authentication happens to be current now.
         if !owns_session() {
+            if let Some(Ok(NativeWsEvent::Outgoing(Some(queued)))) = event {
+                abort_press::lost_in_connection(&queued.owner, false);
+            }
             break;
         }
         let Some(event) = event else {
@@ -293,6 +300,7 @@ pub(in crate::telemetry_dashboard) async fn connect_ws_once_native(
         match next_event {
             NativeWsEvent::Outgoing(Some(queued)) => {
                 if !queued.owner.is_current() {
+                    abort_press::lost_in_connection(&queued.owner, false);
                     continue;
                 }
                 let QueuedCommand { owner, wire } = *queued;
@@ -308,6 +316,7 @@ pub(in crate::telemetry_dashboard) async fn connect_ws_once_native(
                     Some(Ok(Ok(())))
                 ) {
                     log!("[WS] write failed or timed out; command will not be replayed");
+                    abort_press::lost_in_connection(&owner, true);
                     break;
                 }
             }
@@ -367,6 +376,10 @@ pub(in crate::telemetry_dashboard) async fn connect_ws_once_native(
             NativeWsEvent::Incoming(None) => break,
         }
     }
+
+    // Commands still in the queue go down with this connection; from here on a
+    // press finds it closed and says so itself.
+    abort_press::lost_with_queue(&mut rx);
 
     // Retired work must neither clear a replacement sender nor report a
     // connection failure against the newly selected station/authentication.

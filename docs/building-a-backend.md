@@ -508,6 +508,12 @@ It sends no subscriptions, acknowledgements or application-level pings. (It
 does answer WebSocket protocol pings, so your server's built-in keep-alive is
 fine.) Section 8 covers what happens around a command.
 
+`Abort` may arrive several times in quick succession: every press of the button
+is sent, without the repeat limit of the other commands and without a
+`confirm` dialog. Accept each one. If the action policy sets `Abort` to
+`enabled: false`, the UI does not send it and shows your `disabled_reason` in
+the button.
+
 ---
 
 ## 7. A minimal backend you can run

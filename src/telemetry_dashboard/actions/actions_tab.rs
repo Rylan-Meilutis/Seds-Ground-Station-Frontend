@@ -509,20 +509,21 @@ pub fn ActionsTab(
                                 div {
                                     class: "gs26-action-pack",
                                     "data-action-pack": section.id(),
-                                    for item in packed_items(rows) {
-                                        match item {
+                                    // Keyed: a card that comes or goes never turns a pressed or
+                                    // focused button into another command.
+                                    {keyed_items(rows).into_iter().map(|(key, item)| match item {
                                                     PackedItem::ColdFlow => rsx! {
-                                                        super::cold_flow::AutoColdFlow {status:shared_sequence_status,disabled:abort_only_mode,theme:theme.clone()}
+                                                        super::cold_flow::AutoColdFlow {key:"{key}",status:shared_sequence_status,disabled:abort_only_mode,theme:theme.clone()}
                                                     },
                                                     PackedItem::Action(action) if action.cmd == super::station_recover::COMMAND => rsx! {
-                                                        super::station_recover::RecoverStationControl { view: station_recovery.clone().unwrap_or_default() }
+                                                        super::station_recover::RecoverStationControl { key: "{key}", view: station_recovery.clone().unwrap_or_default() }
                                                     },
                                                     // Enter / LIVE PYRO: ticketed and confirmed, never the plain command path.
                                                     PackedItem::Action(action) if super::igt::ticket_only(&action.cmd) => rsx! {
-                                                        super::igt_view::IgtTicketControl { cmd: action.cmd.clone(), inhibited: abort_only_mode }
+                                                        super::igt_view::IgtTicketControl { key: "{key}", cmd: action.cmd.clone(), inhibited: abort_only_mode }
                                                     },
                                                     PackedItem::Action(action) if action.cmd == super::radio_reject_test::COMMAND => rsx! {
-                                                        div { class: "gs26-action-panel gs26-action-wide", style: "grid-column:1/-1;", super::radio_reject_test::RadioTestControl {} }
+                                                        div { key: "{key}", class: "gs26-action-panel gs26-action-wide", style: "grid-column:1/-1;", super::radio_reject_test::RadioTestControl {} }
                                                     },
                                                     PackedItem::Action(action) => {
                                                         let control = action_policy_snapshot
@@ -603,17 +604,21 @@ pub fn ActionsTab(
                                                         let progress_detail = progress.as_ref().map(|p| p.detail.clone()).unwrap_or_default();
                                                         let progress_busy = progress.as_ref().is_some_and(|p| p.busy);
                                                         let command_source = format!("action:{}", action.cmd);
+                                                        let is_abort = action.cmd == super::abort_press::COMMAND;
                                                         let card_class = action_card_class(role.is_danger(), output_state, sequence.is_some() || progress_busy);
                                                         let animation = action_animation_style(enabled, blink, actuated);
                                                         rsx! {
-                                                          div { class: "gs26-action-cell",
+                                                          div { key: "{key}", class: "gs26-action-cell",
                                                            div { class: "gs26-action-hit",
                                                             button {
                                                                 r#type: "button",
                                                                 class: "gs26-action-control {card_class}",
                                                                 style: "{role_style} {animation} {progress_animation}",
                                                                 "data-role": "{role.role}",
-                                                                disabled: !enabled,
+                                                                // ABORT always takes the press and says why it was not sent.
+                                                                disabled: !enabled && !is_abort,
+                                                                aria_disabled: !enabled,
+                                                                "data-abort-press": super::abort_press::marker(&action.cmd),
                                                                 title: "{disabled_reason.unwrap_or(\"\")}",
                                                                 "data-locked": if locked { "true" } else { "false" },
                                                                 aria_busy: sequence == Some(super::sequence_indicator::Progress::Running) || progress_busy,
@@ -680,7 +685,7 @@ pub fn ActionsTab(
                                                                     let detail = attempt_detail.clone();
                                                                     move |event| {
                                                                         // A try on a disabled card: one short line at this card.
-                                                                        if !enabled {
+                                                                        if !enabled && !is_abort {
                                                                             if let Some(line) = line.clone() { attempt.set(Some((base.clone(), line, detail.clone()))); }
                                                                             return;
                                                                         }
@@ -694,10 +699,11 @@ pub fn ActionsTab(
                                                                             if chosen != cmd || !gesture.current(&base, &chosen, super::monotonic_now_ms()) { super::clear_command_feedback_latches(); return; }
                                                                             chosen
                                                                         } else { cmd.clone() };
-                                                                        if enabled { super::command_click(&source, &chosen, &event, false); }
+                                                                        if enabled || is_abort { super::command_click(&source, &chosen, &event, false); }
                                                                     }
                                                                 },
-                                                                span { class: "gs26-action-name", title: "{action.label}", "data-cosmetic": if cosmetic_output_action(&action.cmd) { "true" }, "{action.label}" }
+                                                                if let Some(notice) = super::abort_press::notice().filter(|_| is_abort) { span { class: "gs26-action-name gs26-abort-notice", role: "alert", "{translate_text(&notice)}" } }
+                                                                else { span { class: "gs26-action-name", title: "{action.label}", "data-cosmetic": if cosmetic_output_action(&action.cmd) { "true" }, "{action.label}" } }
                                                                 span {
                                                                     class: "gs26-action-badge",
                                                                     "data-empty": if badge_visibility == "hidden" && !locked { "true" },
@@ -713,7 +719,7 @@ pub fn ActionsTab(
                                                             }
                                                             // A disabled button gets no clicks: a try lands on this
                                                             // cover and says why, at this card.
-                                                            if !enabled && attempt_line.is_some() {
+                                                            if !enabled && !is_abort && attempt_line.is_some() {
                                                                 span { class: "gs26-action-try", "aria-hidden": "true", "data-action-try": "{action.cmd}",
                                                                     onclick: {
                                                                         let cmd = action.cmd.clone();
@@ -735,8 +741,7 @@ pub fn ActionsTab(
                                                           }
                                                         }
                                                     }
-                                        }
-                                    }
+                                        })}
                                 }
                             }
                         }

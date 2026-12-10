@@ -286,9 +286,10 @@ async fn actual_native_touch_identifier_and_secondary_stop_terminal_are_retained
         native_terminal_touch(&[11, 22], &[22]),
     );
     native_terminal_event(&dom, a, "touchend", native_terminal_touch(&[22], &[11]));
+    // The shell clicks ABORT while the finger is still down (0.5 s).
     native_terminal_event(&dom, b, "click", native_terminal_mouse(0));
-    assert!(rx.try_recv().is_err());
-    // A new ordinary second finger cannot displace the explicit Stop owner.
+    native_terminal_wire(&mut rx, "Abort", "terminal-2");
+    // Another finger on an ordinary control does not hold back the next one.
     native_terminal_event(
         &dom,
         a,
@@ -366,11 +367,10 @@ async fn actual_native_secondary_stop_cannot_be_consumed_by_unrelated_pointer_up
         "pointerup",
         native_terminal_pointer(11, 0, true, true),
     );
+    assert!(rx.try_recv().is_err());
+    // The shell clicks ABORT while the finger is still down (0.5 s).
     native_terminal_event(&dom, b, "click", native_terminal_mouse(0));
-    assert!(
-        rx.try_recv().is_err(),
-        "NATIVE_STOP_REQUIRES_ITS_OWN_POINTER_TERMINAL"
-    );
+    native_terminal_wire(&mut rx, "Abort", "terminal-2");
     native_terminal_event(
         &dom,
         b,

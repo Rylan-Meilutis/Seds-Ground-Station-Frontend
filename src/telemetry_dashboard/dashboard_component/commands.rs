@@ -489,6 +489,10 @@ pub(in crate::telemetry_dashboard) fn command_click_with_origin(
     proxy: bool,
 ) {
     use command_owner::{ClickOrigin, PressOrigin};
+    if cmd == abort_press::COMMAND {
+        abort_press::press();
+        return;
+    }
     let blocked = COMMAND_KEYBOARD_SOURCES
         .lock()
         .map_or(true, |sources| sources.blocks_uncorrelated(source));

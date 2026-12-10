@@ -76,3 +76,12 @@
   .gs26-modal button,
   [aria-labelledby="board-recovery-confirm-title"] button { padding: 10px 12px; }
 }
+
+/* ABORT (static/activation_gesture_guard.js, actions/abort_press.rs): a long
+   press must not select text or open a menu; the button itself says when a
+   press was not sent. */
+[data-abort-press],[data-abort-press] *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+button[data-abort-press] span.gs26-abort-notice,button[data-abort-press][data-abort-note]::after{display:block;max-width:min(44vw,20rem);white-space:normal;overflow-wrap:anywhere;text-align:left;font-size:12px;line-height:1.2;font-weight:800}
+[data-abort-press][data-abort-note]::after{content:attr(data-abort-note)}
+[data-abort-press][data-abort-note]>span{display:none !important}
+.gs26-abort-gone{position:fixed;inset:auto 12px 12px;z-index:200200;padding:12px;border:2px solid #fca5a5;border-radius:8px;background:#7f1d1d;color:#fff;font-weight:800}

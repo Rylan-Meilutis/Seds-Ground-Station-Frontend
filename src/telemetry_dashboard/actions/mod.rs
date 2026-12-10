@@ -3,6 +3,7 @@
 // Files here name dashboard-level items through `super::`.
 use super::*;
 
+pub(super) mod abort_press;
 pub(super) mod action_sections;
 pub(super) mod actions_tab;
 pub(super) mod auto_vent_notice;

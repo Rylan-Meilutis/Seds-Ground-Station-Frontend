@@ -3800,14 +3800,15 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                         .iter()
                                         .find(|c| c.cmd == "Abort")
                                         .cloned();
-                                    let abort_visible = auth::can_send_command("Abort");
+                                    let abort_visible = abort_press::on_page();
                                     let abort_allowed =
-                                        abort_visible && action_policy_control_enabled(&action_policy.read(), "Abort");
+                                        auth::can_send_command("Abort") && action_policy_control_enabled(&action_policy.read(), "Abort");
                                     let abort_active = abort_control
                                         .as_ref()
                                         .and_then(|c| c.actuated)
                                         .unwrap_or(false)
                                         || command_feedback_active("Abort");
+                                    // A property left out here keeps its old value in the browser.
                                     let abort_style = if abort_allowed {
                                         if abort_active {
                                             "
@@ -3820,6 +3821,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                 box-shadow:0 0 0 1px rgba(252,165,165,0.3), 0 10px 28px rgba(127,29,29,0.5);
                                 font-weight:900;
                                 cursor:pointer;
+                                opacity:1;
                             "
                                         } else {
                                             "
@@ -3832,6 +3834,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                 box-shadow:0 0 0 1px rgba(239,68,68,0.16), 0 10px 24px rgba(69,10,10,0.35);
                                 font-weight:900;
                                 cursor:pointer;
+                                opacity:1;
                             "
                                         }
                                     } else {
@@ -3845,7 +3848,6 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                 font-weight:900;
                                 cursor:not-allowed;
                                 opacity:0.72;
-                                pointer-events:none;
                             "
                                     };
                                     rsx! {
@@ -3853,8 +3855,9 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                             button {
                                                 class: "gs26-header-abort-mobile",
                                                 "data-safety-control": "true",
+                                                "data-abort-press": abort_press::marker("Abort"),
                                                 style: "{abort_style} touch-action:manipulation;",
-                                                disabled: !abort_allowed,
+                                                aria_disabled: !abort_allowed,
                                                 onpointerdown: move |event| {if abort_allowed {command_pointer_down_event("header:abort:mobile","Abort",&event,false);}},
                                                 onpointerup: move |event| {command_pointer_up_event("header:abort:mobile",&event);},
                                                 onpointercancel: move |event| {command_pointer_cancel_event("header:abort:mobile",&event);},
@@ -3865,9 +3868,10 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                                 onmouseup: move |event| {command_mouse_up_event("header:abort:mobile",&event);},
                                                 onkeydown: move |event| {let key=event.key();if abort_allowed&&!event.is_auto_repeating()&&(key==dioxus::prelude::Key::Enter||key.to_string()==" "){command_key_down_event("header:abort:mobile","Abort",&event,false);}},
                                                 onkeyup: move |event| {command_key_up_event("header:abort:mobile",&event);},
-                                                onclick: move |event| {if abort_allowed {command_click("header:abort:mobile","Abort",&event,false);}},
+                                                onclick: move |event| {command_click("header:abort:mobile","Abort",&event,false);},
                                                 span { style: "display:inline-flex; align-items:center; gap:8px;",
-                                                    span { "{translate_text(\"ABORT\")}" }
+                                                    if let Some(notice) = abort_press::notice() { span { class: "gs26-abort-notice", role: "alert", "{translate_text(&notice)}" } }
+                                                    else { span { "{translate_text(\"ABORT\")}" } }
                                                     if !abort_allowed {
                                                         span {
                                                             style: "flex:0 0 auto; padding:0.14rem 0.42rem; border-radius:999px; border:1px solid rgba(255,255,255,0.16); background:rgba(0,0,0,0.18); color:rgba(255,255,255,0.82); font-size:0.68rem; font-weight:800; line-height:1; text-transform:uppercase; letter-spacing:0.04em;",
@@ -3962,14 +3966,15 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                         .iter()
                                         .find(|c| c.cmd == "Abort")
                                         .cloned();
-                                    let abort_visible = auth::can_send_command("Abort");
+                                    let abort_visible = abort_press::on_page();
                                     let abort_allowed =
-                                        abort_visible && action_policy_control_enabled(&action_policy.read(), "Abort");
+                                        auth::can_send_command("Abort") && action_policy_control_enabled(&action_policy.read(), "Abort");
                                     let abort_active = abort_control
                                         .as_ref()
                                         .and_then(|c| c.actuated)
                                         .unwrap_or(false)
                                         || command_feedback_active("Abort");
+                                    // A property left out here keeps its old value in the browser.
                                     let abort_style = if abort_allowed {
                                         if abort_active {
                                             "
@@ -3982,6 +3987,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                 box-shadow:0 0 0 1px rgba(252,165,165,0.3), 0 10px 28px rgba(127,29,29,0.5);
                                 font-weight:900;
                                 cursor:pointer;
+                                opacity:1;
                             "
                                         } else {
                                             "
@@ -3994,6 +4000,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                 box-shadow:0 0 0 1px rgba(239,68,68,0.16), 0 10px 24px rgba(69,10,10,0.35);
                                 font-weight:900;
                                 cursor:pointer;
+                                opacity:1;
                             "
                                         }
                                     } else {
@@ -4007,7 +4014,6 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                 font-weight:900;
                                 cursor:not-allowed;
                                 opacity:0.72;
-                                pointer-events:none;
                             "
                                     };
                                     rsx! {
@@ -4015,8 +4021,9 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                             button {
                                                 class: "gs26-header-abort-menu",
                                                 "data-safety-control": "true",
+                                                "data-abort-press": abort_press::marker("Abort"),
                                                 style: "{abort_style} touch-action:manipulation;",
-                                                disabled: !abort_allowed,
+                                                aria_disabled: !abort_allowed,
                                                 onpointerdown: move |event| {if abort_allowed {command_pointer_down_event("header:abort:menu","Abort",&event,false);}},
                                                 onpointerup: move |event| {command_pointer_up_event("header:abort:menu",&event);},
                                                 onpointercancel: move |event| {command_pointer_cancel_event("header:abort:menu",&event);},
@@ -4029,10 +4036,11 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                                 onkeyup: move |event| {command_key_up_event("header:abort:menu",&event);},
                                                 onclick: {
                                                     let mut header_actions_expanded=header_actions_expanded;
-                                                    move |event| {if abort_allowed {command_click("header:abort:menu","Abort",&event,false);} header_actions_expanded.set(false);}
+                                                    move |event| {command_click("header:abort:menu","Abort",&event,false); header_actions_expanded.set(false);}
                                                 },
                                                 span { style: "display:inline-flex; align-items:center; gap:8px;",
-                                                    span { "{translate_text(\"ABORT\")}" }
+                                                    if let Some(notice) = abort_press::notice() { span { class: "gs26-abort-notice", role: "alert", "{translate_text(&notice)}" } }
+                                                    else { span { "{translate_text(\"ABORT\")}" } }
                                                     if !abort_allowed {
                                                         span {
                                                             style: "flex:0 0 auto; padding:0.14rem 0.42rem; border-radius:999px; border:1px solid rgba(255,255,255,0.16); background:rgba(0,0,0,0.18); color:rgba(255,255,255,0.82); font-size:0.68rem; font-weight:800; line-height:1; text-transform:uppercase; letter-spacing:0.04em;",
@@ -4544,6 +4552,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                             && auth::can_send_command(action_cmd)
                                         {
                                             button {
+                                                "data-abort-press": abort_press::marker(action_cmd),
                                                 style: "padding:0.2rem 0.65rem; border-radius:999px; border:1px solid {theme.info_accent}; background:{theme.info_background}; color:{theme.info_text}; font-size:0.75rem; font-family:{dashboard_font_stack}; cursor:pointer; touch-action:manipulation;",
                                                 onpointerdown: {let cmd=action_cmd.to_string();let source=format!("notification:{}",n.id);move |event|{command_pointer_down_event(&source,&cmd,&event,false);}},
                                                 onpointerup: {let source=format!("notification:{}",n.id);move |event|{command_pointer_up_event(&source,&event);}},
@@ -4556,7 +4565,8 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                                 onkeydown: {let cmd=action_cmd.to_string();let source=format!("notification:{}",n.id);move |event|{command_key_down_event(&source,&cmd,&event,false);}},
                                                 onkeyup: {let source=format!("notification:{}",n.id);move |event|{command_key_up_event(&source,&event);}},
                                                 onclick: {let cmd=action_cmd.to_string();let source=format!("notification:{}",n.id);move |event|{command_click(&source,&cmd,&event,false);}},
-                                                {translate_text(action_label)}
+                                                if let Some(notice) = abort_press::notice().filter(|_| action_cmd == abort_press::COMMAND) { span { class: "gs26-abort-notice", role: "alert", "{translate_text(&notice)}" } }
+                                                else { {translate_text(action_label)} }
                                             }
                                         }
                                     }
