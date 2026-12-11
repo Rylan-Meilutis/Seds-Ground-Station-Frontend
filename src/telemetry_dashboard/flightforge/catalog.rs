@@ -1,5 +1,5 @@
-//! Saved runs use the public projection of a result.
-use std::collections::BTreeMap;
+//! Saved runs and comparisons use the public projection of a result.
+use std::collections::{BTreeMap, BTreeSet};
 
 use dioxus::prelude::*;
 use gs_sim_core::api::{self, Description, Problem, Series};
@@ -7,7 +7,7 @@ use gs_sim_core::archive::{PublicResult, RunList, RunRow};
 use gs_sim_core::form;
 use serde_json::json;
 
-use super::{Bridge, run_results};
+use super::{Bridge, run_results, run_view};
 #[path = "catalog_edit.rs"]
 mod catalog_edit;
 use crate::telemetry_dashboard::list_keys;
@@ -77,11 +77,12 @@ fn read_list(
 }
 
 #[component]
-pub(super) fn Catalog(bridge: Bridge, metric: bool, can_manage: bool) -> Element {
+pub(super) fn Catalog(compare: bool, bridge: Bridge, metric: bool, can_manage: bool) -> Element {
     let library = use_signal(Library::default);
     let mut search = use_signal(String::new);
     let mut sort = use_signal(|| "-created".to_owned());
     let mut first = use_signal(String::new);
+    let mut second = use_signal(String::new);
     use_effect(move || read_list(bridge, library, String::new(), "-created".into(), false));
 
     let state = library.read();
@@ -102,6 +103,7 @@ pub(super) fn Catalog(bridge: Bridge, metric: bool, can_manage: bool) -> Element
         .collect::<Vec<_>>();
     let picked = |id: &str| rows.iter().find(|row| row.run == id).cloned();
     let first_row = picked(&first.read());
+    let second_row = picked(&second.read());
     let can_page = state
         .loaded
         .as_ref()
@@ -140,6 +142,16 @@ pub(super) fn Catalog(bridge: Bridge, metric: bool, can_manage: bool) -> Element
             if state.loaded.is_some() {
                 if rows.is_empty() {
                     p { class: "gs-empty", "No runs found." }
+                } else if compare {
+                    if saved.len() < 2 {
+                        p { class: "gs-empty", "Two saved runs are needed for a comparison." }
+                    } else {
+                        RunChoice { label: "First run", rows: saved.clone(), selected: first(), on_change: move |id| first.set(id) }
+                        RunChoice { label: "Second run", rows: saved.clone(), selected: second(), on_change: move |id| second.set(id) }
+                        if first() == second() && !first().is_empty() {
+                            p { class: "gs-disabled-reason", "Choose two different runs." }
+                        }
+                    }
                 } else {
                     RunRows { title: "Queue", rows: queue, bridge, can_manage: false, library, on_open: move |id| first.set(id) }
                     RunRows { title: "Saved runs", rows: saved, bridge, can_manage, library, on_open: move |id| first.set(id) }
@@ -153,8 +165,12 @@ pub(super) fn Catalog(bridge: Bridge, metric: bool, can_manage: bool) -> Element
                 }
             }
         }
-        if let Some(row) = first_row {
-            SavedResults { bridge, row, metric }
+        if let Some(left) = first_row {
+            if !compare {
+                SavedResults { bridge, left, right: None, metric }
+            } else if let Some(right) = second_row && left.run != right.run {
+                SavedResults { bridge, left, right: Some(right), metric }
+            }
         }
     }
 }
@@ -191,6 +207,24 @@ fn RunRows(
     }
 }
 
+#[component]
+fn RunChoice(
+    label: String,
+    rows: Vec<RunRow>,
+    selected: String,
+    on_change: EventHandler<String>,
+) -> Element {
+    let options = rows
+        .into_iter()
+        .map(|row| run_view::OptionRow {
+            label: row.caption(),
+            id: row.run,
+            reason: None,
+        })
+        .collect();
+    run_view::choice(&label, &selected, options, on_change)
+}
+
 struct Opened {
     result: PublicResult,
     series: BTreeMap<String, Result<Series, String>>,
@@ -213,35 +247,118 @@ async fn open(bridge: Bridge, about: &Description, row: &RunRow) -> Result<Opene
 }
 
 #[component]
-fn SavedResults(bridge: Bridge, row: RunRow, metric: bool) -> Element {
-    let opened = use_resource(use_reactive((&row,), move |(row,)| async move {
-        let selected = row.run.clone();
-        let result: Result<_, String> = async {
-            let about: Description = api::get(bridge.call("system.describe", json!({})).await?)?;
-            if about.format != form::FORMAT {
-                return Err("This FlightForge needs a newer app.".into());
+fn SavedResults(bridge: Bridge, left: RunRow, right: Option<RunRow>, metric: bool) -> Element {
+    let opened = use_resource(use_reactive(
+        (&left, &right),
+        move |(left, right)| async move {
+            let selected = (left.run.clone(), right.as_ref().map(|row| row.run.clone()));
+            let result: Result<_, String> = async {
+                let about: Description =
+                    api::get(bridge.call("system.describe", json!({})).await?)?;
+                if about.format != form::FORMAT {
+                    return Err("This FlightForge needs a newer app.".into());
+                }
+                let first = open(bridge, &about, &left).await?;
+                let second = match right {
+                    Some(row) => Some(open(bridge, &about, &row).await?),
+                    None => None,
+                };
+                Ok((about, first, second))
             }
-            let run = open(bridge, &about, &row).await?;
-            Ok((about, run))
-        }
-        .await;
-        (selected, result)
-    }));
+            .await;
+            (selected, result)
+        },
+    ));
     let snapshot = opened.read();
-    let Some((_, result)) = snapshot.as_ref().filter(|(id, _)| id == &row.run) else {
-        return rsx! { p { role: "status", "Reading results…" } };
+    let ids = (left.run.clone(), right.as_ref().map(|row| row.run.clone()));
+    let Some((_, result)) = snapshot.as_ref().filter(|(selected, _)| selected == &ids) else {
+        return rsx! { p { role:"status", "Reading results…" } };
     };
-    let (about, run) = match result {
-        Ok(data) => data,
+    let (about, first, second) = match result {
+        Ok(result) => result,
         Err(reason) => {
             return rsx! { p { class: "gs-notice gs-notice--warn", role: "status", "{reason}" } };
         }
     };
+    let first_label = left.caption();
+    if let (Some(right), Some(second)) = (&right, second) {
+        let second_label = right.caption();
+        let datasets = [
+            (first_label.as_str(), &first.series),
+            (second_label.as_str(), &second.series),
+        ];
+        rsx! {
+            {comparison_figures(about, &first.result, &second.result, &first_label, &second_label, metric)}
+            if !first.result.messages.is_empty() {
+                section { aria_label: "{first_label}", h4 { "{first_label}" } {messages(&first.result.messages)} }
+            }
+            if !second.result.messages.is_empty() {
+                section { aria_label: "{second_label}", h4 { "{second_label}" } {messages(&second.result.messages)} }
+            }
+            if left.kind == right.kind {
+                {run_results::comparison_graphs(about, &left.kind, &datasets, metric)}
+            } else {
+                {run_results::comparison_graphs(about, &left.kind, &datasets[..1], metric)}
+                {run_results::comparison_graphs(about, &right.kind, &datasets[1..], metric)}
+            }
+        }
+    } else {
+        rsx! {
+            h3 { class: "gs-section-label", "{first_label}" }
+            {messages(&first.result.messages)}
+            {run_results::figures(about, &first.result.results, metric)}
+            {run_results::graphs(about, &left.kind, &first.series, metric)}
+        }
+    }
+}
+
+fn comparison_figures(
+    about: &Description,
+    first: &PublicResult,
+    second: &PublicResult,
+    first_label: &str,
+    second_label: &str,
+    metric: bool,
+) -> Element {
+    let mut seen = BTreeSet::new();
+    let mut rows = Vec::new();
+    for output in &about.outputs {
+        let id = &output.name;
+        if (first.results.contains_key(id) || second.results.contains_key(id)) && seen.insert(id) {
+            rows.push((id, output.label.as_str(), Some(output)));
+        }
+    }
+    for (id, figure) in first.results.iter().chain(&second.results) {
+        if seen.insert(id) {
+            rows.push((id, figure.label.as_deref().unwrap_or(id), None));
+        }
+    }
     rsx! {
-        h3 { class: "gs-section-label", "{row.caption()}" }
-        {messages(&run.result.messages)}
-        {run_results::figures(about, &run.result.results, metric)}
-        {run_results::graphs(about, &row.kind, &run.series, metric)}
+        section { class: "gs-card", aria_label: "Compared results",
+            header { class: "gs-section-header", h3 { "Results" } }
+            if rows.is_empty() { p { class: "gs-empty", "No figures in these runs." } }
+            for (figure_key, (id, label, output)) in list_keys::keyed(rows, |row| row.0.to_string()) {
+                section { class: "gs-card", key: "{figure_key}", aria_label: "{label}",
+                    h4 { class: "gs-section-label", "{label}" }
+                    dl {
+                        div { class: "gs-form-row", dt { "{first_label}" }
+                            dd {
+                                if let Some(figure) = first.results.get(id) {
+                                    {run_results::figure_value(output, figure, false, metric)}
+                                } else { "No result" }
+                            }
+                        }
+                        div { class: "gs-form-row", dt { "{second_label}" }
+                            dd {
+                                if let Some(figure) = second.results.get(id) {
+                                    {run_results::figure_value(output, figure, false, metric)}
+                                } else { "No result" }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

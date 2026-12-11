@@ -176,7 +176,7 @@ function fieldStyle(field) {
     });
 }
 
-let stationChipStyle;
+let stationFieldStyle;
 let checks = 0;
 async function capture(page, viewport, state) {
     const audit = await page.evaluate(auditText, {root: panel});
@@ -231,18 +231,17 @@ async function appSmoke(browser, reported = session) {
         await link.click();
         if (reported.permissions.view_data) {
             await page.getByText('This station does not provide FlightForge yet.', {exact: true}).waitFor();
-            stationChipStyle = await fieldStyle(page.locator(panel).getByRole('button', {name: 'New run', exact: true}));
-            const pages = page.locator(panel).getByRole('navigation', {name: 'FlightForge page'});
-            const options = pages.getByRole('button');
-            assert.equal(await options.count(), 3);
-            for (const name of ['New run', 'Run and results', 'Runs', 'New run']) {
-                const button = pages.getByRole('button', {name, exact: true});
-                await button.click();
-                await page.locator(panel).getByRole('heading', {name, exact: true}).waitFor();
-                assert.equal(await button.getAttribute('aria-pressed'), 'true');
-                assert.equal(await pages.locator('button[aria-pressed="true"]').count(), 1);
-                await checkSelection(options, 'navigation to ' + name);
+            const area = page.locator(panel);
+            const pages = area.getByRole('combobox', {name: 'FlightForge page'});
+            const labels = await pages.getByRole('option').allTextContents();
+            assert.deepEqual(labels, ['New run', 'Run and results', 'Runs', 'Compare']);
+            for (const name of [...labels, labels[0]]) {
+                await pages.selectOption({label: name});
+                await area.getByRole('heading', {name, exact: true}).waitFor();
+                assert.equal(await pages.inputValue(), name);
+                assert.deepEqual(await pages.locator('option:checked').allTextContents(), [name]);
             }
+            stationFieldStyle = await fieldStyle(pages);
             await captureAll(page, 'station-without-flightforge');
         } else {
             await page.getByText('Permission to view station data is required.', {exact: true}).waitFor();
@@ -366,7 +365,7 @@ async function savedRuns(browser) {
         assert.deepEqual(requests.filter(event => event.method === 'runs.list').at(-1).params, {sort: 'name', search: 'absent'});
         await captureAll(page, 'runs-empty');
     });
-    for (const screen of ['Runs']) {
+    for (const screen of ['Runs', 'Compare']) {
         let release;
         const refusedRead = {rows: [], refuse: 'runs.list', holdMethod: 'runs.list',
             resume: new Promise(resolve => { release = resolve; })};
@@ -382,17 +381,37 @@ async function savedRuns(browser) {
     }
 }
 
-async function viewerRuns(browser) {
+async function compareRuns(browser) {
     const state = {rows: structuredClone(library), absolute: true};
     await previewStates(browser, state, '?deny=run_simulations', async (page, requests) => {
         await section(page, 'Runs');
         const area = page.locator(panel);
+        const first = area.getByRole('group', {name: 'First run'});
+        const second = area.getByRole('group', {name: 'Second run'});
         await area.getByRole('button', {name: 'Open Sample run'}).first().waitFor();
         assert.equal(await area.getByRole('button', {name: /^(Edit|Delete) /}).count(), 0);
         await captureAll(page, 'runs-view-only');
         await area.locator('[data-run-id="r-rose"]').getByRole('button', {name: /Open Sample run/}).click();
         await area.getByRole('img', {name: /^History,/}).waitFor();
         assert(!requests.some(event => ['runs.get','motors.get','runs.update','runs.delete'].includes(event.method)));
+        await section(page, 'Compare');
+        await first.getByRole('button', {name: /r-rose/}).click();
+        await second.getByRole('button', {name: /r-rose/}).click();
+        await area.getByText('Choose two different runs.', {exact: true}).waitFor();
+        await captureAll(page, 'compare-same-run');
+        await second.getByRole('button', {name: /r-blue/}).click();
+        const values = area.getByRole('region', {name: 'Compared results'}).getByRole('region', {name: 'Amount'});
+        await area.getByRole('img', {name: /^History,/}).waitFor();
+        assert.deepEqual(await values.locator('dd small').allTextContents(), ['7 psia', '12 psia']);
+        assert.equal(await values.getByText('Gauge pressure unavailable.', {exact: true}).count(), 2);
+        assert.equal(await first.getByRole('button', {name: /r-rose/}).getAttribute('aria-pressed'), 'true');
+        assert.equal(await second.getByRole('button', {name: /r-blue/}).getAttribute('aria-pressed'), 'true');
+        await captureAll(page, 'compare-results');
+        assert(!requests.some(event => ['runs.get','motors.get','runs.update','runs.delete'].includes(event.method)));
+        state.rows = [state.rows[0]];
+        await area.getByRole('button', {name: 'Refresh runs'}).click();
+        await area.getByText('Two saved runs are needed for a comparison.', {exact: true}).waitFor();
+        await captureAll(page, 'compare-empty');
     });
 }
 
@@ -432,8 +451,8 @@ try {
         assert.equal(await short.getAttribute('aria-pressed'), 'true');
         await checkSelection(kinds.getByRole('button'), 'changed run type');
         await normal.click();
-        assert.deepEqual(await fieldStyle(page.locator(panel).getByRole('button', {name: 'New run', exact: true})), stationChipStyle);
-        assert.deepEqual(await fieldStyle(normal), stationChipStyle);
+        assert.deepEqual(await fieldStyle(page.getByRole('combobox', {name: 'FlightForge page'})), stationFieldStyle);
+        assert.deepEqual(await fieldStyle(page.getByLabel('Sample count', {exact: true})), stationFieldStyle);
         await captureAll(page, 'new-run-data');
         await section(page, 'Run and results');
         await page.getByText('No run selected.', {exact: true}).waitFor();
@@ -474,8 +493,8 @@ try {
         });
     }
     await savedRuns(browser);
-    await viewerRuns(browser);
-    console.log('PASS FlightForge station navigation, form, results, saved runs and permissions (' + checks + ' layout and text checks).');
+    await compareRuns(browser);
+    console.log('PASS FlightForge station navigation, form, results, saved runs, compare and permissions (' + checks + ' layout and text checks).');
 } finally {
     await browser.close();
 }

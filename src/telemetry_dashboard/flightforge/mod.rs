@@ -66,14 +66,17 @@ enum Screen {
     New,
     Result,
     Runs,
+    Compare,
 }
 
 impl Screen {
+    const ALL: [Self; 4] = [Self::New, Self::Result, Self::Runs, Self::Compare];
     fn label(self) -> &'static str {
         match self {
             Self::New => "New run",
             Self::Result => "Run and results",
             Self::Runs => "Runs",
+            Self::Compare => "Compare",
         }
     }
 }
@@ -97,12 +100,16 @@ pub(crate) fn FlightForgeTab(
             if !view_data {
                 p { class: "gs-disabled-reason", role: "status", "Permission to view station data is required." }
             } else {
-                nav { class: "gs-btn-row", aria_label: "FlightForge page",
-                    for choice in [Screen::New, Screen::Result, Screen::Runs] {
-                        button { class: if screen == choice { "gs-btn" } else { "gs-btn gs-btn--ghost" }, r#type: "button", aria_pressed: (screen == choice).to_string(),
-                            onclick: move |_| selected.set(choice),
-                            if screen == choice { span { aria_hidden: "true", "✓" } }
-                            "{choice.label()}"
+                label { class: "gs-form-row",
+                    span { class: "gs-form-label", "FlightForge page" }
+                    select { aria_label: "FlightForge page", value: screen.label(),
+                        onchange: move |event| {
+                            if let Some(choice) = Screen::ALL.into_iter().find(|choice| choice.label() == event.value()) {
+                                selected.set(choice);
+                            }
+                        },
+                        for choice in Screen::ALL {
+                            option { value: choice.label(), selected: screen == choice, "{choice.label()}" }
                         }
                     }
                 }
@@ -112,8 +119,10 @@ pub(crate) fn FlightForgeTab(
                 } else if !run_simulations && screen == Screen::New {
                     p { class: "gs-disabled-reason", role: "status", "Run simulations permission is required." }
                 } else if let Some(bridge) = bridge {
-                    if screen == Screen::Runs {
-                        catalog::Catalog { bridge, metric, can_manage: run_simulations }
+                    if screen == Screen::Compare {
+                        catalog::Catalog { compare: true, bridge, metric, can_manage: run_simulations }
+                    } else if screen == Screen::Runs {
+                        catalog::Catalog { compare: false, bridge, metric, can_manage: run_simulations }
                     } else if !run_simulations {
                         p { class: "gs-empty", "No run selected." }
                     }
