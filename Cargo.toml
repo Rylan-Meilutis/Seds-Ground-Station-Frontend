@@ -18,6 +18,9 @@ ios-event-loop-patch = "Tao 0.34.8 common-mode observers; see vendor-tao/GROUNDS
 
 [workspace]
 members = ["crates/gs-sim-core"]
+# The patched copies under vendor-* stay out of the workspace: each one must
+# also read on its own (the station's build reads every manifest separately).
+exclude = ["vendor-block", "vendor-dioxus-desktop", "vendor-manganis", "vendor-tao"]
 default-members = [".", "crates/gs-sim-core"]
 resolver = "3"
 
