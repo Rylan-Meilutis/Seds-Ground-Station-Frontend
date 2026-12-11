@@ -175,7 +175,7 @@ fn AbortProgressCard(progress: super::AbortProgress, theme: ThemeConfig) -> Elem
         div { role: "status", class: "gs26-abort-progress", "aria-label": "Abort progress",
             style: "border:1px solid {theme.error_border}; background:{theme.panel_background}; color:{theme.text_primary}; padding:10px; border-radius:var(--gs-radius-lg,14px);",
             strong { style: "display:block; overflow-wrap:anywhere;", "data-abort-title": "", "{title}" }
-            small { style: "display:block; opacity:0.85;", "Sent {format_timestamp_ms_clock(progress.sent_ms as i64)}" }
+            small { style: "display:block; opacity:0.85;", "Pressed {format_timestamp_ms_clock(progress.sent_ms as i64)}" }
             ul { style: "margin:6px 0 0 0; padding-left:18px;",
                 for (board_key, (board, stage, text)) in crate::telemetry_dashboard::list_keys::keyed(rows, |(board, _, _)| board.to_string()) {
                     li { key: "{board_key}", "data-stage": stage,

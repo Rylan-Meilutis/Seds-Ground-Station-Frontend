@@ -36,6 +36,7 @@ const test=async({server,origin,browser,session})=>{
    if(typeof want==='string')assert.equal(got,want,`${name}, ${label}`);else assert.match(got,want,`${name}, ${label}`);
    assert.equal(await page.locator('.gs26-abort-progress li').count(),boards.length);
    if(/not sent|unknown/.test(label))assert.doesNotMatch(await page.locator('.gs26-abort-progress li').last().innerText(),/Sent,/,`${name}, ${label}: never "Sent"`);
+   assert.match(await page.locator('.gs26-abort-progress small').first().innerText(),/^Pressed /,`${name}, ${label}: the time is the press, never "Sent"`);
    assert.equal(await page.getByText('No errors.',{exact:true}).count(),0,`${name}, ${label}: an Abort is not "No errors."`);
    await title.scrollIntoViewIfNeeded();
    assert(await page.evaluate(()=>{const card=document.querySelector('.gs26-abort-progress'),r=card.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth+.5&&card.scrollWidth<=card.clientWidth&&document.documentElement.scrollWidth<=innerWidth;}),`${name}, ${label}: the whole card fits the width`);
