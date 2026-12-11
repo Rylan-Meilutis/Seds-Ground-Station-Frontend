@@ -1,4 +1,5 @@
 //! Station view of the FlightForge worker protocol. Only the mounted page owns its reads.
+mod catalog;
 mod run_results;
 mod run_units;
 mod run_view;
@@ -6,7 +7,11 @@ mod run_view;
 use dioxus::prelude::*;
 use gs_sim_core::run::Page;
 use serde_json::{Value, json};
-use std::{future::Future, pin::Pin};
+use std::{
+    future::Future,
+    pin::Pin,
+    sync::atomic::{AtomicU32, Ordering},
+};
 
 pub(crate) type Reply = Pin<Box<dyn Future<Output = Result<Value, String>>>>;
 
@@ -30,6 +35,26 @@ impl Bridge {
         }
         Ok(reply)
     }
+
+    /// Each call has its own reply even when two saved runs are read together.
+    async fn call(self, method: &str, params: Value) -> Result<Value, String> {
+        static NEXT: AtomicU32 = AtomicU32::new(1);
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        let mut reply = self
+            .exchange(json!({"jsonrpc":"2.0", "id":id, "method":method, "params":params}))
+            .await?;
+        if let Some(error) = reply.get("error") {
+            return Err(error["data"]["text"]
+                .as_str()
+                .or_else(|| error["message"].as_str())
+                .unwrap_or("FlightForge refused this request.")
+                .to_owned());
+        }
+        reply
+            .get_mut("result")
+            .map(Value::take)
+            .ok_or_else(|| "FlightForge returned an incomplete reply.".to_owned())
+    }
 }
 
 /// Optional numbered events from the mounted host. No page polls for progress.
@@ -40,6 +65,7 @@ pub(crate) struct Events(pub Signal<Option<Value>>);
 enum Screen {
     New,
     Result,
+    Runs,
 }
 
 impl Screen {
@@ -47,6 +73,7 @@ impl Screen {
         match self {
             Self::New => "New run",
             Self::Result => "Run and results",
+            Self::Runs => "Runs",
         }
     }
 }
@@ -71,7 +98,7 @@ pub(crate) fn FlightForgeTab(
                 p { class: "gs-disabled-reason", role: "status", "Permission to view station data is required." }
             } else {
                 nav { class: "gs-btn-row", aria_label: "FlightForge page",
-                    for choice in [Screen::New, Screen::Result] {
+                    for choice in [Screen::New, Screen::Result, Screen::Runs] {
                         button { class: if screen == choice { "gs-btn" } else { "gs-btn gs-btn--ghost" }, r#type: "button", aria_pressed: (screen == choice).to_string(),
                             onclick: move |_| selected.set(choice),
                             if screen == choice { span { aria_hidden: "true", "✓" } }
@@ -84,8 +111,12 @@ pub(crate) fn FlightForgeTab(
                     p { class: "gs-empty", role: "status", "This station does not provide FlightForge yet." }
                 } else if !run_simulations && screen == Screen::New {
                     p { class: "gs-disabled-reason", role: "status", "Run simulations permission is required." }
-                } else if !run_simulations {
-                    p { class: "gs-empty", "No run selected." }
+                } else if let Some(bridge) = bridge {
+                    if screen == Screen::Runs {
+                        catalog::Catalog { bridge, metric, can_manage: run_simulations }
+                    } else if !run_simulations {
+                        p { class: "gs-empty", "No run selected." }
+                    }
                 }
                 if run_simulations {
                     if let Some(bridge) = bridge {

@@ -5,6 +5,7 @@
 //! The app passes in what it received and sends what it gets back.
 
 pub mod api;
+pub mod archive;
 pub mod form;
 pub mod map;
 pub mod pin;

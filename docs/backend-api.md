@@ -1419,6 +1419,7 @@ The station adapter must supply the negotiated `system.hello` result and the pub
 
 The shared UI accepts JSON-RPC 2.0 replies with the request ID and public errors in `error.data.text`. Job notifications carry an increasing event number. The station-facing HTTP or WebSocket route has yet to be specified. The local browser example supplies invented replies to the same view.
 
+`runs.list` uses a search string, sort order and an opaque cursor. The UI selects each row by run ID. Metadata edits require `run_simulations`; `runs.update` uses the expected revision and `runs.delete` uses the explicitly selected ID.
 
 ## WebSocket Inbound Messages
 

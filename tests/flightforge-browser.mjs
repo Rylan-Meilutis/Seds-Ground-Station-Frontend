@@ -33,11 +33,16 @@ const detail = {motor: sample.id, hash: 'example-1', fields: [{name: 'count', de
 const result = {run: 'r-rose', name: 'Sample run', kind: 'run', state: 'finished', motor: sample.id, inputs: {},
     results: {amount: {unit: '', value: 7}}, model_current: true, tables_here: true, messages: []};
 const refused = 'The station paused this request.';
+const library = [
+    {run: 'r-rose', name: 'Sample run', kind: 'run', state: 'finished', pinned: false, created: '2026-01-02T12:00:00Z'},
+    {run: 'r-blue', name: 'Sample run', kind: 'run', state: 'finished', pinned: false, created: '2026-01-03T12:00:00Z'},
+    {run: 'r-wait', name: 'Queued sample', kind: 'run', state: 'queued', pinned: false, created: '2026-01-04T12:00:00Z'},
+];
 function stationReply(request, state) {
     const {method, id, params} = request;
     assert.equal(request.jsonrpc, '2.0');
     assert(Number.isInteger(id));
-    if ((state.mode === 'refused' && method === 'system.hello')) {
+    if ((state.mode === 'refused' && method === 'system.hello') || method === state.refuse) {
         return {jsonrpc: '2.0', id, error: {code: -32000, message: refused,
             data: {code: 'paused', text: refused, retry: false}}};
     }
@@ -67,12 +72,39 @@ function stationReply(request, state) {
                 reason: state.reason ? {text: state.reason, code: 'note', retry: false} : null}};
             break;
         case 'runs.get':
+            if (state.rows) {
+                const row = state.rows.find(entry => entry.run === params.run);
+                assert(row, 'only a listed run may be edited');
+                answer = {...row, revision: 1};
+                break;
+            }
             assert.equal(params.run, result.run);
             answer = {...result, model_current: state.mode !== 'stale'};
             if (state.absolute) answer.results = {amount: {unit: 'psia', value: 7}};
             break;
         case 'runs.series':
             answer = {time_s: [0, 1, 2], columns: {amount: {unit: state.absolute ? 'psia' : '', values: [2, 4, 7]}}};
+            break;
+        case 'runs.list': {
+            const rows = state.rows ?? [];
+            answer = {runs: rows.filter(row => row.name.toLowerCase().includes(params.search.toLowerCase())), cursor: null};
+            break;
+        }
+        case 'runs.results':
+            assert(state.rows?.some(row => row.run === params.run));
+            answer = {run: params.run, state: 'finished', results: {amount: {unit: state.absolute ? 'psia' : '', value: params.run === 'r-blue' ? 12 : 7}}, messages: []};
+            break;
+        case 'runs.update': {
+            assert.deepEqual(params, {run: 'r-blue', revision: 1, name: 'Revised sample', pinned: true});
+            const row = state.rows.find(row => row.run === params.run);
+            Object.assign(row, {name: params.name, pinned: params.pinned});
+            answer = {revision: 2};
+            break;
+        }
+        case 'runs.delete':
+            assert.deepEqual(params, {runs: ['r-blue']});
+            state.rows = state.rows.filter(row => row.run !== 'r-blue');
+            answer = {deleted: ['r-blue'], refused: []};
             break;
         default: throw Error('Unexpected worker method ' + method);
     }
@@ -99,6 +131,7 @@ async function openContext(browser, viewport, directory, state) {
                 const request = req.postDataJSON();
                 requests.push(request);
                 if (state.waitForHello && request.method === 'system.hello') await state.waitForHello;
+                if (request.method === state.holdMethod) await state.resume;
                 return route.fulfill({json: stationReply(request, state)});
             }
             if (url.pathname.startsWith('/api/')) {
@@ -199,6 +232,17 @@ async function appSmoke(browser, reported = session) {
         if (reported.permissions.view_data) {
             await page.getByText('This station does not provide FlightForge yet.', {exact: true}).waitFor();
             stationChipStyle = await fieldStyle(page.locator(panel).getByRole('button', {name: 'New run', exact: true}));
+            const pages = page.locator(panel).getByRole('navigation', {name: 'FlightForge page'});
+            const options = pages.getByRole('button');
+            assert.equal(await options.count(), 3);
+            for (const name of ['New run', 'Run and results', 'Runs', 'New run']) {
+                const button = pages.getByRole('button', {name, exact: true});
+                await button.click();
+                await page.locator(panel).getByRole('heading', {name, exact: true}).waitFor();
+                assert.equal(await button.getAttribute('aria-pressed'), 'true');
+                assert.equal(await pages.locator('button[aria-pressed="true"]').count(), 1);
+                await checkSelection(options, 'navigation to ' + name);
+            }
             await captureAll(page, 'station-without-flightforge');
         } else {
             await page.getByText('Permission to view station data is required.', {exact: true}).waitFor();
@@ -250,6 +294,108 @@ async function finishedRun(page, requests, mode) {
     await captureAll(page, mode === 'stale' ? 'results-earlier-model' : 'results-finished');
 }
 
+async function returnToFinishedRun(page, requests) {
+    const starts = requests.filter(request => request.method === 'job.submit').map(request => request.params.job);
+    assert.equal(starts.length, 1);
+    await section(page, 'Runs');
+    await page.locator(panel).getByText('No runs found.', {exact: true}).waitFor();
+    await section(page, 'Run and results');
+    const area = page.locator(panel);
+    await area.getByRole('img', {name: /^History,/}).waitFor();
+    await area.getByText('Finished', {exact: true}).waitFor();
+    assert.equal(await area.locator('dd').filter({hasText: /^7$/}).count(), 1);
+    assert.deepEqual(requests.filter(request => request.method === 'job.submit').map(request => request.params.job), starts);
+    assert.equal(requests.filter(request => request.method === 'job.cancel').length, 0);
+}
+
+async function savedRuns(browser) {
+    const state = {rows: structuredClone(library)};
+    await previewStates(browser, state, '', async (page, requests) => {
+        await section(page, 'Runs');
+        const area = page.locator(panel);
+        const blueRow = area.locator('[data-run-id="r-blue"]');
+        const roseRow = area.locator('[data-run-id="r-rose"]');
+        await blueRow.getByRole('button', {name: 'Open Sample run'}).waitFor();
+        for (const id of ['r-rose', 'r-blue']) {
+            const caption = 'Sample run · ' + id;
+            const row = area.locator('[data-run-id="' + id + '"]');
+            await row.getByText(caption, {exact: true}).waitFor();
+            for (const action of ['Open', 'Edit', 'Delete']) {
+                assert.equal(await area.getByRole('button', {name: action + ' ' + caption, exact: true}).count(), 1);
+            }
+        }
+        await captureAll(page, 'runs-data');
+        await blueRow.getByRole('button', {name: 'Open Sample run'}).click();
+        await area.getByRole('img', {name: /^History,/}).waitFor();
+        assert.equal(requests.find(event => event.method === 'runs.results').params.run, 'r-blue');
+        await captureAll(page, 'runs-open');
+
+        state.refuse = 'runs.list';
+        await area.getByRole('button', {name: 'Refresh runs'}).click();
+        await area.getByText('Last read', {exact: true}).waitFor();
+        await area.getByText(refused, {exact: true}).waitFor();
+        assert(await roseRow.isVisible() && await blueRow.isVisible());
+        await captureAll(page, 'runs-last-read');
+        state.refuse = undefined;
+
+        await blueRow.getByRole('button', {name: 'Edit Sample run'}).click();
+        await blueRow.getByLabel('Run name').fill('Revised sample');
+        const pin = blueRow.getByRole('button', {name: 'Pinned', exact: true});
+        assert.equal(await pin.getAttribute('aria-pressed'), 'false');
+        await checkSelection(pin, 'unpinned run editor');
+        await pin.click();
+        assert.equal(await pin.getAttribute('aria-pressed'), 'true');
+        await checkSelection(pin, 'pinned run editor');
+        await captureAll(page, 'runs-edit');
+        await blueRow.getByRole('button', {name: 'Save changes'}).click();
+        await blueRow.getByRole('button', {name: 'Open Revised sample'}).waitFor();
+        assert.equal(requests.filter(event => event.method === 'runs.update').length, 1);
+        await blueRow.getByRole('button', {name: 'Delete Revised sample'}).click();
+        await captureAll(page, 'runs-confirm-delete');
+        await blueRow.getByRole('button', {name: 'Keep run'}).click();
+        assert.equal(requests.filter(event => event.method === 'runs.delete').length, 0);
+        await blueRow.getByRole('button', {name: 'Delete Revised sample'}).click();
+        await blueRow.getByRole('button', {name: 'Delete run', exact: true}).click();
+        await blueRow.waitFor({state: 'detached'});
+        assert(await roseRow.isVisible());
+        assert.equal(requests.filter(event => event.method === 'runs.delete').length, 1);
+        await area.getByLabel('Search runs').fill('absent');
+        await area.getByLabel('Sort runs').selectOption('name');
+        await area.getByRole('button', {name: 'Search runs'}).click();
+        await area.getByText('No runs found.', {exact: true}).waitFor();
+        assert.deepEqual(requests.filter(event => event.method === 'runs.list').at(-1).params, {sort: 'name', search: 'absent'});
+        await captureAll(page, 'runs-empty');
+    });
+    for (const screen of ['Runs']) {
+        let release;
+        const refusedRead = {rows: [], refuse: 'runs.list', holdMethod: 'runs.list',
+            resume: new Promise(resolve => { release = resolve; })};
+        await previewStates(browser, refusedRead, '?deny=run_simulations', async page => {
+            await section(page, screen);
+            try {
+                await page.getByText('Reading runs…', {exact: true}).waitFor();
+                await captureAll(page, screen.toLowerCase() + '-loading');
+            } finally { release(); }
+            await page.getByText(refused, {exact: true}).waitFor();
+            await captureAll(page, screen.toLowerCase() + '-refused');
+        });
+    }
+}
+
+async function viewerRuns(browser) {
+    const state = {rows: structuredClone(library), absolute: true};
+    await previewStates(browser, state, '?deny=run_simulations', async (page, requests) => {
+        await section(page, 'Runs');
+        const area = page.locator(panel);
+        await area.getByRole('button', {name: 'Open Sample run'}).first().waitFor();
+        assert.equal(await area.getByRole('button', {name: /^(Edit|Delete) /}).count(), 0);
+        await captureAll(page, 'runs-view-only');
+        await area.locator('[data-run-id="r-rose"]').getByRole('button', {name: /Open Sample run/}).click();
+        await area.getByRole('img', {name: /^History,/}).waitFor();
+        assert(!requests.some(event => ['runs.get','motors.get','runs.update','runs.delete'].includes(event.method)));
+    });
+}
+
 const browser = await chromium.launch({headless: true, executablePath: process.env.CHROME_BINARY || undefined});
 try {
     await appSmoke(browser);
@@ -294,6 +440,7 @@ try {
         await captureAll(page, 'results-empty');
         await section(page, 'New run');
         await finishedRun(page, requests, 'data');
+        await returnToFinishedRun(page, requests);
     });
     await previewStates(browser, {mode: 'stale'}, '', (page, requests) => finishedRun(page, requests, 'stale'));
     for (const [state, label] of [['queued', 'Queued'], ['waiting', 'Waiting'], ['running', 'Running'],
@@ -326,7 +473,9 @@ try {
             await captureAll(page, 'without-' + permission);
         });
     }
-    console.log('PASS FlightForge station navigation, form, results and permissions (' + checks + ' layout and text checks).');
+    await savedRuns(browser);
+    await viewerRuns(browser);
+    console.log('PASS FlightForge station navigation, form, results, saved runs and permissions (' + checks + ' layout and text checks).');
 } finally {
     await browser.close();
 }

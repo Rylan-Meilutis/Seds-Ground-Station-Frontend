@@ -1416,6 +1416,7 @@ When the station provides only absolute pressure, the page shows gauge pressure 
 
 The UI reads the optional `permissions.run_simulations` flag. An absent flag gives no access to private inputs. The page uses the live station grants even for administrators. A restored session waits for a fresh station response. A refusal includes a reason for display. Only the station can authorize the request.
 
+Runs reads the queue and saved runs with `runs.list`. Opening a saved run reads its public figures and series. File export needs additional station support.
 
 ## 6. Generic-UI rules
 
