@@ -32,7 +32,11 @@ STATION_SETTINGS = [
     "src/telemetry_dashboard/settings/paired_settings.rs",
     "src/telemetry_dashboard/actions/actions_tab/mission_settings.rs",
 ]
-SETTINGS_SOURCES = CLIENT_SETTINGS + STATION_SETTINGS
+FLIGHTFORGE_SOURCES = [
+    "src/telemetry_dashboard/flightforge/mod.rs",
+    "src/telemetry_dashboard/flightforge/run_view.rs",
+]
+SETTINGS_SOURCES = CLIENT_SETTINGS + STATION_SETTINGS + FLIGHTFORGE_SOURCES
 # Literal iterables known to have at most three entries.
 SHORT_CONSTANTS = {"Mode::ALL": 3}
 

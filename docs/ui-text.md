@@ -10,6 +10,8 @@ Pages are read on a phone first. The rules below keep them short and uniform;
   `InfoHeading { title, info, level }` or `InfoButton { title, body }`
   (`src/telemetry_dashboard/settings/info_modal.rs`). The (i) opens a dialog;
   paragraphs in `info`/`body` are separated by a blank line (`\n\n`).
+- FlightForge passes `full_size: true` to `InfoButton` so the help button and
+  its dialog’s Close button use the shared 44 px control.
 - The station pages embedded in the app (Voice chat, Cameras & Recordings in
   `station_ui/pages`) use the same (i): a `button.gs26-info-button` with
   `data-info="<dialog id>"` that opens a `<dialog class="gs26-info-dialog">`.

@@ -94,8 +94,18 @@ pub fn rrls_takeover_command(status: &SessionStatus, cmd: &str) -> bool {
         })
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct FlightForgeGrants {
+    pub view_data: bool,
+    pub run_simulations: bool,
+    pub simulator_settings: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct SessionStatus {
+    /// Set only on a live session response, before local role defaults are applied.
+    #[serde(skip)]
+    pub(crate) flightforge_grants: Option<FlightForgeGrants>,
     // Live authority is never restored from a persisted login/session cache.
     #[serde(default, skip_serializing)]
     pub command_proxy: Option<CommandProxyStatus>,
@@ -128,6 +138,17 @@ pub struct SessionStatus {
     /// command permission, which implies it); never any command.
     #[serde(default)]
     pub can_edit_simulator_settings: Option<bool>,
+}
+
+impl SessionStatus {
+    pub(super) fn with_station_grants(mut self) -> Self {
+        self.flightforge_grants.get_or_insert(FlightForgeGrants {
+            view_data: self.permissions.view_data,
+            run_simulations: self.permissions.run_simulations == Some(true),
+            simulator_settings: self.permissions.simulator_settings,
+        });
+        self
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

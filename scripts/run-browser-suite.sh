@@ -70,7 +70,7 @@ cd "$ui"
 # dx builds under cargo's target directory (CARGO_TARGET_DIR when set: a shared one).
 dx_out="${CARGO_TARGET_DIR:-$ui/target}/dx"
 release="$dx_out/groundstation_frontend/release/web/public"
-previews=(paired_settings_preview station_positions_preview antenna_preview network_health_preview sd_health_preview)
+previews=(paired_settings_preview station_positions_preview antenna_preview network_health_preview sd_health_preview flightforge_preview)
 if [ "$build" = 1 ]; then
   step "Building the release web bundle"
   dx build --platform web --release > "$work/build-release.log" 2>&1 || { tail -20 "$work/build-release.log"; exit 1; }

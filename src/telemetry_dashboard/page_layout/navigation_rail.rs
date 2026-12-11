@@ -160,9 +160,8 @@ pub(in crate::telemetry_dashboard) const GROUPS: [&str; 5] = [
 ];
 pub(in crate::telemetry_dashboard) fn group(id: &str) -> &'static str {
     match id {
-        "state" | "actions" | "mission" | "map" | "vehicle" | "checklists" | "simulator" => {
-            "Mission"
-        }
+        "state" | "actions" | "mission" | "map" | "vehicle" | "checklists" | "simulator"
+        | "flightforge" => "Mission",
         "data" | "connection-status" | "detailed" | "network-topology" | "sequence-history" => {
             "Telemetry"
         }
@@ -201,6 +200,10 @@ pub(super) fn icon(id: &str) -> &'static str {
         "live-diagrams" => "M4 3h6v9H4z M7 12v6h6 M13 14l4 4-4 4z M21 14l-4 4 4 4z",
         "raw-streams" => "M4 4h16v16H4z M7 8l3 3-3 3 M12 15h5",
         "flight-review" => "M3 20C7 4 16 4 21 18 M3 20h18 M12 8v5 M10 11l2 2 2-2",
+        // The existing menu icon in icons/menu/flightforge.svg.
+        "flightforge" => {
+            "M17.37 1.25C17.97 3.8 17.4 5.57 16.41 7.08L14.44 10.09L14.9 13.02L13.91 14.53L6.56 9.7L7.55 8.19L10.43 7.45L12.4 4.44C13.39 2.94 14.8 1.71 17.37 1.25ZM2.75 17.25H21.25C20.2 19.4 17.4 19.6 15.2 19.8L16.5 22.25H7.5L8.8 19.8H2.75ZM6.6 14.3L7.6 12.8"
+        }
         "simulator" => {
             "M9 3h6 M10 3v6l-6 10a1.5 1.5 0 0 0 1.3 2h13.4a1.5 1.5 0 0 0 1.3-2l-6-10V3 M7 15h10"
         }
@@ -367,7 +370,8 @@ mod tests {
             MainTab::LiveDiagrams => MainTab::RawStreams,
             MainTab::RawStreams => MainTab::FlightReview,
             MainTab::FlightReview => MainTab::Simulator,
-            MainTab::Simulator => return None,
+            MainTab::Simulator => MainTab::FlightForge,
+            MainTab::FlightForge => return None,
         })
     }
 
@@ -383,6 +387,6 @@ mod tests {
             }
             tab = next(current);
         }
-        assert_eq!(seen.len(), 25);
+        assert_eq!(seen.len(), 26);
     }
 }

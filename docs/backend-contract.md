@@ -1402,6 +1402,21 @@ flight records: station docs/model-learning.md),
 
 ---
 
+### 5.16 FlightForge
+
+The station-facing transport is pending. The UI makes no FlightForge requests on stations without an adapter. The station owns the worker handshake, filters every request by the current session and forwards numbered progress events while the page is open. A worker pipe or a worker URL must never be given to a browser. The existing Simulator has a separate API.
+
+| Session grant | Data used by the page |
+|---|---|
+| `view_data` | The public description and public saved results |
+| `run_simulations` | The worker's input catalog and field limits, validation, submission and job progress |
+| `simulator_settings` | FlightForge settings |
+
+When the station provides only absolute pressure, the page shows gauge pressure as unavailable and the absolute reading below it.
+
+The UI reads the optional `permissions.run_simulations` flag. An absent flag gives no access to private inputs. The page uses the live station grants even for administrators. A restored session waits for a fresh station response. A refusal includes a reason for display. Only the station can authorize the request.
+
+
 ## 6. Generic-UI rules
 
 Goal: the UI stays generic and pulls vehicle data from the backend. A backend

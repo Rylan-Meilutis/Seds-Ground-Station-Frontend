@@ -8,6 +8,7 @@ mod calibration;
 mod data;
 mod firmware;
 mod flight;
+mod flightforge;
 mod location;
 mod map;
 mod media;

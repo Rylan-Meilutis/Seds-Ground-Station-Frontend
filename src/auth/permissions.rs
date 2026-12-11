@@ -49,7 +49,11 @@ impl SessionStatus {
     /// (such as the RRLS primary proxy) is still checked separately.
     pub fn with_role_authority(mut self) -> Self {
         if self.signed_in_admin() {
-            self.permissions = Permissions::all();
+            // The optional worker grant comes from this station's session.
+            self.permissions = Permissions {
+                run_simulations: self.permissions.run_simulations,
+                ..Permissions::all()
+            };
             self.allowed_commands.clear();
             self.can_view_calibration = Some(true);
             self.can_edit_calibration = Some(true);

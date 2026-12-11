@@ -30,6 +30,7 @@ pub(super) fn main_tab_to_str(tab: MainTab) -> &'static str {
         MainTab::RawStreams => "raw-streams",
         MainTab::FlightReview => "flight-review",
         MainTab::Simulator => "simulator",
+        MainTab::FlightForge => "flightforge",
     }
 }
 
@@ -128,6 +129,7 @@ pub(super) fn default_main_tab_label(tab: MainTab) -> String {
             localized_copy(&lang, "Motor & flight", "Motor y vuelo", "Moteur et vol")
         }
         MainTab::Simulator => localized_copy(&lang, "Simulator", "Simulador", "Simulateur"),
+        MainTab::FlightForge => "FlightForge".to_owned(),
     }
 }
 
@@ -170,6 +172,7 @@ pub(super) fn main_tab_from_str(s: &str) -> MainTab {
         "raw-streams" => MainTab::RawStreams,
         "flight-review" => MainTab::FlightReview,
         "simulator" => MainTab::Simulator,
+        "flightforge" => MainTab::FlightForge,
         _ => MainTab::State,
     }
 }
@@ -333,6 +336,11 @@ pub(super) fn available_main_tabs(
     if auth::can_view_data() && !tabs.contains(&MainTab::Simulator) {
         tabs.push(MainTab::Simulator);
     }
+    if !tabs.contains(&MainTab::FlightForge)
+        && let Some(position) = tabs.iter().position(|tab| *tab == MainTab::Simulator)
+    {
+        tabs.insert(position + 1, MainTab::FlightForge);
+    }
     tabs.retain(|tab| {
         !matches!(
             tab,
@@ -340,6 +348,7 @@ pub(super) fn available_main_tabs(
                 | MainTab::RawStreams
                 | MainTab::FlightReview
                 | MainTab::Simulator
+                | MainTab::FlightForge
         ) || auth::can_view_data()
     });
     tabs.insert(0, MainTab::State);

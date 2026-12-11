@@ -4364,6 +4364,19 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                         simulator_page::SimulatorTab { theme: theme.clone() }
                                     }
                                 },
+                                MainTab::FlightForge => {
+                                    let grants = auth::current_status().flightforge_grants.unwrap_or_default();
+                                    rsx! {
+                                        div { style: "height:100%; width:100%; max-width:100%; min-width:0; box-sizing:border-box; overflow-y:auto;",
+                                            flightforge::FlightForgeTab {
+                                                view_data: grants.view_data,
+                                                run_simulations: grants.run_simulations,
+                                                simulator_settings: grants.simulator_settings,
+                                                metric: *distance_units_metric.read(),
+                                            }
+                                        }
+                                    }
+                                },
                                 MainTab::FlightReview => rsx! {
                                     div { style: "height:100%; width:100%; max-width:100%; min-width:0; box-sizing:border-box; overflow:auto;",
                                         flight_review_view::FlightReviewTab { theme: theme.clone() }

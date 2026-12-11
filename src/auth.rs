@@ -44,11 +44,14 @@ macro_rules! permission_set {
         #[derive(Debug, Clone, Copy, Serialize, Deserialize, Default, PartialEq, Eq)]
         pub struct Permissions {
             $(#[serde(default)] pub $field: bool,)+
+            /// An optional FlightForge grant. Older stations omit it.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub run_simulations: Option<bool>,
         }
         impl Permissions {
             /// Every permission granted: what an application administrator holds.
             pub const fn all() -> Self {
-                Self { $($field: true,)+ }
+                Self { $($field: true,)+ run_simulations: None }
             }
         }
         #[cfg_attr(not(test), allow(dead_code))]

@@ -63,3 +63,60 @@ fn non_admin_and_anonymous_status_is_unchanged() {
     status.authenticated = false;
     assert_eq!(status.with_role_authority().permissions, operator);
 }
+
+#[test]
+fn optional_worker_permission_follows_the_station_for_every_role() {
+    for reported in [None, Some(false), Some(true)] {
+        let mut permissions = serde_json::json!({"view_data": true});
+        if let Some(granted) = reported {
+            permissions["run_simulations"] = granted.into();
+        }
+        let permissions: Permissions = serde_json::from_value(permissions).unwrap();
+        assert_eq!(
+            admin(permissions)
+                .with_role_authority()
+                .permissions
+                .run_simulations,
+            reported
+        );
+        let mut reader = admin(permissions);
+        reader.roles.clear();
+        assert_eq!(
+            reader.with_role_authority().permissions.run_simulations,
+            reported
+        );
+    }
+}
+
+#[test]
+fn flightforge_uses_live_station_grants_for_admins() {
+    for (view_data, run, simulator_settings) in [
+        (false, Some(false), false),
+        (true, None, false),
+        (true, Some(true), true),
+        (true, Some(false), true),
+    ] {
+        let status = admin(Permissions {
+            view_data,
+            run_simulations: run,
+            simulator_settings,
+            ..Default::default()
+        })
+        .with_station_grants()
+        .with_role_authority();
+        let grants = FlightForgeGrants {
+            view_data,
+            run_simulations: run == Some(true),
+            simulator_settings,
+        };
+        assert_eq!(status.flightforge_grants, Some(grants));
+        assert_eq!(
+            status.clone().with_station_grants().flightforge_grants,
+            Some(grants)
+        );
+        assert!(status.permissions.view_data);
+        let encoded = serde_json::to_value(status).unwrap();
+        let cached: SessionStatus = serde_json::from_value(encoded).unwrap();
+        assert_eq!(cached.flightforge_grants, None);
+    }
+}

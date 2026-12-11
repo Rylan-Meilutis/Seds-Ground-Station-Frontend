@@ -262,6 +262,10 @@ pub struct Figure {
     pub unit: String,
     #[serde(default)]
     pub value: Option<f64>,
+    #[serde(default)]
+    pub low: Option<f64>,
+    #[serde(default)]
+    pub high: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]

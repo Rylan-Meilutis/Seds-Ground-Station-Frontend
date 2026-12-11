@@ -29,7 +29,8 @@ pub(crate) fn hold_station_identity_for_test() {
     });
 }
 
-pub fn set_current_session(session: StoredAuthSession) {
+pub fn set_current_session(mut session: StoredAuthSession) {
+    session.session = session.session.with_station_grants();
     let host_scope = current_host_scope();
     if let Ok(mut slot) = CURRENT_SESSION.lock() {
         REQUEST_REVISION.invalidate();
@@ -47,6 +48,7 @@ pub fn set_current_session(session: StoredAuthSession) {
 
 #[allow(dead_code)]
 pub fn set_logged_out_status(status: SessionStatus) {
+    let status = status.with_station_grants();
     let host_scope = current_host_scope();
     if let Ok(mut slot) = CURRENT_SESSION.lock() {
         REQUEST_REVISION.invalidate();
@@ -126,6 +128,7 @@ pub async fn fetch_session_status(
     };
     let status = serde_json::from_str::<SessionStatus>(&text)
         .map_err(|e| format!("invalid auth JSON: {e}"))?
+        .with_station_grants()
         .with_role_authority();
     #[cfg(target_arch = "wasm32")]
     configure_browser_discovery(status.station_pairing.as_ref());

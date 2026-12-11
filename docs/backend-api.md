@@ -1413,6 +1413,13 @@ Response:
 }
 ```
 
+## FlightForge worker messages
+
+The station adapter must supply the negotiated `system.hello` result and the public `system.describe` response. A user with `run_simulations` can use `motors.list`, `motors.get`, `job.validate`, `job.submit`, `job.watch` and `job.cancel`. Private results use `runs.get`. A viewer can use `runs.results` and `runs.series` for public results.
+
+The shared UI accepts JSON-RPC 2.0 replies with the request ID and public errors in `error.data.text`. Job notifications carry an increasing event number. The station-facing HTTP or WebSocket route has yet to be specified. The local browser example supplies invented replies to the same view.
+
+
 ## WebSocket Inbound Messages
 
 The frontend deserializes inbound WebSocket messages as a tagged enum:

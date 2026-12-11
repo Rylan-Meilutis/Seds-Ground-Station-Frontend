@@ -6,12 +6,16 @@ use dioxus::prelude::*;
 /// The (i) button and, while open, its dialog. Paragraphs are separated by
 /// blank lines in `body`.
 #[component]
-pub(in crate::telemetry_dashboard) fn InfoButton(title: String, body: String) -> Element {
+pub(in crate::telemetry_dashboard) fn InfoButton(
+    title: String,
+    body: String,
+    #[props(default)] full_size: bool,
+) -> Element {
     let mut open = use_signal(|| false);
     rsx! {
         button {
             r#type: "button",
-            class: "gs26-info-button",
+            class: if full_size { "gs-btn gs-btn--ghost" } else { "gs26-info-button" },
             title: "About {title}",
             "aria-label": "About {title}",
             "aria-haspopup": "dialog",
@@ -22,7 +26,7 @@ pub(in crate::telemetry_dashboard) fn InfoButton(title: String, body: String) ->
             "i"
         }
         if *open.read() {
-            InfoDialog { title: title.clone(), body: body.clone(), on_close: move |_| open.set(false) }
+            InfoDialog { title: title.clone(), body: body.clone(), full_size, on_close: move |_| open.set(false) }
         }
     }
 }
@@ -50,7 +54,12 @@ pub(in crate::telemetry_dashboard) fn InfoHeading(
 }
 
 #[component]
-pub(super) fn InfoDialog(title: String, body: String, on_close: EventHandler<()>) -> Element {
+pub(super) fn InfoDialog(
+    title: String,
+    body: String,
+    #[props(default)] full_size: bool,
+    on_close: EventHandler<()>,
+) -> Element {
     rsx! {
         div {
             class: "gs26-info-backdrop",
@@ -74,7 +83,7 @@ pub(super) fn InfoDialog(title: String, body: String, on_close: EventHandler<()>
                     p { key: "{index}", "{paragraph}" }
                 }
                 footer {
-                    button { r#type: "button", autofocus: true, onclick: move |_| on_close.call(()), "Close" }
+                    button { class: if full_size { "gs-btn" } else { "" }, r#type: "button", autofocus: true, onclick: move |_| on_close.call(()), "Close" }
                 }
             }
         }

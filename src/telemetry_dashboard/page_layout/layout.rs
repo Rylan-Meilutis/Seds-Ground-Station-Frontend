@@ -189,6 +189,8 @@ impl LayoutConfig {
                     | "errors"
                     | "data"
                     | "detailed"
+                    | "simulator"
+                    | "flightforge"
                     | "network-topology"
             );
             if !known {
@@ -390,5 +392,22 @@ mod chamber_layout_contract {
                 .as_deref(),
             Some(" psig")
         );
+    }
+}
+
+#[cfg(test)]
+mod flightforge_layout_tests {
+    use super::*;
+
+    #[test]
+    fn a_station_can_list_both_simulation_pages() {
+        let mut layout: LayoutConfig = serde_json::from_str(include_str!(
+            "../../../docs/api-examples/layout.minimal.json"
+        ))
+        .unwrap();
+        layout.main_tabs = vec!["simulator".into(), "flightforge".into()];
+        assert_eq!(layout.validate(), Ok(()));
+        layout.main_tabs.push("unknown-page".into());
+        assert!(layout.validate().is_err());
     }
 }
