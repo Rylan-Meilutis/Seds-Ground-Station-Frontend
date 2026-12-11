@@ -1,0 +1,158 @@
+{
+ "note": "Invented values for the contract test. Parts are missing: no export, no conditions, one run type, no site pressure.",
+ "api": "1.0",
+ "capabilities": [
+  "blobs",
+  "motors",
+  "runs",
+  "describe"
+ ],
+ "describe": {
+  "format": 1,
+  "hash": "sha256:6666666666666666666666666666666666666666666666666666666666666666",
+  "groups": [
+   {
+    "id": "filling",
+    "label": "Filling",
+    "advanced": false
+   },
+   {
+    "id": "spout",
+    "label": "Spout",
+    "advanced": true
+   }
+  ],
+  "inputs": [
+   {
+    "name": "syrup_mass_kg",
+    "label": "Syrup mass",
+    "help": "Invented input",
+    "type": "number",
+    "unit": "kg",
+    "group": "filling",
+    "kinds": [
+     "run"
+    ]
+   },
+   {
+    "name": "syrup_temperature_c",
+    "label": "Syrup temperature",
+    "help": "Invented input",
+    "type": "number",
+    "unit": "degC",
+    "group": "filling",
+    "kinds": [
+     "run"
+    ],
+    "role": "oxidizer_temperature"
+   },
+   {
+    "name": "spout_factor",
+    "label": "Spout factor",
+    "help": "Invented input",
+    "type": "number",
+    "unit": "",
+    "group": "spout",
+    "kinds": [
+     "run"
+    ]
+   },
+   {
+    "name": "spout_area_mm2",
+    "label": "Spout area",
+    "help": "Invented input",
+    "type": "number",
+    "unit": "mm2",
+    "group": "spout",
+    "kinds": [
+     "run"
+    ],
+    "words": [
+     {
+      "value": "follow",
+      "label": "Follow the spout factor"
+     }
+    ]
+   }
+  ],
+  "kinds": [
+   {
+    "id": "run",
+    "label": "One run",
+    "help": "One calculation",
+    "measured": false,
+    "options": [],
+    "outputs": [
+     "sweetness"
+    ],
+    "graphs": [
+     "flow"
+    ],
+    "exports": []
+   }
+  ],
+  "outputs": [
+   {
+    "name": "sweetness",
+    "label": "Sweetness",
+    "help": "Invented result",
+    "unit": "N s",
+    "digits": 0,
+    "key": true
+   }
+  ],
+  "graphs": [
+   {
+    "id": "flow",
+    "label": "Flow",
+    "type": "lines",
+    "unit": "kg/s",
+    "columns": [
+     {
+      "name": "flow_kg_s",
+      "label": "Flow"
+     }
+    ]
+   }
+  ],
+  "exports": []
+ },
+ "motor": {
+  "motor": "teapot",
+  "hash": "sha256:7777777777777777777777777777777777777777777777777777777777777777",
+  "tables": [
+   "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+  ],
+  "fields": [
+   {
+    "name": "syrup_mass_kg",
+    "min": 2,
+    "max": 12,
+    "default": 7,
+    "measured": true,
+    "source": "measured"
+   },
+   {
+    "name": "syrup_temperature_c",
+    "min": -11,
+    "max": 77,
+    "default": 21,
+    "measured": true
+   },
+   {
+    "name": "spout_factor",
+    "min": 0.1,
+    "max": 3,
+    "default": 1,
+    "measured": false
+   },
+   {
+    "name": "spout_area_mm2",
+    "min": 3,
+    "max": 333,
+    "default": 44,
+    "measured": false
+   }
+  ]
+ }
+}

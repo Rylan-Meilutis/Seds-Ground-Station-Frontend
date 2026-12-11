@@ -1,0 +1,307 @@
+{
+ "note": "Invented values for the contract test. What both sides know.",
+ "api": "1.0",
+ "capabilities": [
+  "blobs",
+  "motors",
+  "runs",
+  "sweeps",
+  "ranges",
+  "setup",
+  "describe",
+  "conditions",
+  "export"
+ ],
+ "describe": {
+  "format": 1,
+  "hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+  "groups": [
+   {
+    "id": "filling",
+    "label": "Filling",
+    "advanced": false
+   },
+   {
+    "id": "place",
+    "label": "Place",
+    "advanced": false
+   },
+   {
+    "id": "spout",
+    "label": "Spout",
+    "advanced": true
+   }
+  ],
+  "inputs": [
+   {
+    "name": "syrup_mass_kg",
+    "label": "Syrup mass",
+    "help": "Invented input",
+    "type": "number",
+    "unit": "kg",
+    "group": "filling",
+    "kinds": [
+     "run",
+     "sweep",
+     "range"
+    ]
+   },
+   {
+    "name": "syrup_temperature_c",
+    "label": "Syrup temperature",
+    "help": "Invented input",
+    "type": "number",
+    "unit": "degC",
+    "group": "filling",
+    "kinds": [
+     "run",
+     "sweep",
+     "range"
+    ],
+    "role": "oxidizer_temperature"
+   },
+   {
+    "name": "outside_pressure_psia",
+    "label": "Air pressure",
+    "help": "Invented input",
+    "type": "number",
+    "unit": "psia",
+    "group": "place",
+    "kinds": [
+     "run",
+     "sweep",
+     "range"
+    ],
+    "role": "site_pressure"
+   },
+   {
+    "name": "spout_factor",
+    "label": "Spout factor",
+    "help": "Invented input",
+    "type": "number",
+    "unit": "",
+    "group": "spout",
+    "kinds": [
+     "run",
+     "sweep",
+     "range"
+    ]
+   },
+   {
+    "name": "spout_area_mm2",
+    "label": "Spout area",
+    "help": "Invented input",
+    "type": "number",
+    "unit": "mm2",
+    "group": "spout",
+    "kinds": [
+     "run",
+     "sweep",
+     "range"
+    ],
+    "words": [
+     {
+      "value": "follow",
+      "label": "Follow the spout factor"
+     }
+    ]
+   },
+   {
+    "name": "lid",
+    "label": "Lid",
+    "help": "Invented input",
+    "type": "choice",
+    "group": "spout",
+    "kinds": [
+     "run"
+    ],
+    "choices": [
+     {
+      "value": "open",
+      "label": "Open"
+     },
+     {
+      "value": "shut",
+      "label": "Shut"
+     }
+    ]
+   },
+   {
+    "name": "stir",
+    "label": "Stir",
+    "help": "Invented input",
+    "type": "switch",
+    "group": "spout",
+    "kinds": [
+     "run"
+    ]
+   }
+  ],
+  "kinds": [
+   {
+    "id": "run",
+    "label": "One run",
+    "help": "One calculation",
+    "measured": false,
+    "options": [],
+    "outputs": [
+     "sweetness",
+     "pour_time"
+    ],
+    "graphs": [
+     "flow"
+    ],
+    "exports": [
+     "csv"
+    ]
+   },
+   {
+    "id": "sweep",
+    "label": "Compare values",
+    "help": "Every combination of the listed values",
+    "measured": false,
+    "options": [
+     {
+      "name": "vary",
+      "label": "Values to compare",
+      "help": "1 to 3 inputs",
+      "type": "axes",
+      "required": true
+     }
+    ],
+    "outputs": [
+     "sweetness",
+     "pour_time"
+    ],
+    "graphs": [],
+    "exports": []
+   },
+   {
+    "id": "range",
+    "label": "Range",
+    "help": "How far the result can be off",
+    "measured": true,
+    "options": [
+     {
+      "name": "runs",
+      "label": "Runs",
+      "help": "More runs take longer",
+      "type": "number",
+      "unit": "",
+      "min": 10,
+      "max": 5000
+     },
+     {
+      "name": "confidence",
+      "label": "Confidence",
+      "help": "Share of cases inside the range",
+      "type": "number",
+      "unit": "",
+      "min": 0.01,
+      "max": 0.999,
+      "default": 0.8
+     }
+    ],
+    "outputs": [
+     "sweetness",
+     "pour_time"
+    ],
+    "graphs": [],
+    "exports": []
+   }
+  ],
+  "outputs": [
+   {
+    "name": "sweetness",
+    "label": "Sweetness",
+    "help": "Invented result",
+    "unit": "N s",
+    "digits": 0,
+    "key": true
+   },
+   {
+    "name": "pour_time",
+    "label": "Pour time",
+    "help": "Invented result",
+    "unit": "s",
+    "digits": 2,
+    "key": false
+   }
+  ],
+  "graphs": [
+   {
+    "id": "flow",
+    "label": "Flow",
+    "type": "lines",
+    "unit": "kg/s",
+    "columns": [
+     {
+      "name": "flow_kg_s",
+      "label": "Flow"
+     }
+    ]
+   }
+  ],
+  "exports": [
+   {
+    "id": "csv",
+    "label": "Curves (CSV)"
+   }
+  ]
+ },
+ "motor": {
+  "motor": "teapot",
+  "hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+  "tables": [
+   "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+  ],
+  "fields": [
+   {
+    "name": "syrup_mass_kg",
+    "min": 2,
+    "max": 12,
+    "default": 7,
+    "measured": true,
+    "source": "measured"
+   },
+   {
+    "name": "syrup_temperature_c",
+    "min": -11,
+    "max": 77,
+    "default": 21,
+    "measured": true
+   },
+   {
+    "name": "outside_pressure_psia",
+    "min": 2,
+    "max": 20,
+    "default": 15,
+    "measured": false
+   },
+   {
+    "name": "spout_factor",
+    "min": 0.1,
+    "max": 3,
+    "default": 1,
+    "measured": false
+   },
+   {
+    "name": "spout_area_mm2",
+    "min": 3,
+    "max": 333,
+    "default": 44,
+    "measured": false
+   },
+   {
+    "name": "lid",
+    "default": "shut",
+    "measured": false
+   },
+   {
+    "name": "stir",
+    "default": false,
+    "measured": false
+   }
+  ]
+ }
+}
