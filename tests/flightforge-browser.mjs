@@ -38,6 +38,11 @@ const library = [
     {run: 'r-blue', name: 'Sample run', kind: 'run', state: 'finished', pinned: false, created: '2026-01-03T12:00:00Z'},
     {run: 'r-wait', name: 'Queued sample', kind: 'run', state: 'queued', pinned: false, created: '2026-01-04T12:00:00Z'},
 ];
+const storedSettings = {revision: 1, values: {
+    keep_days: {value: 7, origin: 'by_hand', min: 1, max: 30, unit: 'days', help: 'Days to keep saved runs.'},
+    reading: {value: 3, origin: 'safe', min: 0, max: 9, unit: 'psia', help: 'Example reading.'},
+}};
+
 function stationReply(request, state) {
     const {method, id, params} = request;
     assert.equal(request.jsonrpc, '2.0');
@@ -105,6 +110,13 @@ function stationReply(request, state) {
             assert.deepEqual(params, {runs: ['r-blue']});
             state.rows = state.rows.filter(row => row.run !== 'r-blue');
             answer = {deleted: ['r-blue'], refused: []};
+            break;
+        case 'settings.get': answer = state.settings; break;
+        case 'settings.set':
+            assert.deepEqual(params, {revision: 1, values: {keep_days: 8}});
+            state.settings.values.keep_days.value = 8;
+            state.settings.revision = 2;
+            answer = state.settings;
             break;
         default: throw Error('Unexpected worker method ' + method);
     }
@@ -234,7 +246,7 @@ async function appSmoke(browser, reported = session) {
             const area = page.locator(panel);
             const pages = area.getByRole('combobox', {name: 'FlightForge page'});
             const labels = await pages.getByRole('option').allTextContents();
-            assert.deepEqual(labels, ['New run', 'Run and results', 'Runs', 'Compare']);
+            assert.deepEqual(labels, ['New run', 'Run and results', 'Runs', 'Compare', 'Settings']);
             for (const name of [...labels, labels[0]]) {
                 await pages.selectOption({label: name});
                 await area.getByRole('heading', {name, exact: true}).waitFor();
@@ -415,6 +427,56 @@ async function compareRuns(browser) {
     });
 }
 
+async function workerSettings(browser) {
+    let release;
+    const state = {settings: structuredClone(storedSettings), holdMethod: 'settings.get',
+        resume: new Promise(resolve => { release = resolve; })};
+    await previewStates(browser, state, '', async (page, requests) => {
+        await section(page, 'Settings');
+        const area = page.locator(panel);
+        try {
+            await area.getByText('Reading settings…', {exact: true}).waitFor();
+            await captureAll(page, 'settings-loading');
+        } finally { release(); }
+        const field = area.getByLabel('Keep days (days)', {exact: true});
+        const save = area.getByRole('button', {name: 'Save settings'});
+        await field.waitFor();
+        assert.equal(await field.inputValue(), '7');
+        await area.getByText('Gauge pressure unavailable.', {exact: true}).waitFor();
+        await area.locator('small').filter({hasText: /^3 psia$/}).waitFor();
+        assert(await save.isDisabled());
+        await captureAll(page, 'settings-data');
+        await field.fill('80');
+        await field.press('Tab');
+        assert(await save.isDisabled());
+        await captureAll(page, 'settings-invalid');
+        await field.fill('8');
+        await field.press('Tab');
+        assert.equal(requests.filter(event => event.method === 'settings.set').length, 0);
+        state.refuse = 'settings.set';
+        await save.click();
+        await area.getByText(refused, {exact: true}).waitFor();
+        await area.getByText('Last read', {exact: true}).waitFor();
+        assert.equal(await field.inputValue(), '8');
+        await captureAll(page, 'settings-refused');
+        state.refuse = undefined;
+        await save.click();
+        await area.getByText('Saved.', {exact: true}).waitFor();
+        assert.equal(requests.filter(event => event.method === 'settings.set').length, 2);
+        await captureAll(page, 'settings-saved');
+        state.settings = {revision: 3, values: {}};
+        await area.getByRole('button', {name: 'Reload settings'}).click();
+        await area.getByText('No settings are available.', {exact: true}).waitFor();
+        await captureAll(page, 'settings-empty');
+    });
+    await previewStates(browser, {}, '?deny=simulator_settings', async (page, requests) => {
+        await section(page, 'Settings');
+        await page.getByText('Simulator settings permission is required.', {exact: true}).waitFor();
+        assert(!requests.some(event => event.method.startsWith('settings.')));
+        await captureAll(page, 'without-settings-permission');
+    });
+}
+
 const browser = await chromium.launch({headless: true, executablePath: process.env.CHROME_BINARY || undefined});
 try {
     await appSmoke(browser);
@@ -494,7 +556,8 @@ try {
     }
     await savedRuns(browser);
     await compareRuns(browser);
-    console.log('PASS FlightForge station navigation, form, results, saved runs, compare and permissions (' + checks + ' layout and text checks).');
+    await workerSettings(browser);
+    console.log('PASS FlightForge station navigation, form, results, saved runs, compare, settings and permissions (' + checks + ' layout and text checks).');
 } finally {
     await browser.close();
 }

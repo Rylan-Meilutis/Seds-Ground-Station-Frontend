@@ -10,4 +10,5 @@ pub mod form;
 pub mod map;
 pub mod pin;
 pub mod run;
+pub mod settings;
 pub mod site;

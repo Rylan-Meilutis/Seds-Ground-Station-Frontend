@@ -36,6 +36,7 @@ FLIGHTFORGE_SOURCES = [
     "src/telemetry_dashboard/flightforge/mod.rs",
     "src/telemetry_dashboard/flightforge/run_view.rs",
     "src/telemetry_dashboard/flightforge/catalog.rs",
+    "src/telemetry_dashboard/flightforge/settings.rs",
 ]
 SETTINGS_SOURCES = CLIENT_SETTINGS + STATION_SETTINGS + FLIGHTFORGE_SOURCES
 # Literal iterables known to have at most three entries.

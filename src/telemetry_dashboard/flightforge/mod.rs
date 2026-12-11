@@ -3,6 +3,7 @@ mod catalog;
 mod run_results;
 mod run_units;
 mod run_view;
+mod settings;
 
 use dioxus::prelude::*;
 use gs_sim_core::run::Page;
@@ -67,16 +68,24 @@ enum Screen {
     Result,
     Runs,
     Compare,
+    Settings,
 }
 
 impl Screen {
-    const ALL: [Self; 4] = [Self::New, Self::Result, Self::Runs, Self::Compare];
+    const ALL: [Self; 5] = [
+        Self::New,
+        Self::Result,
+        Self::Runs,
+        Self::Compare,
+        Self::Settings,
+    ];
     fn label(self) -> &'static str {
         match self {
             Self::New => "New run",
             Self::Result => "Run and results",
             Self::Runs => "Runs",
             Self::Compare => "Compare",
+            Self::Settings => "Settings",
         }
     }
 }
@@ -118,8 +127,12 @@ pub(crate) fn FlightForgeTab(
                     p { class: "gs-empty", role: "status", "This station does not provide FlightForge yet." }
                 } else if !run_simulations && screen == Screen::New {
                     p { class: "gs-disabled-reason", role: "status", "Run simulations permission is required." }
+                } else if screen == Screen::Settings && !simulator_settings {
+                    p { class: "gs-disabled-reason", role: "status", "Simulator settings permission is required." }
                 } else if let Some(bridge) = bridge {
-                    if screen == Screen::Compare {
+                    if screen == Screen::Settings {
+                        settings::Settings { bridge, metric }
+                    } else if screen == Screen::Compare {
                         catalog::Catalog { compare: true, bridge, metric, can_manage: run_simulations }
                     } else if screen == Screen::Runs {
                         catalog::Catalog { compare: false, bridge, metric, can_manage: run_simulations }
