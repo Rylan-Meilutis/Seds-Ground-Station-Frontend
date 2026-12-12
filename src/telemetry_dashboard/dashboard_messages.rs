@@ -651,14 +651,14 @@ impl BoardAbortProgress {
     pub(super) fn stage_text(&self) -> String {
         let secs = |ms: u64| format!("{:.1} s", ms as f64 / 1000.0);
         match (self.stage.as_str(), self.confirmed_ms, self.acknowledged_ms) {
-            ("confirmed", Some(at), _) => format!(
-                "Confirmed {} ({})",
-                secs(at),
-                match self.confirmed_by.as_deref() {
-                    Some("readback") => "readback",
-                    _ => "board report",
-                }
-            ),
+            ("confirmed", Some(at), _) => {
+                let source = match self.confirmed_by.as_deref() {
+                    Some("board_report") => " (board report)",
+                    Some("readback") => " (readback)",
+                    _ => "",
+                };
+                format!("Confirmed {}{source}", secs(at))
+            }
             ("confirmed" | "acknowledged", _, Some(at)) => {
                 format!("Acknowledged {}, not yet confirmed", secs(at))
             }

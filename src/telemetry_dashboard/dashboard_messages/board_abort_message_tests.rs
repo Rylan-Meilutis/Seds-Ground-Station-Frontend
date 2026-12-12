@@ -1,4 +1,27 @@
 use super::*;
+
+#[test]
+fn a_confirmation_names_only_the_source_reported_by_the_station() {
+    for (source, expected) in [
+        (Some("board_report"), "Confirmed 1.2 s (board report)"),
+        (Some("readback"), "Confirmed 1.2 s (readback)"),
+        (None, "Confirmed 1.2 s"),
+        (Some("future_source"), "Confirmed 1.2 s"),
+    ] {
+        let mut data = serde_json::json!({
+            "board": "sample",
+            "stage": "confirmed",
+            "confirmed_ms": 1200,
+        });
+        if let Some(source) = source {
+            data["confirmed_by"] = source.into();
+        }
+        let row: BoardAbortProgress = serde_json::from_value(data).unwrap();
+        assert!(row.confirmed());
+        assert_eq!(row.stage_text(), expected);
+    }
+}
+
 #[test]
 fn dismissed_aborts_hide_until_the_board_aborts_again() {
     let snapshot: BoardAbortSnapshot = serde_json::from_value(serde_json::json!({"version":1,"active_errors":[

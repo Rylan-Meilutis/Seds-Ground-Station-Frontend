@@ -275,6 +275,13 @@ Notes:
 - web builds should still be treated as requiring the array response path for compatibility
 - see [`docs/backend-recent-streaming.md`](backend-recent-streaming.md) for the current streaming-specific behavior
 
+### `GET /api/board_abort`
+
+The optional `abort_progress.boards` list supplies one row per board. In Errors,
+a row with `stage: "confirmed"` and `confirmed_ms` shows the elapsed time.
+The optional `confirmed_by` field adds a source label for `board_report` or
+`readback`. With an omitted or unfamiliar source, the row shows the time alone.
+
 ### `GET /api/alerts`
 
 Response type:
