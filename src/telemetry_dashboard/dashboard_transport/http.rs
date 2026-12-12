@@ -17,7 +17,7 @@ pub(crate) fn http_get_json_captured<T: serde::de::DeserializeOwned + 'static>(
     path: &str,
     owner: Result<std::rc::Rc<recording_download::ExportOwner>, String>,
 ) -> impl std::future::Future<Output = Result<T, String>> + 'static + use<T> {
-    let request = http_get_json_classified(path, owner);
+    let request = http_get_json_classified(path, owner, None);
     async move { request.await.map_err(|error| error.message) }
 }
 
@@ -27,6 +27,7 @@ pub(in crate::telemetry_dashboard) fn http_get_json_classified<
 >(
     path: &str,
     owner: Result<std::rc::Rc<recording_download::ExportOwner>, String>,
+    failure_message: Option<recording_download::HttpFailureMessage>,
 ) -> impl std::future::Future<Output = Result<T, recording_download::SavedJsonError>> + 'static + use<T>
 {
     let path = if path.starts_with('/') {
@@ -36,7 +37,9 @@ pub(in crate::telemetry_dashboard) fn http_get_json_classified<
     };
     let request = owner
         .as_ref()
-        .map(|owner| recording_download::saved_json_classified::<T>(&path, owner.clone()))
+        .map(|owner| {
+            recording_download::saved_json_classified::<T>(&path, owner.clone(), failure_message)
+        })
         .map_err(Clone::clone);
     async move {
         let owner = owner?;

@@ -99,6 +99,22 @@ fn active_signoff<'a>(document: &'a Document, list: &Checklist) -> Option<&'a Si
 fn requires_signoff(document: &Document, list: &Checklist) -> bool {
     document.signoffs.is_some() && active_signoff(document, list).is_none()
 }
+fn read_failure_message(status: u16, body: &str) -> String {
+    let reason = match serde_json::from_str::<serde_json::Value>(body) {
+        Ok(serde_json::Value::String(text)) => Some(text),
+        Ok(serde_json::Value::Object(fields)) => ["error", "message", "reason"]
+            .iter()
+            .filter_map(|key| fields.get(*key).and_then(|value| value.as_str()))
+            .find(|text| !text.trim().is_empty())
+            .map(str::to_owned),
+        Ok(_) => None,
+        Err(_) => Some(body.trim().to_owned()),
+    };
+    reason
+        .filter(|text| !text.trim().is_empty())
+        .unwrap_or_else(|| format!("Could not load checklists (HTTP {status})."))
+}
+
 fn utc(ms: i64) -> String {
     time::OffsetDateTime::from_unix_timestamp_nanos(ms as i128 * 1_000_000)
         .ok()
@@ -221,7 +237,13 @@ pub(super) fn ChecklistsTab(theme: ThemeConfig) -> Element {
                     .as_ref()
                     .is_some_and(|owner| owner.is_current())
             };
-            match http_get_json_classified::<Document>("/api/checklists", owner.clone()).await {
+            match http_get_json_classified::<Document>(
+                "/api/checklists",
+                owner.clone(),
+                Some(read_failure_message),
+            )
+            .await
+            {
                 Ok(value) => {
                     if !prior_is_current()
                         || !read_status.read().has_document()
@@ -437,6 +459,25 @@ pub(super) fn ChecklistsTab(theme: ThemeConfig) -> Element {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn checklist_read_errors_show_the_station_reason_or_the_status() {
+        let reason = "Sample access refused";
+        for body in [
+            reason,
+            r#""Sample access refused""#,
+            r#"{"error":"Sample access refused"}"#,
+            r#"{"message":"Sample access refused"}"#,
+        ] {
+            assert_eq!(read_failure_message(403, body), reason);
+        }
+        for body in ["", "  ", r#"{"error":""}"#, r#"{"code":503}"#] {
+            assert_eq!(
+                read_failure_message(503, body),
+                "Could not load checklists (HTTP 503)."
+            );
+        }
+    }
+
     #[test]
     fn legacy_document_does_not_invent_signoff_support_or_a_launch_lock() {
         let document: Document = serde_json::from_str(r#"{"revision":1,"enforce_before_launch":true,"checklists":[{"id":"setup","title":"Setup","required_before_launch":true,"items":[]}]}"#).unwrap();

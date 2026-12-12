@@ -31,7 +31,8 @@ and `checked` state. Progress conflicts come from `GET /api/checklists/sync`. Bo
 require access to view data. Selecting a list is local to the open page.
 
 A temporary read failure labels the last document from the same station and session.
-A refused read clears the document. The next successful read restores the list.
+A refused read clears the document. Both checklist views show the station’s reason, or the HTTP
+status when the response gives no reason. The next successful read restores the list.
 
 ## Live telemetry and firmware
 

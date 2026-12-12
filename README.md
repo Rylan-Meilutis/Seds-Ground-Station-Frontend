@@ -78,7 +78,8 @@ controls; selecting a label never changes hardware policy.
 In **Checklists**, choose **Read only** to browse the station’s lists without changing them.
 Choose a list to see its items in the station’s order with their recorded status. If two
 lists share a name, the picker includes their IDs. **Update progress** returns to the
-existing check, sign-off and administration controls.
+existing check, sign-off and administration controls. Both views show the station’s
+reason when it refuses a read, or the HTTP status if it supplies no explanation.
 
 ## Custom State dashboard
 

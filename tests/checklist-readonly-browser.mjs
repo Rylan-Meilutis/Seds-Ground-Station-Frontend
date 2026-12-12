@@ -70,7 +70,10 @@ async function run(browser, width, height) {
             }
             if (url.pathname === '/api/checklists') {
                 await loading;
-                if (failure) return route.fulfill({status: failure.status, body: failure.reason});
+                if (failure) {
+                    const payload = typeof failure.reason === 'string' ? {body: failure.reason} : {json: failure.reason};
+                    return route.fulfill({status: failure.status, ...payload});
+                }
                 return route.fulfill({json: reply});
             }
             if (url.pathname.startsWith('/api/')) {
@@ -98,6 +101,27 @@ async function run(browser, width, height) {
         await main.getByRole('button', {name: 'Read only', exact: true}).click();
         const items = main.getByRole('region', {name: 'Checklist items'});
 
+        async function savePicture(state) {
+            if (shots) {
+                await fs.mkdir(shots, {recursive: true});
+                await page.screenshot({path: path.join(shots, `checklists-${state}-${width}x${height}.png`)});
+            }
+            states.push(state);
+        }
+
+        async function expectReason(reason) {
+            const message = main.getByText(reason).last();
+            await message.waitFor();
+            assert.equal((await message.innerText()).trim(), reason, 'The checklist must show the station reason without an export prefix.');
+            assert.equal(await main.getByText(/Export request failed/i).count(), 0);
+        }
+
+        async function expectInProgressView(reason) {
+            await main.getByRole('button', {name: 'Update progress', exact: true}).click();
+            await expectReason(reason);
+            await main.getByRole('button', {name: 'Read only', exact: true}).click();
+        }
+
         async function capture(state) {
             assert.equal(await main.getByRole('button', {name: 'Read only', exact: true}).getAttribute('aria-pressed'), 'true', state);
             assert.equal(await main.getByRole('checkbox').count(), 0, state);
@@ -108,11 +132,7 @@ async function run(browser, width, height) {
             assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true, state);
             assert.equal(await items.evaluate(panel => panel.scrollWidth <= panel.clientWidth + 1), true, state + ' card width');
             assert.deepEqual(await page.evaluate(auditText, {root: 'main[aria-label="Shared checklists"]'}), {walls: [], overlaps: []}, state);
-            if (shots) {
-                await fs.mkdir(shots, {recursive: true});
-                await page.screenshot({path: path.join(shots, `checklists-${state}-${width}x${height}.png`)});
-            }
-            states.push(state);
+            await savePicture(state);
         }
 
         await main.getByText('Loading checklists…', {exact: true}).waitFor();
@@ -148,13 +168,29 @@ async function run(browser, width, height) {
         await rows.getByText('Verify the label').waitFor();
         failure = {status: 503, reason: 'Sample archive unavailable'};
         await main.getByText('Showing the last received checklist.', {exact: true}).waitFor();
-        await main.getByText(/Sample archive unavailable/).waitFor();
+        await expectReason(failure.reason);
         assert.equal(await rows.getByText('Verify the label').count(), 1);
         await capture('stale');
         failure = {status: 403, reason: 'Sample access refused'};
-        await main.getByText(/Sample access refused/).waitFor();
+        await expectReason(failure.reason);
         assert.equal(await main.getByText('Verify the label').count(), 0);
         await capture('refused');
+        await main.getByRole('button', {name: 'Update progress', exact: true}).click();
+        await expectReason(failure.reason);
+        await savePicture('refused-progress-view');
+        await main.getByRole('button', {name: 'Read only', exact: true}).click();
+        failure = {status: 403, reason: {error: 'Sample review is private'}};
+        await expectReason(failure.reason.error);
+        await capture('structured-refusal');
+        await expectInProgressView(failure.reason.error);
+        failure = {status: 403, reason: JSON.stringify('Entry is private')};
+        await expectReason('Entry is private');
+        await capture('quoted-refusal');
+        await expectInProgressView('Entry is private');
+        failure = {status: 503, reason: ''};
+        await expectReason('Could not load checklists (HTTP 503).');
+        await capture('empty-refusal-reason');
+        await expectInProgressView('Could not load checklists (HTTP 503).');
         failure = null;
         reply = documentOf(3, []);
         await main.getByText('No checklists available.', {exact: true}).waitFor();

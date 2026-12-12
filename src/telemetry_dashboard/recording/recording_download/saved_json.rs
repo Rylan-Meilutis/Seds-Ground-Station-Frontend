@@ -1,6 +1,8 @@
 //! Saved JSON reads under the export owner.
 use super::*;
 
+pub(in crate::telemetry_dashboard) type HttpFailureMessage = fn(u16, &str) -> String;
+
 pub(in crate::telemetry_dashboard) struct SavedJsonError {
     pub message: String,
     pub transient: bool,
@@ -34,17 +36,18 @@ pub(in crate::telemetry_dashboard) fn saved_json<T: serde::de::DeserializeOwned>
     path: &str,
     owner: std::rc::Rc<ExportOwner>,
 ) -> impl std::future::Future<Output = Result<T, String>> + use<T> {
-    let request = saved_json_classified(path, owner);
+    let request = saved_json_classified(path, owner, None);
     async move { request.await.map_err(|error| error.message) }
 }
 
 pub(in crate::telemetry_dashboard) fn saved_json_classified<T: serde::de::DeserializeOwned>(
     path: &str,
     owner: std::rc::Rc<ExportOwner>,
+    failure_message: Option<HttpFailureMessage>,
 ) -> impl std::future::Future<Output = Result<T, SavedJsonError>> + use<T> {
     // Capture synchronously, before the async function's first poll.
     let context = super::super::incoming_epoch::context_for_path(path, owner.has_ordinary_policy());
-    saved_json_captured(path, owner, context)
+    saved_json_captured(path, owner, context, failure_message)
 }
 
 pub(in crate::telemetry_dashboard) fn saved_json_classified_in_context<
@@ -54,7 +57,7 @@ pub(in crate::telemetry_dashboard) fn saved_json_classified_in_context<
     owner: std::rc::Rc<ExportOwner>,
     context: super::super::incoming_epoch::ReadContext,
 ) -> impl std::future::Future<Output = Result<T, SavedJsonError>> + use<T> {
-    saved_json_captured(path, owner, Ok(Some(context)))
+    saved_json_captured(path, owner, Ok(Some(context)), None)
 }
 
 pub(in crate::telemetry_dashboard) fn saved_json_in_context<T: serde::de::DeserializeOwned>(
@@ -62,7 +65,7 @@ pub(in crate::telemetry_dashboard) fn saved_json_in_context<T: serde::de::Deseri
     owner: std::rc::Rc<ExportOwner>,
     context: super::super::incoming_epoch::ReadContext,
 ) -> impl std::future::Future<Output = Result<T, String>> + use<T> {
-    let request = saved_json_captured(path, owner, Ok(Some(context)));
+    let request = saved_json_captured(path, owner, Ok(Some(context)), None);
     async move { request.await.map_err(|error| error.message) }
 }
 
@@ -81,6 +84,7 @@ pub(super) fn saved_json_captured<T: serde::de::DeserializeOwned>(
     path: &str,
     owner: std::rc::Rc<ExportOwner>,
     context: Result<Option<super::super::incoming_epoch::ReadContext>, String>,
+    failure_message: Option<HttpFailureMessage>,
 ) -> impl std::future::Future<Output = Result<T, SavedJsonError>> + use<T> {
     let path = path.to_owned();
     async move {
@@ -183,21 +187,18 @@ pub(super) fn saved_json_captured<T: serde::de::DeserializeOwned>(
         if let Some(context) = &context {
             context.check_current()?;
         }
-        if !(200..300).contains(&status) && local.is_some() {
-            // A local station (demo, replay) says in words why it has no answer.
-            return Err(SavedJsonError {
-                message: text.chars().take(300).collect(),
-                transient: false,
-            });
-        }
         if !(200..300).contains(&status) {
-            // A stale export response must never clear a newer account's session.
-            return Err(SavedJsonError {
-                message: format!(
+            let message = match failure_message {
+                Some(format_message) => format_message(status, &text),
+                None if local.is_some() => text.chars().take(300).collect(),
+                None => format!(
                     "Export request failed ({status}): {}",
                     text.chars().take(200).collect::<String>()
                 ),
-                transient: temporary_http_status(status),
+            };
+            return Err(SavedJsonError {
+                message,
+                transient: local.is_none() && temporary_http_status(status),
             });
         }
         serde_json::from_str(&text).map_err(|e| SavedJsonError::from(e.to_string()))
