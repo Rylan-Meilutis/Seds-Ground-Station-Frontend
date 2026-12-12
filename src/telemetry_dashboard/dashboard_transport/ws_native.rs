@@ -69,7 +69,10 @@ pub(crate) fn insecure_rustls_connector() -> Result<tokio_tungstenite::Connector
             .cloned()
             .ok_or_else(|| "rustls default crypto provider is not set".to_string())?;
 
-        let config = rustls::ClientConfig::builder()
+        // The explicit provider form; rustls 0.23.49 deprecates the implicit builder().
+        let config = rustls::ClientConfig::builder_with_provider(provider.clone())
+            .with_safe_default_protocol_versions()
+            .map_err(|e| format!("rustls protocol versions: {e}"))?
             .dangerous()
             .with_custom_certificate_verifier(std::sync::Arc::new(NoCertificateVerification(
                 provider,
