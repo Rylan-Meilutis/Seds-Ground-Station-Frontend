@@ -519,7 +519,7 @@ GroundStation26 detail: `docs/backend/station-positions.md`,
 | POST | `/api/igt/prepare` | `{action}` (`enter`, `enter_thrust`; entering fires the recovery pyros, so the station asks an admin for the typed `required_confirmation`) → `Prepared` (challenge) | same | send_commands | M |
 | POST | `/api/igt/confirm` | confirm request (typed text) → any | same | send_commands | M |
 | PUT | `/api/igt/settings` | settings update → any | same | admin per backend | M |
-| GET | `/api/checklists` | → `Document` (revision, checklists, items) | Checklists ([checklist-signoff.md](checklist-signoff.md)) | view_data | M |
+| GET | `/api/checklists` | → `Document` (revision, checklists, items) | Checklists, including the read-only list ([checklist-signoff.md](checklist-signoff.md)) | view_data | M |
 | POST | `/api/checklists` | `Document` (edit) → `Document` | Checklists editor | admin per backend | M |
 | POST | `/api/checklists/check` | `Check` → `Document` | Checklists | view_data | M |
 | POST | `/api/checklists/sign` | `{checklist_id, revision}` → `Document` | Checklists | `sign_checklists` | M |

@@ -8,3 +8,8 @@
 
 /* Reviewed versions contain receipt metadata, so their touch target grows to fit. */
 .gs26-checklists .gs26-checklist-versions button{height:auto!important;min-height:5rem!important}
+
+/* Station-assigned names and IDs can be long single words. */
+.gs26-checklist-readonly { overflow-wrap: anywhere; }
+.gs26-checklist-readonly .gs-btn { height: auto !important; white-space: normal; }
+.gs26-checklist-readonly .gs-btn > span { min-width: 0; overflow-wrap: anywhere; }

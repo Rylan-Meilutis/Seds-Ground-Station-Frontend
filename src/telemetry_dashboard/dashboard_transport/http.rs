@@ -17,6 +17,18 @@ pub(crate) fn http_get_json_captured<T: serde::de::DeserializeOwned + 'static>(
     path: &str,
     owner: Result<std::rc::Rc<recording_download::ExportOwner>, String>,
 ) -> impl std::future::Future<Output = Result<T, String>> + 'static + use<T> {
+    let request = http_get_json_classified(path, owner);
+    async move { request.await.map_err(|error| error.message) }
+}
+
+/// Preserve the read failure classification for views that can display a previous response.
+pub(in crate::telemetry_dashboard) fn http_get_json_classified<
+    T: serde::de::DeserializeOwned + 'static,
+>(
+    path: &str,
+    owner: Result<std::rc::Rc<recording_download::ExportOwner>, String>,
+) -> impl std::future::Future<Output = Result<T, recording_download::SavedJsonError>> + 'static + use<T>
+{
     let path = if path.starts_with('/') {
         path.to_owned()
     } else {
@@ -24,7 +36,7 @@ pub(crate) fn http_get_json_captured<T: serde::de::DeserializeOwned + 'static>(
     };
     let request = owner
         .as_ref()
-        .map(|owner| recording_download::saved_json::<T>(&path, owner.clone()))
+        .map(|owner| recording_download::saved_json_classified::<T>(&path, owner.clone()))
         .map_err(Clone::clone);
     async move {
         let owner = owner?;
@@ -47,7 +59,10 @@ pub(crate) fn http_get_json_captured<T: serde::de::DeserializeOwned + 'static>(
             .await
             {
                 futures_util::future::Either::Left((result, _)) => result,
-                futures_util::future::Either::Right(_) => Err(format!("HTTP GET {path} timed out")),
+                futures_util::future::Either::Right(_) => Err(recording_download::SavedJsonError {
+                    message: format!("HTTP GET {path} timed out"),
+                    transient: true,
+                }),
             }
         };
         owner.check()?;

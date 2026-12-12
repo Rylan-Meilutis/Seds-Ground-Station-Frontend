@@ -1,8 +1,14 @@
 //! GroundStation-owned checklist progress and administrator-managed templates.
-use super::{http_get_json, layout::ThemeConfig};
+mod read_only;
+
+use super::{
+    http_get_json, http_get_json_classified, layout::ThemeConfig, recording_download::ExportOwner,
+};
 use dioxus::prelude::*;
+use read_only::ReadStatus;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::rc::Rc;
 use std::sync::Arc;
 #[derive(Clone, Default, Serialize, Deserialize, PartialEq)]
 struct Item {
@@ -188,7 +194,10 @@ fn id() -> Result<String, String> {
 pub(super) fn ChecklistsTab(theme: ThemeConfig) -> Element {
     let requests = super::station_settings_request::use_factory();
     let mut document = use_signal(Document::default);
-    let mut loaded = use_signal(|| false);
+    let mut read_status = use_signal(|| ReadStatus::Loading);
+    let mut document_owner = use_signal(|| None::<Rc<ExportOwner>>);
+    let loaded = use_memo(move || matches!(*read_status.read(), ReadStatus::Current));
+    let mut read_only = use_signal(|| false);
     let mut selected = use_signal(String::new);
     let mut message = use_signal(String::new);
     let mut busy = use_signal(|| false);
@@ -205,16 +214,37 @@ pub(super) fn ChecklistsTab(theme: ThemeConfig) -> Element {
     use_future(move || async move {
         let mut ticks = 0u64;
         loop {
-            match http_get_json::<Document>("/api/checklists").await {
+            let owner = ExportOwner::capture_observer_selected(|| true);
+            let prior_is_current = || {
+                document_owner
+                    .read()
+                    .as_ref()
+                    .is_some_and(|owner| owner.is_current())
+            };
+            match http_get_json_classified::<Document>("/api/checklists", owner.clone()).await {
                 Ok(value) => {
-                    if !*loaded.read() || value.revision >= document.read().revision {
+                    if !prior_is_current()
+                        || !read_status.read().has_document()
+                        || value.revision >= document.read().revision
+                    {
+                        if !prior_is_current() {
+                            selected.set(String::new());
+                            sync_state.set(SyncStatus::default());
+                        }
                         document.set(value);
+                        document_owner.set(owner.ok());
+                        read_status.set(ReadStatus::Current);
                     }
-                    loaded.set(true);
                 }
                 Err(error) => {
-                    message.set(error);
-                    loaded.set(false);
+                    let next = read_status.read().after_error(prior_is_current(), error);
+                    if !next.has_document() {
+                        document_owner.set(None);
+                        document.set(Document::default());
+                        selected.set(String::new());
+                        sync_state.set(SyncStatus::default());
+                    }
+                    read_status.set(next);
                 }
             }
             if ticks.is_multiple_of(5)
@@ -256,9 +286,22 @@ pub(super) fn ChecklistsTab(theme: ThemeConfig) -> Element {
     rsx! {
      style {{include_str!("checklists.css")}}
      main {class:"gs26-checklists",style:"color:{theme.text_primary};--checklist-panel:{theme.panel_background};--checklist-border:{theme.button_border};","aria-label":"Shared checklists",
-      header {div {h2 {"Checklists"}p {role:"status",if !*loaded.read(){{format!("Connecting to {}…", crate::auth::station_name())}}else if document.read().enforce_before_launch{if missing==0{if signoffs_supported{"Required checklists complete and signed off"}else{"Required checklists complete"}}else{if signoffs_supported{"{missing} required checklists incomplete or unsigned — launch locked"}else{"{missing} required checklists incomplete — launch locked"}}}else{"Shared progress · launch enforcement off"}}}
-       if admin && draft.read().is_none(){button {disabled:!*loaded.read(),onclick:move |_|{draft.set(Some(document.read().clone()));message.set(String::new());},"Manage checklists"}}
+      header {div {h2 {"Checklists"}if !read_only() {p {role:"status",if !*loaded.read(){{format!("Connecting to {}…", crate::auth::station_name())}}else if document.read().enforce_before_launch{if missing==0{if signoffs_supported{"Required checklists complete and signed off"}else{"Required checklists complete"}}else{if signoffs_supported{"{missing} required checklists incomplete or unsigned — launch locked"}else{"{missing} required checklists incomplete — launch locked"}}}else{"Shared progress · launch enforcement off"}}}}
+       if !read_only() && admin && draft.read().is_none(){button {disabled:!*loaded.read(),onclick:move |_|{draft.set(Some(document.read().clone()));message.set(String::new());},"Manage checklists"}}
       }
+      if draft.read().is_none() {
+       div { class:"gs-btn-row", role:"group", "aria-label":"Checklist view",
+        button { class:if !read_only() {"gs-btn gs-btn--primary"} else {"gs-btn gs-btn--ghost"}, "aria-pressed":(!read_only()).to_string(), onclick:move |_| read_only.set(false), "Update progress" }
+        button { class:if read_only() {"gs-btn gs-btn--primary"} else {"gs-btn gs-btn--ghost"}, "aria-pressed":read_only().to_string(), onclick:move |_| read_only.set(true), "Read only" }
+       }
+      }
+      if read_only() {
+       {let status = read_status.read();
+        let current_owner = document_owner.read().as_ref().is_some_and(|owner| owner.is_current());
+        let visible_status = if status.has_document() && !current_owner { &ReadStatus::Loading } else { &*status };
+        read_only::view(&document.read(), &sync_state.read(), visible_status, selected)}
+      } else {
+      if let Some(error)=read_status.read().reason(){p {role:"status","{error}"}}
       if !message.read().is_empty(){p {role:"status","{message}"}}
       if sync_state.read().enabled {
        section {class:"gs26-checklist-sync","aria-label":"Paired checklist synchronization",
@@ -385,6 +428,7 @@ pub(super) fn ChecklistsTab(theme: ThemeConfig) -> Element {
          }
         }
        }
+      }
       }
      }
     }

@@ -38,9 +38,7 @@ pub(in crate::telemetry_dashboard) fn saved_json<T: serde::de::DeserializeOwned>
     async move { request.await.map_err(|error| error.message) }
 }
 
-pub(in crate::telemetry_dashboard::recording) fn saved_json_classified<
-    T: serde::de::DeserializeOwned,
->(
+pub(in crate::telemetry_dashboard) fn saved_json_classified<T: serde::de::DeserializeOwned>(
     path: &str,
     owner: std::rc::Rc<ExportOwner>,
 ) -> impl std::future::Future<Output = Result<T, SavedJsonError>> + use<T> {

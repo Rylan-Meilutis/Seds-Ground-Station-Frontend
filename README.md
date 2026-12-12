@@ -73,6 +73,13 @@ Simulation is an independent draft; actual telemetry and actions use the backend
 that cannot actually switch modes displays its current mode with disabled change
 controls; selecting a label never changes hardware policy.
 
+## Checklists
+
+In **Checklists**, choose **Read only** to browse the station’s lists without changing them.
+Choose a list to see its items in the station’s order with their recorded status. If two
+lists share a name, the picker includes their IDs. **Update progress** returns to the
+existing check, sign-off and administration controls.
+
 ## Custom State dashboard
 
 Live history uses indexed GPS and channel extrema lookups so those operations

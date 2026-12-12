@@ -23,6 +23,16 @@ by free disk above `reserve_free_mb`). `board_sd_fetch` reports the background D
 fetches (phase, bytes fetched, message) shown in the Recordings panel. The
 `recording_status` message adds `always_on` and `captures` (in progress).
 
+## Shared checklist lists
+
+The read-only view uses the same `GET /api/checklists` document as the progress view.
+It displays each list’s `id`, `title` and ordered `items`. Each item has an `id`, `text`
+and `checked` state. Progress conflicts come from `GET /api/checklists/sync`. Both reads
+require access to view data. Selecting a list is local to the open page.
+
+A temporary read failure labels the last document from the same station and session.
+A refused read clears the document. The next successful read restores the list.
+
 ## Live telemetry and firmware
 
 The firmware-update tab refreshes `GET /api/firmware/targets` every two seconds

@@ -38,7 +38,11 @@ FLIGHTFORGE_SOURCES = [
     "src/telemetry_dashboard/flightforge/catalog.rs",
     "src/telemetry_dashboard/flightforge/settings.rs",
 ]
-SETTINGS_SOURCES = CLIENT_SETTINGS + STATION_SETTINGS + FLIGHTFORGE_SOURCES
+CHECKLIST_SOURCES = [
+    "src/telemetry_dashboard/checklists.rs",
+    "src/telemetry_dashboard/checklists/read_only.rs",
+]
+SETTINGS_SOURCES = CLIENT_SETTINGS + STATION_SETTINGS + FLIGHTFORGE_SOURCES + CHECKLIST_SOURCES
 # Literal iterables known to have at most three entries.
 SHORT_CONSTANTS = {"Mode::ALL": 3}
 
