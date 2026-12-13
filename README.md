@@ -228,6 +228,13 @@ when tried. The station's colour for an action selects only the danger variant
 (red); other colours are not used as tints. ABORT in the header is unchanged.
 Cards keep the same column width through the last row. The state badge and tint identify unconfirmed cards. All card states have solid borders.
 
+An enabled card is painted like metallic car paint in its role colour (a gloss
+over the top half, the colour shading from a lighter upper left to a deeper lower
+right, a lit edge); a disabled card is matte (flat, no gloss, no edge light).
+Pressed or held, a card loses the gloss and sinks in. An open valve keeps its glow
+and Abort its ring and bloom. Only the look changes (`--gs-paint-*` in
+`design_system.css`, `tests/action-paint-browser.mjs`).
+
 ## Dashboard
 
 Dashboard opens on a customizable telemetry and live-camera card layout. Layout

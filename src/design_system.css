@@ -28,6 +28,11 @@
   --gs-danger-line: var(--gs26-error-border, #f07c96);
   --gs-danger-text: var(--gs26-error-text, #ffd1db);
   --gs-shadow: 0 1px 2px rgba(0,0,0,.18);
+  /* Action card paint (actions_tab.css): clear-coat gloss, lit edge, pressed. */
+  --gs-paint-light: #ffffff; --gs-paint-dark: #000000;
+  --gs-paint-gloss: linear-gradient(180deg, rgba(255,255,255,.20), rgba(255,255,255,.07) 46%, rgba(255,255,255,0) 54%);
+  --gs-paint-edge: inset 0 1px 0 rgba(255,255,255,.32), inset 0 -1px 0 rgba(0,0,0,.28), 0 1px 3px rgba(0,0,0,.32);
+  --gs-paint-pressed: inset 0 2px 6px rgba(0,0,0,.5);
   /* Trailing-edge fade of a horizontal scroller (.gs-scroll-x). */
   --gs-scroll-fade: linear-gradient(to right, #000 calc(100% - 32px), transparent);
 }

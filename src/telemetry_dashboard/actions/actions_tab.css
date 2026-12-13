@@ -50,10 +50,24 @@
    bloom: the most prominent card. Without a role (an older build's card)
    the theme's control colours and the old opacity apply. */
 .gs26-action-card{position:relative;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:1fr auto;align-items:start;gap:var(--gs-space-1);width:100%;height:100%;min-height:64px;padding:var(--gs-space-2) var(--gs-space-3);box-sizing:border-box;border:var(--gs26-role-border-width,1px) solid var(--gs26-role-border,var(--gs-line));border-radius:var(--gs-radius);background:var(--gs26-role-fill,var(--gs-control-bg,var(--gs26-button-background,#162235)));color:var(--gs26-role-text,var(--gs-text));font:700 var(--gs-text-sm)/1.3 var(--gs-font);text-align:left;cursor:pointer;touch-action:manipulation}
+/* Paint: an enabled card is glossy metallic car paint in its role colour (a
+   clear-coat gloss over the top half, the colour shading from a lighter upper
+   left to a deeper lower right, a lit top edge). A disabled card is matte:
+   the flat fill, no gloss, no edge light, so the two never look alike. An
+   open card keeps its glow and Abort its ring and bloom (with the lit edge)
+   when disabled. Pressed or held: the gloss goes and the card sinks in.
+   Presentation only (design_system.css --gs-paint-*). */
+.gs26-action-card[data-role]{background-image:var(--gs-paint-gloss),linear-gradient(135deg,color-mix(in srgb,var(--gs26-role-fill),var(--gs-paint-light) 16%),var(--gs26-role-fill) 46%,color-mix(in srgb,var(--gs26-role-fill),var(--gs-paint-dark) 26%));box-shadow:var(--gs-paint-edge)}
+.gs26-action-card[data-role]:disabled{background-image:none}
+.gs26-action-card[data-role]:disabled:not(.is-on,.is-danger){box-shadow:none}
+.gs26-action-card[data-role]:active:not(:disabled){background-image:linear-gradient(180deg,color-mix(in srgb,var(--gs26-role-fill),var(--gs-paint-dark) 34%),var(--gs26-role-fill) 75%)}
+.gs26-action-card[data-role]:active:not(:disabled,.is-on,.is-danger){box-shadow:var(--gs-paint-pressed)}
 .gs26-action-card:not([data-role]).is-danger{background:var(--gs-danger-bg);border-color:var(--gs-danger-line);color:var(--gs-danger-text)}
-.gs26-action-card.is-danger{box-shadow:0 0 0 1px var(--gs26-role-border,var(--gs-danger-line)),0 0 12px 1px var(--gs26-role-glow,transparent),0 4px 14px rgba(0,0,0,.35);font-weight:800}
-.gs26-action-card.is-on{box-shadow:inset 0 0 10px var(--gs26-role-glow-inner,rgba(124,198,255,.4)),0 0 16px 2px var(--gs26-role-glow,rgba(124,198,255,.55))}
-.gs26-action-card.is-danger.is-on{box-shadow:inset 0 0 10px var(--gs26-role-glow-inner,transparent),0 0 0 1px var(--gs26-role-border,var(--gs-danger-line)),0 0 22px 4px var(--gs26-role-glow,transparent),0 4px 14px rgba(0,0,0,.35)}
+.gs26-action-card.is-danger{box-shadow:var(--gs-paint-edge),0 0 0 1px var(--gs26-role-border,var(--gs-danger-line)),0 0 12px 1px var(--gs26-role-glow,transparent),0 4px 14px rgba(0,0,0,.35);font-weight:800}
+.gs26-action-card.is-on{box-shadow:var(--gs-paint-edge),inset 0 0 10px var(--gs26-role-glow-inner,rgba(124,198,255,.4)),0 0 16px 2px var(--gs26-role-glow,rgba(124,198,255,.55))}
+.gs26-action-card.is-danger.is-on{box-shadow:var(--gs-paint-edge),inset 0 0 10px var(--gs26-role-glow-inner,transparent),0 0 0 1px var(--gs26-role-border,var(--gs-danger-line)),0 0 22px 4px var(--gs26-role-glow,transparent),0 4px 14px rgba(0,0,0,.35)}
+.gs26-action-card[data-role]:active:not(:disabled).is-on{box-shadow:var(--gs-paint-pressed),0 0 16px 2px var(--gs26-role-glow,rgba(124,198,255,.55))}
+.gs26-action-card[data-role]:active:not(:disabled).is-danger{box-shadow:var(--gs-paint-pressed),0 0 0 1px var(--gs26-role-border,var(--gs-danger-line)),0 0 12px 1px var(--gs26-role-glow,transparent)}
 .gs26-action-card:disabled{cursor:not-allowed}
 .gs26-action-card.is-unknown{border-style:solid}
 .gs26-action-card:not([data-role]).is-off,.gs26-action-card:not([data-role]).is-unknown{opacity:.62}
@@ -81,3 +95,4 @@
 .gs26-action-panel :is(button,.gs-btn){min-height:40px}
 .gs26-action-panel>section,.gs26-action-panel>div{min-width:0}
 @media (max-width:600px){.gs26-actions-body{padding:var(--gs-space-3)}.gs26-action-grid{grid-template-columns:repeat(auto-fill,minmax(min(150px,100%),1fr))}.gs26-action-pack{--gs26-pack-basis:150px}}
+@media (prefers-contrast:more),(forced-colors:active){.gs26-action-card[data-role]{background-image:none}}
