@@ -59,6 +59,11 @@ pub(super) struct CalibrationFile {
     pub(super) version: u32,
     #[serde(default = "default_kg50_input")]
     pub(super) kg50_input: String,
+    /// The 1000 kg input the station's KG1000 calibration belongs to. Sent
+    /// back unchanged with every save; the station refuses a save for another
+    /// input.
+    #[serde(default = "default_kg1000_input")]
+    pub(super) kg1000_input: String,
     #[serde(default)]
     pub(super) noise: BTreeMap<String, serde_json::Value>,
     #[serde(default)]
@@ -175,6 +180,7 @@ pub(super) fn save_refusal(
                 station.revision != submitted.revision
                     || station.mcp_vref_v != submitted.mcp_vref_v
                     || station.kg50_input != submitted.kg50_input
+                    || station.kg1000_input != submitted.kg1000_input
             }) =>
         {
             SaveRefusal::Stale(body.to_string())
@@ -220,11 +226,17 @@ pub(super) fn default_kg50_input() -> String {
     "amp2".into()
 }
 
+/// The station's own default when its file has no `kg1000_input`.
+pub(super) fn default_kg1000_input() -> String {
+    "amp1".into()
+}
+
 impl Default for CalibrationFile {
     fn default() -> Self {
         Self {
             version: CALIBRATION_VERSION,
             kg50_input: default_kg50_input(),
+            kg1000_input: default_kg1000_input(),
             noise: BTreeMap::new(),
             thermal: BTreeMap::new(),
             temperature_captures: BTreeMap::new(),

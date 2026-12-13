@@ -240,10 +240,9 @@ pub fn CalibrationTab(
                 Ok(mut v) => {
                     let input_mismatch = context_epoch.is_some()
                         && *dirty.peek()
-                        && cfg
-                            .peek()
-                            .as_ref()
-                            .is_some_and(|draft| draft.kg50_input != v.kg50_input);
+                        && cfg.peek().as_ref().is_some_and(|draft| {
+                            draft.kg50_input != v.kg50_input || draft.kg1000_input != v.kg1000_input
+                        });
                     context_loaded.set(!input_mismatch);
                     if input_mismatch {
                         status.set("The saved draft belongs to a different DAQ input. It was kept on this client. Discard and reload before capturing or saving this input.".into());

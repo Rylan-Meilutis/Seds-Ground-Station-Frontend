@@ -634,3 +634,17 @@ fn a_p5_zero_near_zero_volts_is_accepted_with_the_served_limits() {
     assert!((summary.mean - 2.3e-6).abs() < 1e-6, "{summary:?}");
     assert_eq!(limits.warning(&summary, ReadingUnit::Millivolts), None);
 }
+
+#[test]
+fn a_save_carries_the_station_kg1000_input_back_unchanged() {
+    let loaded: CalibrationFile = serde_json::from_str(
+        r#"{"version":2,"kg50_input":"p6_differential","kg1000_input":"p5_differential","full_mass_kg":10.0,"revision":7}"#,
+    )
+    .unwrap();
+    assert_eq!(loaded.kg1000_input, "p5_differential");
+    let sent = serde_json::to_value(&loaded).unwrap();
+    assert_eq!(sent["kg1000_input"], "p5_differential");
+    let old: CalibrationFile =
+        serde_json::from_str(r#"{"version":2,"full_mass_kg":10.0}"#).unwrap();
+    assert_eq!(old.kg1000_input, "amp1");
+}
