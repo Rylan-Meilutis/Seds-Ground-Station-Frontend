@@ -249,7 +249,13 @@ reconnects or is turned to a wide view. On a wider screen the sidebar is a colum
 beside the page: it stays expanded or compact as you left it, also when you
 choose a page and after a restart. The header and the sidebar outline the focused
 control for keyboard users only, not after a tap or click. Telemetry values can be
-pinned to the centered status bar. The boxed active-tab selector opens the tab
+pinned to the centered status bar.
+On a phone (860 px wide or less) the status card is two rows on one left edge:
+**Status** with its Errors, Warnings and Clear warnings buttons (small pills
+inside a 44 px target, wrapping as one group), the time of day small at the
+right (hidden below 380 px); then **State** with the T- clock at the right.
+Large text wraps the buttons, never the clock off screen
+(`tests/status-card-layout-browser.mjs`: 320, 375, 430 px, 200 % text, desktop). The boxed active-tab selector opens the tab
 picker without pushing content down. The previous
 “My Dashboard” tab now maps to Dashboard and retains its saved cards.
 

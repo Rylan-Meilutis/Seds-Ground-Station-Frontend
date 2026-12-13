@@ -14,27 +14,50 @@
 }
 .gs26-network-time-label { color: var(--gs-text-muted); font-size: var(--gs-text-xs); text-transform: uppercase; letter-spacing: .05em; }
 
-/* Phones: two compact rows (state left, clocks right) instead of four centred lines. */
+/* Phones: the status card is two rows, both left aligned on one edge.
+   Row 1: Status and its Errors / Warnings / Clear warnings buttons as one
+   wrapping group, the time of day small at the right. Row 2: State left, the
+   T- clock right. The buttons are compact pills inside a 44 px target. */
 @media (max-width: 860px) {
   .gs26-status-shell {
-    grid-template-columns: minmax(0, 1fr) auto !important;
-    justify-items: start !important; text-align: left !important;
-    column-gap: 8px !important; row-gap: 2px !important; padding: 6px 10px !important;
+    grid-template-columns: minmax(0, 1fr) auto !important; min-width: 0 !important;
+    justify-items: start !important; align-items: center !important; text-align: left !important;
+    column-gap: var(--gs-space-2) !important; row-gap: 0 !important; padding: 0 var(--gs-space-3) var(--gs-space-1) !important;
   }
-  .gs26-status-row { grid-column: 1 !important; grid-row: 1 !important; justify-self: start !important; justify-content: flex-start !important; gap: 6px !important; }
-  .gs26-status-flight { grid-column: 1 !important; grid-row: 2 !important; justify-self: start !important; justify-content: flex-start !important; }
-  .gs26-status-network { grid-column: 2 !important; grid-row: 1 !important; justify-self: end !important; font-size: var(--gs-text-xs); }
+  .gs26-status-row { grid-column: 1 !important; grid-row: 1 !important; justify-self: stretch !important; justify-content: flex-start !important; width: auto !important; column-gap: var(--gs-space-2) !important; row-gap: 0 !important; min-height: 44px; }
+  .gs26-status-flight { grid-column: 1 !important; grid-row: 2 !important; justify-self: start !important; justify-content: flex-start !important; padding: 0 !important; }
+  .gs26-status-network { grid-column: 2 !important; grid-row: 1 !important; justify-self: end !important; align-self: start !important; display: flex; align-items: center; min-height: 44px; font-size: var(--gs-text-xs); }
+  .gs26-status-network .gs26-network-time > span:last-child { width: auto !important; }
   .gs26-status-launch { grid-column: 2 !important; grid-row: 2 !important; justify-self: end !important; }
   .gs26-status-ack { grid-column: 1 / -1 !important; grid-row: 3 !important; justify-self: start !important; }
   .gs26-network-time-label { display: none; }
   .gs26-status-row .gs26-status-value { min-width: 0 !important; }
   .gs26-status-phase { gap: 6px !important; }
-  /* Two text rows that never touch: line boxes tall enough for the system font's ascent. */
-  .gs26-status-row, .gs26-status-flight { line-height: 1.3 !important; min-height: 1.3em; }
+  .gs26-status-row, .gs26-status-flight { line-height: 1.3 !important; }
+  .gs26-status-flight { min-height: 1.3em; }
+  /* Status buttons: a pill drawn inside the 44 px target, so the rows stay compact. */
+  .gs26-status-row .gs26-status-clear { display: contents !important; }
+  .gs26-status-row button {
+    position: relative; isolation: isolate; min-width: 0 !important; min-height: 44px; margin: 0 !important;
+    padding: 0 var(--gs-space-2) !important; border: 0 !important; background: transparent !important; box-shadow: none !important;
+    font: 650 var(--gs-text-xs)/1.2 var(--gs-font) !important; white-space: nowrap;
+  }
+  .gs26-status-row button::before {
+    content: ""; position: absolute; inset: var(--gs-space-2) 0; z-index: -1;
+    border: 1px solid var(--gs-line); border-radius: 999px; background: var(--gs-surface-2);
+  }
+  /* The alert pulse (navigation_rail.css) follows the pill, not the 44 px target. */
+  .gs26-status-row button::after { inset: var(--gs-space-2) 0 !important; border-radius: 999px !important; }
+  .gs26-status-row button[data-alert=error]::before { border-color: var(--gs-danger-line); background: var(--gs-danger-bg); }
+  .gs26-status-row button[data-alert=warning]::before { border-color: var(--gs-warn-line); background: var(--gs-warn-bg); }
+  .gs26-status-row .gs26-status-clear > button { color: var(--gs-text) !important; }
+  .gs26-status-row .gs26-status-clear > button:disabled { color: var(--gs-text-muted) !important; }
+  .gs26-status-row .gs26-status-clear > small { flex-basis: 100%; color: var(--gs-danger-text); font-size: var(--gs-text-xs); }
 }
 @media (max-width: 380px) {
   .gs26-status-network { display: none; }
-  .gs26-status-row:has(button[data-alert="error"]) { grid-column: 1 / -1 !important; }
+  /* No time of day: row 1 uses the full width (the T- clock's column too). */
+  .gs26-status-row { grid-column: 1 / -1 !important; }
 }
 
 /* Phone landscape: the header must not take the whole screen. Keep the tab
