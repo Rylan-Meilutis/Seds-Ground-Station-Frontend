@@ -169,15 +169,16 @@ async function check(width, height, theme, enlarged) {
     } finally {unblock();finishCreate();await context.close();}
 }
 
-async function checkViewer() {
-    const context=await browser.newContext({serviceWorkers:'block'});
+async function checkViewer(width,height,theme,enlarged) {
+    const context=await browser.newContext({viewport:{width,height},colorScheme:theme,serviceWorkers:'block'});
     const viewer={...session,roles:[],permissions:{...session.permissions,send_commands:false}};
     let keyRequests=0;
     try {
-        await context.addInitScript(({origin,viewer})=>{
+        await context.addInitScript(({origin,viewer,theme})=>{
+            localStorage.setItem('gs_theme_preset',theme);
             localStorage.setItem('navigation-style','tabs');
             localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'ui-token',session:viewer,remember_me:true}}]}));
-        },{origin,viewer});
+        },{origin,viewer,theme});
         await context.route('**/api/auth/session',route=>route.fulfill({json:viewer}));
         await context.route('**/api/live_streams',route=>route.fulfill({json:{
             ...JSON.parse(fs.readFileSync('docs/api-examples/live-streams.json','utf8')),
@@ -190,13 +191,22 @@ async function checkViewer() {
         assert.equal(await page.getByRole('button',{name:'Stream Manager',exact:true}).count(),0);
         assert.equal(await page.locator('[data-obs-source]').count(),0);
         assert.equal(keyRequests,0);
+        if(directory){
+            const picker='#dashboard-tab-picker';
+            await page.locator(picker).waitFor();
+            if(enlarged) await large(page,picker,true,2);
+            await page.screenshot({path:path.join(directory,[width,theme,enlarged?'200':'100','viewer'].join('-')+'.png')});
+            shots++;
+        }
     } finally {await context.close();}
 }
 try {
     for(const [width,height] of sizes) for(const theme of themes) {
-        for(const enlarged of (process.env.GS_OBS_QUICK?[false]:[false,true])) await check(width,height,theme,enlarged);
+        for(const enlarged of (process.env.GS_OBS_QUICK?[false]:[false,true])){
+            await check(width,height,theme,enlarged);
+            await checkViewer(width,height,theme,enlarged);
+        }
     }
-    await checkViewer();
     console.log('PASS OBS source manager. Screenshots saved:',shots);
 } finally {
     await browser.close();
