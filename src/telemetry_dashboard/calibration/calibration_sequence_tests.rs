@@ -430,9 +430,7 @@ fn sensors_name_the_document_their_calibration_is_in() {
     assert_eq!(sensors[1].reading_sender(), Some("HTFP"));
     assert_eq!(sensors[2].store_endpoint(), DEFAULT_CALIBRATION_ENDPOINT);
     // Volts or millivolts from the station's raw unit, for any data type.
-    let unit = |s: &CalibrationSensorSpec| {
-        calibration_capture::sensor_reading_unit(&s.data_type, &s.raw_label, "amp2")
-    };
+    let unit = |s: &CalibrationSensorSpec| calibration_capture::sensor_reading_unit(&s.raw_label);
     assert_eq!(unit(&sensors[1]), calibration_capture::ReadingUnit::Volts);
     // A draft from before documents edits the default one.
     let old: CalibrationDraft = serde_json::from_value(serde_json::json!({
@@ -601,8 +599,8 @@ fn served_capture_limits_refuse_a_rail_and_only_warn_about_movement() {
     )
     .unwrap();
     let warn = |samples: &[f32]| {
-        limits.check_rails(samples).unwrap();
-        let summary = summarize_capture(samples, samples, None).unwrap();
+        let summary =
+            summarize_capture(samples, samples, Some(&limits), ReadingUnit::Millivolts).unwrap();
         limits.warning(&summary, ReadingUnit::Millivolts)
     };
     let steady: Vec<f32> = (0..200).map(|i| 0.0039 + (i % 5) as f32 * 2.0e-7).collect();
@@ -616,5 +614,23 @@ fn served_capture_limits_refuse_a_rail_and_only_warn_about_movement() {
     // An open lead: one sample at full scale refuses the capture.
     let mut open = steady;
     open[17] = 0.02578;
-    assert!(limits.check_rails(&open).unwrap_err().contains("1 of 200"));
+    assert!(
+        summarize_capture(&open, &open, Some(&limits), ReadingUnit::Millivolts)
+            .unwrap_err()
+            .contains("1 of 200")
+    );
+}
+
+#[test]
+fn a_p5_zero_near_zero_volts_is_accepted_with_the_served_limits() {
+    use calibration_capture::{CaptureLimits, ReadingUnit, summarize_capture};
+    // The station's limits for the 1000 kg cell on P5 (x4, no amplifier floor).
+    let limits: CaptureLimits = serde_json::from_str(
+        r#"{"rail_low":-0.588,"rail_high":0.588,"max_spread":1e-5,"max_settle":5e-6,"outlier_floor":1e-6,"refuse_unsteady":true}"#,
+    )
+    .unwrap();
+    let zero: Vec<f32> = (0..200).map(|i| 1.5e-6 + (i % 5) as f32 * 4.0e-7).collect();
+    let summary = summarize_capture(&zero, &zero, Some(&limits), ReadingUnit::Millivolts).unwrap();
+    assert!((summary.mean - 2.3e-6).abs() < 1e-6, "{summary:?}");
+    assert_eq!(limits.warning(&summary, ReadingUnit::Millivolts), None);
 }

@@ -18,7 +18,7 @@
       "data_type": "KG50",
       "channel": "ch0",
       "fit_color": "#f59e0b",
-      "raw_label": "Raw",
+      "raw_label": "mV",
       "expected_label": "kg",
       "formatter": {
         "precision": 7
@@ -34,7 +34,21 @@
         "quartic",
         "quartic_zero"
       ],
-      "sender_id": "DAQ"
+      "sender_id": "DAQ",
+      "input": {
+        "id": "p6_differential",
+        "label": "P6 differential (x16)",
+        "connector": "P6 pins 3/4",
+        "needs_calibration": false
+      },
+      "capture_limits": {
+        "rail_low": -0.15,
+        "rail_high": 0.15,
+        "max_spread": 2e-05,
+        "max_settle": 1e-05,
+        "outlier_floor": 1e-06,
+        "refuse_unsteady": true
+      }
     },
     {
       "id": "KG1000",
@@ -42,7 +56,7 @@
       "data_type": "KG1000",
       "channel": "ch1",
       "fit_color": "#22d3ee",
-      "raw_label": "Raw",
+      "raw_label": "V",
       "expected_label": "kg",
       "formatter": {
         "precision": 7
@@ -58,7 +72,21 @@
         "quartic",
         "quartic_zero"
       ],
-      "sender_id": "DAQ"
+      "sender_id": "DAQ",
+      "input": {
+        "id": "amp1",
+        "label": "AMP1 amplifier",
+        "connector": "P7",
+        "needs_calibration": false
+      },
+      "capture_limits": {
+        "rail_low": 0.043431053,
+        "rail_high": 2.4,
+        "max_spread": 0.0043431053,
+        "max_settle": 0.001,
+        "outlier_floor": 1.7372421e-05,
+        "refuse_unsteady": true
+      }
     },
     {
       "id": "IADC",

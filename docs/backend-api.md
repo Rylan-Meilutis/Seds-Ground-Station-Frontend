@@ -842,8 +842,19 @@ Optional `repeat_points: true` keeps every capture, also several at the same kno
 then carries `direction` (`up` or `down`, from the previous capture) and `at_ms` (capture time, UTC
 ms), and the point list shows how far a `down` point reads from the `up` point at the same value.
 Without it a repeated value replaces its point. Optional `capture_limits`
-(`rail_low`, `rail_high`, `max_spread`, `max_settle`, in the stored unit, volts) checks each capture:
-a sample at a rail refuses it, a larger spread or a reading still moving keeps the point and warns.
+(`rail_low`, `rail_high`, `max_spread`, `max_settle`, optional `outlier_floor` and
+`refuse_unsteady`, in the stored unit, volts) checks each capture: a sample at or beyond a rail
+refuses it (an omitted rail is not checked); a larger spread (median absolute deviation), a reading
+still moving (first to last third) or more than 10 % outliers (outside 3.5 MAD, at least
+`outlier_floor`, default 1e-6) keeps the point and warns, or refuses it with
+`refuse_unsteady: true`. GroundStation26 serves these for the DAQ load cells for the input selected
+now (AMP1, P5, AMP2, P6), together with `raw_label` (`mV` on P5 and P6) and
+`input: {id, label, connector, needs_calibration}`; the page shows "Input: label, connector" under
+the sensors and a warning when the input still needs a calibration. These served values are the
+only capture limits the app uses: a sensor without them (an older station) is captured without
+limits. Each capture first reads `/api/calibration_config` again, so it uses the limits of the
+input selected on the station now; if that input changed since the page loaded, the page shows the
+new input and the capture is refused until the operator captures again.
 The first entry of a sensor's `fit_modes` is its default until a fit is saved.
 
 `raw_label` is the reading's unit: `V` or `mV` show the reading (always volts on the wire) as

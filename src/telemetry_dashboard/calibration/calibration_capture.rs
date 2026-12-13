@@ -45,51 +45,13 @@ impl CaptureObservations {
     }
 }
 
-/// The DAQ's historical KG1000/AMP2 "raw" scale was
-/// `code * 2.2104 / 2^24 * 2 / 16` (= code * 2.2104 / 2^27). DAQ load cells now
-/// report ADC-pin volts, `code * 2.4 / 2^23` (internal 2.4 V reference, unity
-/// gain), so volts = legacy raw * (2.4 / 2^23) / (2.2104 / 2^27)
-/// = 38.4 / 2.2104 = 16000 / 921 exactly.
-pub(super) const LEGACY_RAW_TO_VOLTS: f64 = 16000.0 / 921.0;
-/// MCP3564R internal reference. At unity gain +/-2^23 codes is +/-VREF, so the
-/// nominal full scale of KG1000 and AMP2 KG50 is 2.4 V at the ADC pin; codes
-/// beyond it are over-range. The 2026-11-16 test fire showed the KG1000 input
-/// pinned at code 0xB40000 (3.375 V; legacy raw 0.19427338), past this limit.
-const ADC_FULL_SCALE_V: f64 = 2.4;
-/// P6 differential input is measured with the analog PGA at x16, so its
-/// full scale at the bridge is +/-2.4 V / 16 = +/-0.15 V.
-const P6_PGA_GAIN: f64 = 16.0;
-/// KG1000 amplifier output floor. This is an analog limit, so it cannot be
-/// derived from the ADC: the test fire showed the amplifier stuck at legacy
-/// raw 0.0012-0.0021 (zero load is about raw 0.0120 = 0.209 V), reading as
-/// -95 to -105 kg. The legacy limit was raw 0.0025; in volts 0.0025 * k
-/// (about 0.04343 V).
-const KG1000_LOW_RAIL_V: f64 = 0.0025 * LEGACY_RAW_TO_VOLTS;
-/// Robust spread limits (median absolute deviation, volts). A quiet KG1000
-/// zero has MAD near legacy raw 2e-5 (about 0.2 kg); the limit stays at legacy
-/// raw 2.5e-4 (about 2.4 kg), i.e. 2.5e-4 * k (about 4.343 mV).
-const KG1000_MAX_MAD_V: f64 = 2.5e-4 * LEGACY_RAW_TO_VOLTS;
-/// P6 noise was about 4e-6 V (0.09 kg); 2e-5 V is about 0.45 kg.
-const KG50_P6_MAX_MAD_V: f64 = 2.0e-5;
-/// No measured AMP2 KG50 scale yet: allow 0.1% of the ADC full scale (2.4 mV).
-const KG50_AMP2_MAX_MAD_V: f64 = ADC_FULL_SCALE_V * 0.001;
 /// More than this fraction of outlier samples means the input was not steady.
 const MAX_OUTLIER_FRACTION: f32 = 0.10;
-/// Smallest outlier band. It was 1e-6 in each input's own units; amplified
-/// inputs keep the same physical band (1e-6 legacy raw = 1e-6 * k volts).
+/// Smallest outlier band when the station serves none
+/// (`capture_limits.outlier_floor`).
 const OUTLIER_FLOOR: f32 = 0.000001;
 const OUTLIER_SCALE: f32 = 3.5;
 const TRIM_RATIO: f32 = 0.12;
-/// Largest change between the means of the first and last thirds of one
-/// capture (about 5 s). A reading still settling after a mass is placed, or
-/// creeping through a binding mount, averages to a value that depends on when
-/// the operator pressed Capture; field calibrations showed 5 kg steps reading
-/// 0.43x to 1.35x of the fitted slope. KG1000: 1 mV is about 0.55 kg.
-const KG1000_MAX_SETTLE_V: f64 = 1.0e-3;
-/// P6: 1e-5 V is about 0.23 kg on the field KG50 calibration (~22.8 kg/mV).
-const KG50_P6_MAX_SETTLE_V: f64 = 1.0e-5;
-/// No measured AMP2 KG50 scale: same 0.1% of full scale as its MAD limit.
-const KG50_AMP2_MAX_SETTLE_V: f64 = ADC_FULL_SCALE_V * 0.001;
 /// A calibration step whose sensitivity differs from the whole fit by more
 /// than this factor points at the load path (binding, bypass, seating) or at
 /// an unsettled capture, not at the electronics: at-rest noise is ~0.1 kg.
@@ -98,10 +60,8 @@ const STEP_RATIO_HIGH: f32 = 1.25;
 
 /// How a sensor reading is shown and entered. Calibration files and the wire
 /// always carry volts for load cells; only the display may use millivolts.
-/// Rule: amplified load-cell inputs (KG1000, AMP2 KG50; 0..2.4 V) use V with
-/// 6 decimals (1 uV); the P6 differential KG50 input (+/-150 mV) uses mV with
-/// 4 decimals (0.1 uV). Spreads (MAD, noise) are always shown in mV. Other
-/// sensors keep their unitless raw value.
+/// The station names the unit (`raw_label`: `V` with 6 decimals, `mV` with 4,
+/// anything else a raw number). Spreads (MAD, noise) are always shown in mV.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ReadingUnit {
     Volts,
@@ -109,30 +69,12 @@ pub(super) enum ReadingUnit {
     Raw,
 }
 
-pub(super) fn reading_unit(data_type: &str, kg50_input: &str) -> ReadingUnit {
-    match data_type {
-        "KG1000" => ReadingUnit::Volts,
-        "KG50" if kg50_input == "p6_differential" => ReadingUnit::Millivolts,
-        "KG50" => ReadingUnit::Volts,
+/// The reading unit of a sensor whose station `raw_label` is `raw_label`.
+pub(super) fn sensor_reading_unit(raw_label: &str) -> ReadingUnit {
+    match raw_label.trim() {
+        "V" => ReadingUnit::Volts,
+        "mV" => ReadingUnit::Millivolts,
         _ => ReadingUnit::Raw,
-    }
-}
-
-/// [`reading_unit`] for a sensor the station describes: a sensor this
-/// function does not know reads in its `raw_label` unit (`V` or `mV`; the
-/// values are volts either way), else raw.
-pub(super) fn sensor_reading_unit(
-    data_type: &str,
-    raw_label: &str,
-    kg50_input: &str,
-) -> ReadingUnit {
-    match reading_unit(data_type, kg50_input) {
-        ReadingUnit::Raw => match raw_label.trim() {
-            "V" => ReadingUnit::Volts,
-            "mV" => ReadingUnit::Millivolts,
-            _ => ReadingUnit::Raw,
-        },
-        unit => unit,
     }
 }
 
@@ -191,98 +133,45 @@ impl ReadingUnit {
     }
 }
 
-/// Values at or beyond these limits come from a clipped input.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) struct RailLimits {
-    pub(super) low: f32,
-    pub(super) high: f32,
-}
-
-impl RailLimits {
-    pub(super) fn railed(&self, value: f32) -> bool {
-        !value.is_finite() || value <= self.low || value >= self.high
-    }
-}
-
-/// Per-sensor capture limits for DAQ load cells, in volts. `kg50_input` is the
-/// calibration file's selected KG50 input ("amp2" or "p6_differential").
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) struct CaptureGuard {
-    pub(super) rails: RailLimits,
-    pub(super) max_mad: f32,
-    /// Largest first-third to last-third change of the capture mean.
-    pub(super) max_settle: f32,
-    pub(super) outlier_floor: f32,
-    pub(super) unit: ReadingUnit,
-}
-
-pub(super) fn load_cell_capture_guard(data_type: &str, kg50_input: &str) -> Option<CaptureGuard> {
-    let unit = reading_unit(data_type, kg50_input);
-    let amplified_floor = (OUTLIER_FLOOR as f64 * LEGACY_RAW_TO_VOLTS) as f32;
-    let full_scale = ADC_FULL_SCALE_V as f32;
-    match data_type {
-        "KG1000" => Some(CaptureGuard {
-            rails: RailLimits {
-                low: KG1000_LOW_RAIL_V as f32,
-                high: full_scale,
-            },
-            max_mad: KG1000_MAX_MAD_V as f32,
-            max_settle: KG1000_MAX_SETTLE_V as f32,
-            outlier_floor: amplified_floor,
-            unit,
-        }),
-        "KG50" if kg50_input == "p6_differential" => {
-            let full_scale = (ADC_FULL_SCALE_V / P6_PGA_GAIN) as f32;
-            Some(CaptureGuard {
-                rails: RailLimits {
-                    low: -full_scale,
-                    high: full_scale,
-                },
-                max_mad: KG50_P6_MAX_MAD_V as f32,
-                max_settle: KG50_P6_MAX_SETTLE_V as f32,
-                outlier_floor: OUTLIER_FLOOR,
-                unit,
-            })
-        }
-        "KG50" => Some(CaptureGuard {
-            rails: RailLimits {
-                low: -full_scale,
-                high: full_scale,
-            },
-            max_mad: KG50_AMP2_MAX_MAD_V as f32,
-            max_settle: KG50_AMP2_MAX_SETTLE_V as f32,
-            outlier_floor: amplified_floor,
-            unit,
-        }),
-        _ => None,
-    }
-}
-
-/// Capture limits the station serves with a sensor, in stored units (volts).
-/// A sample at a rail refuses the capture. Spread and settling only warn: a
-/// jack that creeps or a swinging weight must not stop a calibration.
+/// Capture limits the station serves with a sensor (`capture_limits`), in
+/// stored units (volts). A sample at a rail refuses the capture. Spread,
+/// settling and outliers only warn, so a jack that creeps or a swinging
+/// weight cannot stop a calibration, unless `refuse_unsteady` is set.
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct CaptureLimits {
-    rail_low: f32,
-    rail_high: f32,
-    max_spread: f32,
-    max_settle: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) rail_low: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) rail_high: Option<f32>,
+    pub(super) max_spread: f32,
+    pub(super) max_settle: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) outlier_floor: Option<f32>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) refuse_unsteady: bool,
 }
 
 impl CaptureLimits {
-    pub(super) fn check_rails(&self, raw: &[f32]) -> Result<(), String> {
-        let rails = RailLimits {
-            low: self.rail_low,
-            high: self.rail_high,
-        };
-        let railed = raw.iter().filter(|value| rails.railed(**value)).count();
-        if railed == 0 {
-            return Ok(());
+    /// True when `value` is clipped: not finite, or at or beyond a rail.
+    pub(super) fn railed(&self, value: f32) -> bool {
+        !value.is_finite()
+            || self.rail_low.is_some_and(|low| value <= low)
+            || self.rail_high.is_some_and(|high| value >= high)
+    }
+
+    fn range_text(&self, unit: ReadingUnit) -> String {
+        match (self.rail_low, self.rail_high) {
+            (Some(low), Some(high)) => {
+                format!(
+                    "usable range {} to {}",
+                    unit.format(low, 7),
+                    unit.format(high, 7)
+                )
+            }
+            (Some(low), None) => format!("usable above {}", unit.format(low, 7)),
+            (None, Some(high)) => format!("usable below {}", unit.format(high, 7)),
+            (None, None) => "the reading is not a number".to_string(),
         }
-        Err(format!(
-            "Capture rejected: {railed} of {} samples were at the input's limit, so the reading does not reflect the load. Check the sensor's wiring, then capture again. Calibration was not changed.",
-            raw.len()
-        ))
     }
 
     /// What the operator should know about a capture that was kept.
@@ -356,12 +245,14 @@ fn median_of_sorted(values: &[f32]) -> f32 {
 
 /// Robust average of a capture. `raw` are the samples as received (checked
 /// against the rails); `samples` are the same samples after any thermal
-/// correction and are what gets averaged. With a guard, a clipped sample, too
-/// many outliers or too large a spread aborts the capture.
+/// correction and are what gets averaged. With served limits a clipped
+/// sample aborts the capture; with `refuse_unsteady` so do too many
+/// outliers, too large a spread or a reading still moving.
 pub(super) fn summarize_capture(
     raw: &[f32],
     samples: &[f32],
-    guard: Option<&CaptureGuard>,
+    limits: Option<&CaptureLimits>,
+    unit: ReadingUnit,
 ) -> Result<CaptureSummary, String> {
     if samples.is_empty() {
         return Err("No live samples were available during capture.".to_string());
@@ -370,30 +261,29 @@ pub(super) fn summarize_capture(
     sorted.sort_by(f32::total_cmp);
     let total = sorted.len();
     let (min, max) = (sorted[0], sorted[total - 1]);
-    if let Some(guard) = guard {
-        let railed = raw
-            .iter()
-            .filter(|value| guard.rails.railed(**value))
-            .count();
+    if let Some(limits) = limits {
+        let railed = raw.iter().filter(|value| limits.railed(**value)).count();
         if railed > 0 {
             let raw_min = raw.iter().copied().fold(f32::INFINITY, f32::min);
             let raw_max = raw.iter().copied().fold(f32::NEG_INFINITY, f32::max);
-            let unit = guard.unit;
             return Err(format!(
-                "Capture rejected: {railed} of {} samples were at the sensor's ADC/amplifier rail (min {}, max {}; usable range {} to {}). The input is clipped, so the reading does not reflect the load. Check the load cell wiring and supply, then capture again. Calibration was not changed.",
+                "Capture rejected: {railed} of {} samples were at the input's rail (min {}, max {}; {}). The input is clipped, so the reading does not reflect the load. Check the sensor's wiring and supply, then capture again. Calibration was not changed.",
                 raw.len(),
                 unit.format(raw_min, 7),
                 unit.format(raw_max, 7),
-                unit.format(guard.rails.low, 7),
-                unit.format(guard.rails.high, 7),
+                limits.range_text(unit),
             ));
         }
     }
+    let strict = limits.filter(|limits| limits.refuse_unsteady);
     let median = median_of_sorted(&sorted);
     let mut deviations: Vec<f32> = sorted.iter().map(|value| (value - median).abs()).collect();
     deviations.sort_by(f32::total_cmp);
     let mad = median_of_sorted(&deviations);
-    let floor = guard.map_or(OUTLIER_FLOOR, |guard| guard.outlier_floor);
+    let floor = limits
+        .and_then(|limits| limits.outlier_floor)
+        .filter(|floor| floor.is_finite() && *floor >= 0.0)
+        .unwrap_or(OUTLIER_FLOOR);
     let outlier_limit = (mad * OUTLIER_SCALE).max(floor);
     let mut filtered: Vec<f32> = sorted
         .iter()
@@ -401,8 +291,8 @@ pub(super) fn summarize_capture(
         .filter(|value| (value - median).abs() <= outlier_limit)
         .collect();
     let rejected = total - filtered.len();
-    if let Some(guard) = guard {
-        let stats = stats_text(guard.unit, min, max, mad);
+    if let Some(limits) = strict {
+        let stats = stats_text(unit, min, max, mad);
         if rejected as f32 > total as f32 * MAX_OUTLIER_FRACTION {
             return Err(format!(
                 "Capture rejected: {rejected} of {total} samples ({:.0}%) were outliers; at most {:.0}% may be rejected ({stats}). The reading was not steady. Let the load settle and capture again. Calibration was not changed.",
@@ -410,11 +300,11 @@ pub(super) fn summarize_capture(
                 MAX_OUTLIER_FRACTION * 100.0,
             ));
         }
-        if !(mad <= guard.max_mad) {
+        if !(mad <= limits.max_spread) {
             return Err(format!(
                 "Capture rejected: the reading was too noisy (MAD {} exceeds the {} limit; {stats}). Let the load settle and capture again. Calibration was not changed.",
-                guard.unit.format_spread(mad),
-                guard.unit.format_spread(guard.max_mad),
+                unit.format_spread(mad),
+                unit.format_spread(limits.max_spread),
             ));
         }
     }
@@ -426,12 +316,12 @@ pub(super) fn summarize_capture(
         .filter(|value| (value - median).abs() <= outlier_limit)
         .collect();
     let settle = settle_change(&kept);
-    if let Some(guard) = guard {
-        if !(settle.abs() <= guard.max_settle) {
+    if let Some(limits) = strict {
+        if !(settle.abs() <= limits.max_settle) {
             return Err(format!(
                 "Capture rejected: the reading was still moving (the last third of the capture differs from the first third by {}, limit {}). Wait for the load to settle; if it keeps creeping, check the mount for binding or a line carrying load. Calibration was not changed.",
-                guard.unit.format_spread(settle),
-                guard.unit.format_spread(guard.max_settle),
+                unit.format_spread(settle),
+                unit.format_spread(limits.max_settle),
             ));
         }
     }
@@ -599,7 +489,40 @@ mod tests {
         assert!(capture.stalled(2_500));
     }
 
+    /// The DAQ's historical KG1000/AMP2 "raw" scale was
+    /// `code * 2.2104 / 2^27`; DAQ load cells now report ADC-pin volts,
+    /// `code * 2.4 / 2^23`, so volts = legacy raw * 16000 / 921.
+    const LEGACY_RAW_TO_VOLTS: f64 = 16000.0 / 921.0;
     const K: f32 = LEGACY_RAW_TO_VOLTS as f32;
+
+    /// The limits GroundStation26 serves (`/api/calibration_config`
+    /// `sensors[].capture_limits`) for each DAQ load-cell input at the
+    /// nominal 2.4 V reference; the station's tests pin the same values.
+    fn served(json: &str) -> CaptureLimits {
+        serde_json::from_str(json).unwrap()
+    }
+    fn amp1() -> CaptureLimits {
+        served(
+            r#"{"rail_low":0.043431053,"rail_high":2.4,"max_spread":0.0043431053,"max_settle":0.001,"outlier_floor":1.7372421e-5,"refuse_unsteady":true}"#,
+        )
+    }
+    fn p6() -> CaptureLimits {
+        served(
+            r#"{"rail_low":-0.15,"rail_high":0.15,"max_spread":2e-5,"max_settle":1e-5,"outlier_floor":1e-6,"refuse_unsteady":true}"#,
+        )
+    }
+    fn amp2() -> CaptureLimits {
+        served(
+            r#"{"rail_low":-2.4,"rail_high":2.4,"max_spread":0.0024,"max_settle":0.0024,"outlier_floor":1.7372421e-5,"refuse_unsteady":true}"#,
+        )
+    }
+    fn p5() -> CaptureLimits {
+        served(
+            r#"{"rail_low":-0.588,"rail_high":0.588,"max_spread":1e-5,"max_settle":5e-6,"outlier_floor":1e-6,"refuse_unsteady":true}"#,
+        )
+    }
+    const V: ReadingUnit = ReadingUnit::Volts;
+    const MV: ReadingUnit = ReadingUnit::Millivolts;
     /// DAQ code 0xB40000 at the ADC pin (test fire 2026-11-16): 3.375 V.
     const CLIP_V: f32 = (0xB4_0000 as f64 * 2.4 / 8_388_608.0) as f32;
     /// KG1000 zero load, legacy raw 0.01205.
@@ -622,52 +545,45 @@ mod tests {
 
     #[test]
     fn rails_are_in_volts_at_full_scale_and_kg1000_amplifier_floor() {
-        let kg1000 = load_cell_capture_guard("KG1000", "amp2").unwrap();
-        assert_eq!(kg1000.rails.high, 2.4);
+        let kg1000 = amp1();
+        assert_eq!(kg1000.rail_high.unwrap(), 2.4);
         assert!(
-            (kg1000.rails.low - 0.043431).abs() < 1e-6,
+            (kg1000.rail_low.unwrap() - 0.043431).abs() < 1e-6,
             "{}",
-            kg1000.rails.low
+            kg1000.rail_low.unwrap()
         );
-        assert!(kg1000.rails.railed(CLIP_V) && kg1000.rails.railed(2.4));
+        assert!(kg1000.railed(CLIP_V) && kg1000.railed(2.4));
         // Test-fire amplifier floor: legacy raw 0.0012-0.0021.
-        assert!(kg1000.rails.railed(0.0012 * K) && kg1000.rails.railed(0.0021 * K));
-        assert!(kg1000.rails.railed(0.0434));
+        assert!(kg1000.railed(0.0012 * K) && kg1000.railed(0.0021 * K));
+        assert!(kg1000.railed(0.0434));
+        assert!(!kg1000.railed(KG1000_ZERO_V) && !kg1000.railed(0.06 * K) && !kg1000.railed(2.39));
+        let p6 = p6();
         assert!(
-            !kg1000.rails.railed(KG1000_ZERO_V)
-                && !kg1000.rails.railed(0.06 * K)
-                && !kg1000.rails.railed(2.39)
+            (p6.rail_high.unwrap() - 0.15).abs() < 1e-7
+                && (p6.rail_low.unwrap() + 0.15).abs() < 1e-7
         );
-        let p6 = load_cell_capture_guard("KG50", "p6_differential").unwrap();
-        assert!((p6.rails.high - 0.15).abs() < 1e-7 && (p6.rails.low + 0.15).abs() < 1e-7);
-        assert!(!p6.rails.railed(0.0042510) && !p6.rails.railed(-0.0128));
-        assert!(p6.rails.railed(0.2109375) && p6.rails.railed(-0.2109375));
-        let amp2 = load_cell_capture_guard("KG50", "amp2").unwrap();
-        assert_eq!((amp2.rails.low, amp2.rails.high), (-2.4, 2.4));
-        assert!(amp2.rails.railed(CLIP_V) && !amp2.rails.railed(1.0));
-        assert!(load_cell_capture_guard("OX_TANK_PRESSURE", "amp2").is_none());
+        assert!(!p6.railed(0.0042510) && !p6.railed(-0.0128));
+        assert!(p6.railed(0.2109375) && p6.railed(-0.2109375));
+        let amp2 = amp2();
+        assert_eq!((amp2.rail_low, amp2.rail_high), (Some(-2.4), Some(2.4)));
+        assert!(amp2.railed(CLIP_V) && !amp2.railed(1.0));
     }
 
     #[test]
     fn mad_limits_are_in_volts() {
-        let kg1000 = load_cell_capture_guard("KG1000", "amp2").unwrap();
+        let kg1000 = amp1();
         assert!(
-            (kg1000.max_mad - 4.3431e-3).abs() < 1e-7,
+            (kg1000.max_spread - 4.3431e-3).abs() < 1e-7,
             "{}",
-            kg1000.max_mad
+            kg1000.max_spread
         );
-        assert_eq!(
-            load_cell_capture_guard("KG50", "p6_differential")
-                .unwrap()
-                .max_mad,
-            2.0e-5
-        );
-        assert!((load_cell_capture_guard("KG50", "amp2").unwrap().max_mad - 2.4e-3).abs() < 1e-9);
+        assert_eq!(p6().max_spread, 2.0e-5);
+        assert!((amp2().max_spread - 2.4e-3).abs() < 1e-9);
         // A KG1000 zero with legacy-raw MAD 2e-5 (about 0.2 kg) still passes in volts.
         let quiet = noisy(KG1000_ZERO_V, 2e-5 * K, 200);
-        assert!(summarize_capture(&quiet, &quiet, Some(&kg1000)).is_ok());
+        assert!(summarize_capture(&quiet, &quiet, Some(&kg1000), V).is_ok());
         let wide = noisy(KG1000_ZERO_V, 3e-3, 200);
-        let err = summarize_capture(&wide, &wide, Some(&kg1000)).unwrap_err();
+        let err = summarize_capture(&wide, &wide, Some(&kg1000), V).unwrap_err();
         assert!(
             err.contains("too noisy") && err.contains("4.34311 mV limit"),
             "{err}"
@@ -676,10 +592,10 @@ mod tests {
 
     #[test]
     fn a_single_clipped_sample_aborts_the_capture() {
-        let guard = load_cell_capture_guard("KG1000", "amp2").unwrap();
+        let guard = amp1();
         let mut raw = noisy(KG1000_ZERO_V, 1e-5, 200);
         raw[17] = CLIP_V;
-        let err = summarize_capture(&raw, &raw, Some(&guard)).unwrap_err();
+        let err = summarize_capture(&raw, &raw, Some(&guard), V).unwrap_err();
         assert!(
             err.contains("1 of 200") && err.contains("rail") && err.contains("not changed"),
             "{err}"
@@ -690,27 +606,27 @@ mod tests {
         );
         // Mostly railed data used to produce MAD 0 and return the rail value.
         let railed = vec![CLIP_V; 200];
-        assert!(summarize_capture(&railed, &railed, Some(&guard)).is_err());
+        assert!(summarize_capture(&railed, &railed, Some(&guard), V).is_err());
         let low = vec![0.001935 * K; 200];
-        assert!(summarize_capture(&low, &low, Some(&guard)).is_err());
+        assert!(summarize_capture(&low, &low, Some(&guard), V).is_err());
     }
 
     #[test]
     fn clipping_is_checked_on_raw_before_thermal_correction() {
-        let guard = load_cell_capture_guard("KG1000", "amp2").unwrap();
+        let guard = amp1();
         let raw = vec![CLIP_V; 50];
         let corrected = vec![0.8; 50];
-        assert!(summarize_capture(&raw, &corrected, Some(&guard)).is_err());
+        assert!(summarize_capture(&raw, &corrected, Some(&guard), V).is_err());
     }
 
     #[test]
     fn more_than_ten_percent_outliers_aborts() {
-        let guard = load_cell_capture_guard("KG1000", "amp2").unwrap();
+        let guard = amp1();
         let mut raw = noisy(KG1000_ZERO_V, 1e-6 * K, 100);
         for value in raw.iter_mut().take(11) {
             *value = 0.0125 * K;
         }
-        let err = summarize_capture(&raw, &raw, Some(&guard)).unwrap_err();
+        let err = summarize_capture(&raw, &raw, Some(&guard), V).unwrap_err();
         assert!(
             err.contains("11 of 100") && err.contains("outliers") && err.contains("MAD"),
             "{err}"
@@ -718,22 +634,22 @@ mod tests {
         for value in raw.iter_mut().take(11).skip(10) {
             *value = KG1000_ZERO_V;
         }
-        let ok = summarize_capture(&raw, &raw, Some(&guard)).unwrap();
+        let ok = summarize_capture(&raw, &raw, Some(&guard), V).unwrap();
         assert_eq!(ok.rejected, 10);
         assert!((ok.mean - KG1000_ZERO_V).abs() < 5e-6 * K);
     }
 
     #[test]
     fn excessive_spread_aborts_and_stats_are_reported_in_volts() {
-        let guard = load_cell_capture_guard("KG50", "p6_differential").unwrap();
+        let guard = p6();
         let wide = noisy(0.00425, 4e-5, 140);
-        let err = summarize_capture(&wide, &wide, Some(&guard)).unwrap_err();
+        let err = summarize_capture(&wide, &wide, Some(&guard), MV).unwrap_err();
         assert!(
             err.contains("too noisy") && err.contains("min") && err.contains("max"),
             "{err}"
         );
         let quiet = noisy(0.00425, 2e-6, 140);
-        let ok = summarize_capture(&quiet, &quiet, Some(&guard)).unwrap();
+        let ok = summarize_capture(&quiet, &quiet, Some(&guard), MV).unwrap();
         assert!((ok.mean - 0.00425).abs() < 5e-6);
         assert_eq!((ok.total, ok.rejected), (140, 0));
         assert!(ok.min < ok.max && ok.mad > 0.0);
@@ -746,16 +662,11 @@ mod tests {
 
     #[test]
     fn reading_units_format_and_parse_without_ambiguity() {
-        assert_eq!(
-            reading_unit("KG1000", "p6_differential"),
-            ReadingUnit::Volts
-        );
-        assert_eq!(reading_unit("KG50", "amp2"), ReadingUnit::Volts);
-        assert_eq!(
-            reading_unit("KG50", "p6_differential"),
-            ReadingUnit::Millivolts
-        );
-        assert_eq!(reading_unit("OX_TANK_PRESSURE", "amp2"), ReadingUnit::Raw);
+        // The station names the unit; the app knows no sensor.
+        assert_eq!(sensor_reading_unit("V"), ReadingUnit::Volts);
+        assert_eq!(sensor_reading_unit(" mV "), ReadingUnit::Millivolts);
+        assert_eq!(sensor_reading_unit("Raw"), ReadingUnit::Raw);
+        assert_eq!(sensor_reading_unit(""), ReadingUnit::Raw);
         let v = ReadingUnit::Volts;
         assert_eq!(v.format(0.2093456, 7), "0.209346 V");
         assert_eq!(v.entry_text(0.2093456, 7), "0.209346");
@@ -779,39 +690,39 @@ mod tests {
     fn unguarded_sensors_keep_the_previous_robust_average() {
         let mut values = vec![10.0; 50];
         values.extend([1000.0; 20]);
-        let ok = summarize_capture(&values, &values, None).unwrap();
+        let ok = summarize_capture(&values, &values, None, ReadingUnit::Raw).unwrap();
         assert_eq!(ok.mean, 10.0);
         assert_eq!(ok.rejected, 20);
-        assert!(summarize_capture(&[], &[], None).is_err());
+        assert!(summarize_capture(&[], &[], None, ReadingUnit::Raw).is_err());
     }
 
     #[test]
     fn a_creeping_capture_is_rejected_and_a_steady_one_passes() {
-        let kg1000 = load_cell_capture_guard("KG1000", "amp2").unwrap();
+        let kg1000 = amp1();
         let steady = noisy(KG1000_ZERO_V, 2e-5 * K, 200);
-        assert!(summarize_capture(&steady, &steady, Some(&kg1000)).is_ok());
+        assert!(summarize_capture(&steady, &steady, Some(&kg1000), V).is_ok());
         // 2 mV (about 1.1 kg) of creep over the capture, well inside the MAD limit.
         let creep: Vec<f32> = (0..200)
             .map(|i| KG1000_ZERO_V + 2.0e-3 * i as f32 / 199.0)
             .collect();
-        let err = summarize_capture(&creep, &creep, Some(&kg1000)).unwrap_err();
+        let err = summarize_capture(&creep, &creep, Some(&kg1000), V).unwrap_err();
         assert!(
             err.contains("still moving") && err.contains("not changed"),
             "{err}"
         );
-        let p6 = load_cell_capture_guard("KG50", "p6_differential").unwrap();
+        let p6 = p6();
         let settling: Vec<f32> = (0..200)
             .map(|i| 0.00419 + 2.0e-5 * i as f32 / 199.0)
             .collect();
         assert!(
-            summarize_capture(&settling, &settling, Some(&p6))
+            summarize_capture(&settling, &settling, Some(&p6), MV)
                 .unwrap_err()
                 .contains("still moving")
         );
         let p6_steady = noisy(0.00419, 1e-6, 200);
-        assert!(summarize_capture(&p6_steady, &p6_steady, Some(&p6)).is_ok());
+        assert!(summarize_capture(&p6_steady, &p6_steady, Some(&p6), MV).is_ok());
         // Unguarded sensors keep their existing behaviour.
-        assert!(summarize_capture(&creep, &creep, None).is_ok());
+        assert!(summarize_capture(&creep, &creep, None, ReadingUnit::Raw).is_ok());
     }
 
     #[test]
@@ -854,5 +765,50 @@ mod tests {
         ];
         assert!(!step_consistency_warnings(&dead).is_empty());
         assert!(step_consistency_warnings(&kg50[..2]).is_empty());
+    }
+
+    #[test]
+    fn p5_limits_accept_a_zero_near_zero_volts_and_refuse_clipping_and_noise() {
+        let limits = p5();
+        // No amplifier floor: a P5 bridge reads near 0 V without load.
+        for volts in [0.0, 2.0e-6, -3.0e-6, 4.56e-3, -0.05] {
+            assert!(!limits.railed(volts), "{volts}");
+        }
+        assert!(limits.railed(0.588) && limits.railed(-0.6) && limits.railed(f32::NAN));
+        let zero = noisy(1.5e-6, 1.0e-6, 200);
+        let ok = summarize_capture(&zero, &zero, Some(&limits), MV).unwrap();
+        assert!((ok.mean - 1.5e-6).abs() < 1e-6, "{ok:?}");
+        // 1000 kg is about 4.56 mV; a quiet span capture passes.
+        let span = noisy(4.56e-3, 1.0e-6, 200);
+        assert!(summarize_capture(&span, &span, Some(&limits), MV).is_ok());
+        // 30 uV of noise (about 6.6 kg) is refused: refuse_unsteady.
+        let wide = noisy(4.56e-3, 3.0e-5, 200);
+        let err = summarize_capture(&wide, &wide, Some(&limits), MV).unwrap_err();
+        assert!(
+            err.contains("too noisy") && err.contains("0.01000 mV limit"),
+            "{err}"
+        );
+        let mut clipped = zero.clone();
+        clipped[3] = 0.6;
+        let err = summarize_capture(&clipped, &clipped, Some(&limits), MV).unwrap_err();
+        assert!(
+            err.contains("1 of 200") && err.contains("-588.0000 mV to 588.0000 mV"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn an_omitted_rail_is_not_checked_and_warning_limits_never_refuse() {
+        let open: CaptureLimits =
+            served(r#"{"max_spread":1e-5,"max_settle":5e-6,"refuse_unsteady":true}"#);
+        assert!(!open.railed(-1.0e6) && !open.railed(1.0e6) && open.railed(f32::INFINITY));
+        let warn_only: CaptureLimits = served(
+            r#"{"rail_low":-0.025266,"rail_high":0.025266,"max_spread":0.000016,"max_settle":0.000004}"#,
+        );
+        assert!(!warn_only.refuse_unsteady && warn_only.outlier_floor.is_none());
+        let noisy_capture = noisy(0.0039, 3.0e-5, 200);
+        let summary =
+            summarize_capture(&noisy_capture, &noisy_capture, Some(&warn_only), MV).unwrap();
+        assert!(warn_only.warning(&summary, MV).unwrap().contains("noisy"));
     }
 }

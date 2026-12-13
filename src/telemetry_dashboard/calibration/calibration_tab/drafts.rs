@@ -44,9 +44,27 @@ pub(crate) struct CalibrationSensorSpec {
     /// (`sensors[].repeat_points`). Omitted: a known value has one point.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(super) repeat_points: bool,
-    /// What a capture is checked against (`sensors[].capture_limits`).
+    /// What a capture is checked against (`sensors[].capture_limits`):
+    /// the station serves the DAQ load cells' limits for their selected
+    /// input. Omitted: no limits (an older station).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) capture_limits: Option<calibration_capture::CaptureLimits>,
+    /// The input selected now for this sensor (`sensors[].input`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) input: Option<SensorInput>,
+}
+
+/// A sensor's selected input as the station names it.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub(crate) struct SensorInput {
+    pub(super) id: String,
+    #[serde(default)]
+    pub(super) label: String,
+    #[serde(default)]
+    pub(super) connector: String,
+    /// The input has no calibration yet: capture a zero and a span.
+    #[serde(default)]
+    pub(super) needs_calibration: bool,
 }
 
 /// A calibration document the station serves for some sensors: `GET
@@ -332,6 +350,75 @@ pub(super) fn ovr_or(over: Option<super::super::over_range::OverRange>, text: St
     over.map_or(text, |state| state.text().to_string())
 }
 
+/// The sensor as the station describes it now. Its input, reading unit and
+/// capture limits follow the input selected on the station, which can change
+/// while the page is open: a capture always uses the station's current limits.
+/// When the input changed, the page takes the new description and the capture
+/// is refused so the operator sees the new input first. Without an answer the
+/// shown description is used.
+pub(super) async fn current_sensor_spec(
+    owner: super::super::station_settings_request::Factory,
+    mut layout_cfg: Signal<Option<CalibrationTabLayout>>,
+    sensor: CalibrationSensorSpec,
+) -> Result<CalibrationSensorSpec, String> {
+    let Ok(layout) = owner
+        .get::<CalibrationTabLayout>("/api/calibration_config")
+        .await
+    else {
+        return Ok(sensor);
+    };
+    let fresh = sensors_from_layout(&layout)
+        .into_iter()
+        .find(|candidate| candidate.id == sensor.id);
+    save_cached_calibration_layout(&layout);
+    let changed = input_change_message(&sensor, fresh.as_ref());
+    if layout_cfg.peek().as_ref() != Some(&layout) {
+        layout_cfg.set(Some(layout));
+    }
+    match (changed, fresh) {
+        (Some(message), _) => Err(message),
+        (None, Some(fresh)) => Ok(fresh),
+        (None, None) => Err(format!(
+            "The station no longer lists {}. Calibration was not changed.",
+            sensor.label
+        )),
+    }
+}
+
+/// "Input: P5 differential (x4), P5 pins 3/4" from the station's names.
+pub(super) fn sensor_input_text(input: &SensorInput) -> String {
+    let name = if input.label.trim().is_empty() {
+        input.id.as_str()
+    } else {
+        input.label.as_str()
+    };
+    if input.connector.trim().is_empty() {
+        format!("Input: {name}")
+    } else {
+        format!("Input: {name}, {}", input.connector)
+    }
+}
+
+/// Why a capture must wait: the station's input for this sensor is not the
+/// one the page showed.
+pub(super) fn input_change_message(
+    shown: &CalibrationSensorSpec,
+    current: Option<&CalibrationSensorSpec>,
+) -> Option<String> {
+    let current = current?;
+    let id = |spec: &CalibrationSensorSpec| spec.input.as_ref().map(|input| input.id.clone());
+    (id(shown) != id(current) || shown.raw_label != current.raw_label).then(|| {
+        let now = current
+            .input
+            .as_ref()
+            .map_or_else(|| "changed".to_string(), |input| format!("now {}", input.label));
+        format!(
+            "The {} input on the station is {now}. The page shows it now; check it and capture again. Calibration was not changed.",
+            current.label
+        )
+    })
+}
+
 /// Result of a live capture: the robust average plus the spread the operator
 /// should see, and the mean ADC temperature for load cells.
 pub(super) type CaptureResult = (calibration_capture::CaptureSummary, Option<f32>);
@@ -342,6 +429,7 @@ pub(super) async fn capture_average_raw_sample<F>(
     samples: usize,
     calibration: CalibrationFile,
     limits: Option<calibration_capture::CaptureLimits>,
+    unit: calibration_capture::ReadingUnit,
     mut on_progress: F,
 ) -> Result<CaptureResult, String>
 where
@@ -352,7 +440,6 @@ where
     let mut captured_samples = Vec::with_capacity(target);
     let mut temperatures = Vec::with_capacity(target);
     let load_cell = is_load_cell(&data_type);
-    let guard = calibration_capture::load_cell_capture_guard(&data_type, &calibration.kg50_input);
     let mut observations =
         calibration_capture::CaptureObservations::new(super::super::monotonic_now_ms() as u64);
     while captured_samples.len() < target {
@@ -422,11 +509,12 @@ where
             sleep_ms(20).await;
         }
     }
-    if let Some(limits) = limits {
-        limits.check_rails(&raw_samples)?;
-    }
-    let summary =
-        calibration_capture::summarize_capture(&raw_samples, &captured_samples, guard.as_ref())?;
+    let summary = calibration_capture::summarize_capture(
+        &raw_samples,
+        &captured_samples,
+        limits.as_ref(),
+        unit,
+    )?;
     let temperature = (!temperatures.is_empty())
         .then(|| temperatures.iter().sum::<f32>() / temperatures.len() as f32);
     Ok((summary, temperature))

@@ -19,17 +19,7 @@ pub(super) fn CalibrationLiveMetrics(
     let raw = reading.and_then(|r| r.value());
     let unit = selected_sensor
         .as_ref()
-        .map(|sensor| {
-            let kg50_input = calibration
-                .as_ref()
-                .map(|c| c.kg50_input.clone())
-                .unwrap_or_else(default_kg50_input);
-            calibration_capture::sensor_reading_unit(
-                &sensor.data_type,
-                &sensor.raw_label,
-                &kg50_input,
-            )
-        })
+        .map(|sensor| calibration_capture::sensor_reading_unit(&sensor.raw_label))
         .unwrap_or(calibration_capture::ReadingUnit::Raw);
     let raw_precision = sensor_raw_precision(selected_sensor.as_ref(), 6);
     let live_label = if unit.is_voltage() {

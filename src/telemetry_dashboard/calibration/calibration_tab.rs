@@ -458,18 +458,7 @@ pub fn CalibrationTab(
     // Load cells are stored in volts; this only chooses V or mV for display/entry.
     let reading_unit = selected_sensor
         .as_ref()
-        .map(|sensor| {
-            let kg50_input = cfg
-                .read()
-                .as_ref()
-                .map(|c| c.kg50_input.clone())
-                .unwrap_or_else(default_kg50_input);
-            calibration_capture::sensor_reading_unit(
-                &sensor.data_type,
-                &sensor.raw_label,
-                &kg50_input,
-            )
-        })
+        .map(|sensor| calibration_capture::sensor_reading_unit(&sensor.raw_label))
         .unwrap_or(calibration_capture::ReadingUnit::Raw);
     let channel_key = selected_sensor
         .as_ref()
@@ -1113,6 +1102,12 @@ pub fn CalibrationTab(
                     }
                 }
             }
+            if let Some(input) = selected_sensor.as_ref().and_then(|sensor| sensor.input.clone()) {
+                p { class: "gs-lead", "{sensor_input_text(&input)}" }
+                if input.needs_calibration {
+                    div { class: "gs-notice--warn", "This input has no calibration yet. Capture a zero and at least one known load, then save." }
+                }
+            }
 
             div { class: "gs26-cal-metrics", style: "display:grid; gap:10px; grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));",
                 CalibrationLiveMetrics {
@@ -1524,6 +1519,16 @@ pub fn CalibrationTab(
                             let capture_selection = selected_sensor_id.peek().clone();
                             manual_capture_busy.set(true);
                             spawn(async move {
+                                let sensor = match current_sensor_spec(settings_owner, layout_cfg, sensor).await {
+                                    Ok(sensor) => sensor,
+                                    Err(err) => {
+                                        manual_capture_progress.set(err.clone());
+                                        status.set(err);
+                                        manual_capture_busy.set(false);
+                                        return;
+                                    }
+                                };
+                                let reading_unit = calibration_capture::sensor_reading_unit(&sensor.raw_label);
                                 let capture_calibration = cfg.read().clone().unwrap_or_default();
                                 match capture_average_raw_sample(
                                     sensor.data_type.clone(),
@@ -1531,6 +1536,7 @@ pub fn CalibrationTab(
                                     effective_capture_sample_count,
                                     capture_calibration,
                                     sensor.capture_limits,
+                                    reading_unit,
                                     |completed, target| {
                                         // A sensor switch clears this capture's progress;
                                         // never write it back for the old sensor.
@@ -2011,6 +2017,15 @@ pub fn CalibrationTab(
                                         let sensor_label = sensor.label.clone();
                                         let capture_selection = selected_sensor_id.peek().clone();
                                         spawn(async move {
+                                            let sensor = match current_sensor_spec(settings_owner, layout_cfg, sensor).await {
+                                                Ok(sensor) => sensor,
+                                                Err(err) => {
+                                                    sequence_dialog_status.set(err);
+                                                    sequence_capture_busy.set(false);
+                                                    return;
+                                                }
+                                            };
+                                            let reading_unit = calibration_capture::sensor_reading_unit(&sensor.raw_label);
                                             let capture_calibration = cfg.read().clone().unwrap_or_default();
                                             match capture_average_raw_sample(
                                                 sensor.data_type.clone(),
@@ -2018,6 +2033,7 @@ pub fn CalibrationTab(
                                                 effective_capture_sample_count,
                                                 capture_calibration,
                                                 sensor.capture_limits,
+                                                reading_unit,
                                                 |completed, target| {
                                                     sequence_dialog_status.set(format!(
                                                         "Capturing samples for {}: {}/{}",
