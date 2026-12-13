@@ -139,6 +139,7 @@ Command uplink:
 | `GET` | `/api/calibration_config` | Calibration tab layout |
 | `GET` | `/api/calibration` | Calibration document |
 | `POST` | `/api/calibration` | Save calibration document |
+| `GET` | `/api/calibration/inputs` | Every DAQ load-cell input setting: label, endpoint, choices, current status |
 | `GET` | `/api/calibration/kg50_input` | Selected 50 kg input against the input the DAQ reports |
 | `POST` | `/api/calibration/kg50_input` | Select the 50 kg input (`{"input":"amp2"\|"p6_differential"}`) |
 | `POST` | `/api/calibration/capture_zero` | Capture a zero point |
@@ -954,6 +955,19 @@ Frontend behavior notes:
 - If the backend disconnects after calibration data was already loaded, the calibration tab keeps showing the cached last-seen data instead of going blank.
 - Unsaved frontend-only calibration edits are stored locally per Ground Station URL until saved or replaced by a newer successful backend save.
 - The calibration UI includes a `Preserve regression when changing zero point` toggle. This only affects local frontend editing behavior; it does not change the request schema.
+
+### `GET /api/calibration/inputs`
+
+Every DAQ load-cell input setting the station has, so the page draws one control per setting
+without knowing any input ([example](api-examples/calibration-inputs.json)):
+`inputs[]` with `id` (the settings catalog id; the control is shown only when
+`/api/station/settings/access` lists it), `label`, `endpoint`, `choices[]` (`value`, `label`,
+`short_label` for status lines, optional `note` shown while selected), optional `note`, and
+`status` (as `GET endpoint`). Choosing sends `POST endpoint` with `{"input": value}`; the reply's
+`id` member must equal the value for the choice to count as confirmed. Only one input operation
+runs at a time; calibration captures wait until it is confirmed. GroundStation26 serves
+`kg50_input` (AMP2 / P6) and `kg1000_input` (AMP1 / P5); the defaults are P6 and P5. A station
+without this route shows no input control.
 
 ### `GET /api/calibration/kg50_input`
 

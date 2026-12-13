@@ -63,6 +63,7 @@ fn explicit_read_retry_never_acknowledges_pending_or_uncertain_input_writes() {
             selection,
             locked: Signal::new(false),
             request: EventHandler::new(|_: String| {}),
+            target: Signal::new(None),
             retained_owner: Signal::new(None),
             abort_only: Signal::new(false),
         };
@@ -120,36 +121,37 @@ fn synced_station_readback_settles_an_unconfirmed_write() {
         detail: "HTTP 409".into(),
     };
     assert_eq!(
-        refused.resolved_by_readback(&readback("p6_differential", "synced")),
+        refused.resolved_by_readback(&readback("p6_differential", "synced"), &kg50_choices()),
         Some(InputSelectionStatus::Confirmed("p6_differential".into()))
     );
     assert!(
         !refused
-            .resolved_by_readback(&readback("p6_differential", "synced"))
+            .resolved_by_readback(&readback("p6_differential", "synced"), &kg50_choices())
             .unwrap()
             .captures_blocked()
     );
     assert_eq!(
-        refused.resolved_by_readback(&readback("amp2", "syncing")),
+        refused.resolved_by_readback(&readback("amp2", "syncing"), &kg50_choices()),
         None
     );
     assert_eq!(
-        refused.resolved_by_readback(&readback("amp2", "mismatch")),
+        refused.resolved_by_readback(&readback("amp2", "mismatch"), &kg50_choices()),
         None
     );
     assert_eq!(
-        refused.resolved_by_readback(&readback("bogus", "synced")),
+        refused.resolved_by_readback(&readback("bogus", "synced"), &kg50_choices()),
         None
     );
     // Only an unconfirmed write is settled this way; nothing replaces a
     // write in flight or a retired owner's state.
     assert_eq!(
         InputSelectionStatus::Pending("amp2".into())
-            .resolved_by_readback(&readback("amp2", "synced")),
+            .resolved_by_readback(&readback("amp2", "synced"), &kg50_choices()),
         None
     );
     assert_eq!(
-        InputSelectionStatus::Retired("x".into()).resolved_by_readback(&readback("amp2", "synced")),
+        InputSelectionStatus::Retired("x".into())
+            .resolved_by_readback(&readback("amp2", "synced"), &kg50_choices()),
         None
     );
 }
@@ -167,6 +169,11 @@ fn readback_settles_only_in_the_epoch_it_was_taken() {
             }),
             locked: Signal::new(false),
             request: EventHandler::new(|_: String| {}),
+            target: Signal::new(Some(InputTarget {
+                setting: "kg50_input".into(),
+                endpoint: "/api/calibration/kg50_input".into(),
+                choices: kg50_choices(),
+            })),
             retained_owner: Signal::new(None),
             abort_only: Signal::new(false),
         };
@@ -182,4 +189,61 @@ fn readback_settles_only_in_the_epoch_it_was_taken() {
         );
         assert!(!context.captures_blocked());
     });
+}
+
+/// The choices the station serves for `kg50_input` (`/api/calibration/inputs`).
+fn kg50_choices() -> Vec<String> {
+    vec!["amp2".into(), "p6_differential".into()]
+}
+
+#[test]
+fn every_served_input_setting_gets_its_own_control_target() {
+    let settings: super::super::data_tab::LoadcellInputSettings = serde_json::from_str(
+        include_str!("../../../docs/api-examples/calibration-inputs.json"),
+    )
+    .unwrap();
+    let ids: Vec<_> = settings.inputs.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(ids, ["kg50_input", "kg1000_input"]);
+    let kg1000 = &settings.inputs[1];
+    assert_eq!(kg1000.element_id(), "kg1000-input");
+    assert_eq!(
+        kg1000.target(),
+        InputTarget {
+            setting: "kg1000_input".into(),
+            endpoint: "/api/calibration/kg1000_input".into(),
+            choices: vec!["amp1".into(), "p5_differential".into()],
+        }
+    );
+    assert_eq!(kg1000.short_label("p5_differential"), "P5 differential");
+    // An unknown value is named as sent, never as another input.
+    assert_eq!(kg1000.short_label("p9"), "p9");
+    let status = Kg50BoardStatus {
+        selected: "p5_differential".into(),
+        board_input: Some("amp1".into()),
+        board_age_ms: Some(10),
+        state: "syncing".into(),
+    };
+    assert_eq!(
+        status.text(|value| kg1000.short_label(value)),
+        "DAQ is still on AMP1 / P7. Sending P5 differential…"
+    );
+    // A readback of the 1000 kg setting settles only to one of its choices.
+    let refused = InputSelectionStatus::Unconfirmed {
+        requested: "p5_differential".into(),
+        detail: "HTTP 409".into(),
+    };
+    let synced = |selected: &str| Kg50BoardStatus {
+        selected: selected.into(),
+        board_input: Some(selected.into()),
+        board_age_ms: Some(10),
+        state: "synced".into(),
+    };
+    assert_eq!(
+        refused.resolved_by_readback(&synced("p5_differential"), &kg1000.target().choices),
+        Some(InputSelectionStatus::Confirmed("p5_differential".into()))
+    );
+    assert_eq!(
+        refused.resolved_by_readback(&synced("amp2"), &kg1000.target().choices),
+        None
+    );
 }

@@ -105,11 +105,74 @@ pub(super) fn fmt_span(span_min: f32) -> String {
     }
 }
 
-/// Shared by the data and calibration tabs. The backend owns this setting and
-/// drives the DAQ's managed input variable; this is not a local chart remap.
+/// One DAQ load-cell input setting as the station describes it
+/// (`GET /api/calibration/inputs` `inputs[]`): the app knows no input names.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub(in crate::telemetry_dashboard) struct LoadcellInputSetting {
+    pub(in crate::telemetry_dashboard) id: String,
+    pub(in crate::telemetry_dashboard) label: String,
+    pub(in crate::telemetry_dashboard) endpoint: String,
+    #[serde(default)]
+    pub(in crate::telemetry_dashboard) choices: Vec<LoadcellInputChoice>,
+    #[serde(default)]
+    pub(in crate::telemetry_dashboard) note: String,
+}
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub(in crate::telemetry_dashboard) struct LoadcellInputChoice {
+    pub(in crate::telemetry_dashboard) value: String,
+    pub(in crate::telemetry_dashboard) label: String,
+    #[serde(default)]
+    pub(in crate::telemetry_dashboard) short_label: String,
+    #[serde(default)]
+    pub(in crate::telemetry_dashboard) note: String,
+}
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub(in crate::telemetry_dashboard) struct LoadcellInputSettings {
+    #[serde(default)]
+    pub(in crate::telemetry_dashboard) inputs: Vec<LoadcellInputSetting>,
+}
+impl LoadcellInputSetting {
+    fn choice(&self, value: &str) -> Option<&LoadcellInputChoice> {
+        self.choices.iter().find(|choice| choice.value == value)
+    }
+    /// An input's name in status lines: the station's short label, else its label.
+    pub(in crate::telemetry_dashboard) fn short_label(&self, value: &str) -> String {
+        self.choice(value)
+            .map(|choice| {
+                if choice.short_label.trim().is_empty() {
+                    choice.label.clone()
+                } else {
+                    choice.short_label.clone()
+                }
+            })
+            .unwrap_or_else(|| value.to_string())
+    }
+    pub(in crate::telemetry_dashboard) fn target(
+        &self,
+    ) -> super::super::settings_navigation::InputTarget {
+        super::super::settings_navigation::InputTarget {
+            setting: self.id.clone(),
+            endpoint: self.endpoint.clone(),
+            choices: self
+                .choices
+                .iter()
+                .map(|choice| choice.value.clone())
+                .collect(),
+        }
+    }
+    /// The HTML id of the control ("kg1000_input" -> "kg1000-input").
+    pub(in crate::telemetry_dashboard) fn element_id(&self) -> String {
+        self.id.replace('_', "-")
+    }
+}
+
+/// One control per load-cell input setting the station serves. The backend
+/// owns the setting and drives the DAQ's managed input variable; this is not a
+/// local chart remap. One input operation runs at a time (`CalibrationContext`).
 #[component]
-pub(in crate::telemetry_dashboard) fn Kg50InputSelector(
+pub(in crate::telemetry_dashboard) fn LoadcellInputSelector(
     theme: ThemeConfig,
+    setting: LoadcellInputSetting,
     selection: super::super::settings_navigation::CalibrationContext,
     #[props(default = false)] disabled: bool,
     /// Why the selector is disabled, shown so it never greys out unexplained.
@@ -123,60 +186,86 @@ pub(in crate::telemetry_dashboard) fn Kg50InputSelector(
     let mut input = use_signal(|| None::<String>);
     let mut message = use_signal(String::new);
     let mut board = use_signal(|| None::<super::super::settings_navigation::Kg50BoardStatus>);
-    use_future(move || async move {
-        loop {
-            // The board's own report, read even while a selection is in flight.
-            let readback_epoch = *selection.input_epoch.peek();
-            let status = settings_owner
-                .get::<super::super::settings_navigation::Kg50BoardStatus>(
-                    "/api/calibration/kg50_input",
-                )
-                .await
-                .ok();
-            // A refused or unconfirmed write is settled by the station's own
-            // saved selection once the DAQ reports the same input.
-            if let Some(status) = &status
-                && let Some(confirmed) = selection.settle_from_readback(readback_epoch, status)
-            {
-                input.set(Some(confirmed));
-            }
-            board.set(status);
-            let original_epoch = *selection.input_epoch.peek();
-            if !selection.selection.peek().pending()
-                && let Ok(cfg) = settings_owner
-                    .get::<serde_json::Value>("/api/calibration")
+    let polled = setting.clone();
+    use_future(move || {
+        let setting = polled.clone();
+        async move {
+            loop {
+                // The board's own report, read even while a selection is in flight.
+                let readback_epoch = *selection.input_epoch.peek();
+                let status = settings_owner
+                    .get::<super::super::settings_navigation::Kg50BoardStatus>(&setting.endpoint)
                     .await
-                && *selection.input_epoch.peek() == original_epoch
-                && !selection.selection.peek().pending()
-            {
-                let loaded = cfg
-                    .get("kg50_input")
-                    .and_then(|v| v.as_str())
-                    .filter(|value| super::super::settings_navigation::known_input(value));
-                input.set(loaded.map(str::to_owned));
-                message.set(if loaded.is_none() {
-                    "Input selection is unavailable on this station; no source was assumed.".into()
-                } else {
-                    String::new()
-                });
+                    .ok();
+                let mine = selection
+                    .target
+                    .peek()
+                    .as_ref()
+                    .is_some_and(|target| target.setting == setting.id);
+                // A refused or unconfirmed write is settled by the station's own
+                // saved selection once the DAQ reports the same input.
+                if mine
+                    && let Some(status) = &status
+                    && let Some(confirmed) = selection.settle_from_readback(readback_epoch, status)
+                {
+                    input.set(Some(confirmed));
+                }
+                board.set(status);
+                let original_epoch = *selection.input_epoch.peek();
+                if !selection.selection.peek().pending()
+                    && let Ok(cfg) = settings_owner
+                        .get::<serde_json::Value>("/api/calibration")
+                        .await
+                    && *selection.input_epoch.peek() == original_epoch
+                    && !selection.selection.peek().pending()
+                {
+                    let loaded = cfg
+                        .get(&setting.id)
+                        .and_then(|v| v.as_str())
+                        .filter(|value| setting.choice(value).is_some());
+                    input.set(loaded.map(str::to_owned));
+                    message.set(if loaded.is_none() {
+                        "Input selection is unavailable on this station; no source was assumed."
+                            .into()
+                    } else {
+                        String::new()
+                    });
+                }
+                #[cfg(target_arch = "wasm32")]
+                gloo_timers::future::TimeoutFuture::new(2000).await;
+                #[cfg(not(target_arch = "wasm32"))]
+                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
             }
-            #[cfg(target_arch = "wasm32")]
-            gloo_timers::future::TimeoutFuture::new(2000).await;
-            #[cfg(not(target_arch = "wasm32"))]
-            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
         }
     });
+    let setting_id = setting.id.clone();
     use_effect(move || {
         let input_loaded = input.with_peek(Option::is_some);
+        let mine = selection
+            .target
+            .read()
+            .as_ref()
+            .is_some_and(|target| target.setting == setting_id);
         if let InputSelectionStatus::Confirmed(confirmed) = &*selection.selection.read()
+            && mine
             && input_loaded
             && selection.owner_current()
         {
             input.set(Some(confirmed.clone()));
         }
     });
-    let status = selection.selection.read().clone();
-    let busy = status.pending();
+    let mine = selection
+        .target
+        .read()
+        .as_ref()
+        .is_some_and(|target| target.setting == setting.id);
+    // Another setting's operation shows on its own control; it still holds this one.
+    let status = if mine {
+        selection.selection.read().clone()
+    } else {
+        InputSelectionStatus::Ready
+    };
+    let busy = selection.selection.read().pending();
     let selected = input.read().clone().unwrap_or_default();
     let board_status = board.read().clone();
     let board_confirmed = board_status
@@ -194,27 +283,43 @@ pub(in crate::telemetry_dashboard) fn Kg50InputSelector(
         .unwrap_or_default();
     let board_text = board_status
         .as_ref()
-        .map(super::super::settings_navigation::Kg50BoardStatus::text);
+        .map(|status| status.text(|value| setting.short_label(value)));
     let epoch = *selection.input_epoch.read();
+    let element_id = setting.element_id();
+    let selected_note = setting
+        .choice(&selected)
+        .map(|choice| choice.note.clone())
+        .unwrap_or_default();
+    let target = setting.target();
+    let request = use_callback(move |requested: String| {
+        // The operation in flight keeps its own setting.
+        if selection.selection.peek().pending() {
+            return;
+        }
+        let mut target_signal = selection.target;
+        target_signal.set(Some(target.clone()));
+        selection.request.call(requested);
+    });
     rsx! {
         section { style: "padding:12px; border:1px solid {theme.border_soft}; border-radius:10px; background:{theme.panel_background}; display:flex; flex-direction:column; gap:8px;",
-            label { r#for: "kg50-input", style: "font-weight:700; color:{theme.text_primary};", "50 kg input" }
+            label { r#for: "{element_id}", style: "font-weight:700; color:{theme.text_primary};", "{setting.label}" }
             // Recreated per operation: a refused choice must not stay on screen
             // as if it were the station's input.
             for view in [format!("{selected}-{epoch}")] {
             select {
                 key: "{view}",
-                id: "kg50-input",value:"{selected}",
+                id: "{element_id}",value:"{selected}",
                 disabled:disabled||busy||input.read().is_none(),
                 style:"padding:8px;border-radius:6px;background:{theme.button_background};color:{theme.text_primary};border:1px solid {theme.border};font:inherit;max-width:100%;",
                 onchange:move |event|{
                     let requested=event.value();
                     if !settings_owner.current()||disabled||busy||input.peek().is_none(){return;}
-                    selection.request.call(requested);
+                    request.call(requested);
                 },
                 if selected.is_empty() {option {value:"",disabled:true,"Input selection unavailable"}}
-                option {value:"amp2",selected:selected=="amp2","Normal · AMP2 / P8"}
-                option {value:"p6_differential",selected:selected=="p6_differential","P6 · pin 3 (+) − pin 4 (−)"}
+                for (choice_key, choice) in crate::telemetry_dashboard::list_keys::keyed(setting.choices.iter(), |choice| choice.value.clone()) {
+                    option {key:"{choice_key}",value:"{choice.value}",selected:selected==choice.value,"{choice.label}"}
+                }
             }
             }
             if let Some(reason)=disabled_reason {
@@ -224,20 +329,20 @@ pub(in crate::telemetry_dashboard) fn Kg50InputSelector(
                 button {r#type:"button",style:"padding:10px;min-height:44px;border-radius:8px;background:{theme.button_background};color:{theme.text_primary};border:1px solid {theme.border};font:inherit;align-self:flex-start;",onclick:move |_|selection.enable_actions(),"Enable actions"}
             }
             if let Some(text)=board_text {
-                p {role:"status","data-kg50-board":"{board_attribute}",style:"margin:0;font-size:12px;font-weight:700;color:{theme.text_primary};","{text}"}
+                p {role:"status","data-input-board":"{setting.id}:{board_attribute}",style:"margin:0;font-size:12px;font-weight:700;color:{theme.text_primary};","{text}"}
             }
-            p {style:"margin:0;font-size:12px;color:{theme.text_muted};","Selected input uses the fast load-cell scan with a 250 Hz reporting target. Each input keeps its own calibration."}
-            if selected=="p6_differential" {p {style:"margin:0;font-size:12px;color:{theme.text_secondary};","P6 raw readings are differential volts. Calibrate this input on the Calibration page before using kilograms. SD records retain differential ADC samples in volts."}}
+            if !setting.note.is_empty() {p {style:"margin:0;font-size:12px;color:{theme.text_muted};","{setting.note}"}}
+            if !selected_note.is_empty() {p {style:"margin:0;font-size:12px;color:{theme.text_secondary};","{selected_note}"}}
             match status {
                 InputSelectionStatus::Pending(requested)=>rsx!{p {role:"status",title:"Requested input: {requested}","Saving input selection… Calibration remains unavailable until the station confirms it."}},
                 InputSelectionStatus::Confirmed(_)=>rsx!{if !board_confirmed {p {role:"status","Selection saved. Waiting for fresh readings from the selected input."}}},
                 InputSelectionStatus::Unconfirmed{requested,detail}=>rsx!{
                     p {role:"status","{detail}"}
-                    button {r#type:"button",style:"padding:10px;min-height:44px;border-radius:8px;background:{theme.button_background};color:{theme.text_primary};border:1px solid {theme.border};font:inherit;",disabled,onclick:move |_|{if settings_owner.current(){selection.request.call(requested.clone());}},"Confirm selected input again"}
+                    button {r#type:"button",style:"padding:10px;min-height:44px;border-radius:8px;background:{theme.button_background};color:{theme.text_primary};border:1px solid {theme.border};font:inherit;",disabled,onclick:move |_|{if settings_owner.current(){request.call(requested.clone());}},"Confirm selected input again"}
                 },
                 InputSelectionStatus::Retired(detail)=>rsx!{
                     p {role:"status","{detail}"}
-                    button {r#type:"button",style:"padding:10px;min-height:44px;border-radius:8px;background:{theme.button_background};color:{theme.text_primary};border:1px solid {theme.border};font:inherit;",disabled:disabled||input.read().is_none(),onclick:move |_|{if settings_owner.current()&&let Some(desired)=input.peek().clone(){selection.request.call(desired);}},"Confirm current station input"}
+                    button {r#type:"button",style:"padding:10px;min-height:44px;border-radius:8px;background:{theme.button_background};color:{theme.text_primary};border:1px solid {theme.border};font:inherit;",disabled:disabled||input.read().is_none(),onclick:move |_|{if settings_owner.current()&&let Some(desired)=input.peek().clone(){request.call(desired);}},"Confirm current station input"}
                 },
                 InputSelectionStatus::Ready=>rsx!{},
             }

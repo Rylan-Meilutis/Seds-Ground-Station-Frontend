@@ -1,0 +1,36 @@
+{
+  "inputs": [
+    {
+      "id": "kg50_input",
+      "label": "50 kg input",
+      "endpoint": "/api/calibration/kg50_input",
+      "choices": [
+        {"value": "amp2", "label": "Normal · AMP2 / P8", "short_label": "AMP2 / P8"},
+        {
+          "value": "p6_differential",
+          "label": "P6 · pin 3 (+) − pin 4 (−)",
+          "short_label": "P6 differential",
+          "note": "P6 raw readings are differential volts. Calibrate this input on the Calibration page before using kilograms. SD records retain differential ADC samples in volts."
+        }
+      ],
+      "note": "Selected input uses the fast load-cell scan with a 250 Hz reporting target. Each input keeps its own calibration.",
+      "status": {"selected": "p6_differential", "board_input": "p6_differential", "board_age_ms": 12, "state": "synced"}
+    },
+    {
+      "id": "kg1000_input",
+      "label": "1000 kg input",
+      "endpoint": "/api/calibration/kg1000_input",
+      "choices": [
+        {"value": "amp1", "label": "AMP1 · CH0 amplifier / P7", "short_label": "AMP1 / P7"},
+        {
+          "value": "p5_differential",
+          "label": "P5 · pin 3 (+) − pin 4 (−)",
+          "short_label": "P5 differential",
+          "note": "P5 raw readings are differential volts. Calibrate this input on the Calibration page before using kilograms. SD records retain differential ADC samples in volts."
+        }
+      ],
+      "note": "Selected input uses the fast load-cell scan with a 250 Hz reporting target. Each input keeps its own calibration.",
+      "status": {"selected": "p5_differential", "board_input": "p5_differential", "board_age_ms": 40, "state": "synced"}
+    }
+  ]
+}

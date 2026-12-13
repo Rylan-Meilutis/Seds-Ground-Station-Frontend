@@ -10,7 +10,9 @@ is unchanged. **Ground Station** contains shared fill targets and cutoff source,
 automatic zeroing, flight/weather profiles, the DAQ loadcell input selector,
 GSE limits, plumbing configuration, station clocks and paired-setting conflicts.
 Station editors retain backend permissions, interlocks and explicit save controls.
-The DAQ input selector is no longer duplicated in Data or Calibration.
+The DAQ input selector is no longer duplicated in Data or Calibration. Loadcells
+shows one input control per setting the station lists in `GET /api/calibration/inputs`
+(today the 50 kg and the 1000 kg input), with the station's labels and choices.
 
 Both scopes open at a list of categories (icon, title, one-line summary), each
 opening its own page with **‹ All station settings** (or **‹ All settings**) to

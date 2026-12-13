@@ -102,6 +102,45 @@ fn visible_section(admin: bool) -> StationSection {
         .unwrap_or(StationSection::Mission)
 }
 
+/// One control per load-cell input setting the station serves
+/// (`GET /api/calibration/inputs`), each shown only when the settings catalog
+/// lets this account change it. A station without the list shows none.
+#[component]
+fn LoadcellInputControls(
+    theme: ThemeConfig,
+    calibration_context: settings_navigation::CalibrationContext,
+    disabled: bool,
+    disabled_reason: Option<String>,
+) -> Element {
+    let settings_owner = super::station_settings_request::use_factory();
+    let mut settings = use_signal(Vec::<super::data_tab::LoadcellInputSetting>::new);
+    let mut message = use_signal(String::new);
+    use_future(move || async move {
+        match settings_owner
+            .get::<super::data_tab::LoadcellInputSettings>("/api/calibration/inputs")
+            .await
+        {
+            Ok(list) => settings.set(list.inputs),
+            Err(_) if !settings_owner.current() => (),
+            Err(error) => message.set(format!(
+                "Load-cell inputs are not available from this station: {error}"
+            )),
+        }
+    });
+    let shown: Vec<_> = settings
+        .read()
+        .iter()
+        .filter(|setting| super::settings_access::can(&setting.id))
+        .cloned()
+        .collect();
+    rsx! {
+        for (setting_key, setting) in crate::telemetry_dashboard::list_keys::keyed(shown, |setting| setting.id.clone()) {
+            super::data_tab::LoadcellInputSelector {key:"{setting_key}",theme:theme.clone(),setting:setting.clone(),selection:calibration_context,disabled,disabled_reason:disabled_reason.clone()}
+        }
+        if !message.read().is_empty() {p {role:"status",class:"gs-disabled-reason","{message}"}}
+    }
+}
+
 #[component]
 fn StationSettingsBody(
     layout: ActionsTabLayout,
@@ -161,7 +200,7 @@ fn StationSettingsBody(
             },
             StationSection::Loadcells=>rsx! {
                 if can("auto_zero") {super::actions_tab::LoadcellZeroSettings {abort_only_mode}}
-                if can("kg50_input") {super::data_tab::Kg50InputSelector {theme:theme.clone(),selection:calibration_context,disabled:(abort_only_mode&&crate::auth::can_view_actions())||calibration_locked()||input_epoch()==u64::MAX,disabled_reason:input_disabled_reason(abort_only_mode,calibration_locked())}}
+                LoadcellInputControls {theme:theme.clone(),calibration_context,disabled:(abort_only_mode&&crate::auth::can_view_actions())||calibration_locked()||input_epoch()==u64::MAX,disabled_reason:input_disabled_reason(abort_only_mode,calibration_locked())}
                 if can("fill_source") {FillSourceSetting {fill_targets,disabled:abort_only_mode}}
                 if can("mcp_vref") {McpVrefSetting {theme:theme.clone(),disabled:(abort_only_mode&&crate::auth::can_view_actions())||calibration_locked()}}
                 if can("sensor_calibration") {

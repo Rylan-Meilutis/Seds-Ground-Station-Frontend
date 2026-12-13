@@ -303,10 +303,16 @@ impl InputSelectionStatus {
     /// A station readback that settles an unconfirmed write: the station
     /// reports its own saved selection and the DAQ's reports agree with it
     /// ("synced"). Calibration then follows the input both actually use.
-    pub(super) fn resolved_by_readback(&self, status: &Kg50BoardStatus) -> Option<Self> {
+    /// `choices` are the values the station offers for the setting: any other
+    /// reported value is never adopted.
+    pub(super) fn resolved_by_readback(
+        &self,
+        status: &Kg50BoardStatus,
+        choices: &[String],
+    ) -> Option<Self> {
         (matches!(self, Self::Unconfirmed { .. })
             && status.state == "synced"
-            && known_input(&status.selected))
+            && choices.contains(&status.selected))
         .then(|| Self::Confirmed(status.selected.clone()))
     }
 }
@@ -316,6 +322,9 @@ pub(in crate::telemetry_dashboard) struct CalibrationContext {
     pub(in crate::telemetry_dashboard) selection: Signal<InputSelectionStatus>,
     pub(in crate::telemetry_dashboard) locked: Signal<bool>,
     pub(in crate::telemetry_dashboard) request: EventHandler<String>,
+    /// The input setting the last (or next) request is for: one operation at
+    /// a time across all load-cell input settings.
+    pub(in crate::telemetry_dashboard) target: Signal<Option<InputTarget>>,
     retained_owner: Signal<Option<std::rc::Rc<super::recording_download::ExportOwner>>>,
     abort_only: Signal<bool>,
 }
@@ -347,7 +356,16 @@ impl CalibrationContext {
         if *self.input_epoch.peek() != epoch || !self.owner_current() {
             return None;
         }
-        let next = self.selection.peek().resolved_by_readback(status)?;
+        let choices = self
+            .target
+            .peek()
+            .as_ref()
+            .map(|target| target.choices.clone())
+            .unwrap_or_default();
+        let next = self
+            .selection
+            .peek()
+            .resolved_by_readback(status, &choices)?;
         let InputSelectionStatus::Confirmed(input) = &next else {
             return None;
         };
@@ -422,18 +440,19 @@ mod calibration_editor_owner_tests;
 
 struct InputSelectionRequest {
     requested: String,
+    target: InputTarget,
     epoch: u64,
     owner: std::rc::Rc<super::recording_download::ExportOwner>,
 }
-pub(in crate::telemetry_dashboard) fn known_input(value: &str) -> bool {
-    matches!(value, "amp2" | "p6_differential")
-}
-fn input_label(value: &str) -> &str {
-    match value {
-        "amp2" => "AMP2 / P8",
-        "p6_differential" => "P6 differential",
-        other => other,
-    }
+/// Which load-cell input setting a request changes, as the station names it
+/// (`GET /api/calibration/inputs`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::telemetry_dashboard) struct InputTarget {
+    /// The settings catalog id; the `POST` reply carries the saved value under it.
+    pub(in crate::telemetry_dashboard) setting: String,
+    pub(in crate::telemetry_dashboard) endpoint: String,
+    /// The values the station offers for it.
+    pub(in crate::telemetry_dashboard) choices: Vec<String>,
 }
 /// The station's selection against the input the DAQ's own reports prove.
 #[derive(Clone, Debug, PartialEq, serde::Deserialize)]
@@ -444,9 +463,10 @@ pub(in crate::telemetry_dashboard) struct Kg50BoardStatus {
     pub(in crate::telemetry_dashboard) state: String,
 }
 impl Kg50BoardStatus {
-    pub(in crate::telemetry_dashboard) fn text(&self) -> String {
-        let selected = input_label(&self.selected);
-        let board = self.board_input.as_deref().map(input_label);
+    /// The status line, naming inputs with `label` (the station's short labels).
+    pub(in crate::telemetry_dashboard) fn text(&self, label: impl Fn(&str) -> String) -> String {
+        let selected = label(&self.selected);
+        let board = self.board_input.as_deref().map(&label);
         match (self.state.as_str(), board) {
             ("synced", _) => format!("DAQ confirmed: using {selected}."),
             ("syncing", Some(board)) => format!("DAQ is still on {board}. Sending {selected}…"),
@@ -490,7 +510,7 @@ pub(in crate::telemetry_dashboard) fn use_calibration_context(
                 let body = serde_json::json!({"input":operation.requested});
                 let result =
                     super::station_settings_request::post_captured::<_, serde_json::Value>(
-                        "/api/calibration/kg50_input",
+                        &operation.target.endpoint,
                         &body,
                         Ok(operation.owner.clone()),
                     )
@@ -510,7 +530,7 @@ pub(in crate::telemetry_dashboard) fn use_calibration_context(
                     continue;
                 }
                 match result {
-                    Ok(saved) if saved.get("kg50_input").and_then(|v|v.as_str()) == Some(operation.requested.as_str()) =>
+                    Ok(saved) if saved.get(&operation.target.setting).and_then(|v|v.as_str()) == Some(operation.requested.as_str()) =>
                         selection.set(InputSelectionStatus::Confirmed(operation.requested)),
                     Ok(_) => selection.set(InputSelectionStatus::Unconfirmed {
                         requested:operation.requested,
@@ -524,8 +544,13 @@ pub(in crate::telemetry_dashboard) fn use_calibration_context(
             }
         }
     });
+    let target = use_signal(|| None::<InputTarget>);
     let request = use_callback(move |requested: String| {
-        if !known_input(&requested)
+        let Some(request_target) = target.peek().clone() else {
+            return;
+        };
+        if !request_target.choices.contains(&requested)
+            || !request_target.endpoint.starts_with('/')
             || !crate::auth::can_edit_calibration()
             || (*abort_only.peek() && crate::auth::can_view_actions())
             || *locked.peek()
@@ -577,6 +602,7 @@ pub(in crate::telemetry_dashboard) fn use_calibration_context(
             .tx()
             .unbounded_send(InputSelectionRequest {
                 requested,
+                target: request_target,
                 epoch,
                 owner,
             })
@@ -590,6 +616,7 @@ pub(in crate::telemetry_dashboard) fn use_calibration_context(
         selection,
         locked,
         request,
+        target,
         retained_owner,
         abort_only,
     }
@@ -605,28 +632,34 @@ mod tests {
             board_age_ms: board.map(|_| 12_000),
             state: state.into(),
         };
+        // The station's short labels (`/api/calibration/inputs`).
+        let label = |value: &str| match value {
+            "amp2" => "AMP2 / P8".to_string(),
+            "p6_differential" => "P6 differential".to_string(),
+            other => other.to_string(),
+        };
         assert_eq!(
-            status(Some("p6_differential"), "synced").text(),
+            status(Some("p6_differential"), "synced").text(label),
             "DAQ confirmed: using P6 differential."
         );
         assert!(
             status(Some("amp2"), "syncing")
-                .text()
+                .text(label)
                 .contains("still on AMP2")
         );
         assert!(
             status(Some("amp2"), "mismatch")
-                .text()
+                .text(label)
                 .contains("not the selected P6")
         );
-        let stale = status(Some("amp2"), "no_readback").text();
+        let stale = status(Some("amp2"), "no_readback").text(label);
         assert!(
             stale.contains("12 s ago") && stale.contains("unknown"),
             "{stale}"
         );
         assert!(
             status(None, "no_readback")
-                .text()
+                .text(label)
                 .contains("has not reported")
         );
     }

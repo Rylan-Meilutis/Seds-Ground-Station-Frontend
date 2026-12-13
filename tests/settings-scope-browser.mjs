@@ -11,6 +11,7 @@ fixture=fixture.replace("let actionPolicy=example('action-policy');", "let actio
 fixture=fixture.replace('let gseStatus=null,',`let gseStatus={phase:'idle',message:'Ready',nitrogen_passed:false,self_test_locked:false,current_step_psi:0,pressure_psi:0,baseline:null,valves:[false,false,false,false,false]},`);
 fixture=fixture.replace("  if(pathname==='/api/checklists'||",`  if(req.method==='POST'){rawPosts.push(pathname);if(pathname==='/api/i18n/translate')localizationPosts.push(pathname);else if(['/api/actuator/plumbing/query','/api/board-recovery/query'].includes(pathname))queries.push(pathname);else writes.push(pathname);}
   if(pathname==='/api/auto_zero'){res.setHeader('Content-Type','application/json');res.end('{"enabled":true}');return;}
+  if(pathname==='/api/calibration/inputs'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify(example('calibration-inputs')));return;}
   if(pathname==='/api/calibration'||pathname==='/api/calibration_config'||pathname==='/api/calibration/kg50_input'){
     if(req.method==='POST'){assert.equal(req.headers.authorization,'Bearer ui-token');let raw='';for await(const c of req)raw+=c;calibration.kg50_input=JSON.parse(raw).input;holdCalibration=true;}\n    if(req.method==='GET'&&pathname==='/api/calibration'&&holdCalibration)await new Promise(resolve=>calibrationWaiters.push(resolve));
     res.setHeader('Content-Type','application/json');res.end(JSON.stringify(pathname==='/api/calibration_config'?example('calibration-config'):calibration));return;
