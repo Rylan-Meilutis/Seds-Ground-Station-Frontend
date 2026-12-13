@@ -450,6 +450,8 @@ and Streamer use `GET /api/live_streams` and its scoped program/player URLs. Dir
 the broadcast uses `POST /api/live_streams/control`; assigning roles uses
 `GET`/`POST /api/stream-roles` with stream-admin authorization.
 
+In Stream Manager, open **Broadcast settings → OBS browser source** to create an address for OBS. Copy it before closing the panel. The address survives station restarts and shows the current Programme. Replace a lost address or revoke it to stop future access. Opening the settings or copying an address leaves provider streaming idle.
+
 For a more complete dashboard, also implement:
 
 - `GET /api/action_policy`

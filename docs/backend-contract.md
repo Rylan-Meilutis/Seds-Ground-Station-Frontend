@@ -1288,6 +1288,8 @@ request is its start, and a stream manager's Stop ends it.
 
 #### 5.12.1 Stream manager: layouts, scenes and sources
 
+Stream managers and administrators can manage a durable OBS Browser Source independently of the signed-in Program and Preview monitors. `GET /api/studio/obs-key` returns `{"key_id":null}` or the active ID. `POST /api/studio/obs-key` with `{}` creates a source. With `{"replace_key_id":"<current ID>"}` it replaces that source. Both return HTTP 201 with `key_id` and a one-time station-relative `program_url`. `DELETE /api/studio/obs-key/{key_id}` revokes the source and returns `{"key_id":null}`. A stale revision returns HTTP 409 with `code` and a displayable `reason`. A status refresh never returns the credential. The app keeps an issued address only for copying from the current panel.
+
 Generic: the UI lists whatever the station sends and draws a source by its
 `view`; nothing in the UI names a camera, diagram or scene.
 

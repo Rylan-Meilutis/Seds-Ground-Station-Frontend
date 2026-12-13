@@ -138,7 +138,7 @@ pub(super) fn StreamStudio(
       if audio_desk(){div {style:"height:360px;min-height:300px;",super::media_tool_tab::MediaToolTab {id:"gs26-studio-audio",path:"/studio-audio?embedded=1",title:"Broadcast audio desk",visible:true}}}
       crate::telemetry_dashboard::RememberedDetails { section_id: "studio.obs_source", summary: rsx! {"OBS browser source"},
         crate::telemetry_dashboard::RememberedDetails { section_id: "studio.obs_source.help", class:"gs-info", summary: rsx! {"Using it in OBS"}, p {"Use this address as an OBS Browser Source for the clean programme, without app navigation or playback controls."}}
-        input {r#type:"url",readonly:true,"aria-label":"OBS browser source URL",value:format!("{}{}&clean=1",super::UrlConfig::base_http().trim_end_matches('/'),program_url)}
+        super::obs_source::ObsSource {}
         CleanFeedLink {url:format!("{}{}&clean=1",super::UrlConfig::base_http().trim_end_matches('/'),program_url)}
       }
       TranscodingHosts {}

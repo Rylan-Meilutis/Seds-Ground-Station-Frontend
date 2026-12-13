@@ -179,6 +179,8 @@ Command uplink:
 | `GET` | `/api/media-assets/hls/{id}/{file}` | Scoped HLS with server-enforced release delay |
 | `GET` | `/api/live_streams` | Camera angles, broadcast banner, and live-stat bindings |
 | `POST` | `/api/live_streams/control` | Stream-master broadcast control |
+| `GET`, `POST` | `/api/studio/obs-key` | Stream manager’s read-only OBS address status, explicit creation and replacement. Creation and replacement return the address once. |
+| `DELETE` | `/api/studio/obs-key/{key_id}` | Revoke the matching OBS address. Old IDs return a conflict and a station reason. |
 | `GET` | `/api/i18n/catalog?lang=<code>` | Optional translation catalog |
 | `POST` | `/api/i18n/translate` | Optional translation service |
 
