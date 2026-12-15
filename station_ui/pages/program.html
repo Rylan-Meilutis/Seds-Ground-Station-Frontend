@@ -198,7 +198,6 @@ function showProgrammeSplash(text,logoPath=null){
   transitionFrame?.remove();transitionFrame=null;specialScene(null);trajectoryStop(false);
   window.gsProgramStudio?.clear(studioLayer);window.gsProgramPlaybackMs=undefined;
   window.gsProgramAudioState={enabled:false,fresh:false};window.dispatchEvent(new CustomEvent('gs-program-audio-state',{detail:window.gsProgramAudioState}));
-  if(embedded)window.parent.postMessage({type:'gs26-program-fallback',fallback:false,viewport_height:viewportHeight,covered:coveredByParent},'*');
  }
  state=null;lastPoll=0;displayed='';
 }
@@ -242,7 +241,9 @@ let viewportWatch=null;
 if(embedded)addEventListener('message',e=>{if(e.source===window.parent&&e.data?.type==='gs26-program-covered')coveredByParent=e.data.covered===true;});
 function noCameraArt(videoReady,tile=null){noCamera=!videoReady&&!state?.broadcast?.replay;graphicDisplay(videoReady||(noCamera&&coveredByParent)||!!trj.mode,tile);}
 function render(){
- noCamera=false;renderScene();trajectoryLayout();if(!embedded||stopped)return;
+ noCamera=false;
+ if(programmeSplash.hidden){renderScene();trajectoryLayout();}
+ if(!embedded||stopped)return;
  const height=viewportHeight,key=noCamera+'|'+height+'|'+coveredByParent;
  if(key===lastFallback&&performance.now()-lastFallbackAt<2000)return;lastFallback=key;lastFallbackAt=performance.now();
  window.parent.postMessage({type:'gs26-program-fallback',fallback:noCamera,viewport_height:height,covered:coveredByParent},'*');

@@ -116,7 +116,6 @@ pub(super) fn StreamStudio(
     }
     rsx! {section {class:"gs26-stream-studio",style:"width:100%;padding:16px;box-sizing:border-box;border:1px solid #344454;border-radius:12px;background:#101923;color:#e4ebf0;",
       style {{include_str!("stream_studio.css")}}
-      super::main_stream_control::MainStreamControl {}
       h3 {style:"margin:0 0 12px;","Broadcast studio"}
 
       div {style:"display:flex;align-items:center;gap:12px;flex-wrap:wrap;",

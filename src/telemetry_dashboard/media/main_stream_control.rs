@@ -7,6 +7,7 @@ const PATH: &str = "/api/studio/main-stream";
 
 #[derive(Clone, PartialEq, Deserialize)]
 struct Change {
+    revision: u64,
     live: bool,
     by: String,
     at_ms: i64,
@@ -86,7 +87,7 @@ pub(super) fn MainStreamControl() -> Element {
     let current = status();
     let current_live = current.as_ref().is_some_and(|s| s.live);
     rsx! {
-        section { class:"gs26-studio-section", "data-main-stream":"", "aria-label":"Main stream",
+        section { class:"gs-card", "data-main-stream":"", "aria-label":"Main stream",
             h3 { "Main stream" }
             if let Some(snapshot) = current {
                 p { role:"status", if snapshot.live { "Live" } else { "Stopped" } }
@@ -113,7 +114,58 @@ pub(super) fn MainStreamControl() -> Element {
             } else {
                 p { role:"status", if loaded() {"Main stream status unavailable."} else {"Loading main stream…"} }
             }
+            if status.read().is_some() { StreamHistory { revision: status.read().as_ref().map_or(0, |s| s.revision) } }
             if !error().is_empty() { p { role:"alert", "{error}" } }
         }
+    }
+}
+
+#[component]
+fn StreamHistory(revision: u64) -> Element {
+    let mut open = use_signal(|| false);
+    rsx! {
+        button { class:"gs-btn gs-btn--ghost", aria_expanded:open().to_string(), onclick:move |_| open.toggle(),
+            if open() { "Hide stream history" } else { "Stream history" }
+        }
+        if open() { HistoryPage { key:"{revision}" } }
+    }
+}
+
+#[component]
+fn HistoryPage() -> Element {
+    let owner = neutral_request_owner::use_factory();
+    let mut before = use_signal(|| None::<u64>);
+    let results = use_resource(move || {
+        let path = match before() {
+            Some(boundary) => format!("{PATH}/history?before={boundary}"),
+            None => format!("{PATH}/history"),
+        };
+        owner.get::<Vec<Change>>(&path)
+    });
+    match &*results.read() {
+        Some(Ok(changes)) if changes.is_empty() => rsx! {
+            p {role:"status","No stream changes recorded."}
+            if before().is_some() {button {class:"gs-btn gs-btn--ghost",onclick:move |_|before.set(None),"Latest changes"}}
+        },
+        Some(Ok(changes)) => {
+            let next = changes
+                .last()
+                .map(|c| c.revision)
+                .filter(|_| changes.len() == 100);
+            rsx! {
+                ul { aria_label:"Stream history",
+                    for change in changes {
+                        { let verb=if change.live {"Started"} else {"Stopped"};
+                          let stamp=crate::telemetry_dashboard::format_timestamp_ms_local_datetime(change.at_ms);
+                          rsx!{li {key:"{change.revision}","{verb} by {change.by} · {stamp}"}}
+                        }
+                    }
+                }
+                if let Some(boundary)=next {button {class:"gs-btn gs-btn--ghost",onclick:move |_|before.set(Some(boundary)),"Older changes"}}
+                if before().is_some() {button {class:"gs-btn gs-btn--ghost",onclick:move |_|before.set(None),"Latest changes"}}
+            }
+        }
+        Some(Err(_)) => rsx! {p {role:"status","Stream history unavailable."}},
+        None => rsx! {p {role:"status","Loading stream history…"}},
     }
 }

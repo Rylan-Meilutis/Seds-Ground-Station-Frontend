@@ -281,6 +281,10 @@ pub(crate) fn LiveStreamTab(
             .gs26-program-shell button,.gs26-program-shell input,.gs26-program-shell select {font:inherit;min-height:44px;max-width:100%;box-sizing:border-box;border:1px solid #526579;border-radius:10px;padding:8px 12px;background:#172b3a;color:inherit;}
             .gs26-program-shell label {display:flex;flex-direction:column;gap:6px;min-width:0;font-size:14px;}
             .gs26-program-shell input:not([type=checkbox]),.gs26-program-shell select {width:min(100%,16rem);}
+            .gs26-program-shell [data-main-stream] { display:block; }
+            .gs26-program-shell [data-main-stream] :is(p,h3) {margin:0 0 var(--gs-space-2); overflow-wrap:anywhere;}
+            .gs26-program-shell [data-main-stream] button.gs-btn {height:auto !important; min-height:44px; line-height:1.25 !important; white-space:normal; color:var(--gs-text); background:var(--gs-surface); border-color:var(--gs-line); margin:2px;}
+            .gs26-program-shell [data-main-stream] button.gs-btn--primary {background:var(--gs-accent);border-color:var(--gs-accent);color:#04121f;}
             .gs26-program-shell input[type=range] {width:140px;}
             .gs26-program-shell button:disabled {opacity:.5;}
             .gs26-program-shell input[type=checkbox] {min-height:18px;width:18px;height:18px;padding:0;flex:0 0 auto;}
@@ -332,6 +336,7 @@ pub(crate) fn LiveStreamTab(
             if !status.read().is_empty() { p { role:"status", "{status}" } }
             div {class:"gs26-program-workspace","data-manager":(manager_mode && cfg.can_manage_stream && !program_only).to_string(),
             if manager_mode && cfg.can_manage_stream && !program_only {
+                super::main_stream_control::MainStreamControl {}
                 // The visual stream manager carries its own Program monitor.
                 super::stream_switcher::StreamSwitcher { broadcast:cfg.broadcast.clone() }
             }
