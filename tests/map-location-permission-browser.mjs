@@ -35,6 +35,14 @@ async function frame(page,label,theme) {
         if (!before && label !== 'fix') {
           const rect = await location.boundingBox(), controls = await stage.locator('.gs26-map-view-buttons').boundingBox();
           assert(rect && controls && rect.x+rect.width <= controls.x && rect.y <= controls.y+100, 'top-left status clear of control column');
+          const button = location.getByRole('button',{name:'Allow location'});
+          const text = await button.evaluate(el=>{
+            const range=document.createRange(); range.selectNodeContents(el);
+            const lines=[...range.getClientRects()].filter(line=>line.width).map(line=>line.top);
+            return {size:parseFloat(getComputedStyle(el).fontSize),lines};
+          });
+          for(let i=1;i<text.lines.length;i++)assert(text.lines[i]-text.lines[i-1]>=text.size-1,
+            'wrapped Allow location words need at least one text height between baselines');
           const stats = await page.evaluate(auditText,{root:'.gs26-map-location'});
           assert.deepEqual(stats.overlaps,[], 'location notice labels and action');
           assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'page width');
