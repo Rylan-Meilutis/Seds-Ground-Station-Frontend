@@ -106,9 +106,7 @@ try {
  // The station's CSV export comes back out of the bundle byte for byte.
  const recording=JSON.parse(fs.readFileSync(fixture('replay-bundle/flight.manifest.json'),'utf8')).source.recording;
  await open('Data Export');
- const picker=page.locator(`select:has(option[value="${recording}"])`).first();
- await picker.waitFor({state:'attached',timeout:20000});
- await picker.selectOption(recording);
+ await chooseRecording(page,page.getByRole('button',{name:'Recording to download'}),recording);
  const [download]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Download full recording CSV'}).click()]);
  assert(fs.readFileSync(await download.path()).equals(fs.readFileSync(fixture('replay-bundle/flight.csv'))),'bundle CSV export equals the station CSV');
  // A bundle with the station positions at export: the map, the 3D map and the

@@ -59,7 +59,7 @@ pub(crate) enum Source {
 }
 
 impl Source {
-    /// The select's value for this source.
+    /// Stable source key used by the replay player.
     pub(crate) fn value(&self) -> String {
         match self {
             Source::None => String::new(),
@@ -67,6 +67,7 @@ impl Source {
             Source::Recording(id) => format!("rec:{id}"),
         }
     }
+    #[cfg(test)]
     pub(crate) fn from_value(value: &str) -> Self {
         match value {
             "live" => Source::Live,
@@ -227,7 +228,7 @@ pub(in crate::telemetry_dashboard) fn ReplayView(
         Source::Live => live_doc
             .read()
             .clone()
-            .map(|doc| ("live".to_string(), doc, (None, None), true)),
+            .map(|doc| (Source::Live.value(), doc, (None, None), true)),
         Source::Recording(id) => recording
             .read()
             .as_ref()
@@ -236,7 +237,7 @@ pub(in crate::telemetry_dashboard) fn ReplayView(
             .filter(|(rid, _, _)| *rid == id)
             .map(|(rid, snap, doc)| {
                 (
-                    format!("rec:{rid}"),
+                    Source::Recording(rid).value(),
                     doc,
                     (snap.start_ms, snap.end_ms),
                     false,

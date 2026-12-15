@@ -34,7 +34,9 @@ pub(in crate::telemetry_dashboard) fn RecordingPicker(
     #[props(default = "gs-btn")] class: &'static str,
 ) -> Element {
     let mut open = use_signal(|| false);
-    let title = if live_selected {
+    let title = if runs_only {
+        "Choose run".into()
+    } else if live_selected {
         "Live flight".into()
     } else if selected.is_empty() {
         "Choose a recording".into()
@@ -107,14 +109,19 @@ fn PickerDialog(
     );
     let searching = !search.read().trim().is_empty();
     let dialog_id = format!("{id}-dialog");
+    let heading = if runs_only {
+        "Choose a saved run"
+    } else {
+        "Choose a recording"
+    };
     let dialog_js = serde_json::to_string(&dialog_id).expect("static picker ID");
     rsx! {
         dialog { id:"{dialog_id}", class:"gs26-info-dialog gs26-recording-picker",
-            aria_label:"Choose a recording", aria_modal:true,
+            aria_label:heading, aria_modal:true,
             onmounted:move |_|js_eval(&format!("(()=>{{const d=document.getElementById({dialog_js});if(d&&!d.open){{d.showModal();d.querySelector('input')?.focus()}}}})()")),
             oncancel:move |event|{event.prevent_default();onclose.call(())},
             div { class:"gs26-picker-head",
-                h2 { "Choose a recording" }
+                h2 { "{heading}" }
                 button { class:"gs-btn gs-btn--ghost", r#type:"button", onclick:move |_|onclose.call(()),"Close" }
             }
             input { class:"gs-input", r#type:"search", aria_label:"Search recordings", placeholder:"Search recordings",
@@ -129,7 +136,7 @@ fn PickerDialog(
                         onclick:move |_|onchoice.call(Choice::Recording(String::new())), "Clear selection" }
                 }
                 if groups.is_empty() {
-                    p { role:"status", if searching { "No matching recordings." } else { "No saved recordings." } }
+                    p { role:"status", if searching { "No matching recordings." } else if runs_only { "No saved runs." } else { "No saved recordings." } }
                 }
                 for (section, days) in groups {
                     section { key:"{section.title()}", aria_label:section.title(),

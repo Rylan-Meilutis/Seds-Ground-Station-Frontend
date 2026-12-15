@@ -7,6 +7,7 @@
 // by a build with the More menu (top-bar list, off-by-default pages,
 // version) shows every page it did not hide. Demo mode at /preview of the
 // web bundle; no station.
+import {chooseRecording} from './lib/choose-recording.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -74,8 +75,7 @@ try {
  const recording=JSON.parse(fs.readFileSync(fixture('replay-bundle/flight.manifest.json'),'utf8')).source.recording;
  await p.getByRole('button',{name:/Choose tab/}).click();
  await p.locator('#dashboard-tab-picker').getByRole('button',{name:'Data Export',exact:true}).click();await shown(p,'data-export');
- const select=p.locator(`select:has(option[value="${recording}"])`).first();
- await select.waitFor({state:'attached',timeout:20000});await select.selectOption(recording);
+ await chooseRecording(p,p.getByRole('button',{name:'Recording to download'}),recording);
  const [download]=await Promise.all([p.waitForEvent('download',{timeout:30000}),p.getByRole('button',{name:'Download full recording CSV'}).click()]);
  assert(fs.readFileSync(await download.path()).equals(fs.readFileSync(fixture('replay-bundle/flight.csv'))),'the recording CSV downloads');
  await phone.close();

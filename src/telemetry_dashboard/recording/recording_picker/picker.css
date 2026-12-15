@@ -1,6 +1,6 @@
 .gs26-picker-trigger { min-inline-size:0; max-inline-size:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 dialog.gs26-recording-picker {
-  position:fixed; inset:0; margin:auto; box-sizing:border-box;
+  position:fixed; pointer-events:auto; inset:0; margin:auto; box-sizing:border-box;
   inline-size:min(38rem, calc(100% - 1rem)); max-inline-size:calc(100% - 1rem);
   max-block-size:min(46rem, calc(100dvh - 1rem)); padding:var(--gs-space-3, 12px);
   color:var(--gs-text); background:var(--gs-surface); border:1px solid var(--gs-line);
