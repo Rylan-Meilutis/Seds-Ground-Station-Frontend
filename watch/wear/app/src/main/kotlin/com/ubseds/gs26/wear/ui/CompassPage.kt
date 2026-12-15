@@ -13,6 +13,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +24,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Column
@@ -191,7 +194,15 @@ fun CompassPage(
         !activity.shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION)
     val allow: @Composable () -> Unit = {
         if (!permitted && settingsUnavailable) {
-            Text("Settings › Apps › GS26 › Permissions")
+            Text(
+                "Settings › Apps › GS26 › Permissions",
+                modifier = Modifier.verticalScroll(rememberScrollState()).clearAndSetSemantics {
+                    contentDescription = "Open watch Settings, then Apps, GS26, Permissions, and Location."
+                },
+                fontSize = 12.sp,
+                lineHeight = 14.sp,
+                textAlign = TextAlign.Center,
+            )
         } else if (!permitted) {
             Chip(
                 onClick = {

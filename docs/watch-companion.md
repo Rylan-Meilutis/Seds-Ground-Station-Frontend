@@ -2206,6 +2206,9 @@ The watch asks for foreground location when its location view first opens.
 On Wear OS, **Allow location** opens the system permission chooser. If the
 system no longer offers a prompt, **Location settings** opens the app’s
 permission settings. Returning to the watch rechecks the current permission.
+If the system settings screen does not open, the watch shows the path
+**Settings › Apps › GS26 › Permissions**. Scroll the directions if needed,
+then open **Location** there.
 The watch still requires its existing precise permission for its own position.
 An approximate-only grant does not enable that feature.
 
