@@ -698,7 +698,7 @@ export const TAP_DRAG_PX_PER_LEVEL = 128;
 export const ZOOM_EASE_MS = 300;
 /** Scroll: pixels per zoom level for a wheel and for a trackpad pinch (ctrlKey), as MapLibre. */
 export const WHEEL_PX_PER_LEVEL = 450, PINCH_WHEEL_PX_PER_LEVEL = 100;
-/** Sideways (or Shift) scroll turns the map, as on the 2D map (WHEEL_ROTATE_DEG_PER_PIXEL). */
+/** Historical export retained for embedded consumers. Scroll gestures now zoom only. */
 export const WHEEL_ROTATE_DEG_PER_PX = 0.18;
 /**
  * Fling after a pan: the release speed (px/ms, measured over the last FLING_SAMPLE_MS and capped
@@ -873,7 +873,6 @@ export function normalizeViewState(state) {
  *   pan(from, to, rect)                  grab-the-ground pan
  *   orbit(dx, dy)                        mouse turn (sideways) and tilt (up and down)
  *   tilt(dy)                             two fingers sliding up or down together
- *   turn(deg)                            raise the bearing (sideways or Shift scroll)
  *   twoFingerStep(prev, now, rect, {zoom, rotate})   a pinch or twist step about the midpoint
  *   zoomAround(p, f, rect)               camera distance times f, about p (or the centre while following)
  *   release()                            a pan, turn or tilt began: stop following
@@ -888,7 +887,7 @@ export function attachMapGestures(el, view, {listen = (t, n, f, o) => t.addEvent
   const pointers = new Map();
   // One pointer: {id, kind: pan | orbit | tapzoom, start, t0, rect, samples, moved, multi, second, twoTap}.
   // Two: {start, prev, mode, zoom, rotate, rect, t0, moved, tap}.
-  let drag = null, pair = null, lastTap = null, wheelMode = null, wheelAt = -1e9, frame = null;
+  let drag = null, pair = null, lastTap = null, frame = null;
   const clock = () => (typeof view.clock === 'function' ? view.clock() : performance.now());
   // The element's box, read when a gesture starts (never during one).
   const box = () => el.getBoundingClientRect();
@@ -906,10 +905,11 @@ export function attachMapGestures(el, view, {listen = (t, n, f, o) => t.addEvent
     frame = raf(tick);
   };
   /** An eased zoom by f about the screen point `p` (double tap, two-finger tap, double click). */
-  const zoomEased = (p, f, rect) => {
+  const zoomEased = (p, f, rect, button = false) => {
     const t0 = clock();let done = 0;
     run(ms => {
-      const t = Math.min(1, (ms - t0) / ZOOM_EASE_MS), e = 1 - (1 - t) ** 3;
+      const t = Math.min(1, (ms - t0) / (button ? 240 : ZOOM_EASE_MS));
+      const e = button ? (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2) : 1 - (1 - t) ** 3;
       view.zoomAround(p, f ** (e - done), rect);done = e;
       return t < 1;
     });
@@ -1009,12 +1009,9 @@ export function attachMapGestures(el, view, {listen = (t, n, f, o) => t.addEvent
   listen(el, 'contextmenu', e => e.preventDefault());
   listen(el, 'wheel', e => {
     e.preventDefault();stop();
-    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 120 : 1, dx = (e.deltaX || 0) * unit, dy = (e.deltaY || 0) * unit, ms = stamp(e);
-    // A scroll gesture keeps what it started as (zoom or turn) until it pauses, as on the 2D map.
-    if (!wheelMode || ms - wheelAt > 300) wheelMode = !e.ctrlKey && (e.shiftKey ? Math.abs(dy) >= 1 : Math.abs(dx) >= 1 && Math.abs(dx) >= Math.abs(dy)) ? 'rotate' : 'zoom';
-    wheelAt = ms;
-    if (wheelMode === 'rotate') {view.release();view.turn((e.shiftKey ? dy : dx) * WHEEL_ROTATE_DEG_PER_PX);}
-    else view.zoomAround([e.clientX, e.clientY], wheelZoomFactor(dy, e.ctrlKey), box());
+    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 120 : 1;
+    const dy = (e.deltaY || 0) * unit;
+    if (dy) view.zoomAround([e.clientX, e.clientY], wheelZoomFactor(dy, e.ctrlKey), box());
     view.invalidate();
   }, {passive: false});
   return {stop, zoomEased};
@@ -1208,4 +1205,100 @@ export function framePacer(draw, {minMs = 0, onHidden, onVisible} = {}) {
   };
   doc?.addEventListener?.('visibilitychange', changed);
   return pacer;
+}
+
+// Coordinate the existing MapLibre surface and Three overlay. A mode change may be
+// reversed before its image arrives. Only the current handoff may reveal a surface.
+export function switchMapSurface(container, mode, opts, mount, cameraState) {
+  const flat = opts.map2d;
+  const previous = container.__gs26Handoff;
+  if (previous && previous.mode === mode) return mode === '3d' ? container.__gs26Map3d : null;
+  const visibleOpacity = container.style.display === 'none' ? 0 : Number(getComputedStyle(container).opacity);
+  previous?.cancel();
+  let view = container.__gs26Map3d;
+  let frame = 0, cameraFrame = 0, fade = null, stopped = false;
+  const flatPitch = Number(window.getGroundMapViewState?.()?.pitch) || 0;
+  const events = new AbortController();
+  const cancel = () => {
+    stopped = true; events.abort(); cancelAnimationFrame(frame); cancelAnimationFrame(cameraFrame); fade?.cancel(); view?.stopGestureAnim?.();
+    if (view) view.afterMapFrame = null;
+  };
+  container.__gs26Handoff = {mode, cancel};
+  container.dataset.mapView = mode;
+  const finish = () => {
+    if (stopped || !container.isConnected) return;
+    events.abort();
+    if (mode === '2d') {
+      container.style.display = 'none';
+      if (view) {view.suspended = true; view.host.inert = true;}
+    } else if (flat) {
+      flat.style.visibility = 'hidden';
+      window.setGroundMapCovered?.(true);
+    }
+    container.style.opacity = ''; container.style.pointerEvents = '';
+    if (view) view.afterMapFrame = null;
+  };
+  const reveal = () => {
+    if (stopped || fade || !container.isConnected) return;
+    if (mode === '3d') container.style.opacity = '1';
+    if ((mode === '2d' && visibleOpacity <= 0.01) || !flat || typeof container.animate !== 'function' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return finish();
+    const from = mode === '3d' ? 0 : visibleOpacity;
+    const flatAngle = clampPhi(flatPitch * Math.PI / 180);
+    const chosenAngle = view.phi;
+    const startAngle = mode === '3d' ? flatAngle : chosenAngle;
+    const endAngle = mode === '3d' ? chosenAngle : flatAngle;
+    const start = performance.now();
+    const pitch = now => {
+      if (stopped || !container.isConnected || view.suspended) return;
+      const t=Math.min(1,(now-start)/180), ease=t*t*(3-2*t);
+      view.phi=startAngle+(endAngle-startAngle)*ease;view.invalidate();
+      if(t<1)cameraFrame=requestAnimationFrame(pitch);
+    };
+    cameraFrame=requestAnimationFrame(pitch);
+    fade = container.animate([{opacity:from},{opacity:mode === '3d' ? 1 : 0}], {duration:180,easing:'ease-in-out'});
+    fade.onfinish = finish;
+  };
+  if (mode === '2d') {
+    if (flat) flat.style.visibility = '';
+    window.setGroundMapCovered?.(false);
+    if (!view?.renderer) {finish();return null;}
+    const state = view.viewState();
+    if (state) window.applyGroundMapViewState?.(state);
+    container.style.pointerEvents = 'none';view.host.inert = true;
+    const waitForFlatFrame = () => {
+      if (stopped || !container.isConnected || document.hidden) return;
+      if (window.gs26GroundMapFrameReady?.() !== false) reveal();
+      else frame = requestAnimationFrame(waitForFlatFrame);
+    };
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && !stopped) {cancelAnimationFrame(frame);frame=requestAnimationFrame(waitForFlatFrame);}
+    }, {signal: events.signal});
+    frame = requestAnimationFrame(waitForFlatFrame);
+    return null;
+  }
+  container.style.display = 'block';container.style.pointerEvents = 'none';
+  if (flat) {flat.style.visibility = '';container.style.opacity = '0';}
+  if (!view) view = mount(container, {...opts, viewState:cameraState(opts.viewState)});
+  else {
+    view.suspended = false;view.resumeMapTiles?.();view.clipmap?.pump();
+    const state = cameraState(opts.viewState);
+    if (state) view.setViewState(state);
+  }
+  if (!view?.renderer) {
+    container.style.opacity = '';container.style.pointerEvents = '';container.dataset.mapView = '3d-unavailable';
+    return view;
+  }
+  view.host.inert = false;
+  view.afterMapFrame = () => {
+    const ground = view.terrain;
+    if (!ground || ground.placeholder) return;
+    // Far-ring imagery can arrive first while the ground under the camera is still empty.
+    // Wait for the base texture to finish and any already decoded clipmap uploads to land.
+    const [w,h] = view.hostSize || [view.host.clientWidth, view.host.clientHeight];
+    const samples = [[.33,.5],[.67,.5],[.33,.72],[.67,.72]].map(([x,y]) => view.imageryZoomAt(w*x,h*y)).filter(Boolean);
+    const painted = samples.length && samples.every(sample => sample.painted);
+    if (painted || view.settledImagery === ground) reveal();
+  };
+  view.invalidate();
+  return view;
 }

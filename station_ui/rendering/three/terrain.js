@@ -392,7 +392,7 @@ function imageryLayer(T, plan, material, opts, state, slot) {
   ctx.fillStyle = 'rgba(65, 94, 85, 0.5)'; ctx.fillRect(0, 0, plan.width, plan.height);
   const texture = new T.CanvasTexture(canvas);
   texture.colorSpace = T.SRGBColorSpace; texture.anisotropy = 4;
-  const layer = {plan, canvas, ctx, texture, material, slot, drawn: 0, attached: false, prefilled: false, done: false};
+  const layer = {plan, canvas, ctx, texture, material, slot, paintedTiles: new Set(), drawn: 0, attached: false, prefilled: false, done: false};
   // The layer's colour (TONE) is gathered from its tiles as they arrive, into a TONE.grid square
   // CPU canvas: reading it back costs nothing, never the texture canvas (see readTone).
   if (opts.tone !== false) {const cv = makeCanvas(opts, TONE.grid, TONE.grid);layer.toneCtx = cv?.getContext?.('2d', {willReadFrequently: true}) || null;}
@@ -445,6 +445,7 @@ async function paintImagery(layer, opts, state) {
       if (!image || state.disposed) {image?.close?.();continue;}
       const px = (x * 256 - plan.x0) * plan.scale, py = (y * 256 - plan.y0) * plan.scale, side = 256 * plan.scale;
       ctx.drawImage(image, px, py, side + .5, side + .5);
+      layer.paintedTiles.add(x + "/" + y);
       layer.toneCtx?.drawImage(image, px * toneScale, py * toneScale, side * toneScale + .5, side * toneScale + .5);
       image.close?.();
       layer.drawn++;
@@ -1191,6 +1192,11 @@ export function nearBlockGrid(origin, doc, hm, coarse, cells) {
 function result(T, group, heightAt, source, attribution, state) {
   return {group, heightAt, source, attribution, ready: state.ready || Promise.resolve(), probeTimedOut: !!state.probeTimedOut, imagery: state.imagery || [],
     /** The imagery drawn so far ({plan, canvas}): what the next ground starts from (opts.previousImagery). */
+    hasImageryAt(zoom, lat, lon) {
+      const [px, py] = worldPixel(lat, lon, zoom);
+      const tile = Math.floor(px / 256) + "/" + Math.floor(py / 256);
+      return (state.layers || []).some(layer => layer.attached && layer.plan.z === zoom && layer.paintedTiles.has(tile));
+    },
     imagerySources: () => (state.layers || []).filter(l => l.drawn > 0 || l.prefilled).map(l => ({plan: l.plan, canvas: l.canvas})),
     dispose() {
     state.disposed = true;state.unlisten?.();

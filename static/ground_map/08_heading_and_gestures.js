@@ -399,7 +399,6 @@ function syncRequestedMapControlState() {
 }
 
 function setGroundMapOrientationMode(mode) {
-    cancelSmoothWheelRotation();
     const previousMode = orientationMode;
     orientationMode = mode === "user" ? "user" : (mode === "manual" ? "manual" : "north");
     pendingUserUpRealign = orientationMode === "user";
@@ -440,129 +439,9 @@ function wheelDeltaPixels(event, value) {
     return delta;
 }
 
-function wheelRotationDeltaDeg(event) {
-    if (!event) return 0;
-    const deltaX = wheelDeltaPixels(event, event.deltaX);
-    const deltaY = wheelDeltaPixels(event, event.deltaY);
-    if (event.shiftKey && Math.abs(deltaY) >= 1) {
-        return deltaY * WHEEL_ROTATE_DEG_PER_PIXEL;
-    }
-    if (horizontalWheelDominates(deltaX, deltaY)) {
-        return deltaX * WHEEL_ROTATE_DEG_PER_PIXEL;
-    }
-    return 0;
-}
-
-function wheelGestureIntent(event) {
-    if (!event) return null;
-    const now = Date.now();
-    if (wheelGestureMode && now - wheelGestureLastAtMs <= WHEEL_GESTURE_LOCK_MS) {
-        wheelGestureLastAtMs = now;
-        return wheelGestureMode;
-    }
-
-    const deltaX = wheelDeltaPixels(event, event.deltaX);
-    const deltaY = wheelDeltaPixels(event, event.deltaY);
-    let nextMode = null;
-    if (event.shiftKey && Math.abs(deltaY) >= 1) {
-        nextMode = "rotate";
-    } else if (verticalWheelDominates(deltaX, deltaY) || wheelZoomWouldExceedLimit(deltaY)) {
-        nextMode = "zoom";
-    } else if (horizontalWheelDominates(deltaX, deltaY)) {
-        nextMode = "rotate";
-    }
-
-    wheelGestureMode = nextMode;
-    wheelGestureLastAtMs = nextMode ? now : 0;
-    return nextMode;
-}
-
-function horizontalWheelDominates(deltaX, deltaY) {
-    const absX = Math.abs(deltaX);
-    const absY = Math.abs(deltaY);
-    return absX >= 1 && absX >= Math.max(1, absY * WHEEL_ROTATE_AXIS_DOMINANCE);
-}
-
-function verticalWheelDominates(deltaX, deltaY) {
-    const absX = Math.abs(deltaX);
-    const absY = Math.abs(deltaY);
-    return absY >= 1 && absY > absX;
-}
-
-function wheelZoomWouldExceedLimit(deltaY) {
-    if (!groundMap || !Number.isFinite(deltaY) || Math.abs(deltaY) < 1) return false;
-    const zoom = groundMap.getZoom();
-    if (!Number.isFinite(zoom)) return false;
-    if (deltaY < 0 && Number.isFinite(currentMaxZoom)) {
-        return zoom >= currentMaxZoom - WHEEL_ZOOM_LIMIT_EPSILON;
-    }
-    if (deltaY > 0) {
-        return zoom <= effectiveMinZoom() + WHEEL_ZOOM_LIMIT_EPSILON;
-    }
-    return false;
-}
-
-function cancelSmoothWheelRotation() {
-    if (wheelRotateFrame != null) {
-        cancelAnimationFrame(wheelRotateFrame);
-        wheelRotateFrame = null;
-    }
-    wheelRotateTargetBearing = null;
-}
-
-function stepSmoothWheelRotation() {
-    try {
-        wheelRotateFrame = null;
-        if (!groundMap || !Number.isFinite(wheelRotateTargetBearing)) {
-            cancelSmoothWheelRotation();
-            return;
-        }
-
-        const currentBearing = normalizeAngle(groundMap.getBearing());
-        const diff = shortestAngleDiff(currentBearing, wheelRotateTargetBearing);
-        const settled = Math.abs(diff) <= WHEEL_ROTATE_SETTLE_DEG;
-        const nextBearing = settled ? normalizeAngle(wheelRotateTargetBearing) : normalizeAngle(currentBearing + diff * WHEEL_ROTATE_EASE);
-
-        markInternalCameraUpdate(80);
-        mapBearingDeg = nextBearing;
-        try {
-            groundMap.jumpTo({bearing: nextBearing});
-        } catch (e) {
-            cancelSmoothWheelRotation();
-            return;
-        }
-        syncWindowMapControlState();
-        updateUserMarkerRotation();
-        rememberMapView();
-        updateCenterControlAppearance();
-
-        if (settled) {
-            wheelRotateTargetBearing = null;
-            persistMapStateSoon();
-            return;
-        }
-
-        wheelRotateFrame = requestAnimationFrame(stepSmoothWheelRotation);
-    } catch (error) {
-        reportMapRuntimeError("wheel rotation frame", error);
-        cancelSmoothWheelRotation();
-    }
-}
-
-function rotateMapFromWheel(deltaDeg) {
-    const delta = Number(deltaDeg);
-    if (!groundMap || !Number.isFinite(delta)) return;
-    const baseBearing = Number.isFinite(wheelRotateTargetBearing) ? wheelRotateTargetBearing : normalizeAngle(groundMap.getBearing());
-    wheelRotateTargetBearing = normalizeAngle(baseBearing + delta);
-    if (wheelRotateFrame == null) {
-        wheelRotateFrame = requestAnimationFrame(stepSmoothWheelRotation);
-    }
-}
-
 function adjustGroundMapBearing(deltaDeg) {
     const delta = Number(deltaDeg);
     if (!Number.isFinite(delta)) return;
-    cancelSmoothWheelRotation();
     orientationMode = "manual";
     pendingUserUpRealign = false;
     mapBearingDeg = normalizeAngle(mapBearingDeg + delta);
@@ -573,7 +452,6 @@ function adjustGroundMapBearing(deltaDeg) {
 
 function setGroundMapBearing(deg) {
     if (!Number.isFinite(deg)) return;
-    cancelSmoothWheelRotation();
     orientationMode = "manual";
     pendingUserUpRealign = false;
     mapBearingDeg = normalizeAngle(deg);

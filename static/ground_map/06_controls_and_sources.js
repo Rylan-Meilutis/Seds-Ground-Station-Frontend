@@ -556,6 +556,10 @@ async function fetchGroundMapTileBytes(z, x, y) {
 
 window.GS26_PHASE_COLORS = GS26_PHASE_COLORS;
 window.gs26FetchMapTileBytes = fetchGroundMapTileBytes;
+window.gs26ImagerySourceScope = () => {
+    const source = effectivePrefetchTilesUrl();
+    return source ? hashTileSourceKey(source) : "";
+};
 window.setGroundMapFlightTrack = setGroundMapFlightTrack;
 window.gs26FetchMapTileBitmap = fetchGroundMapTileBitmap;
 

@@ -517,10 +517,12 @@ same in both and in live view and replays:
 - **Double tap** zooms in where you tap; **tap with two fingers** to zoom out;
   **double tap and hold, then drag** down or up to zoom in or out.
 - With a mouse or trackpad: **scroll** or pinch zooms at the cursor;
-  **right-drag** (or Ctrl/Shift-drag) turns and tilts; sideways scrolling turns.
+  **right-drag** (or Ctrl/Shift-drag) turns and tilts. Scrolling keeps the compass bearing and tilt.
   Arrow keys pan, Shift+arrows turn and tilt.
 - Panning, turning or tilting stops following your location; zooming keeps it.
   The compass button puts north back up.
+
+Switching between 2D and 3D keeps the existing map and terrain surfaces. The previous view stays visible while the next view loads its imagery. With reduced motion enabled, the switch and the 3D zoom buttons skip their animation. Leaving the Map tab frees its rendering resources; encoded imagery and terrain data stay in the app's caches.
 
 The 2D map opens once on the rocket's first fix, else on your position, else
 on the pad, unless you moved it or follow mode is on. Switching to 3D keeps the

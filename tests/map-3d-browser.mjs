@@ -345,8 +345,8 @@ try {
         assert(Math.abs(out.distance / zoomed.distance - 2) < 0.02, `a two-finger tap zooms out one level (${zoomed.distance.toFixed(0)} -> ${out.distance.toFixed(0)})`);
       }
     }
-    const back = await value(`import('/map-3d.js').then(m=>{const el=document.getElementById('gs26-map-3d');m.setMapViewMode(el,'2d',{map2d:document.getElementById('ground-map')});return JSON.stringify({mode:el.dataset.mapView,hidden:el.style.display,visible:getComputedStyle(document.getElementById('ground-map')).visibility,children:el.children.length});})`);
-    assert.deepEqual(JSON.parse(back), {mode: '2d', hidden: 'none', visible: 'visible', children: 0}, 'switching back restores the 2D map and disposes the 3D view');
+    const back = await value(`import('/map-3d.js').then(async m=>{const el=document.getElementById('gs26-map-3d');m.setMapViewMode(el,'2d',{map2d:document.getElementById('ground-map')});await new Promise((resolve,reject)=>{const until=performance.now()+3000;function check(){if(el.style.display==='none')resolve();else if(performance.now()>=until)reject(new Error('2D reveal did not finish'));else requestAnimationFrame(check);}check();});return JSON.stringify({mode:el.dataset.mapView,hidden:el.style.display,visible:getComputedStyle(document.getElementById('ground-map')).visibility,children:el.children.length});})`);
+    assert.deepEqual(JSON.parse(back), {mode: '2d', hidden: 'none', visible: 'visible', children: 1}, 'switching back restores 2D and keeps the 3D surface for reuse');
     const detached = await value(`import('/map-3d.js').then(m=>{const el=document.getElementById('gs26-map-3d');const v=m.setMapViewMode(el,'3d',{map2d:document.getElementById('ground-map')});el.remove();m.disposeDetached();return v.disposed===true&&!el.__gs26Map3d;})`);
     assert.equal(detached, true, 'a view whose map left the page is disposed');
   }

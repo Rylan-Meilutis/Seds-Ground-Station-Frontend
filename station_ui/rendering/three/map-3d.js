@@ -58,7 +58,7 @@
 // No attribution or status text is drawn on the map: the station's credits (GET /api/credits) and
 // its offline coverage (GET /api/terrain/status) are on the About page.
 import * as T from './three.module.js';
-import {gpsToLocal, validGps, validLatLon, attachMapGestures, EARTH_RADIUS_M, framePacer, whenVisible, pageHidden, PHONE_FRAME_MS} from './replay-scene.js';
+import {switchMapSurface, gpsToLocal, validGps, validLatLon, attachMapGestures, EARTH_RADIUS_M, framePacer, whenVisible, pageHidden, PHONE_FRAME_MS} from './replay-scene.js';
 // The gestures' constants and pure helpers and the locate button's icons live in replay-scene.js,
 // shared with the replay views; they are this module's API too.
 import {ORBIT_RAD_PER_PX, TILT_RAD_PER_PX, GESTURE_DECIDE_PX, ROTATE_WEIGHT, ROTATE_JOIN_PX, ZOOM_JOIN_LOG2, TAP_SLOP_PX, TAP_MAX_MS, DOUBLE_TAP_MS, DOUBLE_TAP_PX, TAP_DRAG_PX_PER_LEVEL, ZOOM_EASE_MS, WHEEL_PX_PER_LEVEL, PINCH_WHEEL_PX_PER_LEVEL, WHEEL_ROTATE_DEG_PER_PX, FLING, fingerPair, twoFingerMotion, isTiltSlide, classifyTwoFinger, twoFingerJoins, gestureSettled, isDoubleTap, wheelZoomFactor, tapDragZoomFactor, releaseVelocity, flingOffset, flingMoving, rayGround, LOCATE_ICON_IDLE, LOCATE_ICON_FOLLOW, LOCATE_ICON_USER_UP, LOCATE_ICONS, LOCATE_ACTIVE_BACKGROUND, LOCATE_ACTIVE_TEXT, LOCATE_ACTIVE_RING} from './replay-scene.js';
@@ -389,7 +389,7 @@ export class Map3dView {
     tileCache.resize(opts.tileCacheBytes || (opts.lowPower ? TILE_CACHE_BYTES.lowPower : TILE_CACHE_BYTES.full));
     // Imagery detail under the camera (the same texel budget on phones and elsewhere; less anisotropic filtering on phones).
     // Frames on demand (30 fps at most on phones), none while hidden; tile loads wait while hidden and end on dispose (docs/hidden-page.md).
-    this.clipmap = opts.clipmap === false ? null : new ImageryClipmap(T, {levels: opts.clipLevels, anisotropy: opts.lowPower ? 2 : 4, paused: pageHidden, onUpdate: () => {this.clipDirty = true;this.invalidate();}});
+    this.clipmap = opts.clipmap === false ? null : new ImageryClipmap(T, {levels: opts.clipLevels, anisotropy: opts.lowPower ? 2 : 4, paused: () => this.suspended || pageHidden(), onUpdate: () => {this.clipDirty = true;this.invalidate();}});
     this.life = new AbortController();this.pacer = framePacer(() => this.render(), {minMs: opts.lowPower ? PHONE_FRAME_MS : 0, onVisible: () => this.clipmap?.pump()});
     this.renderer.outputColorSpace = T.SRGBColorSpace;
     host.append(this.renderer.domElement);this.renderer.domElement.style.cssText = 'display:block;width:100%;height:100%';
@@ -599,6 +599,18 @@ export class Map3dView {
     if (this.follow === 'user-up') this.follow = 'follow';
     this.northAnim = {from: this.bearing, t0: performance.now(), ms: 300};this.updateControls();this.invalidate();
   }
+  async whenMapShown() {
+    if (this.suspended && !this.disposed) {
+      this.mapTileWait ||= new Promise(resolve => {this.resumeMapTiles = () => {this.mapTileWait = null;this.resumeMapTiles = null;resolve();};});
+      await this.mapTileWait;
+    }
+    return whenVisible(this.life.signal);
+  }
+  zoomButton(factor) {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return this.zoomBy(factor);
+    const r = this.host.getBoundingClientRect();
+    this.gestures.zoomEased([r.left + r.width / 2, r.top + r.height / 2], factor, r, true);
+  }
   zoomBy(f) {this.frameNearbyPending = false;this.distance = clampDistance(this.distance * f);this.invalidate();}
 
   /** Whether a layer is shown (the Layers sheet), and an overlay element's layer (13_layers.js; shown without the 2D runtime). */
@@ -642,7 +654,7 @@ export class Map3dView {
   }
 
   async rebuild() {
-    if (!this.renderer || this.disposed) return;
+    if (!this.renderer || this.disposed || this.suspended) return;
     const origin = this.pickOrigin();
     const moved = !this.origin || !origin || this.farFrom(origin);
     const groundReady = this.terrain && !this.terrain.placeholder;
@@ -685,7 +697,7 @@ export class Map3dView {
         maxTriangles: this.opts.lowPower ? 30000 : 60000,
         // The ground shown now: the new one starts from its imagery (never empty while tiles load).
         previousImagery: this.terrain?.imagerySources?.() || [],
-        onUpdate: () => this.invalidate(), signal: this.life.signal, gate: () => whenVisible(this.life.signal), imageryFlushMs: this.opts.lowPower ? 1000 : undefined,
+        onUpdate: () => this.invalidate(), signal: this.life.signal, gate: () => this.whenMapShown(), imageryFlushMs: this.opts.lowPower ? 1000 : undefined,
       });
       clearTimeout(slow);
       if (generation !== this.generation || this.disposed) {terrain.dispose();return;}
@@ -709,6 +721,7 @@ export class Map3dView {
       terrain.ready.then(drawn => {
         if (generation !== this.generation) return;
         this.host.dataset.imageryReady = 'true';
+        this.settledImagery = terrain;
         const tiles = [].concat(drawn).reduce((a, b) => a + (Number(b) || 0), 0);this.host.dataset.imageryTiles = String(tiles);
         const wanted = terrain.group?.userData?.imageryZooms;
         if (tiles > 0) info3d('imagery-loaded', where, `imagery around ${where}: ${tiles} tiles drawn`);
@@ -735,7 +748,7 @@ export class Map3dView {
     return {
       fetchTileBytes: this.opts.fetchTileBytes || (!this.opts.fetchTile && typeof window.gs26FetchMapTileBytes === 'function' ? (z, x, y) => window.gs26FetchMapTileBytes(z, x, y) : null),
       fetchTile: this.opts.fetchTile || (typeof window.gs26FetchMapTileBitmap === 'function' ? (z, x, y) => window.gs26FetchMapTileBitmap(z, x, y) : null),
-      cacheVersion: stationDataVersion(this.status), tone: this.opts.tone, signal: this.life?.signal,
+      cacheVersion: JSON.stringify([window.gs26ImagerySourceScope?.() || '', stationDataVersion(this.status)]), tone: this.opts.tone, signal: this.life?.signal,
       fetchImage: this.opts.fetchImage,
       bundle: this.opts.tiles ? {tiles: this.opts.tiles} : undefined,
       // Only zooms the station has: its deepest imagery zoom (the clipmap asks for no finer tile).
@@ -816,7 +829,9 @@ export class Map3dView {
     const meshes = [];this.terrain.group.traverse(o => {if (o.isMesh) meshes.push(o);});
     const hit = ray.intersectObjects(meshes, false)[0];if (!hit) return null;
     const clip = this.clipmap?.zoomAt(hit.point.x, hit.point.z) ?? null, base = hit.object.userData.imageryZoom ?? null;
-    return {zoom: clip ?? base, clip, base, mesh: hit.object.name, distance: hit.distance};
+    const [lat,lon] = this.gpsOf(hit.point.x, hit.point.z);
+    const painted = clip != null || (base != null && this.terrain.hasImageryAt?.(base, lat, lon));
+    return {painted, zoom: clip ?? base, clip, base, mesh: hit.object.name, distance: hit.distance};
   }
   heightAt(x, z) {return this.terrain ? this.terrain.heightAt(x, z) : 0;}
   local(lat, lon, alt) {return this.origin ? gpsToLocal([lat, lon, alt], this.origin) : null;}
@@ -1216,7 +1231,6 @@ export class Map3dView {
       pan: (from, to, rect) => this.panScreen(from, to, rect),
       orbit: (dx, dy) => {const a = orbitAngles(this.theta, this.phi, dx, dy);this.theta = a.theta;this.phi = a.phi;this.northAnim = null;},
       tilt: dy => {this.phi = tiltAngle(this.phi, dy);this.northAnim = null;},
-      turn: d => {this.bearing = this.bearing + d;this.northAnim = null;},
       twoFingerStep: (prev, now, rect, o) => this.twoFingerStep(prev, now, rect, o),
       zoomAround: (p, f, rect) => this.zoomAround(p, f, rect),
       release, invalidate: () => this.invalidate(), clock: () => this.clock(), disposed: () => !!this.disposed,
@@ -1247,7 +1261,7 @@ export class Map3dView {
       b.addEventListener('pointerdown', e => e.stopPropagation());
       b.addEventListener('click', e => {e.preventDefault();e.stopPropagation();onClick();});return b;
     };
-    group(button('gs26-map3d-zoom-in', 'Zoom in', '+', () => this.zoomBy(0.6)), button('gs26-map3d-zoom-out', 'Zoom out', '−', () => this.zoomBy(1 / 0.6)));
+    group(button('gs26-map3d-zoom-in', 'Zoom in', '+', () => this.zoomButton(0.6)), button('gs26-map3d-zoom-out', 'Zoom out', '−', () => this.zoomButton(1 / 0.6)));
     this.locateButton = button('gs26-map3d-locate', locateLabel('idle'), `<i aria-hidden="true">${LOCATE_ICON_IDLE}</i>`, () => this.onLocate());group(this.locateButton);
     this.northButton = button('gs26-map3d-north', 'Reset North Up', '<i aria-hidden="true"></i>', () => this.onNorth());this.northGroup = group(this.northButton);
     this.host.append(bar);this.controlBar = bar;this.updateControls();
@@ -1274,10 +1288,10 @@ export class Map3dView {
     }
   }
 
-  invalidate() {if (this.renderer && !this.disposed) this.pacer.request();}
+  invalidate() {if (this.renderer && !this.disposed && !this.suspended) this.pacer.request();}
 
   render() {
-    if (!this.renderer || this.disposed) return;
+    if (!this.renderer || this.disposed || this.suspended) return;
     const [cw, ch] = this.hostSize || [this.host.clientWidth, this.host.clientHeight], w = Math.round(cw) || 1, h = Math.round(ch) || 1;
     if (this.size !== `${w}x${h}`) {this.size = `${w}x${h}`;this.renderer.setSize(w, h, false);this.camera.aspect = w / h;this.camera.updateProjectionMatrix();}
     let again = false;
@@ -1312,8 +1326,9 @@ export class Map3dView {
     const pending = this.buildings?.update(this.target, this.distance);
     this.placeStations();
     setData(this.host, 'buildingsShown', String(this.buildings?.group.visible ? this.buildings.stats.shown : 0));
-    this.renderer.render(this.scene, this.camera);flushRetired(this.retired);
+    this.renderer.render(this.scene, this.camera);flushRetired(this.retired);this.afterMapFrame?.();
     this.renderLabels(w, h);
+    if (this.container.__gs26Handoff?.mode === '3d') window.gs26WarmViewportTiles?.(this.viewState());
     // Frames drawn (renderCount); the attribute says only that one was, so a frame writes no DOM.
     this.renderCount = (this.renderCount || 0) + 1;setData(this.host, 'rendered', '1');
     if (pending || again) this.invalidate();
@@ -1430,7 +1445,7 @@ export class Map3dView {
   }
 
   dispose() {
-    if (this.disposed) return;this.disposed = true;VIEWS.delete(this);this.pacer?.dispose();this.life?.abort();clearTimeout(this.positionsTimer);
+    if (this.disposed) return;this.container.__gs26Handoff?.cancel();delete this.container.__gs26Handoff;this.disposed = true;this.resumeMapTiles?.();VIEWS.delete(this);this.pacer?.dispose();this.life?.abort();clearTimeout(this.positionsTimer);
     window.removeEventListener('gs26-map-overlays', this.onOverlays);window.removeEventListener('gs26-map-stations', this.onStations);window.removeEventListener('gs26-flight-track', this.onTrack);window.removeEventListener('gs26-replay-cursor', this.onReplay);
     window.removeEventListener('gs26-map-markers', this.onMarkers);window.removeEventListener('gs26-user-heading', this.onHeading);window.removeEventListener('gs26-rocket-attitude', this.onAttitude);window.removeEventListener('gs26-map-layers', this.onLayers);this.resizeObserver?.disconnect();
     for (const g of [this.trackGroup, this.overlayGroup, this.stationGroup, this.guide, this.dropGroup, this.replayTail]) disposeTree(g);
@@ -1464,37 +1479,17 @@ export function mountMap3d(container, opts = {}) {
 }
 export function unmountMap3d(container) {container?.__gs26Map3d?.dispose();if (container) container.__gs26Map3d = null;}
 
-/**
- * The map tab's 2D/3D switch. mode '3d' mounts the view over the 2D map (which stays mounted
- * underneath, so switching back is instant); anything else unmounts it. When WebGL is missing
- * the view reports it and the caller keeps 2D. Returns the view or null.
- */
+/** Keep the same 2D style and 3D overlay until the map tab itself is removed. */
 export function setMapViewMode(container, mode, opts = {}) {
   if (!container) return null;
-  const map2d = opts.map2d || null;
   if (mode !== '3d') {
-    // Back to 2D where the 3D view was: same centre, scale, bearing and follow mode.
-    const state = container.__gs26Map3d?.renderer ? container.__gs26Map3d.viewState() : null;
+    const state = container.__gs26Map3d?.renderer && container.__gs26Map3d.viewState();
     if (state) lastTilt = state.tilt;
-    unmountMap3d(container);container.dataset.mapView = '2d';container.style.display = 'none';
-    if (map2d) map2d.style.visibility = '';
-    window.setGroundMapCovered?.(false);
-    if (state) {try {window.applyGroundMapViewState?.(state);} catch (e) {report3d('view-handoff', `the 2D map did not take the 3D view: ${e}`);}}
-    return null;
   }
-  container.style.display = 'block';container.dataset.mapView = '3d';
-  // Into 3D where the 2D map is (a new view only: a mounted one keeps its own).
-  if (!container.__gs26Map3d && opts.viewState === undefined) {
-    let state = null;try {state = window.getGroundMapViewState?.() || null;} catch {}
-    // A 2D map tilted by hand gives 3D its tilt; a flat one, the tilt 3D last had.
-    if (state && Number.isFinite(state.pitch) && state.pitch >= 1) state = {...state, tilt: clampPhi(rad(state.pitch))};
-    else if (state && Number.isFinite(lastTilt)) state = {...state, tilt: lastTilt};
-    opts = {...opts, viewState: state};
-  }
-  const view = mountMap3d(container, opts);
-  if (!view?.renderer) {container.dataset.mapView = '3d-unavailable';return view;}
-  if (map2d) map2d.style.visibility = 'hidden';
-  // The 2D map under the 3D view stops redrawing until it shows again.
-  window.setGroundMapCovered?.(!!map2d);
-  return view;
+  return switchMapSurface(container, mode === '3d' ? '3d' : '2d', opts, mountMap3d, given => {
+    const state = given !== undefined ? given : window.getGroundMapViewState?.();
+    if (!state) return null;
+    if (Number.isFinite(state.pitch) && state.pitch >= 1) return {...state, tilt:clampPhi(rad(state.pitch))};
+    return Number.isFinite(lastTilt) ? {...state, tilt:lastTilt} : state;
+  });
 }

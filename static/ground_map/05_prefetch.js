@@ -1250,3 +1250,54 @@ function schedulePrecache() {
     timer.areaKey = areaKey;
     precacheStartTimer = timer;
 }
+
+// The other renderer needs imagery at the same camera scale. Warm a small region around the
+// visible centre. The shared store deduplicates any outstanding foreground fetch for a tile.
+let viewedTilePlan = "", viewedTileQueue = [], viewedTileTimer = null, viewedTileReads = 0;
+function stopViewportTileWarmup() {
+    clearTimeout(viewedTileTimer);
+    viewedTileTimer = null;
+    viewedTilePlan = "";
+    viewedTileQueue = [];
+}
+function drainViewportTileQueue() {
+    if (document.hidden || !mapRuntimeRequested || !mapPrefetchEnabled() || !tileCacheEnabled()) {
+        stopViewportTileWarmup();
+        return;
+    }
+    while (viewedTileReads < 2 && viewedTileQueue.length > 0) {
+        const [z, x, y] = viewedTileQueue.shift();
+        viewedTileReads++;
+        fetchGroundMapTileBytes(z, x, y).catch(() => {}).finally(() => {
+            viewedTileReads--;
+            if (viewedTileQueue.length) drainViewportTileQueue();
+        });
+    }
+}
+function warmViewportTiles(state, flatView = false) {
+    if (!mapRuntimeRequested || document.hidden || !mapPrefetchEnabled() || !tileCacheEnabled() ||
+        !state || ![state.lat, state.lon, state.zoom].every(Number.isFinite)) return;
+    const source = effectivePrefetchTilesUrl();
+    if (!source || Math.abs(state.lat) > 85.05113 || Math.abs(state.lon) > 180) return;
+    // MapLibre and the raster fallback have a one-level difference at some scales. Warm both,
+    // nearest tiles first. The 2D view already draws the finer level itself.
+    const max = effectivePrefetchMaxNativeZoom(source);
+    const z = Math.max(effectiveMinZoom(), Math.min(max, Math.round(state.zoom)));
+    const levels = [...new Set(flatView ? [Math.max(effectiveMinZoom(), z - 1)] : [z, Math.max(effectiveMinZoom(), z - 1)])];
+    const centres = levels.map(level => ({level, ...latLonToTileXY(state.lat, state.lon, level)}));
+    const key = JSON.stringify([source, centres]);
+    if (key === viewedTilePlan) return;
+    stopViewportTileWarmup();
+    viewedTilePlan = key;
+    viewedTileTimer = setTimeout(() => {
+        viewedTileTimer = null;
+        for (const [dx, dy] of [[0,0],[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[1,-1],[-1,1],[1,1]]) {
+            for (const {level, x, y} of centres) {
+                const n = 2 ** level;
+                if (y + dy >= 0 && y + dy < n) viewedTileQueue.push([level, (x + dx + n) % n, y + dy]);
+            }
+        }
+        drainViewportTileQueue();
+    }, 160);
+}
+window.gs26WarmViewportTiles = warmViewportTiles;

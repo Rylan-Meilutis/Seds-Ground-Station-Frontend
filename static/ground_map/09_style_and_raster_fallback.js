@@ -695,7 +695,7 @@ function installRasterFallbackControls(container) {
     // One pointer: {id, kind: pan | rotate | tapzoom, start, t0, samples, moved, multi, second, twoTap}.
     // Two: {start, prev, mode, zoom, rotate, t0, moved, tap}.
     const pointers = new Map();
-    let drag = null, pair = null, lastTap = null, wheelMode = null, wheelAt = -1e9;
+    let drag = null, pair = null, lastTap = null;
     const startDrag = (id, at, ms, kind, extra = {}) => ({id, kind, start: at.slice(), t0: ms, samples: [[ms, at[0], at[1]]], moved: false, ...extra});
     container.addEventListener("pointerdown", event => {
         if (event.target && event.target.closest && event.target.closest("button")) return;
@@ -798,18 +798,11 @@ function installRasterFallbackControls(container) {
     container.addEventListener("wheel", event => {
         if (event.preventDefault) event.preventDefault();
         stopAnim();
-        const dx = wheelDeltaPixels(event, event.deltaX || 0), dy = wheelDeltaPixels(event, event.deltaY || 0), ms = stamp(event);
-        // A scroll gesture keeps what it started as (zoom or turn) until it pauses, as on the 2D map.
-        if (!wheelMode || ms - wheelAt > 300) wheelMode = !event.ctrlKey && (event.shiftKey ? Math.abs(dy) >= 1 : horizontalWheelDominates(dx, dy)) ? "rotate" : "zoom";
-        wheelAt = ms;
-        if (wheelMode === "rotate") {
-            releaseRasterFollow();
-            rasterGestures.turnAround(container, null, (event.shiftKey ? dy : dx) * WHEEL_ROTATE_DEG_PER_PIXEL);
-        } else {
-            mapMovedByViewer = true;
-            const p = Number.isFinite(event.clientX) ? local(event) : null;
-            rasterGestures.zoomAround(container, p, clampRasterZoom(rasterFallbackZoom) - dy / (event.ctrlKey ? RASTER_PINCH_WHEEL_PX_PER_LEVEL : RASTER_WHEEL_PX_PER_LEVEL));
-        }
+        const dy = wheelDeltaPixels(event, event.deltaY || 0);
+        if (!dy) return;
+        mapMovedByViewer = true;
+        const p = Number.isFinite(event.clientX) ? local(event) : null;
+        rasterGestures.zoomAround(container, p, clampRasterZoom(rasterFallbackZoom) - dy / (event.ctrlKey ? RASTER_PINCH_WHEEL_PX_PER_LEVEL : RASTER_WHEEL_PX_PER_LEVEL));
         renderRasterFallbackMap();
         settle();
     }, {passive: false});

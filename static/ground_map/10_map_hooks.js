@@ -113,35 +113,8 @@ function installCustomGestureHooks() {
     canvas.__gs26_custom_gestures_installed = true;
     canvas.__gs26_custom_gestures_controller = controller;
 
-    const rotateFromWheel = (event) => {
-        if (!groundMap || event.__gs26WheelRotateHandled) return;
-        const intent = wheelGestureIntent(event);
-        if (intent === "zoom") {
-            return;
-        }
-        if (intent !== "rotate") {
-            return;
-        }
-        const deltaDeg = wheelRotationDeltaDeg(event);
-        event.__gs26WheelRotateHandled = true;
-        event.preventDefault();
-        event.stopPropagation();
-        if (typeof event.stopImmediatePropagation === "function") {
-            event.stopImmediatePropagation();
-        }
-        if (!Number.isFinite(deltaDeg) || Math.abs(deltaDeg) < 0.01) return;
-        suppressHighResPrefetch(1200);
-        unlockMapInteraction({force: true, dropFollow: true, dropOrientation: true});
-        enterManualOrientationMode();
-        rotateMapFromWheel(deltaDeg);
-        persistMapStateSoon();
-        updateCenterControlAppearance();
-    };
-
     const zoomFollowFromWheel = (event) => {
-        if (!groundMap || event.__gs26WheelRotateHandled) return;
-        const intent = wheelGestureIntent(event);
-        if (intent !== "zoom" || !followUserEnabled) return;
+        if (!groundMap || !followUserEnabled || Math.abs(event.deltaY) < Math.abs(event.deltaX)) return;
         const deltaY = wheelDeltaPixels(event, event.deltaY);
         if (!applyFollowWheelZoom(deltaY)) return;
         event.preventDefault();
@@ -151,18 +124,13 @@ function installCustomGestureHooks() {
         }
     };
 
-    canvas.addEventListener("wheel", safeMapCallback("map wheel rotate", rotateFromWheel), {
-        capture: true, passive: false, signal
-    });
     canvas.addEventListener("wheel", safeMapCallback("map wheel follow zoom", zoomFollowFromWheel), {
         capture: true, passive: false, signal
     });
     try {
         const mapCanvas = groundMap.getCanvas ? groundMap.getCanvas() : null;
         if (mapCanvas && mapCanvas !== canvas) {
-            mapCanvas.addEventListener("wheel", safeMapCallback("map canvas wheel rotate", rotateFromWheel), {
-                capture: true, passive: false, signal
-            });
+
             mapCanvas.addEventListener("wheel", safeMapCallback("map canvas wheel follow zoom", zoomFollowFromWheel), {
                 capture: true, passive: false, signal
             });
@@ -174,7 +142,7 @@ function installCustomGestureHooks() {
     // (dragstart). Shift-drag turns and tilts, as MapLibre's right- and Ctrl-drag do.
     canvas.addEventListener("mousedown", safeMapCallback("map mousedown", (event) => {
         if (!groundMap || event.button !== 0) return;
-        cancelSmoothWheelRotation();
+
         state.mouseDown = true;
         mapGestureActive = true;
         if (!event.shiftKey) return;
@@ -217,7 +185,7 @@ function installCustomGestureHooks() {
     canvas.addEventListener("touchstart", safeMapCallback("map touchstart", (event) => {
         if (!groundMap) return;
         mapGestureActive = true;
-        cancelSmoothWheelRotation();
+
         state.twoTouch = event.touches.length === 2 ? {start: touchPoints(event.touches), intent: null} : null;
     }), {passive: true, signal});
 
@@ -287,6 +255,7 @@ function installMapHooks() {
         if (step) plainScaleControl.update(step);
     });
     onMap("moveend", "map moveend", () => {
+        if (mapRuntimeActive) warmViewportTiles(getGroundMapViewState(), true);
         viewerMoveActive = false;
         updateGraticule();
         rememberMapView();
@@ -371,7 +340,7 @@ function installMapHooks() {
     });
 
     onMap("dragstart", "map dragstart", (event) => {
-        cancelSmoothWheelRotation();
+
         suppressHighResPrefetch(300);
         // Two fingers drift as they pinch: that keeps following (a two-finger slide ends it in
         // the touchmove hook). One finger or the mouse dragging ends it.
@@ -380,7 +349,7 @@ function installMapHooks() {
         unlockMapInteraction({force: true, dropFollow: true, dropOrientation: true});
     });
     onMap("zoomstart", "map zoomstart", () => {
-        cancelSmoothWheelRotation();
+
         suppressHighResPrefetch(300);
         if (followUserEnabled && currentFollowUserZoomCenter()) {
             beginFollowZoomHold(900);
@@ -391,7 +360,7 @@ function installMapHooks() {
     });
     onMap("rotatestart", "map rotatestart", () => {
         if (!isInternalCameraUpdate()) {
-            cancelSmoothWheelRotation();
+
         }
         suppressHighResPrefetch(300);
         if (isInternalCameraUpdate()) return;
@@ -417,7 +386,7 @@ function installMapHooks() {
 function resetMapObjects(options = {}) {
     const clearTileRuntimeCache = !!(options && options.clearTileRuntimeCache);
     const preservedUserVisual = currentUserMarkerVisualLatLng();
-    cancelSmoothWheelRotation();
+
     cancelZoomButtonAnimation();
     zoomButtonTargetZoom = null;
     cancelFollowZoomAnimation();

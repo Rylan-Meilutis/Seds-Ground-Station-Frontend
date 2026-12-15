@@ -178,3 +178,10 @@ persistent tile cache, or `null` when it is not cached. It never fetches a
 tile. With none cached (a device that never showed the area, the tile cache
 off, a native store the page cannot read) the picture draws the Map's
 no-tiles base under its overlays: the themed grid and a scale bar.
+
+
+## Switching map views
+
+Both views request station imagery through the same source-scoped byte store. The 3D renderer also retains a small encoded-image LRU. DEM heightmaps use a separate versioned terrain cache with their own keys. A 2D/3D toggle keeps both rendering surfaces and the MapLibre style. Leaving the Map tab releases the graphics contexts and textures.
+
+With tile prefetch enabled, a settled visible viewport can warm up to nine neighbouring imagery tiles at each of two levels. Two shared reads can run at once. A camera change replaces the queued area and the optional warmer yields when the page is hidden. The request sends the usual imagery tile address.

@@ -345,6 +345,7 @@ function cancelHeadingAnimation() {
 }
 
 function setGroundMapRuntimeActive(active) {
+    if (!active) stopViewportTileWarmup();
     mapRuntimeRequested = active !== false;
     applyGroundMapRuntimeActive();
     setPrecacheMapTabShowing(mapRuntimeRequested);
@@ -408,6 +409,15 @@ function releaseDetachedGroundMap() {
     window.__gs26_ground_map = null;
     return true;
 }
+
+// A 3D overlay can stay on screen while this specific camera's 2D tiles arrive.
+window.gs26GroundMapFrameReady = function () {
+    if (usingRasterFallback()) {
+        const images = document.getElementById("ground-map")?.querySelectorAll("img");
+        return !images?.length || Array.from(images).some(img => img.complete && img.naturalWidth > 0);
+    }
+    return !groundMap || (groundMap.loaded() && groundMap.areTilesLoaded());
+};
 
 function setGroundMapCovered(covered) {
     mapCoveredBy3d = covered === true;
