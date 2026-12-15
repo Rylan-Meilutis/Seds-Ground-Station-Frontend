@@ -11,7 +11,7 @@
 .admin-filters label,.gs26-admin .admin-field{display:grid;gap:6px;min-width:0}
 .admin-user-list{list-style:none;margin:12px 0;padding:0;display:grid;gap:12px}
 .admin-user{border:1px solid var(--gs26-border,#314156);border-radius:12px;padding:14px 16px;background:var(--gs26-panel-background,#0b1628);min-width:0}
-.admin-user.is-disabled{opacity:.85;border-style:dashed}
+.admin-user.is-disabled{opacity:.85;border-style:solid}
 .admin-user-name{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;min-width:0}
 .admin-user-name h3{overflow-wrap:anywhere}
 .admin-user-access{margin:6px 0 0;font-size:14px}

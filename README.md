@@ -211,6 +211,7 @@ reason sentence: trying a disabled card shows one short line under it, and a
 control the proximity lock alone disables shows the station's refusal line only
 when tried. The station's colour for an action selects only the danger variant
 (red); other colours are not used as tints. ABORT in the header is unchanged.
+Cards keep the same column width through the last row. The state badge and tint identify unconfirmed cards. All card states have solid borders.
 
 ## Dashboard
 

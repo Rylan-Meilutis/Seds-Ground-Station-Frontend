@@ -30,14 +30,10 @@
 
 /* One grid for every row of cards and panels. */
 .gs26-action-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(200px,100%),1fr));gap:var(--gs-space-3);align-items:stretch;width:100%;box-sizing:border-box}
-/* A section's controls: ONE continuous flow in the station's order (groups,
-   row hints and Cold Flow never start a new row). A row holds as many cards as
-   fit at the basis width (two on a phone), so every full row is identical; the
-   cards of the last row share the full width (a lone last card spans it). No
-   empty cell at any column count. */
-.gs26-action-pack{--gs26-pack-basis:200px;display:flex;flex-wrap:wrap;gap:var(--gs-space-3);align-items:stretch;width:100%;box-sizing:border-box}
-.gs26-action-pack>*{flex:1 1 var(--gs26-pack-basis);min-width:0;box-sizing:border-box}
-.gs26-action-pack>.gs26-action-wide{flex-basis:100%}
+/* Keep the station's order and the same column widths on every row. */
+.gs26-action-pack{--gs26-pack-basis:200px;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(var(--gs26-pack-basis),100%),1fr));gap:var(--gs-space-3);align-items:stretch;width:100%;box-sizing:border-box}
+.gs26-action-pack>*{min-width:0;box-sizing:border-box}
+.gs26-action-pack>.gs26-action-wide{grid-column:1 / -1}
 .gs26-action-cell{display:flex;flex-direction:column;gap:var(--gs-space-1);min-width:0}
 .gs26-action-cell>.gs26-action-card{flex:1 1 auto}
 
@@ -48,7 +44,7 @@
    from behind, a bright fill with a soft inner glow and an outer bloom in
    the role colour (--gs26-role-glow-inner, --gs26-role-glow), on a disabled
    card too. Closed (is-off): the same colour clearly dimmer, no glow.
-   Unknown (is-unknown): that dim fill greyed, a dashed border, never lit.
+   Unknown (is-unknown): that dim fill greyed, a solid border, never lit.
    Disabled: dimmer still and desaturated. A plain command: its role's
    colours. Abort (is-danger) keeps a wider border, an outline and its
    bloom: the most prominent card. Without a role (an older build's card)
@@ -59,7 +55,7 @@
 .gs26-action-card.is-on{box-shadow:inset 0 0 10px var(--gs26-role-glow-inner,rgba(124,198,255,.4)),0 0 16px 2px var(--gs26-role-glow,rgba(124,198,255,.55))}
 .gs26-action-card.is-danger.is-on{box-shadow:inset 0 0 10px var(--gs26-role-glow-inner,transparent),0 0 0 1px var(--gs26-role-border,var(--gs-danger-line)),0 0 22px 4px var(--gs26-role-glow,transparent),0 4px 14px rgba(0,0,0,.35)}
 .gs26-action-card:disabled{cursor:not-allowed}
-.gs26-action-card.is-unknown{border-style:dashed}
+.gs26-action-card.is-unknown{border-style:solid}
 .gs26-action-card:not([data-role]).is-off,.gs26-action-card:not([data-role]).is-unknown{opacity:.62}
 .gs26-action-card:not([data-role]):disabled{opacity:.62}
 .gs26-action-card:not([data-role]):disabled.is-on{opacity:1}

@@ -100,11 +100,7 @@ fixture+=`try {
    assert.deepEqual(errors,[]);await context.close();
   }
  }
- // Packing: each section is ONE continuous grid in the station's order (no group, row hint
- // or Cold Flow starts a new row). Every row starts at the section's left edge and ends at
- // its right edge with one gap between cards, so no cell is ever empty; full rows hold the
- // same number of cards and the last row's cards share the full width (a lone last card
- // spans it) at every column count. Section headers stay as they were.
+ // A section preserves its item order and ordinary column width through the last row.
  const order={sequences:['StartFill','PauseFill','CancelFill','NitrogenTest','Turbocharge','ValveSelfTest','AutoColdFlow','Launch','GroundStationLaunch','ResetTClock','Igniter','IgniterSequence'],fill_system:['RetractPlumbing','Dump','Pilot','NormallyOpen','Nitrogen','Nitrous']};
  const headers=[['safety','Safety / Abort'],['sequences','Launch'],['flight_computer','FC'],['fill_system','Fill system']];
  for(const [width,height] of [[430,932],[820,1180],[1180,820],[1440,900]]){
@@ -118,7 +114,7 @@ fixture+=`try {
   const shown=await page.locator('section.gs26-action-section').evaluateAll(l=>l.map(s=>[s.dataset.section,s.querySelector(':scope>h3 span[style*="flex:1 1 auto"]')?.textContent]));
   if(shotsOnly){console.log('HEADERS '+label+' '+JSON.stringify(shown));await context.close();continue;}
   assert.deepEqual(shown,headers,label+': section headers unchanged');
-  const packs=await page.locator('[data-action-pack]').evaluateAll(list=>list.filter(p=>p.offsetParent).map(p=>{const r=p.getBoundingClientRect();return {id:p.dataset.actionPack,left:r.left,right:r.right,gap:parseFloat(getComputedStyle(p).columnGap),items:[...p.children].filter(c=>c.getClientRects().length).map(c=>{const b=c.getBoundingClientRect(),d=c.querySelector('[data-sequence-command],[data-dispatch-command]');return {cmd:d&&(d.dataset.sequenceCommand||d.dataset.dispatchCommand).replace(/Close$/,''),r:[b.left,b.top,b.right,b.bottom]};})};}));
+  const packs=await page.locator('[data-action-pack]').evaluateAll(list=>list.filter(p=>p.offsetParent).map(p=>{const r=p.getBoundingClientRect();return {id:p.dataset.actionPack,left:r.left,right:r.right,tracks:getComputedStyle(p).gridTemplateColumns.split(' ').length,gap:parseFloat(getComputedStyle(p).columnGap),items:[...p.children].filter(c=>c.getClientRects().length).map(c=>{const b=c.getBoundingClientRect(),d=c.querySelector('[data-sequence-command],[data-dispatch-command]');return {wide:c.classList.contains('gs26-action-wide'),cmd:d&&(d.dataset.sequenceCommand||d.dataset.dispatchCommand).replace(/Close$/,''),r:[b.left,b.top,b.right,b.bottom]};})};}));
   assert.equal(new Set(packs.map(p=>p.id)).size,packs.length,label+': one grid per section');
   for(const id of ['sequences','fill_system','flight_computer'])assert(packs.some(p=>p.id===id),label+': '+id+' grid');
   assert.equal(await page.locator('.gs26-action-section-body .gs26-action-grid .gs26-action-card[data-dispatch-command]').count(),0,label+': no action card outside its section grid');
@@ -127,18 +123,21 @@ fixture+=`try {
    assert(pack.items.length>0,where+': cards');
    const rows=[];for(const item of pack.items){const row=rows.find(r=>Math.abs(r[0].r[1]-item.r[1])<=1);if(row)row.push(item);else rows.push([item]);}
    assert.deepEqual(rows.flat().map(i=>i.cmd),pack.items.map(i=>i.cmd),where+': reading order is the station order');
-   const columns=rows[0].length;
+   const columns=pack.tracks;
+   const columnWidth=(pack.right-pack.left-(columns-1)*pack.gap)/columns;
    rows.forEach((row,index)=>{
     assert(Math.abs(row[0].r[0]-pack.left)<=1,where+' row '+index+': starts at the left edge');
-    assert(Math.abs(row.at(-1).r[2]-pack.right)<=1,where+' row '+index+': reaches the right edge (no empty cell)');
+    if(index<rows.length-1&&!row[0].wide&&!rows[index+1][0].wide)assert.equal(row.length,columns,where+' row '+index+': full rows hold every column');
+    assert(row.length<=columns,where+' row '+index+': row fits the columns');
+    if(row.length===columns||row[0].wide)assert(Math.abs(row.at(-1).r[2]-pack.right)<=1,where+' row '+index+': full row reaches the right edge');
+    for(const item of row){
+     const expected=item.wide?pack.right-pack.left:columnWidth;
+     assert(Math.abs(item.r[2]-item.r[0]-expected)<=1,where+' row '+index+': card keeps its column width');
+    }
     for(let i=1;i<row.length;i++)assert(Math.abs(row[i].r[0]-row[i-1].r[2]-pack.gap)<=1,where+' row '+index+': one gap between cards');
-    if(index<rows.length-1)assert.equal(row.length,columns,where+' row '+index+': full rows hold the same number of cards');
-    else assert(row.length<=columns,where+': last row no fuller than the others');
    });
-   const last=rows.at(-1);
-   if(last.length===1&&columns>1)assert(Math.abs(last[0].r[2]-last[0].r[0]-(pack.right-pack.left))<=1,where+': a lone last card spans the full width');
    if(order[pack.id])assert.deepEqual(pack.items.map(i=>i.cmd),order[pack.id],where+': order preserved');
-   if(width===430)assert.equal(columns,Math.min(2,pack.items.length),where+': two columns on a phone');
+   if(width===430)assert.equal(columns,2,where+': two columns on a phone');
   }
   // Fill Lines shares its row; Auto Cold Flow and Reset T-clock never sit alone.
   const fill=packs.find(p=>p.id==='fill_system'),seq=packs.find(p=>p.id==='sequences');
@@ -194,6 +193,6 @@ fixture+=`try {
   assert.equal(await page.locator('.gs26-toast-dock').getByText(/proximity/i).count(),0,'no toast');
   assert.deepEqual(errors,[]);await context.close();
  }
- console.log('PASS Actions: each section one packed grid (no empty cell, last row stretched, order and headers kept) at 430, 820, 1180 and 1440 px; one status area, one card/badge layout without overlap or overflow at 1280 and 390 px in both themes, no empty sections, Actions Disabled said once, attempts answered at the card, proximity silent until tried, manual valves never locked');
+ console.log('PASS Actions: each section one packed grid (same column widths on every row, order and headers kept) at 430, 820, 1180 and 1440 px; one status area, one card/badge layout without overlap or overflow at 1280 and 390 px in both themes, no empty sections, Actions Disabled said once, attempts answered at the card, proximity silent until tried, manual valves never locked');
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}`;
 try{await import('data:text/javascript;base64,'+Buffer.from(fixture).toString('base64'));}catch(error){console.error(error.name+': '+error.message);process.exitCode=1;}

@@ -606,14 +606,14 @@ dark and light themes. Its brightness follows its output's state from
 the action policy (`actuated`, sequence progress): open (confirmed on/open,
 sequence running or done) glows from behind in its role colour, closed is
 clearly dimmer, an output nothing has confirmed is dim and greyed with a
-dashed border, and a disabled button that is not open is dimmer still and
+solid border, and a disabled button that is not open is dimmer still and
 desaturated. `border`, `bg` and `fg` are still required but no
 longer colour the Actions tab.
 
 Each Actions-tab section (`section`) is laid out as one continuous grid in
 list order: as many buttons per row as the width allows (two on a phone),
-and the buttons of the last row share its full width, so a lone last button
-spans the row and no cell is left empty. A `group` change and the row/spacing
+with equal-width columns through the last row. A lone button keeps its
+column width. A `group` change and the row/spacing
 hints never start a new row there; the UI keeps them only as data (the
 "GSE sequence actions" group still leads its section with its status panel).
 

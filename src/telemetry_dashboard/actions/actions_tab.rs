@@ -509,8 +509,8 @@ pub fn ActionsTab(
                                 }
                             }
                             // One continuous grid per section: no group, hint or
-                            // Cold Flow starts a new row; the last row's items
-                            // stretch across the full width (rows::packed_items).
+                            // Cold Flow starts a new row; the last row keeps the
+                            // same column widths (rows::packed_items).
                             if rows.iter().any(|row| matches!(row, ActionLayoutRow::Items(_) | ActionLayoutRow::ColdFlow)) {
                                 div {
                                     class: "gs26-action-pack",

@@ -26,7 +26,7 @@
 //!   closed (ratio >= 1.1) and less saturated than the table's disabled
 //!   colour; unknown never open (no glow, fill ratio to open >= 1.5); open
 //!   the same on a disabled button; the CSS draws an inner glow and an
-//!   outer bloom for open, a dashed border for unknown, never a hard ring.
+//!   outer bloom for open, a solid border for unknown, never a hard ring.
 use super::*;
 use crate::telemetry_dashboard::{ActionControl, ControlProgress};
 
@@ -644,14 +644,14 @@ fn brightness_follows_the_output_state_not_the_border() {
     assert_eq!(OutputState::of(Some(false), false), OutputState::Closed);
     assert_eq!(OutputState::of(None, true), OutputState::Unknown);
     assert_eq!(OutputState::of(None, false), OutputState::None);
-    // The CSS: open glows from behind, unknown is dashed, no hard ring anywhere.
+    // The CSS: open glows from behind, unknown keeps a solid border, no hard ring anywhere.
     let on = css_rule(".gs26-action-card.is-on");
     assert!(
         on.contains("inset 0 0 10px var(--gs26-role-glow-inner"),
         "{on}"
     );
     assert!(on.contains("0 0 16px 2px var(--gs26-role-glow"), "{on}");
-    assert!(css_rule(".gs26-action-card.is-unknown").contains("border-style:dashed"));
+    assert!(css_rule(".gs26-action-card.is-unknown").contains("border-style:solid"));
     let abort_on = css_rule(".gs26-action-card.is-danger.is-on");
     assert!(
         abort_on.contains("var(--gs26-role-glow-inner")

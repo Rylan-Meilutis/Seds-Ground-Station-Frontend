@@ -36,11 +36,11 @@
 .sw-unsaved{color:#f5b335;font-size:18px;line-height:1}
 .sw-flag{position:absolute;top:10px;font-size:10px;font-weight:800;letter-spacing:.08em;color:#fff;border-radius:4px;padding:1px 5px}
 .sw-flag-program{right:10px;background:var(--sw-pgm)}.sw-flag-preview{left:10px;background:var(--sw-pvw)}
-.sw-new{align-items:center;justify-content:center;color:var(--sw-muted);border-style:dashed!important;min-height:120px}
+.sw-new{align-items:center;justify-content:center;color:var(--sw-muted);border-style:solid!important;min-height:120px}
 .sw-plus{font-size:26px;line-height:1;font-weight:300}
 .sw-thumb{position:relative;aspect-ratio:16/9;width:100%;background:#05090e;border-radius:6px;overflow:hidden}
 .sw-thumb-slot{position:absolute;border:1px solid #3a4f63;background:#13202d;overflow:hidden;display:flex;align-items:center;justify-content:center}
-.sw-thumb-slot[data-empty=true]{background:transparent;border-style:dashed}
+.sw-thumb-slot[data-empty=true]{background:transparent;border-style:solid}
 .sw-thumb-layout .sw-thumb-slot{background:#1b3047}
 .sw-thumb-missing{color:var(--sw-muted);text-align:center;margin:0;padding:20px 4px;font-size:12px}
 .sw-chip{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:100%;height:100%;padding:2px;text-align:center;min-width:0;line-height:1.1}
@@ -98,7 +98,7 @@
 .sw-canvas{position:relative;aspect-ratio:16/9;width:100%;background:#05090e;border:1px solid var(--sw-line);border-radius:8px;overflow:hidden;touch-action:none}
 .sw-grid{background-image:linear-gradient(#ffffff0d 1px,transparent 1px),linear-gradient(90deg,#ffffff0d 1px,transparent 1px);background-size:2.5% 2.5%,2.5% 2.5%}
 .sw-slot{position:absolute;border:2px solid #4b6580;background:#13202dcc;display:flex;align-items:center;justify-content:center;overflow:hidden;cursor:pointer}
-.sw-slot[data-empty=true]{border-style:dashed;background:#0e1823aa}
+.sw-slot[data-empty=true]{border-style:solid;background:#0e1823aa}
 .sw-slot .sw-chip-label{font-size:clamp(10px,1.4vw,14px)}
 .sw-slot .sw-chip-value{font-size:clamp(10px,1.3vw,14px)}
 .sw-slot:hover,.sw-slot:focus-visible{border-color:var(--sw-accent)}
