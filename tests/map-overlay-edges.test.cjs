@@ -1,0 +1,26 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+const code = fs.readFileSync('static/ground_map/12_overlays.js', 'utf8');
+const context = vm.createContext({});
+vm.runInContext(code, context);
+const view = {width: 320, height: 240};
+for (const [name, x, y] of [
+    ['left', 0, 120], ['right', 319, 120], ['top', 160, 0], ['bottom', 160, 239],
+    ['top left', 0, 0], ['top right',319,0], ['bottom left',0,239], ['bottom right',319,239]
+]) {
+    test('Entire library marker label fits at '+name, () => {
+        const item={x, y, w:148, h:34, kind:'marker', priority:2};
+        const [s]=context.layoutMapOverlayLabels([item], [], view);
+        assert(s.visible);
+        assert(x+s.dx >= 0 && x+s.dx+item.w <= view.width &&
+               y+s.dy >= 0 && y+s.dy+item.h <= view.height, 'caption leaves the map');
+    });
+}
+test('A distant marker stays with its real point outside the viewport', () => {
+    const item={x:1000,y:120,w:148,h:34,kind:'marker',priority:2};
+    const [s]=context.layoutMapOverlayLabels([item],[],view);
+    assert(item.x+s.dx>view.width);
+});
