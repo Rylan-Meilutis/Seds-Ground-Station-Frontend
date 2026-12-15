@@ -148,6 +148,9 @@ try {
             }
             peer.assertReadOnly();
             console.log('PASS',theme,'recorded video follows the chosen capture, exact gaps and camera selection');
+        } catch (error) {
+            console.log('FINAL FIXTURE STATE',JSON.stringify(await describePanel(peer.page)));
+            throw error;
         } finally {await peer.close();}
     }
     if(process.env.GS_VIDEO_EXPECT_BEFORE!=='1'){
