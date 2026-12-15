@@ -43,9 +43,7 @@ floats over it instead (`src/telemetry_dashboard/floating_notice.rs`): the
 station link ("Station connection": connecting, disconnected with "Next
 attempt in N s." and the last reason under "Connection details", or a saved
 dashboard in use; Reconnect now / Reload, Change station on the native apps,
-Dismiss for the saved dashboard) and, on the map, the device's location
-("Your location": "User location unavailable…", the iOS "Compass
-unavailable…"; warn-only, `role="status"`) and a simulation in progress
+Dismiss for the saved dashboard) and a simulation in progress
 ("SIMULATION running": the run's name, stage and progress; its chip
 "SIMULATION 40 %"; `role="status"`, on every page until the run ends).
 
@@ -56,8 +54,7 @@ unavailable…"; warn-only, `role="status"`) and a simulation in progress
 - The **–** button minimizes a notice to a chip that stays visible: a red
   "Disconnected · retry N s" (or "Connecting…", "Saved dashboard"). A tap on the chip expands it.
 - On the live Map, the top-left status group holds the altitude or no-fix chip and this device’s location status. Allow location asks this device for one foreground fix. The right-hand map controls remain accessible. The replay map does not offer live device permission.
-- A minimize holds only for that problem: once the station reconnects or the
-  location returns, the next disconnect or lost location shows expanded.
+- A minimize holds only for that problem: once the station reconnects, its next disconnect shows expanded.
 - Data stays marked stale as before; nothing here changes what may be sent.
 
 Tests: `floating_notice_tests.rs`, `tests/dashboard-connection-banner.mjs`

@@ -1,5 +1,4 @@
-//! Floating notices: problems that must stay in view (the station link, the
-//! dashboard connection) float over the page instead of pushing
+//! Floating connection notices stay in view without pushing
 //! it down. Each notice minimizes to a small chip that stays visible and
 //! expands again on a tap; the choice holds only for the problem it was made
 //! for, so a new problem (a new disconnect, a location lost again) always
@@ -80,7 +79,6 @@ pub(crate) fn station_episode(cached: Option<&str>, has_connected: bool, links: 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum ChipIcon {
     Station,
-    Location,
     /// A simulation in progress (a rocket path over a dashed baseline).
     Simulation,
 }
@@ -92,11 +90,7 @@ impl ChipIcon {
             ChipIcon::Station => {
                 "M2 8.5a15 15 0 0 1 20 0M5.5 12a10 10 0 0 1 13 0M9 15.5a5 5 0 0 1 6 0M12 19h.01M3 3l18 18"
             }
-            // A pin with a warning mark.
             ChipIcon::Simulation => "M4 20c4-1 9-6 12-14M16 6l3-2-1 4M3 21h18",
-            ChipIcon::Location => {
-                "M12 21s-6.5-5.6-6.5-10.5a6.5 6.5 0 0 1 13 0C18.5 15.4 12 21 12 21ZM12 7v4M12 13.5h.01"
-            }
         }
     }
 }

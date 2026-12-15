@@ -99,7 +99,10 @@ pub(super) const MAP_CHROME_CSS: &str = r#"
       white-space:normal; overflow-wrap:anywhere; border-radius:var(--gs-radius-control,10px);
     }
     .gs26-map-location span { min-width:0; }
-    .gs26-map-location button { min-height:44px; max-width:100%; white-space:normal; }
+    .gs26-map-chips .gs26-map-location button.gs-btn {
+      height:auto !important; min-height:44px !important; max-width:100%;
+      line-height:1.25 !important; white-space:normal; overflow-wrap:anywhere;
+    }
 
 "#;
 

@@ -83,8 +83,8 @@ fn expanded_it_has_its_title_body_and_a_minimize_button() {
 fn a_warn_only_notice_is_a_status_not_an_alert() {
     let mut dom = VirtualDom::new(|| {
         rsx! {
-            FloatingNotice { kind: "location", title: "Your location", chip: "No location", icon: ChipIcon::Location, episode: "x", colors: colors(), role: "status",
-                p { "User location unavailable." }
+            FloatingNotice { kind: "simulation", title: "Example", chip: "In progress", icon: ChipIcon::Simulation, episode: "x", colors: colors(), role: "status",
+                p { "In progress." }
             }
         }
     });
@@ -92,7 +92,7 @@ fn a_warn_only_notice_is_a_status_not_an_alert() {
     let html = dioxus::ssr::render(&dom);
     assert!(html.contains("role=\"status\""), "{html}");
     assert!(!html.contains("role=\"alert\""), "{html}");
-    assert!(html.contains("data-floating-notice=\"location\""), "{html}");
+    assert!(html.contains("data-floating-notice=\"simulation\""), "{html}");
 }
 
 #[test]
