@@ -16,7 +16,7 @@ fixture=fixture.replace("const dashboardLayout=example('layout.full');",String.r
 const runKey={backend_instance:'1'.repeat(32),reset_epoch:'2'.repeat(16)};
 const gse=[['ValveSelfTest','Valve self-test'],['NitrogenTest','Nitrogen test'],['StartFill','Start fill'],['PauseFill','Pause fill'],['CancelFill','Cancel fill'],['StartFillDumpTest','Fill and dump test'],['OpenDumpForTest','Open Dump and Vent'],['EndFillDumpTest','End fill and dump test']];
 dashboardLayout.actions_tab.actions=gse.map(([cmd,label])=>({label,cmd,group:'GSE sequence actions',section:'sequences',border:'#53657c',bg:'#142033',fg:'#ffffff'}));
-const reasons={StartFillDumpTest:'A fill and dump test is already running',EndFillDumpTest:'Open Dump and Vent first, or cancel the fill',StartFill:'A GSE sequence is running',PauseFill:'A GSE sequence is running',CancelFill:null};
+const reasons={StartFillDumpTest:'A fill and dump test is already running',StartFill:'A GSE sequence is running',PauseFill:'A GSE sequence is running',CancelFill:null};
 actionPolicy={key_enabled:true,software_buttons_enabled:true,controls:gse.map(([cmd])=>({cmd,enabled:!reasons[cmd],disabled_reason:reasons[cmd]??null,blink:cmd==='OpenDumpForTest'?'slow':'none',actuated:cmd==='StartFillDumpTest'}))};
 const start=Date.UTC(2026,11,15,12,0,0);
 const result=(id,t0,state,label,terminal,extra={})=>({version:1,id,started_utc_ms:t0,operator:'ui-test',station_mode:'test_fire',target_kg:8,empty_rule:{mass_kg:0.1,pressure_psi:5,hold_ms:10000},state,state_label:label,terminal,reason:null,dump_by:'operator',aborted_from:null,

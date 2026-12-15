@@ -101,12 +101,27 @@ fn dialog_text(command: &str) -> Option<(Text, Text, Text)> {
         return Some((title.into(), message.into(), confirm.into()));
     }
     let backend = BACKEND.peek();
-    let confirm = backend.get(command)?;
+    let Some(confirm) = backend.get(command) else {
+        return must_confirm(command).then(|| {
+            (
+                "Confirm valve command?".into(),
+                "This control moves valves (the station did not send its own confirmation text). Send it now?".into(),
+                "Send".into(),
+            )
+        });
+    };
     Some((
         confirm.title.clone().into(),
         confirm.message.clone().into(),
         confirm.button.clone().into(),
     ))
+}
+
+/// Controls that always ask first, even when the layout that would carry the
+/// station's confirmation is older than the policy that offers them (the
+/// Actions tab adds missing sequence buttons from the policy alone).
+fn must_confirm(command: &str) -> bool {
+    matches!(command, "StartFillDumpTest" | "OpenDumpForTest")
 }
 
 /// (title, message, confirm button) for a command that asks first.
@@ -341,6 +356,12 @@ mod retired_dialog_tests {
             assert!(dialog_text("OtherCommand").is_none());
             set_backend_confirmations(&[]);
             assert!(dialog_text("BackendConfirmedCommand").is_none());
+            // The fill and dump test's valve presses ask first even without
+            // the station's text; End (sends nothing) follows the layout.
+            for cmd in ["StartFillDumpTest", "OpenDumpForTest"] {
+                assert_eq!(dialog_text(cmd).expect(cmd).2, "Send");
+            }
+            assert!(dialog_text("EndFillDumpTest").is_none());
         });
     }
 
