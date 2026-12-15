@@ -32,3 +32,11 @@ test('A recorded search team name fits beside the corner marker', () => {
     assert(item.x + placement.dx + item.w <= view.width);
     assert(item.y + placement.dy + item.h <= view.height);
 });
+
+test('The static preview wraps a long place name at word boundaries', () => {
+    const words = 'Covered waiting area at the city library';
+    const lines = Array.from(context.staticPlaceLabelLines(words, 144));
+    assert(lines.length > 1);
+    assert.equal(lines.join(' '), words);
+    assert(lines.every(line => context.estimateMapOverlayLabelSize(line)[0] <= 144));
+});

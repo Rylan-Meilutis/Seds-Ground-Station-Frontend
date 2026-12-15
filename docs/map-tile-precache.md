@@ -186,3 +186,5 @@ Both views request station imagery through the same source-scoped byte store. Th
 
 With tile prefetch enabled, a settled visible viewport can warm up to nine neighbouring imagery tiles at each of two levels. Two shared reads can run at once. A camera change replaces the queued area and the optional warmer yields when the page is hidden. The request sends the usual imagery tile address.
 In heading-up mode, both the flat and 3D map follow the viewer’s device compass. Small changes leave the camera steady. Larger turns ease around north on the shorter arc; panning or leaving heading-up restores manual control.
+
+The static preview and interactive map keep ordinary place names and search-team labels inside the map when their marker is visible. Long names wrap. A marker beyond the viewport retains its projected position. Label placement uses local screen dimensions.
