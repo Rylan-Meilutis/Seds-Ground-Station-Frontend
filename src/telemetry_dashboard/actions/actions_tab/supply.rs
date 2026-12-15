@@ -16,6 +16,11 @@ pub(super) fn ensure_sequence_actions(
         ("PauseFill", "Pause fill"),
         ("CancelFill", "Cancel fill"),
         ("Turbocharge", "Supercharge"),
+        // Full fill and dump test (test fire, testing and HITL stations
+        // only offer these; GroundStation26 docs/backend/fill-dump-test.md).
+        ("StartFillDumpTest", "Fill and dump test"),
+        ("OpenDumpForTest", "Open Dump and Vent"),
+        ("EndFillDumpTest", "End fill and dump test"),
     ] {
         let offered = policy.controls.iter().any(|control| control.cmd == cmd);
         if offered && !actions.iter().any(|action| action.cmd == cmd) {

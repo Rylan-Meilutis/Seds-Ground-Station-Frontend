@@ -29,6 +29,46 @@ fn sequence_buttons_are_added_only_for_commands_the_policy_lists() {
     );
 }
 
+/// The fill and dump test's three controls are added (once, after the other
+/// sequence actions) only where the station's policy offers them.
+#[test]
+fn fill_and_dump_test_controls_follow_the_policy() {
+    let theme = ThemeConfig::default();
+    let mut policy = station_policy();
+    let mut actions = Vec::new();
+    ensure_sequence_actions(&mut actions, &theme, &policy);
+    assert!(
+        !actions
+            .iter()
+            .any(|a| a.cmd.contains("FillDump") || a.cmd == "OpenDumpForTest")
+    );
+    for cmd in ["StartFillDumpTest", "OpenDumpForTest", "EndFillDumpTest"] {
+        let mut control = policy.controls[0].clone();
+        control.cmd = cmd.into();
+        policy.controls.push(control);
+    }
+    let mut actions = Vec::new();
+    ensure_sequence_actions(&mut actions, &theme, &policy);
+    let tail: Vec<_> = actions
+        .iter()
+        .rev()
+        .take(3)
+        .rev()
+        .map(|a| (a.cmd.as_str(), a.label.as_str()))
+        .collect();
+    assert_eq!(
+        tail,
+        [
+            ("StartFillDumpTest", "Fill and dump test"),
+            ("OpenDumpForTest", "Open Dump and Vent"),
+            ("EndFillDumpTest", "End fill and dump test"),
+        ]
+    );
+    let original = actions.clone();
+    ensure_sequence_actions(&mut actions, &theme, &policy);
+    assert_eq!(actions, original, "no duplicates");
+}
+
 #[test]
 fn new_supply_press_retires_abandoned_intent_but_touch_companion_does_not() {
     let mut first = SupplyGestureOrigin::Pointer {

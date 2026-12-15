@@ -83,6 +83,9 @@ pub(in crate::telemetry_dashboard) fn SequenceHistoryTab(
                     }
                 }
             }
+            if auth::can_view_data() {
+                super::fill_dump_view::FillDumpTestsPanel {}
+            }
         }
     }
 }

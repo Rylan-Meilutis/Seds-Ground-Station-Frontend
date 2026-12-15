@@ -533,6 +533,8 @@ GroundStation26 detail: `docs/backend/station-positions.md`,
 | POST | `/api/gse/sequences/cancel` | `RunKey` → any | sequence progress | send_commands | M |
 | POST | `/api/gse/sequences/dump` | `RunKey` → any | sequence progress | send_commands | M |
 | GET | `/api/gse/sequences/results/{backend_instance}/{reset_epoch}/{run_id}` | → result snapshot | sequence progress | view_data | M |
+| GET | `/api/gse/fill-dump-tests` | → `{version, tests:[result]}`, newest first, each without `series` but with `preview` (`[[t_s, mass_kg]]`, at most 60 points) | Sequence history → Fill and dump tests (`fill_dump_view.rs`) | view_data | M |
+| GET | `/api/gse/fill-dump-tests/{id}` | → one result with `series` (`[{t_s, mass_kg, pressure_psi}]`) and `links` (`recording_id`, `recording_url`, `capture_status`, `board_files [{board, file, rows, bytes, url}]`, `daq {phase, message, done}`) | same, opened result | view_data | M |
 | GET | `/api/safety/about` | → safety catalog | Settings → Safety | view_data | H |
 | GET | `/api/igt` | → `IgtStatus` | ground-test ticket panel | view_data | C |
 | POST | `/api/igt/prepare` | `{action}` (`enter`, `enter_thrust`; entering fires the recovery pyros, so the station asks an admin for the typed `required_confirmation`) → `Prepared` (challenge) | same | send_commands | M |
@@ -549,6 +551,35 @@ GroundStation26 detail: `docs/backend/station-positions.md`,
 
 GroundStation26 detail: `docs/backend/gse-sequences.md`,
 `docs/backend/checklists.md`, `docs/backend/checklist-signoff.md`.
+
+**Full fill and dump test** (GroundStation26 `docs/backend/fill-dump-test.md`;
+offered only in the Test Fire, Testing and HITL modes). The three controls are
+ordinary Actions commands: `StartFillDumpTest` ("Fill and dump test"),
+`OpenDumpForTest` ("Open Dump and Vent") and `EndFillDumpTest`. The station
+serves them in the layout with their `confirm` text and in the action policy
+with their disabled reasons; the app adds a missing one only when the policy
+lists it (`actions_tab/supply.rs`) and sends nothing else. `/api/gse/status`
+carries `fill_dump_test` (`version` 1, `available`, `active`; while a run
+exists also `id`, `state`, `state_label`, `prompt`, `warning`, `target_kg`,
+`mass_now_kg`, `pressure_now_psi`, `mass_available`, `pressure_available`,
+`state_elapsed_s`, `dump_open`, `vent_open`, `durations_s` and the result
+fields below). The Actions GSE sequence panel shows it as the live card
+(`FillDumpLive`): the station's state label and prompt, its 20-minute warning,
+mass against the target ("unavailable" when stale), tank pressure, Dump and
+Vent, and the fill, hold and dump times.
+
+A result (`fill_dump_view.rs` `Summary`): `id`, `started_utc_ms`, `operator`,
+`station_mode`, `target_kg`, `state`, `state_label`, `terminal`, `reason`,
+`dump_by`, `times_utc_ms` (`closed`, `fill_started`, `full`, `dump`, `abort`,
+`ended`), `durations_s` (`fill`, `hold`, `dump`, `total`), `mass_kg`
+(`at_fill_start`, `at_full`, `at_dump`, `peak`, `final`), `pressure_psi`
+(`at_full`, `peak`, `final`), `fill_rate_kg_s`, `dump_rate_kg_s`, `warnings`,
+`daq_file`. Missing values show a dash. The Sequence history tab lists the
+saved tests as a card grid (date, state, fill, hold and dump time, fill rate,
+mass at full, peak pressure, a small mass chart); **Open result** shows the
+mass and tank pressure plots with Full and Dump marked, every value, and
+download buttons for the GS capture and each attached board file (DAQ cut-out,
+HTFP), or the DAQ download's status while it is pending.
 
 ### 5.5 Commands, action policy and RRLS
 

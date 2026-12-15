@@ -499,6 +499,7 @@ pub fn ActionsTab(
                                                 p {role:"status","{self_test_confirmation.read().notice.text()}"}
                                             }
                                             super::gse_panel::QualificationStatus {status:operational_status,disabled:abort_only_mode}
+                                            crate::telemetry_dashboard::fill_dump_view::FillDumpLive {status:operational_status}
                                             super::gse_panel::HitlNitrogenOverride {status:operational_status,disabled:abort_only_mode}
                                             div {class:"gs26-info-heading",style:"color:var(--gs-text-muted);font:600 var(--gs-text-sm)/1.4 var(--gs-font);",span {"Sequence diagnostics"} super::info_modal::InfoButton {title:"Sequence diagnostics".to_string(),body:gse_request_gate.read().replace(" · ","\n\n")}}
                                           }

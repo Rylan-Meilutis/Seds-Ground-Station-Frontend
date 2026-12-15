@@ -96,7 +96,9 @@ use replay::vehicle_replay;
 use replay::{bundle_media_options, recorded_media_view, recorded_replay_controls, saved_replay};
 use safety::{about_safety, proximity_lock_view};
 pub(crate) use safety::{proximity_lock, proximity_native};
-use sequence::{cold_flow, sequence_indicator, sequence_progress_host, sequence_progress_model};
+use sequence::{
+    cold_flow, fill_dump_view, sequence_indicator, sequence_progress_host, sequence_progress_model,
+};
 use settings::{
     info_modal, layout_settings_tab, setting_confirm, settings_access, settings_navigation,
     station_settings, station_settings_request,
