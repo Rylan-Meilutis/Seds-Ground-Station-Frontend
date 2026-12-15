@@ -22,7 +22,7 @@ fn named_events_precede_newer_rolling_and_unknown_dates_sort_last() {
     let (first, first_kinds) = captures.first_key_value().unwrap();
     assert_eq!(first.0.unwrap().to_string(), "1970-01-01");
     let row = &first_kinds[&Kind::TestFire][0];
-    assert_eq!(row.title, "Notebook", false);
+    assert_eq!(row.title, "Notebook");
     assert_eq!(row.time_line(), "00:00:00 UTC · 15 s");
     assert_eq!(row.result.as_deref(), Some("No burn detected"));
     let unknown = &captures.last_key_value().unwrap().1[&Kind::Other][0];
