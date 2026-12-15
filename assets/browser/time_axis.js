@@ -13,7 +13,12 @@
         const intervals = clamp(Math.floor(width / (5.3 * font)), 1, 12);
         const rough = span / (intervals * unit[0]);
         const power = 10 ** Math.floor(Math.log10(rough));
-        const step = Math.max(1, ([1, 2, 5, 10].find(n => n * power >= rough) || 10) * power * unit[0]);
+        let step = Math.max(1, ([1, 2, 5, 10].find(n => n * power >= rough) || 10) * power * unit[0]);
+        while (step > 1 && Math.floor(end / step) - Math.ceil(start / step) < 1) {
+            const magnitude = 10 ** Math.floor(Math.log10(step / unit[0]));
+            const previous = [5, 2, 1, .5].find(n => n * magnitude * unit[0] < step);
+            step = Math.max(1, previous * magnitude * unit[0]);
+        }
         const decimals = clamp(Math.ceil(-Math.log10(step / unit[0])), 0, 3);
         const result = [];
         for (let i = Math.ceil(start / step); i <= Math.floor(end / step); i++) {

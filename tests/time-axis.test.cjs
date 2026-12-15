@@ -20,7 +20,7 @@ test('the shared zero is labeled once across a signed range', () => {
 });
 test('time labels adapt to narrow and enlarged text', () => {
     const counts=[[960,16],[320,16],[320,32]].map(([px,font])=>api.ticks(-900000,0,px,font).length);
-    assert.ok(counts[0]>counts[1] && counts[1]>counts[2] && counts[2]>=2,counts);
+    assert.ok(counts[0]>counts[1] && counts[1]>counts[2] && counts[2]>=2,counts.join(', '));
     assert.ok(api.ticks(-900000,0,480,16).every(t=>t.label.endsWith(' min')));
 });
 test('missing timing produces no manufactured labels', () => {
