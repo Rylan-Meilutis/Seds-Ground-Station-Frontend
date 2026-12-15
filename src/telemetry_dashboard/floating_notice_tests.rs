@@ -92,7 +92,10 @@ fn a_warn_only_notice_is_a_status_not_an_alert() {
     let html = dioxus::ssr::render(&dom);
     assert!(html.contains("role=\"status\""), "{html}");
     assert!(!html.contains("role=\"alert\""), "{html}");
-    assert!(html.contains("data-floating-notice=\"simulation\""), "{html}");
+    assert!(
+        html.contains("data-floating-notice=\"simulation\""),
+        "{html}"
+    );
 }
 
 #[test]
