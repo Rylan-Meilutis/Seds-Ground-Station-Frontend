@@ -184,6 +184,11 @@ pub async fn one_shot(
     loop {
         match unsafe { gs26_location_auth_status() } {
             DENIED => {
+                #[cfg(target_os = "macos")]
+                return Err(crate::telemetry_dashboard::gps::LocationFailure::Denied
+                    .message()
+                    .into());
+                #[cfg(target_os = "ios")]
                 return Err("Location permission for this device is denied. Allow it in Settings > Privacy > Location Services, use “Use live station GPS”, or enter coordinates.".into());
             }
             RESTRICTED => {

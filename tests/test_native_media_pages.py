@@ -60,6 +60,9 @@ class ApplePermissionContracts(unittest.TestCase):
             entitlements = plistlib.load(f)
         self.assertIs(entitlements.get("com.apple.security.device.camera"), True)
         self.assertIs(entitlements.get("com.apple.security.device.audio-input"), True)
+        self.assertIs(entitlements.get("com.apple.security.personal-information.location"), True)
+        self.assertTrue(self.info["NSLocationUsageDescription"].strip())
+        self.assertTrue(self.info["NSLocationWhenInUseUsageDescription"].strip())
         self.assertNotIn("com.apple.security.app-sandbox", entitlements)
         with patch.dict(os.environ, {"MACOS_ENTITLEMENTS": ""}):
             self.assertEqual(build._macos_entitlements_path(ROOT), path)

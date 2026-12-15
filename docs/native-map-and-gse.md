@@ -93,6 +93,11 @@ poll), `js_bridge.rs` (window position cleared), `tests/test_no_fix_no_dot.py`
 
 ## Location modes
 
+On macOS, **Allow location** in the map uses Core Location's foreground
+permission prompt. The signed app includes the Location entitlement and
+a purpose string. If access was denied, enable the app in System Settings
+→ Privacy & Security → Location Services.
+
 The device's own position runs only as hard as the screen needs, switched by
 the app's view and by the fixes' own speed, never by polling (the same rule
 on every platform: `assets/LocationShim.m`,
