@@ -12,7 +12,7 @@ for (const [name, x, y] of [
     ['top left', 0, 0], ['top right',319,0], ['bottom left',0,239], ['bottom right',319,239]
 ]) {
     test('Entire library marker label fits at '+name, () => {
-        const item={x, y, w:148, h:34, kind:'marker', priority:2};
+        const item={x, y, w:148, h:34, kind:'marker', role:'place', priority:2};
         const [s]=context.layoutMapOverlayLabels([item], [], view);
         assert(s.visible);
         assert(x+s.dx >= 0 && x+s.dx+item.w <= view.width &&
@@ -20,7 +20,15 @@ for (const [name, x, y] of [
     });
 }
 test('A distant marker stays with its real point outside the viewport', () => {
-    const item={x:1000,y:120,w:148,h:34,kind:'marker',priority:2};
+    const item={x:1000,y:120,w:148,h:34,kind:'marker',role:'place',priority:2};
     const [s]=context.layoutMapOverlayLabels([item],[],view);
     assert(item.x+s.dx>view.width);
+});
+
+test('A recorded search team name fits beside the corner marker', () => {
+    const item = {x: 315, y: 236, w: 105, h: 35, kind: 'track', role: 'searcher', priority: 1};
+    const [placement] = context.layoutMapOverlayLabels([item], [], view);
+    assert(placement.visible);
+    assert(item.x + placement.dx + item.w <= view.width);
+    assert(item.y + placement.dy + item.h <= view.height);
 });
