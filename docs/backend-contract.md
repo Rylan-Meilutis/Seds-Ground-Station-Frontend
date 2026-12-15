@@ -3011,6 +3011,15 @@ The saved recording context may also include a `configuration_id` string, for
 example `{"configuration_id":"Register revision B"}`. The viewer shows that label
 from the selected recording. An absent or blank label is shown as “Not recorded”.
 
+### Recorded video in saved replay
+
+| Method | Path | Response | Used by | Permission | Status |
+| --- | --- | --- | --- | --- | --- |
+| GET | `/api/recordings/{id}/replay/video` | Trusted local capture ID, UTC start/end, and finalized archived camera or explicitly identified Program clip descriptors. | Saved replay → Recorded video | view_data plus stream management | M |
+| GET | `/api/media-assets/recordings/{stream}/{file}` | Existing private MP4. Playback sends the current station session in the normal authorization header. | Selected archived video segment | view_data plus stream management | M |
+
+The selected replay cursor controls the displayed source, play/pause, speed and seek. Gaps use half-open clip intervals. An operator may check several archived sources together. Legacy stations without the index show the read refusal. A local bundle uses only its own video clips. Invalid assets, changed accounts or stations, unsupported clips and incomplete coverage leave the recorded data views usable.
+
 ## Settings and the Actions interlock; settings confirmation
 
 Settings are not behind Actions. A setting needs only the account's

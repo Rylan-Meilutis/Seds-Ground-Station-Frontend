@@ -103,7 +103,7 @@ fn make_url(clip: &Clip) -> Option<String> {
 fn release_url(_url: &str) {}
 
 /// The script that brings each element to its clip's [`media::Sync`].
-fn sync_script(targets: &[(String, media::Sync)]) -> String {
+pub(super) fn sync_script(targets: &[(String, media::Sync)]) -> String {
     let list: Vec<serde_json::Value> = targets
         .iter()
         .map(|(id, s)| serde_json::json!({"id": id, "at": s.offset_s, "rate": s.rate, "play": s.play, "tol": s.tolerance_s, "muted": s.muted}))

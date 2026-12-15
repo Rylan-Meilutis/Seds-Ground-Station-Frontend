@@ -1252,3 +1252,5 @@ Typing in a text field and handling a dialog keep their existing keys.
 
 See [desktop keyboard shortcuts](docs/desktop-keyboard.md) for the platform
 table and original desktop guidelines.
+
+In saved replay, **Recorded video** opens the selected capture’s archived camera tracks beside the timeline. Pick one or more tracks; the existing playback controls apply to them together. A gap shows its time range. A recorded Program appears when the saved capture identifies its composite file.

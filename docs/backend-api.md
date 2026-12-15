@@ -1825,3 +1825,7 @@ matching IDs from `GET /api/recordings/store`. Selecting a recording uses the
 existing recording-scoped replay context and window reads. Switching IDs
 unmounts the old reader. A returned context must declare the selected ID and
 read-only replay. The context may include an optional `configuration_id` label.
+
+## Video in a saved recording
+
+The saved-replay viewer reads the selected recording’s closed camera segments from `GET /api/recordings/{id}/replay/video`. The response includes the covered UTC intervals and any recorded Program identity. The existing authenticated MP4 read supplies the selected clip. See [Recorded video in saved replay](backend-contract.md#recorded-video-in-saved-replay).
