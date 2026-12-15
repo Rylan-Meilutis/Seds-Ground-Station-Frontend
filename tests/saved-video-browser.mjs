@@ -70,7 +70,7 @@ async function captureVisibleParts(page, region, file) {
     assert.fail('Archived camera panel exceeded ten visible pages');
 }
 async function capture(page,region,state,theme) {
-    if(!process.env.GS_UI_ARTIFACTS) return;
+    if(!process.env.GS_UI_ARTIFACTS || process.env.GS_VIDEO_STEADY==='1') return;
     const folder=process.env.GS_UI_ARTIFACTS;
     await fs.mkdir(folder,{recursive:true});
     for(const [width,height] of [[320,800],[375,812],[430,932],[1280,800]]){
@@ -179,6 +179,16 @@ try {
             await page.waitForFunction(()=>document.querySelectorAll('[aria-label="Recorded video"] video').length===2);
             await page.waitForFunction(()=>Array.from(document.querySelectorAll('[aria-label="Recorded video"] video')).every(v=>v.readyState>=1));
             await page.waitForFunction(()=>{const [a,b]=document.querySelectorAll('[aria-label="Recorded video"] video');return a&&b&&Math.abs(a.currentTime-2)<0.2&&Math.abs(b.currentTime-1)<0.2;});
+            if(process.env.GS_VIDEO_STEADY==='1'){
+                await page.waitForTimeout(6000);
+                assert.equal(await region.count(),1,'Stable viewport must preserve the selected video over ordinary clock refreshes');
+                assert.equal(await replay.getByRole('slider',{name:'Replay position'}).inputValue(),'3000');
+                await page.setViewportSize({width:430,height:932});
+                await page.waitForTimeout(300);
+                await page.setViewportSize({width:1280,height:800});
+                await page.waitForTimeout(800);
+                assert.equal(await region.count(),1,'An ordinary resize must preserve the same saved replay');
+            }
             await capture(page,region,'two-sources',theme);
             assert.equal(assetReads,2);
             assert.deepEqual(requests,['GET']);
@@ -194,7 +204,7 @@ try {
             peer.assertReadOnly();
             console.log('PASS',theme,'recorded video follows the chosen capture, exact gaps and camera selection');
         } catch (error) {
-            console.log('FINAL FIXTURE STATE',JSON.stringify(await describePanel(peer.page)));
+            console.log('FINAL FIXTURE STATE',JSON.stringify(await describePanel(peer.page)),'MOCK SOCKETS',JSON.stringify(peer.socketEvents));
             throw error;
         } finally {await peer.close();}
     }

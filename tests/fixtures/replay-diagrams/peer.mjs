@@ -72,6 +72,7 @@ export async function openPeer(browser, source, theme, state='normal', mayComman
     const writes=[],external=[],live=[],errors=[],windows=[],replayGets=[],timers=new Set();
     let inspecting=false, unblock;
     const heldWindow=new Promise(resolve=>{unblock=resolve;});
+    const socketEvents=[];
     await context.addInitScript(({origin,viewer,theme,source})=>{
         if(location.origin!==origin)return;
         localStorage.setItem('navigation-style','sidebar');
@@ -79,6 +80,7 @@ export async function openPeer(browser, source, theme, state='normal', mayComman
         if(source==='station') localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'invented-water-fixture',session:viewer,remember_me:true}}]}));
     },{origin,viewer,theme,source});
     await context.routeWebSocket('**/*',socket=>{
+        socketEvents.push(['open',new URL(socket.url()).pathname,Date.now()]);
         if(source==='local'||new URL(socket.url()).pathname!=='/ws'){
             if(inspecting)live.push('WebSocket '+new URL(socket.url()).pathname);socket.close({code:1000,reason:'Local file'});return;
         }
@@ -89,7 +91,7 @@ export async function openPeer(browser, source, theme, state='normal', mayComman
         // The connected shell reconnects on silence. This empty utility peer supplies
         // only its unrelated current clock, never measurements or a device status.
         const timer=setInterval(()=>socket.send(JSON.stringify({ty:'NetworkTime',data:{timestamp_ms:Date.now()}})),700);
-        timers.add(timer);socket.onClose(()=>{clearInterval(timer);timers.delete(timer);});
+        timers.add(timer);socket.onClose(()=>{socketEvents.push(['closed','/ws',Date.now()]);clearInterval(timer);timers.delete(timer);});
     });
     await context.route('**/*',async route=>{
         const request=route.request(), url=new URL(request.url()), name=url.pathname;
@@ -148,7 +150,7 @@ export async function openPeer(browser, source, theme, state='normal', mayComman
             await toolbar.waitFor();if(await pause.isVisible())await pause.click();
             await toolbar.getByRole('button',{name:'Play',exact:true}).waitFor();
     }
-    return {page,source,selectTab,windows,replayGets,mayCommand,release:unblock,startChecks(){inspecting=true;},
+    return {page,source,selectTab,windows,replayGets,socketEvents,mayCommand,release:unblock,startChecks(){inspecting=true;},
         assertReadOnly(){
             assert.deepEqual(writes,[],'Unexpected write');
             assert.deepEqual(external,[],'External request');
