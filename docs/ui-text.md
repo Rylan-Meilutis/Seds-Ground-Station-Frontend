@@ -18,6 +18,13 @@ Pages are read on a phone first. The rules below keep them short and uniform;
 - `details.gs-info` stays for disclosures that hold **controls** (for example
   "Save a protected capture now"), not for explanation text.
 
+An information dialog contains explanation text and its Close control. Put
+buttons that perform work, settings fields, downloads and acting links on the
+page beside the content they affect. The Rust component accepts plain text.
+An embedded HTML information dialog can use a form with `method="dialog"`
+for Close. A named page control that opens an editor, such as Edit weather
+inputs, can open its own editing dialog.
+
 ## Safety and state stay visible
 
 A warning that changes what an operator may do stays on the page as one
