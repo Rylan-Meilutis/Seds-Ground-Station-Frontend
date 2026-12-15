@@ -79,3 +79,20 @@ fn saved_run_mode_uses_only_main_event_ids_sorted_by_time_across_kinds() {
     assert_eq!(rows[0].mode, "test_fire");
     assert_eq!(rows[0].result.as_deref(), Some("No burn detected"));
 }
+
+#[test]
+fn an_older_partial_store_does_not_hide_a_station_listed_run() {
+    let recordings: Vec<Recording> = serde_json::from_value(
+        json!([{"id":"notebook","kind":"capture","event_type":"launch","active":false,"bytes":40}]),
+    )
+    .unwrap();
+    let store: Store = serde_json::from_value(
+        json!({"groups":[{"captures":[{"id":"notebook", "label":"Older notebook"}]}]}),
+    )
+    .unwrap();
+    let groups = folders(&recordings, &Flights::default(), Some(&store), "", true);
+    let selected = &groups[&Section::Captures].first_key_value().unwrap().1[&Kind::Other][0];
+    assert_eq!(selected.id, "notebook");
+    assert_eq!(selected.time_line(), "Time unknown · Duration unknown");
+    assert!(selected.mode.is_empty() && selected.result.is_none());
+}

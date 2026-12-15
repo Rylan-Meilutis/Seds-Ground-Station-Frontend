@@ -216,6 +216,7 @@ pub fn SystemClockSettings() -> Element {
 #[component]
 pub fn RecordingDownloads(theme: ThemeConfig) -> Element {
     let mut recordings = use_signal(Vec::<Recording>::new);
+    let mut list_unavailable = use_signal(|| false);
     let mut selected = use_signal(String::new);
     let mut status = use_signal(String::new);
     let mut loading = use_signal(|| false);
@@ -245,6 +246,7 @@ pub fn RecordingDownloads(theme: ThemeConfig) -> Element {
                 selection_epoch.set(selection_epoch().saturating_add(1));
                 selected.set(String::new());
                 recordings.set(Vec::new());
+                list_unavailable.set(true);
                 status.set("Station or login changed. Refresh recordings before exporting.".into());
             }
         }
@@ -266,6 +268,7 @@ pub fn RecordingDownloads(theme: ThemeConfig) -> Element {
             }
         };
         list_owner.set(Some(owner.clone()));
+        list_unavailable.set(false);
         loading.set(true);
         spawn(async move {
             let result = saved_json::<Vec<Recording>>("/api/recordings", owner.clone()).await;
@@ -283,7 +286,10 @@ pub fn RecordingDownloads(theme: ThemeConfig) -> Element {
                     recordings.set(next);
                     status.set(String::new());
                 }
-                Err(error) => status.set(format!("Could not load recordings: {error}")),
+                Err(error) => {
+                    list_unavailable.set(true);
+                    status.set(format!("Could not load recordings: {error}"));
+                }
             }
             loading.set(false);
         });
@@ -313,7 +319,7 @@ pub fn RecordingDownloads(theme: ThemeConfig) -> Element {
             }
             div { style:"display:flex;gap:8px;flex-wrap:wrap;",
                 RecordingPicker { id:"recording-picker-export", label:"Recording to download",
-                    selected:selected(), recordings:recordings(), clearable:true, disabled:loading() || downloading(),
+                    selected:selected(), recordings:recordings(), clearable:true, disabled:loading() || downloading(), unavailable:list_unavailable(),
                     onchoice:move |choice| {
                         if let Choice::Recording(next) = choice && next != selected() {
                             downloading.set(false); selection_epoch.set(selection_epoch().saturating_add(1)); selected.set(next);

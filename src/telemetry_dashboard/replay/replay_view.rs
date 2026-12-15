@@ -307,7 +307,9 @@ pub(in crate::telemetry_dashboard) fn ReplayView(
     };
     let chips = rsx! {
         RecordingPicker { id:"recording-picker-replay", label:"Recording to replay", class:"gs26-map-chip gs26-replay-source",
-            selected:selected_recording.clone(), recordings:items, offer_live:live || source == Source::Live,
+            selected:selected_recording.clone(), recordings:items,
+            loading:recordings.read().is_none(), unavailable:recordings.read().as_ref().is_some_and(Result::is_err),
+            offer_live:live || source == Source::Live,
             live_selected:source == Source::Live, onchoice:move |choice| selected.set(match choice {
                 Choice::Recording(id) => Source::Recording(id), Choice::Live => Source::Live
             })

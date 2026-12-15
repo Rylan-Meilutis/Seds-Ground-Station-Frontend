@@ -29,6 +29,8 @@ pub(in crate::telemetry_dashboard) fn RecordingPicker(
     #[props(default)] disabled: bool,
     #[props(default)] clearable: bool,
     #[props(default)] runs_only: bool,
+    #[props(default)] loading: bool,
+    #[props(default)] unavailable: bool,
     #[props(default)] offer_live: bool,
     #[props(default)] live_selected: bool,
     #[props(default = "gs-btn")] class: &'static str,
@@ -73,7 +75,7 @@ pub(in crate::telemetry_dashboard) fn RecordingPicker(
             aria_label:label, aria_haspopup:"dialog", title:"{title}",
             "data-recording-picked":"{selected}", onclick:move |_|open.set(true), "{title}" }
         if open() && !disabled {
-            PickerDialog { id, recordings, flights, selected, clearable, runs_only, offer_live, live_selected,
+            PickerDialog { id, recordings, flights, selected, clearable, runs_only, loading, unavailable, offer_live, live_selected,
                 onclose:close, onchoice:move |choice|{
                     onchoice.call(choice);
                     close(());
@@ -90,6 +92,8 @@ fn PickerDialog(
     selected: String,
     clearable: bool,
     runs_only: bool,
+    loading: bool,
+    unavailable: bool,
     offer_live: bool,
     live_selected: bool,
     onclose: EventHandler<()>,
@@ -119,6 +123,7 @@ fn PickerDialog(
         dialog { id:"{dialog_id}", class:"gs26-info-dialog gs26-recording-picker",
             aria_label:heading, aria_modal:true,
             onmounted:move |_|js_eval(&format!("(()=>{{const d=document.getElementById({dialog_js});if(d&&!d.open){{d.showModal();d.querySelector('input')?.focus()}}}})()")),
+            onkeydown:move |event|if event.key()==Key::Escape { event.prevent_default(); event.stop_propagation(); onclose.call(()); },
             oncancel:move |event|{event.prevent_default();onclose.call(())},
             div { class:"gs26-picker-head",
                 h2 { "{heading}" }
@@ -135,7 +140,9 @@ fn PickerDialog(
                     button { class:"gs-btn gs-btn--ghost", r#type:"button",
                         onclick:move |_|onchoice.call(Choice::Recording(String::new())), "Clear selection" }
                 }
-                if groups.is_empty() {
+                if unavailable { p { role:"status", "The station’s recording list is unavailable." } }
+                if loading { p { role:"status", "Loading recordings…" } }
+                if groups.is_empty() && !loading && !unavailable {
                     p { role:"status", if searching { "No matching recordings." } else if runs_only { "No saved runs." } else { "No saved recordings." } }
                 }
                 for (section_key, (section, days)) in list_keys::keyed(groups, |(section,_)|section.title().to_owned()) {

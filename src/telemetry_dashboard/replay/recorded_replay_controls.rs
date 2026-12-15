@@ -338,6 +338,7 @@ pub(in crate::telemetry_dashboard) fn RecordedReplayControls(broadcast: Broadcas
         div {style:"display:flex;align-items:end;gap:10px;flex-wrap:wrap;",
             RecordingPicker { id:"recording-picker-studio", label:"Flight replay recording", selected:selected(),
                 recordings:options, flights:flight_list, disabled:*busy.read(), clearable:true,
+                loading:recordings.read().is_none(), unavailable:recordings.read().as_ref().is_some_and(Result::is_err),
                 onchoice:move |choice|if let Choice::Recording(id) = choice { selected.set(id); }
             }
             button {class:"gs26-button",disabled:*busy.read()||selected.read().is_empty(),onclick:move|_|dispatch(authority,Action::Select(selected.read().clone()),base,busy,message),"Play replay on stream"}

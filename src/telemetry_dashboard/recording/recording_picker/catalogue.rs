@@ -218,9 +218,14 @@ pub(super) fn folders(
                 continue;
             };
             row.section = Section::Captures;
-            row.kind = Kind::from_metadata(&capture.event_type, &manifest.station_mode);
-            row.run = row.id == capture.id && run_kind(&capture.event_type);
-            row.mode.clone_from(&manifest.station_mode);
+            if !capture.event_type.is_empty() {
+                row.kind = Kind::from_metadata(&capture.event_type, &manifest.station_mode);
+                row.run = run_kind(&capture.event_type);
+            }
+            row.run &= row.id == capture.id;
+            if !manifest.station_mode.is_empty() {
+                row.mode.clone_from(&manifest.station_mode);
+            }
             if id == &capture.id && !capture.label.trim().is_empty() {
                 row.title.clone_from(&capture.label);
             }
