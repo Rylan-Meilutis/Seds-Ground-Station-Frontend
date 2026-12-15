@@ -26,6 +26,49 @@ async function describePanel(page) {
         savedPanelText: document.querySelector('section[aria-label="Recorded video"]')?.textContent.slice(-150),
     }));
 }
+// Record only the portion of the archive panel visible inside its real scrolling
+// ancestors. Scroll again when a camera or its time label falls below the fold.
+async function captureVisibleParts(page, region, file) {
+    let covered=0;
+    for(let part=0;part<10;part++){
+        const view=await region.evaluate(async (el,offset)=>{
+            const ancestors=[];
+            for(let node=el.parentElement;node;node=node.parentElement){
+                const style=getComputedStyle(node);
+                if(/auto|scroll|hidden|clip/.test(style.overflowY)) ancestors.push(node);
+            }
+            const scroller=ancestors.find(node=>/auto|scroll/.test(getComputedStyle(node).overflowY)
+                && node.scrollHeight>node.clientHeight+2) ?? document.scrollingElement;
+            const header=el.closest('[data-replay]')?.querySelector('[data-replay-header]');
+            const viewport=()=>{
+                let left=0,right=innerWidth,top=0,bottom=innerHeight;
+                for(const node of ancestors){
+                    const r=node.getBoundingClientRect();
+                    left=Math.max(left,r.left);right=Math.min(right,r.right);
+                    top=Math.max(top,r.top);bottom=Math.min(bottom,r.bottom);
+                }
+                if(header)top=Math.max(top,header.getBoundingClientRect().bottom);
+                return {left,right,top,bottom};
+            };
+            const delta=el.getBoundingClientRect().top+offset-viewport().top;
+            scroller.scrollTo({top:scroller.scrollTop+delta,behavior:'instant'});
+            await new Promise(resolve=>requestAnimationFrame(resolve));
+            const v=viewport(), r=el.getBoundingClientRect();
+            const left=Math.ceil(Math.max(v.left,r.left)),right=Math.floor(Math.min(v.right,r.right));
+            const top=Math.ceil(Math.max(v.top,r.top)),bottom=Math.floor(Math.min(v.bottom,r.bottom));
+            return {clip:{x:left+scrollX,y:top+scrollY,width:right-left,height:bottom-top},
+                from:top-r.top,to:bottom-r.top,height:r.height};
+        },covered);
+        assert.ok(view.clip.width>0 && view.clip.height>0,'Saved video must be reachable by scrolling');
+        assert.ok(view.from<=covered+3,'Saved video must be fully reachable below the replay header');
+        const suffix=part?'-continued-'+part:'';
+        await page.screenshot({animations:'disabled',clip:view.clip,path:file+suffix+'.png'});
+        if(view.to>=view.height-2)return;
+        assert.ok(view.to>covered+3,'Scrolling must reveal additional recorded video');
+        covered=Math.max(0,view.to-2);
+    }
+    assert.fail('Archived camera panel exceeded ten visible pages');
+}
 async function capture(page,region,state,theme) {
     if(!process.env.GS_UI_ARTIFACTS) return;
     const folder=process.env.GS_UI_ARTIFACTS;
@@ -57,7 +100,9 @@ async function capture(page,region,state,theme) {
                 const audit=await page.evaluate(auditText,{root:'section[aria-label="Recorded video"]'});
                 assert.equal(audit.overlaps.length,0,state+' optical overlap');
             }
-            await region.screenshot({animations:'disabled',path:path.join(folder,[state,theme,width,scale+'x'].join('-')+'.png')});
+            const file=path.join(folder,[state,theme,width,scale+'x'].join('-'));
+            if(state==='before-controls') await region.screenshot({animations:'disabled',path:file+'.png'});
+            else await captureVisibleParts(page,region,file);
         }
     }
     await page.setViewportSize({width:1280,height:800});
