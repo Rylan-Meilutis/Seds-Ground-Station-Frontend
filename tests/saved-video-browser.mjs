@@ -37,7 +37,10 @@ async function capture(page,region,state,theme) {
                 for(const n of all) if(n.dataset.videoQaFont){n.style.fontSize=n.dataset.videoQaFont==='inherit-original'?'':n.dataset.videoQaFont;delete n.dataset.videoQaFont;}
                 const fonts=all.map(n=>parseFloat(getComputedStyle(n).fontSize));
                 if(factor===2) all.forEach((n,i)=>{n.dataset.videoQaFont=n.style.fontSize||'inherit-original';n.style.fontSize=fonts[i]*2+'px';});
-            },scale);
+            },scale).catch(async error => {
+                console.log('CAPTURE FAILURE',state,theme,width,scale,JSON.stringify(await describePanel(page)));
+                throw error;
+            });
             await region.scrollIntoViewIfNeeded();
             const widthBounds=await region.evaluate(n=>({content:n.scrollWidth,viewport:n.clientWidth}));
             const fits=widthBounds.content<=widthBounds.viewport+2;
