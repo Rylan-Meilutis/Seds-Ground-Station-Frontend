@@ -62,7 +62,7 @@ function windowPage(url) {
     return {seeds:[...seeds.values()],rows,next_id:rows.at(-1)?.id??after,has_more:false};
 }
 
-export async function openPeer(browser, source, theme, state='normal', mayCommand=false, selectedId=water.recording) {
+export async function openPeer(browser, source, theme, state='normal', mayCommand=false, selectedId=water.recording, fixtureOnline) {
     const id=selectedId, prefix='/api/recordings/'+id+'/replay/';
     assert.ok(process.env.GS_UI_BUNDLE,'Set GS_UI_BUNDLE to the immutable compiled app');
     const bundle=await fs.realpath(process.env.GS_UI_BUNDLE);
@@ -73,12 +73,16 @@ export async function openPeer(browser, source, theme, state='normal', mayComman
     let inspecting=false, unblock;
     const heldWindow=new Promise(resolve=>{unblock=resolve;});
     const socketEvents=[];
-    await context.addInitScript(({origin,viewer,theme,source})=>{
+    await context.addInitScript(({origin,viewer,theme,source,fixtureOnline})=>{
         if(location.origin!==origin)return;
+        if(typeof fixtureOnline==='boolean'){
+            window.fixtureStationOnline=fixtureOnline;
+            Object.defineProperty(navigator,'onLine',{configurable:true,get:()=>window.fixtureStationOnline});
+        }
         localStorage.setItem('navigation-style','sidebar');
         localStorage.setItem('gs_theme_preset',theme==='light'?'light':'default');
         if(source==='station') localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'invented-water-fixture',session:viewer,remember_me:true}}]}));
-    },{origin,viewer,theme,source});
+    },{origin,viewer,theme,source,fixtureOnline});
     await context.routeWebSocket('**/*',socket=>{
         socketEvents.push(['open',new URL(socket.url()).pathname,Date.now()]);
         if(source==='local'||new URL(socket.url()).pathname!=='/ws'){

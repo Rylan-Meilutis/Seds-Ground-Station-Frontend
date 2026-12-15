@@ -109,7 +109,7 @@ async function capture(page,region,state,theme) {
 }
 try {
     for (const theme of ['light','dark']) {
-        const peer=await openPeer(browser,'station',theme,'normal',false,id);
+        const peer=await openPeer(browser,'station',theme,'normal',false,id,true);
         try {
             const {page}=peer;peer.startChecks();
             page.on('pageerror', err => console.log('SYNTHETIC PAGE ERROR',err.message.slice(0,240)));
@@ -201,6 +201,14 @@ try {
                 responseMode=mode;await toggle.click();await region.getByText(text,{exact:false}).waitFor();
                 await capture(page,region,mode,theme);await toggle.click();
             }
+            responseMode='normal';
+            await toggle.click();
+            await region.getByText('No video at this time.').first().waitFor();
+            await seek(3000);
+            await region.locator('video').first().waitFor();
+            await page.evaluate(()=>{window.fixtureStationOnline=false;window.dispatchEvent(new Event('offline'));});
+            await page.waitForFunction(()=>!document.querySelector('section[aria-label="Recorded video"]'));
+            assert.equal(await region.locator('video').count(),0,'A retired station connection cannot keep playing a clip');
             peer.assertReadOnly();
             console.log('PASS',theme,'recorded video follows the chosen capture, exact gaps and camera selection');
         } catch (error) {
