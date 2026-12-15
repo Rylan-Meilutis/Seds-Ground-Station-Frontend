@@ -40,3 +40,11 @@ test('The static preview wraps a long place name at word boundaries', () => {
     assert.equal(lines.join(' '), words);
     assert(lines.every(line => context.estimateMapOverlayLabelSize(line)[0] <= 144));
 });
+
+test('Large glyphs and long unbroken names use their measured width', () => {
+    const text = 'WWWW North WéWéWé';
+    const measured = value => [...value].reduce((width, ch) => width + (ch === 'W' ? 14 : 7), 14);
+    const lines = Array.from(context.staticPlaceLabelLines(text, 50, measured));
+    assert(lines.every(line => measured(line) <= 50));
+    assert.equal(lines.join('').replaceAll(' ', ''), text.replaceAll(' ', ''));
+});
