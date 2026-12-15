@@ -39,6 +39,7 @@ async function verify(browser, origin, session) {
         page.setDefaultTimeout(12000);
         await page.goto(origin+'/dashboard');
         const settings = page.locator('a[aria-label=Settings]').first();
+        await settings.waitFor({state:'attached'});
         for(const caption of ['Expand sidebar','Show navigation sidebar']){
           if(await settings.isVisible())break;
           const toggle=page.getByRole('button',{name:caption,exact:true});
