@@ -13,7 +13,7 @@ fn named_events_precede_newer_rolling_and_unknown_dates_sort_last() {
     let store: Store = serde_json::from_value(json!({"groups":[{"captures":[
         {"id":"event","label":"Notebook","event_type":"launch","manifest":{"station_mode":"test_fire","event_start_ms":0,"window_start_ms":0,"window_end_ms":15000,"result":"No burn detected"}},
         {"id":"not-listable","label":"Absent","manifest":{"result":"Hidden"}}]}]})).unwrap();
-    let groups = folders(&records, &Flights::default(), Some(&store), "");
+    let groups = folders(&records, &Flights::default(), Some(&store), "", false);
     assert_eq!(
         groups.keys().copied().collect::<Vec<_>>(),
         [Section::Captures, Section::Other, Section::Rolling]
@@ -22,13 +22,13 @@ fn named_events_precede_newer_rolling_and_unknown_dates_sort_last() {
     let (first, first_kinds) = captures.first_key_value().unwrap();
     assert_eq!(first.0.unwrap().to_string(), "1970-01-01");
     let row = &first_kinds[&Kind::TestFire][0];
-    assert_eq!(row.title, "Notebook");
+    assert_eq!(row.title, "Notebook", false);
     assert_eq!(row.time_line(), "00:00:00 UTC · 15 s");
     assert_eq!(row.result.as_deref(), Some("No burn detected"));
     let unknown = &captures.last_key_value().unwrap().1[&Kind::Other][0];
     assert_eq!(unknown.time_line(), "Time unknown · Duration unknown");
     assert_eq!(unknown.result, None);
-    assert!(folders(&records, &Flights::default(), Some(&store), "Hidden").is_empty());
+    assert!(folders(&records, &Flights::default(), Some(&store), "Hidden", false).is_empty());
 }
 #[test]
 fn distinct_studio_sources_and_homonyms_survive_enrichment_search_and_unknown_values() {
@@ -37,7 +37,7 @@ fn distinct_studio_sources_and_homonyms_survive_enrichment_search_and_unknown_va
         {"id":"B","bytes":10,"active":false,"kind":"capture","label":"Notebook"}])).unwrap();
     let flights:Flights=serde_json::from_value(json!({"flights":[{"label":"Notebook","replay_id":"A",
         "event_type":"hitl","data_source":{"label":"Archive"},"alternatives":[{"replay_id":"C","data_source":{"label":"Bench copy"}}]}]})).unwrap();
-    let groups = folders(&records, &flights, None, "Notebook");
+    let groups = folders(&records, &flights, None, "Notebook", false);
     let rows: Vec<_> = groups
         .values()
         .flat_map(|s| s.values())
@@ -50,11 +50,32 @@ fn distinct_studio_sources_and_homonyms_survive_enrichment_search_and_unknown_va
             .all(|r| r.detail.contains(&r.id) && r.duration.is_none() && r.result.is_none())
     );
     assert_eq!(
-        folders(&records, &flights, None, "Bench copy")[&Section::Captures]
+        folders(&records, &flights, None, "Bench copy", false)[&Section::Captures]
             .values()
             .next()
             .unwrap()[&Kind::Hitl][0]
             .id,
         "C"
     );
+}
+
+#[test]
+fn saved_run_mode_uses_only_main_event_ids_sorted_by_time_across_kinds() {
+    let records: Vec<Recording> = serde_json::from_value(json!([
+        {"id":"older","bytes":30,"active":false,"kind":"capture","event_type":"hitl","start_ms":1000},
+        {"id":"newer","bytes":30,"active":false,"kind":"capture","event_type":"launch","start_ms":2000},
+        {"id":"manual","bytes":30,"active":false,"kind":"capture","event_type":"manual","label":"Launch"},
+        {"id":"attachment","bytes":30,"active":false,"kind":"attachment","event_type":"launch"},
+        {"id":"rolling","bytes":30,"active":false,"kind":"rolling"},
+        {"id":"untagged","bytes":30,"active":false}
+    ])).unwrap();
+    let store:Store=serde_json::from_value(json!({"groups":[{"captures":[{"id":"newer","event_type":"launch","label":"Notebook","manifest":{"station_mode":"test_fire","result":"No burn detected"},"attachments":[{"id":"attachment"}]}]}]})).unwrap();
+    let groups = folders(&records, &Flights::default(), Some(&store), "", true);
+    let rows = &groups[&Section::Captures].first_key_value().unwrap().1[&Kind::Other];
+    assert_eq!(
+        rows.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
+        ["newer", "older"]
+    );
+    assert_eq!(rows[0].mode, "test_fire");
+    assert_eq!(rows[0].result.as_deref(), Some("No burn detected"));
 }

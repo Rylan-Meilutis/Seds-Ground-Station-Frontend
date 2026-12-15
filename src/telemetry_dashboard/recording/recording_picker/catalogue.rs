@@ -77,11 +77,12 @@ impl Kind {
             "manual" => Self::Manual,
             "hitl" => Self::Hitl,
             "test_fire" => Self::TestFire,
-            _ => match mode {
+            "launch" => match mode {
                 "test_fire" => Self::TestFire,
                 "hitl" => Self::Hitl,
                 _ => Self::Other,
             },
+            _ => Self::Other,
         }
     }
 }
@@ -95,6 +96,8 @@ pub(super) struct Row {
     pub time: Option<DateTime<Utc>>,
     pub duration: Option<i64>,
     pub detail: String,
+    pub mode: String,
+    run: bool,
     pub result: Option<String>,
 }
 impl Row {
@@ -119,6 +122,9 @@ impl Row {
             time: record.start_ms.and_then(DateTime::from_timestamp_millis),
             duration: duration(record.start_ms, record.end_ms),
             detail,
+            mode: String::new(),
+            run: record.kind.as_deref() == Some("capture")
+                && run_kind(record.event_type.as_deref().unwrap_or("")),
             result: None,
         }
     }
@@ -138,6 +144,7 @@ impl Row {
             || self.id.to_lowercase().contains(query)
             || self.kind.title().to_lowercase().contains(query)
             || self.detail.to_lowercase().contains(query)
+            || self.mode.to_lowercase().contains(query)
             || self.section.title().to_lowercase().contains(query)
             || self
                 .result
@@ -148,6 +155,9 @@ impl Row {
                 .is_some_and(|t| t.format("%Y-%m-%d %H:%M:%S").to_string().contains(query))
     }
 }
+fn run_kind(event: &str) -> bool {
+    matches!(event, "launch" | "test_fire" | "hitl")
+}
 fn duration(start: Option<i64>, end: Option<i64>) -> Option<i64> {
     end?.checked_sub(start?).filter(|n| *n >= 0)
 }
@@ -157,6 +167,7 @@ pub(super) fn folders(
     flights: &Flights,
     store: Option<&Store>,
     search: &str,
+    runs_only: bool,
 ) -> BTreeMap<Section, Days> {
     let mut rows: BTreeMap<_, _> = records
         .iter()
@@ -180,6 +191,8 @@ pub(super) fn folders(
                 row.title.clone_from(&flight.label);
             }
             row.kind = Kind::from_metadata(&flight.event_type, &flight.station_mode);
+            row.mode.clone_from(&flight.station_mode);
+            row.run |= row.id == flight.capture_id && run_kind(&flight.event_type);
             row.time = flight
                 .window_start_ms
                 .and_then(DateTime::from_timestamp_millis)
@@ -206,6 +219,8 @@ pub(super) fn folders(
             };
             row.section = Section::Captures;
             row.kind = Kind::from_metadata(&capture.event_type, &manifest.station_mode);
+            row.run = row.id == capture.id && run_kind(&capture.event_type);
+            row.mode.clone_from(&manifest.station_mode);
             if id == &capture.id && !capture.label.trim().is_empty() {
                 row.title.clone_from(&capture.label);
             }
@@ -218,6 +233,9 @@ pub(super) fn folders(
                 duration(manifest.window_start_ms, manifest.window_end_ms).or(row.duration);
             row.result = manifest.result.clone().filter(|r| !r.trim().is_empty());
         }
+    }
+    if runs_only {
+        rows.retain(|_, row| row.run);
     }
     let mut names = BTreeMap::<String, usize>::new();
     for row in rows.values() {
@@ -240,7 +258,7 @@ pub(super) fn folders(
             .or_default()
             .entry(std::cmp::Reverse(row.time.map(|dt| dt.date_naive())))
             .or_default()
-            .entry(row.kind)
+            .entry(if runs_only { Kind::Other } else { row.kind })
             .or_default()
             .push(row);
     }

@@ -28,6 +28,7 @@ pub(in crate::telemetry_dashboard) fn RecordingPicker(
     #[props(default)] flights: Flights,
     #[props(default)] disabled: bool,
     #[props(default)] clearable: bool,
+    #[props(default)] runs_only: bool,
     #[props(default)] offer_live: bool,
     #[props(default)] live_selected: bool,
     #[props(default = "gs-btn")] class: &'static str,
@@ -70,7 +71,7 @@ pub(in crate::telemetry_dashboard) fn RecordingPicker(
             aria_label:label, aria_haspopup:"dialog", aria_expanded:open(), title:"{title}",
             "data-recording-picked":"{selected}", onclick:move |_|open.set(true), "{title}" }
         if open() && !disabled {
-            PickerDialog { id, recordings, flights, selected, clearable, offer_live, live_selected,
+            PickerDialog { id, recordings, flights, selected, clearable, runs_only, offer_live, live_selected,
                 onclose:close, onchoice:move |choice|{
                     onchoice.call(choice);
                     close(());
@@ -86,6 +87,7 @@ fn PickerDialog(
     flights: Flights,
     selected: String,
     clearable: bool,
+    runs_only: bool,
     offer_live: bool,
     live_selected: bool,
     onclose: EventHandler<()>,
@@ -101,6 +103,7 @@ fn PickerDialog(
         &flights,
         store.read().as_ref().and_then(|v| v.as_ref().ok()),
         &search.read(),
+        runs_only,
     );
     let searching = !search.read().trim().is_empty();
     let dialog_id = format!("{id}-dialog");
@@ -136,7 +139,7 @@ fn PickerDialog(
                             rsx! { details { key:"{day}-{searching}", open:section != Section::Rolling || searching,
                                 summary { "{day}" }
                                 for (kind, rows) in kinds {
-                                    if section == Section::Captures {
+                                    if section == Section::Captures && !runs_only {
                                         details { key:"{kind.title()}", open:true,
                                             summary { "{kind.title()}" }
                                             for row in rows {
@@ -166,6 +169,7 @@ fn PickerRow(row: Row, selected: bool, onchoice: EventHandler<Choice>) -> Elemen
             "data-recording-id":"{row.id}", onclick:move |_|onchoice.call(Choice::Recording(row.id.clone())),
             strong { "{row.title}" }
             span { "{time}" if !row.detail.is_empty() { " · {row.detail}" } }
+            if !row.mode.is_empty() { span { "Mode · {row.mode}" } }
             if let Some(result) = row.result { span { "{result}" } }
         }
     }
