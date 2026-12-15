@@ -195,10 +195,10 @@ fun CompassPage(
         !activity.shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION)
     val allow: @Composable () -> Unit = {
         if (!permitted && settingsUnavailable) {
-            // Keep directions within the same side insets as the target title on round faces.
+            // Leave compact faces their full width; very long lines cross a larger face's curved edge.
             val face = LocalConfiguration.current
             val width = if (face.isScreenRound) {
-                Modifier.widthIn(max = (face.screenWidthDp - 48).coerceAtLeast(1).dp)
+                Modifier.widthIn(max = 192.dp)
             } else Modifier
             Text(
                 "Settings › Apps › GS26 › Permissions",

@@ -12,7 +12,7 @@ class WatchForegroundPermission(unittest.TestCase):
         fallback = page.split("if (!permitted && settingsUnavailable) {", 1)[1].split("} else if", 1)[0]
         self.assertIn("Settings › Apps › GS26 › Permissions", fallback)
         self.assertIn("face.isScreenRound", fallback)
-        self.assertIn("Modifier.widthIn(", fallback)
+        self.assertIn("Modifier.widthIn(max = 192.dp)", fallback)
         self.assertIn("verticalScroll(rememberScrollState())", fallback)
         self.assertIn("Open watch Settings, then Apps, GS26, Permissions, and Location.", fallback)
 
