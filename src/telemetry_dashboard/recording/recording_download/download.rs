@@ -1,7 +1,7 @@
 //! Recording list, CSV downloads and saved-byte transfers.
 use super::*;
 
-pub(super) use crate::telemetry_dashboard::vehicle_replay::Recording;
+pub(super) use crate::telemetry_dashboard::replay::vehicle_replay::Recording;
 
 /// Legacy files, rolling segments (`rolling.<file>.db`) and event captures
 /// (`event.<type>.<folder>[.<file>].db`); never a path.

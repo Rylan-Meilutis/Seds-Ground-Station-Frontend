@@ -1,8 +1,8 @@
 //! Classify only station-listed recordings. Store metadata enriches matching IDs.
-use crate::telemetry_dashboard::vehicle_replay::{Flights, Recording};
-use chrono::{DateTime, NaiveDate, Utc};
+use crate::telemetry_dashboard::replay::vehicle_replay::{Flights, Recording};
 use serde::Deserialize;
 use std::collections::BTreeMap;
+use time::{Date, OffsetDateTime};
 
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
@@ -93,7 +93,7 @@ pub(super) struct Row {
     pub title: String,
     pub section: Section,
     pub kind: Kind,
-    pub time: Option<DateTime<Utc>>,
+    pub time: Option<OffsetDateTime>,
     pub duration: Option<i64>,
     pub detail: String,
     pub mode: String,
@@ -119,7 +119,7 @@ impl Row {
                 _ => Section::Other,
             },
             kind: Kind::from_metadata(record.event_type.as_deref().unwrap_or(""), ""),
-            time: record.start_ms.and_then(DateTime::from_timestamp_millis),
+            time: record.start_ms.and_then(utc_timestamp),
             duration: duration(record.start_ms, record.end_ms),
             detail,
             mode: String::new(),
@@ -131,7 +131,7 @@ impl Row {
     pub(super) fn time_line(&self) -> String {
         let time = self
             .time
-            .map(|v| v.format("%H:%M:%S UTC").to_string())
+            .map(|v| format!("{} UTC", clock_label(v)))
             .unwrap_or_else(|| "Time unknown".into());
         let duration = self
             .duration
@@ -152,16 +152,29 @@ impl Row {
                 .is_some_and(|s| s.to_lowercase().contains(query))
             || self
                 .time
-                .is_some_and(|t| t.format("%Y-%m-%d %H:%M:%S").to_string().contains(query))
+                .is_some_and(|t| format!("{} {}", t.date(), clock_label(t)).contains(query))
     }
 }
+fn utc_timestamp(ms: i64) -> Option<OffsetDateTime> {
+    OffsetDateTime::from_unix_timestamp_nanos(i128::from(ms) * 1_000_000).ok()
+}
+
+fn clock_label(value: OffsetDateTime) -> String {
+    format!(
+        "{:02}:{:02}:{:02}",
+        value.hour(),
+        value.minute(),
+        value.second()
+    )
+}
+
 fn run_kind(event: &str) -> bool {
     matches!(event, "launch" | "test_fire" | "hitl")
 }
 fn duration(start: Option<i64>, end: Option<i64>) -> Option<i64> {
     end?.checked_sub(start?).filter(|n| *n >= 0)
 }
-pub(super) type Days = BTreeMap<std::cmp::Reverse<Option<NaiveDate>>, BTreeMap<Kind, Vec<Row>>>;
+pub(super) type Days = BTreeMap<std::cmp::Reverse<Option<Date>>, BTreeMap<Kind, Vec<Row>>>;
 pub(super) fn folders(
     records: &[Recording],
     flights: &Flights,
@@ -193,10 +206,7 @@ pub(super) fn folders(
             row.kind = Kind::from_metadata(&flight.event_type, &flight.station_mode);
             row.mode.clone_from(&flight.station_mode);
             row.run |= row.id == flight.capture_id && run_kind(&flight.event_type);
-            row.time = flight
-                .window_start_ms
-                .and_then(DateTime::from_timestamp_millis)
-                .or(row.time);
+            row.time = flight.window_start_ms.and_then(utc_timestamp).or(row.time);
             row.duration = duration(flight.window_start_ms, flight.window_end_ms).or(row.duration);
             row.detail = source.data_source.label;
             if flight.simulated {
@@ -232,7 +242,7 @@ pub(super) fn folders(
             row.time = manifest
                 .event_start_ms
                 .or(manifest.window_start_ms)
-                .and_then(DateTime::from_timestamp_millis)
+                .and_then(utc_timestamp)
                 .or(row.time);
             row.duration =
                 duration(manifest.window_start_ms, manifest.window_end_ms).or(row.duration);
@@ -261,7 +271,7 @@ pub(super) fn folders(
         groups
             .entry(row.section)
             .or_default()
-            .entry(std::cmp::Reverse(row.time.map(|dt| dt.date_naive())))
+            .entry(std::cmp::Reverse(row.time.map(|dt| dt.date())))
             .or_default()
             .entry(if runs_only { Kind::Other } else { row.kind })
             .or_default()

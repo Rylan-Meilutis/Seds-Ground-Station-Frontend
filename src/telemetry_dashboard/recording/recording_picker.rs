@@ -1,7 +1,7 @@
 //! One saved-recording chooser for Recordings, map replay and Studio.
 use crate::telemetry_dashboard::{
     RememberedDetails, js_eval, list_keys, neutral_request_owner,
-    vehicle_replay::{Flights, Recording},
+    replay::vehicle_replay::{Flights, Recording},
 };
 use catalogue::{Row, Section, Store, folders};
 use dioxus::prelude::*;
@@ -62,13 +62,13 @@ pub(in crate::telemetry_dashboard) fn RecordingPicker(
             })
             .unwrap_or_else(|| selected.clone())
     };
-    let close = move |_| {
+    let close = use_callback(move |_: ()| {
         open.set(false);
         let opener = serde_json::to_string(id).expect("static picker ID");
         js_eval(&format!(
             "requestAnimationFrame(()=>document.getElementById({opener})?.focus())"
         ));
-    };
+    });
     rsx! {
         style { "{CSS}" }
         button { id, class: "{class} gs26-picker-trigger", r#type:"button", disabled,
@@ -78,7 +78,7 @@ pub(in crate::telemetry_dashboard) fn RecordingPicker(
             PickerDialog { id, recordings, flights, selected, clearable, runs_only, loading, unavailable, offer_live, live_selected,
                 onclose:close, onchoice:move |choice|{
                     onchoice.call(choice);
-                    close(());
+                    close.call(());
                 } }
         }
     }
@@ -194,12 +194,24 @@ fn PickerFolder(
 #[component]
 fn PickerRow(row: Row, selected: bool, onchoice: EventHandler<Choice>) -> Element {
     let time = row.time_line();
+    let mode = crate::telemetry_dashboard::station_mode_observer::OBSERVED
+        .read()
+        .as_ref()
+        .filter(|station| station.owner.is_current())
+        .and_then(|station| station.value.modes.iter().find(|mode| mode.id == row.mode))
+        .map(|mode| mode.label.clone())
+        .unwrap_or_else(|| match row.mode.as_str() {
+            "hitl" => "HITL".to_owned(),
+            "test_fire" => "Test fire".to_owned(),
+            "normal" => "Normal".to_owned(),
+            other => other.replace('_', " "),
+        });
     rsx! {
         button { class:"gs-btn gs26-picker-row", r#type:"button", aria_pressed:selected,
             "data-recording-id":"{row.id}", onclick:move |_|onchoice.call(Choice::Recording(row.id.clone())),
             strong { "{row.title}" }
             span { "{time}" if !row.detail.is_empty() { " · {row.detail}" } }
-            if !row.mode.is_empty() { span { "Mode · {row.mode}" } }
+            if !mode.is_empty() { span { "Mode · {mode}" } }
             if let Some(result) = row.result { span { "{result}" } }
         }
     }
