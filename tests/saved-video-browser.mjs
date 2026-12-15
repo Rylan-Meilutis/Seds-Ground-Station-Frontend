@@ -19,6 +19,10 @@ async function describePanel(page) {
         disclosure: Array.from(document.querySelectorAll('button')).find(button => button.textContent === 'Recorded video')?.getAttribute('aria-expanded'),
         visibleModals: Array.from(document.querySelectorAll('[role="dialog"], dialog')).filter(dialog => dialog.getClientRects().length).length,
         videoElements: document.querySelectorAll('section[aria-label="Recorded video"] video').length,
+        position: document.querySelector('[aria-label="Replay position"]')?.value,
+        trace: window.videoReadTrace,
+        sameReplayNode: window.replayAtOpen === document.querySelector('[aria-label="Saved-data replay (not live)"]'),
+        sameToggleNode: window.toggleAtOpen === Array.from(document.querySelectorAll('button')).find(b => b.textContent === 'Recorded video'),
         savedPanelText: document.querySelector('section[aria-label="Recorded video"]')?.textContent.slice(-150),
     }));
 }
@@ -77,6 +81,27 @@ try {
             }
             assert.equal(await toggle.count(),1,'Selected recording must expose its saved video');
             const requests=[];
+            await page.evaluate(() => {
+                window.videoReadTrace=[];
+                window.replayAtOpen=document.querySelector('[aria-label="Saved-data replay (not live)"]');
+                window.toggleAtOpen=Array.from(document.querySelectorAll('button')).find(b => b.textContent === 'Recorded video');
+                document.addEventListener('click', event => {
+                    if (event.target.closest('button')?.textContent === 'Recorded video') window.videoReadTrace.push([Math.round(performance.now()),'video disclosure click', event.isTrusted]);
+                },true);
+                const append=(kind,raw)=>{
+                    const path=new URL(raw,location.href).pathname;
+                    if (path.endsWith('/context') || path.endsWith('/replay/video') || path.endsWith('/auth/session'))
+                        window.videoReadTrace.push([Math.round(performance.now()),kind,path.slice(path.lastIndexOf('/')+1)]);
+                };
+                new PerformanceObserver(entries => entries.getEntries().forEach(e=>append('read',e.name))).observe({type:'resource',buffered:true});
+                let last='';
+                new MutationObserver(()=>{
+                    const scope=document.querySelector('[aria-label="Saved-data replay (not live)"]');
+                    const toggle=Array.from(scope?.querySelectorAll('button')??[]).find(b=>b.textContent==='Recorded video');
+                    const now=JSON.stringify([!!scope,!!toggle,toggle?.getAttribute('aria-expanded'),scope?.querySelector('[aria-label="Replay position"]')?.value]);
+                    if(last!==now){window.videoReadTrace.push([Math.round(performance.now()),now]);last=now;}
+                }).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['aria-expanded','value']});
+            });
             const t=water.start_ms;
             let responseMode='normal';
             await page.route('**/replay/video',async route=>{
