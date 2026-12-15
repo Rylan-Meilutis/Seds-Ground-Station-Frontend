@@ -65,6 +65,9 @@ async function catalog(chromium,theme){
             const a=await first.boundingBox(),c=await single.boundingBox();
             assert.ok(Math.abs(a.width-c.width)<2,`Lone card grew at ${width}: ${a.width}, ${c.width}`);
             assert.equal(await single.evaluate(el=>getComputedStyle(el).borderTopStyle),'solid');
+            assert.ok(await single.evaluate(el=>Array.from(el.children).every(child=>
+                child.getBoundingClientRect().bottom<=el.getBoundingClientRect().bottom+1
+            )), 'All card text must fit inside its solid border');
         }
         await region.locator('[data-archive-report-id="b"]').click();
         const report=app.page.locator('[data-burn-report="b"]');await report.waitFor();

@@ -10,17 +10,17 @@
   list-style: none;
 }
 .gs26-report-grid li { min-width: 0; }
-.gs26-report-grid .gs-btn {
+.gs26-report-grid.gs26-report-grid button.gs-btn {
   display: grid;
   width: 100%;
-  min-height: 44px;
-  height: 100%;
+  min-height: 44px !important;
+  height: auto !important;
   align-content: start;
   justify-content: stretch;
   justify-items: start;
   gap: .25rem;
   white-space: normal;
-  line-height: 1.35;
+  line-height: 1.35 !important;
   text-align: left;
   overflow-wrap: anywhere;
   padding: .7rem .85rem;
