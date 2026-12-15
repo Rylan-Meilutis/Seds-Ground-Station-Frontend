@@ -405,7 +405,7 @@ function renderStudio(){
  window.gsProgramStudioReady=!cameras||ready>=cameras;
  displayed='';status.textContent=!cameras||ready?'':!supportsVideo?unsupportedVideo:(lastVideoError||'Buffering');
 }
-function tick(){if(!programmeSplash.hidden)return;render();if(scene()!=='studio'){window.gsProgramStudio?.clear(studioLayer);document.body.classList.remove('studio-no-bar');}finishTransition(scene()==='studio'?window.gsProgramStudioReady!==false:[...players.values()].some(p=>p.ready)||['model','map','recorded-replay'].includes(scene())||isDiagram(scene()));}
+function tick(){render();if(!programmeSplash.hidden)return;if(scene()!=='studio'){window.gsProgramStudio?.clear(studioLayer);document.body.classList.remove('studio-no-bar');}finishTransition(scene()==='studio'?window.gsProgramStudioReady!==false:[...players.values()].some(p=>p.ready)||['model','map','recorded-replay'].includes(scene())||isDiagram(scene()));}
 let timer=setInterval(tick,100);
 if(!supportsVideo){status.textContent=unsupportedVideo;}poll();
 // Stopping (docs/media-and-dashboard.md): everything the page started ends here,
