@@ -18,7 +18,8 @@ let live = false;
 let deny = false;
 let logo = null;
 const requests = [];
-const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/0XkAAAAASUVORK5CYII=', 'base64');
+// A small stationery card makes the station image visible at each viewport.
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAGQAAAA8CAIAAAAfXYiZAAAAjUlEQVR42u3WsQnAMAwAQW+QJsMJXGiPzOkJDC69QwZwIKmCi4OvVB4SqByR+lhBAAsWLFiwYCGABQsWLFhLY/a1dtXH+Q7BggULFixYsGDBggXrBeuM/DOb5QxhwYIFCxYsWLA8pTYLFixYsGDBggXLU2qznCEsWLBgwYIFCxYswYIFCxYsWIIFC9Yu3VIIDVKl8eg6AAAAAElFTkSuQmCC', 'base64');
 const writes = [];
 const mediaReads = [];
 const page = await browser.newPage();
