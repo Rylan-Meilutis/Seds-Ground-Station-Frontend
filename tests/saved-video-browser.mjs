@@ -4,8 +4,9 @@ import {execFileSync} from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {auditText} from './lib/text-audit.mjs';
-import {openPeer, water, id} from './fixtures/replay-diagrams/peer.mjs';
+import {openPeer, water} from './fixtures/replay-diagrams/peer.mjs';
 
+const id='event.manual.utility-desk.db';
 const deskClip=execFileSync('ffmpeg',['-v','error','-f','lavfi','-i','color=c=blue:s=48x32:r=4:d=11',
     '-an','-c:v','libx264','-threads','1','-pix_fmt','yuv420p','-movflags','frag_keyframe+empty_moov+default_base_moof','-f','mp4','pipe:1']);
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
@@ -37,15 +38,16 @@ async function capture(page,region,state,theme) {
 }
 try {
     for (const theme of ['light','dark']) {
-        const peer=await openPeer(browser,'station',theme);
+        const peer=await openPeer(browser,'station',theme,'normal',false,id);
         try {
-            const {page}=peer;
+            const {page}=peer;peer.startChecks();
             const replay=page.getByRole('region',{name:'Saved-data replay (not live)'});
             await replay.getByRole('slider',{name:'Replay position'}).waitFor();
             const toggle=replay.getByRole('button',{name:'Recorded video',exact:true});
             if(process.env.GS_VIDEO_EXPECT_BEFORE==='1'){
                 assert.equal(await toggle.count(),0);
                 await capture(page,replay.getByRole('group',{name:'Replay controls'}),'before-controls',theme);
+                peer.assertReadOnly();
                 console.log('EXPECTED BASELINE MISSING SAVED VIDEO',theme);
                 continue;
             }
@@ -95,6 +97,7 @@ try {
                 responseMode=mode;await toggle.click();await region.getByText(text,{exact:false}).waitFor();
                 await capture(page,region,mode,theme);await toggle.click();
             }
+            peer.assertReadOnly();
             console.log('PASS',theme,'recorded video follows the chosen capture, exact gaps and camera selection');
         } finally {await peer.close();}
     }
