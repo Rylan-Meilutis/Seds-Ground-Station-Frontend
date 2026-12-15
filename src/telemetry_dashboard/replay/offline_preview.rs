@@ -195,6 +195,7 @@ pub fn OfflinePreview(
     // name) and then mounts a fresh dashboard.
     let mut ready = use_signal(|| 0u64);
     let mut generation = use_signal(|| 1u64);
+    let mut file_revision = use_signal(|| 1u64);
     use_effect(move || {
         let generation = generation();
         let Some(current) = station.peek().clone() else {
@@ -246,6 +247,7 @@ pub fn OfflinePreview(
         let current = new_station(session);
         playback.set(Some(current.playback(super::current_wallclock_ms())));
         station.set(Some(current));
+        file_revision.with_mut(|revision| *revision += 1);
         generation.with_mut(|g| *g += 1);
         file_status.set(String::new());
     };
@@ -392,7 +394,7 @@ pub fn OfflinePreview(
                 }
             }
             if !current.session.is_demo() && let Some(recording) = current.recording_id() {
-                super::saved_video::VideoPanel {key:"{key}-video",recording,at_ms:p.position,playing:!p.paused,speed:p.speed}
+                super::saved_video::VideoPanel {key:"file-video-{file_revision}",recording,at_ms:p.position,playing:!p.paused,speed:p.speed}
             }
             if !file_status().is_empty() { p { class: "gs-notice gs-notice--warn gs26-local-file-status", role: "status", "{file_status}" } }
             div { class: "gs26-local-dashboard",
