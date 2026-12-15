@@ -399,23 +399,31 @@ function estimateMapOverlayLabelSize(text) {
     return [Math.ceil(String(text || "").length * 6.4 + 14), 18];
 }
 
-function staticPlaceLabelLines(text, availableWidth) {
+function staticPlaceLabelLines(text, availableWidth, measure = line => estimateMapOverlayLabelSize(line)[0]) {
     const lines = [];
-    const maxChars = Math.max(1, Math.floor((availableWidth - 14) / 7));
     let line = "";
-    for (let word of text.split(/\s+/)) {
-        if (line && line.length + word.length + 1 > maxChars) {
-            lines.push(line);
-            line = "";
+    for (const word of text.split(/\s+/)) {
+        const joined = line ? `${line} ${word}` : word;
+        if (measure(joined) <= availableWidth) { line = joined; continue; }
+        if (line) lines.push(line);
+        line = "";
+        for (const letter of word) {
+            if (line && measure(line + letter) > availableWidth) {
+                lines.push(line);
+                line = "";
+            }
+            line += letter;
         }
-        while (word.length > maxChars) {
-            lines.push(word.slice(0, maxChars));
-            word = word.slice(maxChars);
-        }
-        line += (line && word ? " " : "") + word;
     }
     if (line || !lines.length) lines.push(line);
     return lines;
+}
+
+function staticPlaceLabelMeasure() {
+    const context = document.createElement?.("canvas")?.getContext?.("2d");
+    if (!context) return line => estimateMapOverlayLabelSize(line)[0];
+    context.font = "700 11px system-ui,sans-serif";
+    return line => Math.ceil(context.measureText(line).width) + 14;
 }
 
 function createMapOverlayLabelElement(label) {
@@ -660,10 +668,12 @@ function rasterFallbackOverlaySvg(project, width, height) {
         if (p.dashed) el.setAttribute("stroke-dasharray", "8 6");
         svg.appendChild(el);
     }
+    const placeWidth = labels.some(isPlaceOrSearcherLabel) ? staticPlaceLabelMeasure() : null;
     const items = labels.map(label => {
         const [x, y] = project(label.latLng[0], label.latLng[1]);
-        const lines = isPlaceOrSearcherLabel(label) ? staticPlaceLabelLines(label.text, width) : [label.text];
-        const w = Math.max(...lines.map(line => estimateMapOverlayLabelSize(line)[0]));
+        const ordinary = isPlaceOrSearcherLabel(label);
+        const lines = ordinary ? staticPlaceLabelLines(label.text, width, placeWidth) : [label.text];
+        const w = ordinary ? Math.max(...lines.map(placeWidth)) : estimateMapOverlayLabelSize(label.text)[0];
         const h = 18 + 14 * (lines.length - 1);
         return {x, y, w, h, lines, priority: mapOverlayLabelPriority(label), kind: label.kind, role: label.role};
     });
@@ -683,6 +693,7 @@ function rasterFallbackOverlaySvg(project, width, height) {
         text.setAttribute("paint-order", "stroke");
         text.setAttribute("font-size", "11");
         text.setAttribute("font-weight", "700");
+        if (isPlaceOrSearcherLabel(label)) text.setAttribute("font-family", "system-ui,sans-serif");
         text.setAttribute("data-priority", String(item.priority));
         if (item.lines.length === 1) {
             text.textContent = label.text;
