@@ -2199,3 +2199,17 @@ The Data Layer only connects apps signed with the same key: deploy the phone app
 and the watch app both as debug or both as release. A release Wear APK needs
 the phone's `ANDROID_KEYSTORE_PATH`/`ANDROID_KEY_ALIAS`/`ANDROID_KEYSTORE_PASSWORD`;
 without them the deploy stops and asks for `debug`.
+
+### Foreground location permission
+
+The watch asks for foreground location when its location view first opens.
+On Wear OS, **Allow location** opens the system permission chooser. If the
+system no longer offers a prompt, **Location settings** opens the app’s
+permission settings. Returning to the watch rechecks the current permission.
+The watch still requires its existing precise permission for its own position.
+An approximate-only grant does not enable that feature.
+
+On Apple Watch, a denied permission directs the wearer to Settings. A
+restricted permission is identified separately. Both watches clear their
+own cached position when authorization is removed. A separately labeled
+phone position can still be present when the phone supplies one.

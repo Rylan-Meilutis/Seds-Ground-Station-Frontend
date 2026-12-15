@@ -50,6 +50,9 @@ fun WatchLocationEffect(active: Boolean, recovery: Boolean, permitted: Boolean, 
     val mode = remember { mutableStateOf(LocationMode.State()) }
     val fast = recovery || mode.value.mode == LocationMode.Mode.MOVING
     DisposableEffect(active, fast, permitted) {
+        if (!hasLocationPermission(context)) {
+            holder.value = null
+        }
         if (!active || !permitted || !hasLocationPermission(context)) {
             mode.value = LocationMode.next(mode.value, false, null, System.currentTimeMillis())
             return@DisposableEffect onDispose { }
@@ -60,17 +63,32 @@ fun WatchLocationEffect(active: Boolean, recovery: Boolean, permitted: Boolean, 
         } else {
             LocationRequest.Builder(Priority.PRIORITY_BALANCED_POWER_ACCURACY, 5_000L).build()
         }
+        var observing = true
+        fun acceptLocation(fix: Location?): Boolean {
+            if (!hasLocationPermission(context)) {
+                holder.value = null
+                return false
+            }
+            if (!observing || fix == null || !isValidLatLon(fix.latitude, fix.longitude)) return false
+            holder.value = fix
+            return true
+        }
         val callback = object : LocationCallback() {
             override fun onLocationResult(result: LocationResult) {
-                val fix = result.lastLocation?.takeIf { isValidLatLon(it.latitude, it.longitude) } ?: return
-                holder.value = fix
+                val fix = result.lastLocation ?: return
+                if (!acceptLocation(fix)) return
                 val speed = if (fix.hasSpeed()) fix.speed.toDouble() else null
                 mode.value = LocationMode.next(mode.value, true, speed, System.currentTimeMillis())
             }
         }
-        client.lastLocation.addOnSuccessListener { loc -> if (loc != null && holder.value == null && isValidLatLon(loc.latitude, loc.longitude)) holder.value = loc }
+        client.lastLocation.addOnSuccessListener { fix ->
+            if (holder.value == null) acceptLocation(fix)
+        }
         client.requestLocationUpdates(request, callback, Looper.getMainLooper())
-        onDispose { client.removeLocationUpdates(callback) }
+        onDispose {
+            observing = false
+            client.removeLocationUpdates(callback)
+        }
     }
 }
 

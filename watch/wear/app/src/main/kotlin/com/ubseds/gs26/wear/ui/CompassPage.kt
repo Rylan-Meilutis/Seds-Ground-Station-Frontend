@@ -1,6 +1,12 @@
 package com.ubseds.gs26.wear.ui
 
 import android.Manifest
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.activity.compose.LocalActivity
 import android.location.Location
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -152,16 +158,57 @@ fun CompassPage(
     val context = LocalContext.current
     val snapshot = state.snapshot ?: return
     val settings = state.settings
-    var permitted by rememberSaveable { mutableStateOf(hasLocationPermission(context)) }
+    val activity = LocalActivity.current
+    val prompts = remember(context) { context.getSharedPreferences("location_prompt", Context.MODE_PRIVATE) }
+    var permitted by remember { mutableStateOf(hasLocationPermission(context)) }
     var asked by rememberSaveable { mutableStateOf(false) }
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
-        permitted = r[Manifest.permission.ACCESS_FINE_LOCATION] == true || hasLocationPermission(context)
+    var completedPrompt by remember { mutableStateOf(prompts.getBoolean("completed", false)) }
+    var settingsUnavailable by rememberSaveable { mutableStateOf(false) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        permitted = hasLocationPermission(context)
+        if (result.containsKey(Manifest.permission.ACCESS_FINE_LOCATION)) {
+            completedPrompt = !permitted
+            prompts.edit().putBoolean("completed", completedPrompt).apply()
+        }
     }
     val requestPermission = {
         launcher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
     }
     LaunchedEffect(visible) {
-        if (visible && !permitted && !asked) { asked = true; requestPermission() }
+        if (visible) {
+            permitted = hasLocationPermission(context)
+            if (permitted && completedPrompt) {
+                completedPrompt = false
+                prompts.edit().remove("completed").apply()
+            }
+            if (!permitted && !asked && !completedPrompt) {
+                asked = true
+                requestPermission()
+            }
+        }
+    }
+    val openSettings = completedPrompt && activity != null &&
+        !activity.shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION)
+    val allow: @Composable () -> Unit = {
+        if (!permitted) {
+            Chip(
+                onClick = {
+                    if (openSettings) {
+                        try {
+                            context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.fromParts("package", context.packageName, null)))
+                        } catch (_: ActivityNotFoundException) {
+                            settingsUnavailable = true
+                        }
+                    } else {
+                        requestPermission()
+                    }
+                },
+                label = { Text(if (openSettings) "Location settings" else "Allow location", fontSize = 12.sp) },
+                colors = ChipDefaults.secondaryChipColors(),
+            )
+            if (settingsUnavailable) Text("Settings › Apps › GS26 › Permissions")
+        }
     }
 
     // The watch's own GPS and compass, only while this page is on screen.
@@ -173,6 +220,7 @@ fun CompassPage(
     if (targets.isEmpty()) {
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
             Banners(banners)
+            allow()
             Box(Modifier.fillMaxWidth().weight(1f)) { Message("No compass targets from the phone") }
             footer()
         }
@@ -351,15 +399,6 @@ fun CompassPage(
                     if (visible) link.fetchMissingTiles(keys)
                 },
             )
-        }
-        val allow: @Composable () -> Unit = {
-            if (!permitted) {
-                Chip(
-                    onClick = { requestPermission() },
-                    label = { Text("Allow location", fontSize = 12.sp) },
-                    colors = ChipDefaults.secondaryChipColors(),
-                )
-            }
         }
         if (showMap) {
             // One short line: why the map is black first (no tiles for the

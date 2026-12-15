@@ -668,8 +668,10 @@ struct CompassPage: View {
     /// map tiles and no compass are icons on the status line.
     private func mapHint(_ t: TargetDisplay, user: UserPosition?) -> MapHint? {
         if user?.source == .phone {
+            if location.authorization == .restricted { return MapHint("Phone GPS · watch access restricted", true) }
             return MapHint(location.denied ? "Phone GPS · allow watch location" : "Phone GPS · no watch fix", true)
         }
+        if location.authorization == .restricted { return MapHint("Location access is restricted", false) }
         if location.denied { return MapHint("Allow location in Settings", false) }
         if user == nil { return MapHint("Waiting for watch GPS", false) }
         if let near = t.nearText { return MapHint(near, true) }
@@ -683,7 +685,9 @@ struct CompassPage: View {
 
     @ViewBuilder
     private func center(_ t: TargetDisplay, user: UserPosition?) -> some View {
-        if location.denied && user == nil {
+        if location.authorization == .restricted && user == nil {
+            HintText("Watch location is restricted")
+        } else if location.denied && user == nil {
             HintText("Allow location for GS26 in Settings › Privacy & Security")
         } else if user == nil {
             HintText("Waiting for watch GPS")

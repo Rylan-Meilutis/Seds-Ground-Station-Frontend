@@ -50,6 +50,10 @@ final class LocationService: NSObject, ObservableObject, CLLocationManagerDelega
         )
     }
 
+    private var canUseLocation: Bool {
+        manager.authorizationStatus == .authorizedWhenInUse || manager.authorizationStatus == .authorizedAlways
+    }
+
     var denied: Bool { authorization == .denied || authorization == .restricted }
 
     /// `background`: keep updating with the wrist down (UIBackgroundModes
@@ -104,6 +108,7 @@ final class LocationService: NSObject, ObservableObject, CLLocationManagerDelega
     // MARK: CLLocationManagerDelegate
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard canUseLocation else { return }
         for fix in locations where fix.horizontalAccuracy >= 0 {
             onFix?(fix)
         }
@@ -120,6 +125,7 @@ final class LocationService: NSObject, ObservableObject, CLLocationManagerDelega
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateHeading newHeading: CLHeading) {
+        guard canUseLocation else { return }
         let accuracy = newHeading.headingAccuracy
         needsCalibration = accuracy < 0 || accuracy > 25
         guard accuracy >= 0 else {
@@ -144,5 +150,11 @@ final class LocationService: NSObject, ObservableObject, CLLocationManagerDelega
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         authorization = manager.authorizationStatus
+        if !canUseLocation {
+            location = nil
+            trueHeading = nil
+            declination = nil
+            needsCalibration = false
+        }
     }
 }
