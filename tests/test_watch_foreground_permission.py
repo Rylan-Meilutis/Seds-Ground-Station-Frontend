@@ -11,6 +11,8 @@ class WatchForegroundPermission(unittest.TestCase):
         page = (WEAR / "ui/CompassPage.kt").read_text()
         fallback = page.split("if (!permitted && settingsUnavailable) {", 1)[1].split("} else if", 1)[0]
         self.assertIn("Settings › Apps › GS26 › Permissions", fallback)
+        self.assertIn("face.isScreenRound", fallback)
+        self.assertIn("Modifier.widthIn(", fallback)
         self.assertIn("verticalScroll(rememberScrollState())", fallback)
         self.assertIn("Open watch Settings, then Apps, GS26, Permissions, and Location.", fallback)
 

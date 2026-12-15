@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -194,9 +195,14 @@ fun CompassPage(
         !activity.shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION)
     val allow: @Composable () -> Unit = {
         if (!permitted && settingsUnavailable) {
+            // Keep directions within the same side insets as the target title on round faces.
+            val face = LocalConfiguration.current
+            val width = if (face.isScreenRound) {
+                Modifier.widthIn(max = (face.screenWidthDp - 48).coerceAtLeast(1).dp)
+            } else Modifier
             Text(
                 "Settings › Apps › GS26 › Permissions",
-                modifier = Modifier.verticalScroll(rememberScrollState()).clearAndSetSemantics {
+                modifier = width.verticalScroll(rememberScrollState()).clearAndSetSemantics {
                     contentDescription = "Open watch Settings, then Apps, GS26, Permissions, and Location."
                 },
                 fontSize = 12.sp,
