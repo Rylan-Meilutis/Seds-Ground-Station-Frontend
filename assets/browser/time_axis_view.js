@@ -15,8 +15,8 @@
         const reset = root.querySelector('[data-time-reset]');
         const full = root.querySelector('[data-time-fullscreen]');
         const eventList = root.querySelector('[data-time-events]');
-        const eventSummary = root.querySelector('summary');
-        const eventDetails = root.querySelector('details');
+        const eventSummary = root.querySelector('[data-time-event-count]');
+        const eventDetails = root.querySelector('[data-time-event-group]');
         let windowRange = [0, 1], cursorAt = null, duration = 0, points = [], eventKey = '';
         let previousGeometry = '', dragOrigin = null, pinch = null, dragged = false;
         const pointers = new Map();

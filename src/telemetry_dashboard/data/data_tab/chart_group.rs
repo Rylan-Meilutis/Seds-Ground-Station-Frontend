@@ -238,6 +238,7 @@ pub(super) fn render_chart_group(
             if span_min.is_finite() && span_min > 0.0 {
                 div { style: "margin-left:{axis_inset}px;",
                     crate::telemetry_dashboard::time_axis::TimeAxis {
+                        source_id: format!("data.{chart_key}"),
                         duration_ms: (f64::from(span_min) * 60_000.0).round() as i64,
                         plot_left: chart_left, plot_right: chart_right, view_width: view_w
                     }

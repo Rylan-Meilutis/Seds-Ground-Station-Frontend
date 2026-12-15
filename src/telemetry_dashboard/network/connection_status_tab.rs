@@ -221,7 +221,7 @@ pub fn ConnectionStatusTab(
                                         "{entry.display_name()} ({entry.sender_id})"
                                     }
                                     {render_latency_chart(
-                                        history.read().get(&entry.sender_id),
+                                        &entry.sender_id, history.read().get(&entry.sender_id),
                                         LATENCY_CHART_HEIGHT_PX as f64,
                                         &theme,
                                     )}
@@ -300,7 +300,7 @@ pub fn ConnectionStatusTab(
                                 "{entry.display_name()} ({entry.sender_id})"
                             }
                             {render_latency_chart(
-                                history.read().get(&entry.sender_id),
+                                &entry.sender_id, history.read().get(&entry.sender_id),
                                 LATENCY_FULLSCREEN_CHART_HEIGHT_PX as f64,
                                 &theme,
                             )}
@@ -338,6 +338,7 @@ fn merged_connection_boards(
 }
 
 fn render_latency_chart(
+    sender: &str,
     points: Option<&Vec<LatencyPoint>>,
     height: f64,
     theme: &ThemeConfig,
@@ -451,6 +452,7 @@ fn render_latency_chart(
             }
             if duration_ms > 0 {
                 crate::telemetry_dashboard::time_axis::TimeAxis {
+                    source_id:format!("network.{sender}"),
                     duration_ms, plot_left:left, plot_right:right, view_width:width, events
                 }
             }

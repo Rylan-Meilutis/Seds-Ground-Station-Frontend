@@ -14,6 +14,7 @@ pub(super) struct TimeEvent {
 #[component]
 pub(super) fn TimeAxis(
     duration_ms: i64,
+    source_id: String,
     plot_left: f64,
     plot_right: f64,
     view_width: f64,
@@ -52,9 +53,11 @@ pub(super) fn TimeAxis(
                 button { class:"gs-btn gs-btn--ghost", r#type:"button", "data-time-reset":"", disabled:true, "Reset zoom" }
                 button { class:"gs-btn gs-btn--ghost", r#type:"button", "data-time-fullscreen":"", "Full screen" }
             }
-            details { hidden:true,
-                summary { "Events" }
-                ol { "data-time-events": "" }
+            div { hidden:true, "data-time-event-group":"",
+                super::RememberedDetails {
+                    section_id:"chart.events.{source_id}", summary:rsx! {span {"data-time-event-count":"","Events"}},
+                    ol { "data-time-events": "" }
+                }
             }
             span { id:"{id}-help", class:"gs26-time-help",
                 "Use left and right arrows to move the cursor, plus and minus to zoom, or 0 to reset. Drag a time range, pinch, or scroll on the axis to zoom."
