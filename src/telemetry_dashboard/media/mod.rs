@@ -13,5 +13,6 @@ pub(super) mod program_frames;
 pub(super) mod program_overview;
 pub(super) mod stream_rundown;
 pub(super) mod stream_studio;
+mod main_stream_control;
 pub(super) mod stream_switcher;
 pub(crate) mod studio_model;

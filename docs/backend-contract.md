@@ -3006,3 +3006,9 @@ the station accepts the change the app posts
 `/api/station/settings/confirmations`. Tests fail when a setting the app asks
 about, or a served row, has no declared level.
 
+
+## Main stream
+
+Stream Manager reads `GET /api/studio/main-stream`. A supported station supplies the current `live` value, its process `instance_id`, the latest numeric `revision`, and the last recorded change with the operator and station time. The manager confirms Start or Stop before the app posts the intended state and both original stamps. Opening the manager or its audience link only reads the station.
+
+The audience page stays at the same programme address. While stopped it displays “Stream coming soon” and the station’s optional programme logo. It stops its video, data-scene and audio presentation. A station refusing or losing the session shows an unavailable state. An older station can continue to supply its existing programme. The receiving application never starts an external broadcast on its own.
