@@ -261,7 +261,8 @@ On a phone (860 px wide or less) the status card is two rows on one left edge:
 **Status** with its Errors, Warnings and Clear warnings buttons (small pills
 inside a 44 px target, wrapping as one group), the time of day small at the
 right (hidden below 380 px); then **State** with the T- clock at the right.
-Large text wraps the buttons, never the clock off screen
+Large text wraps the buttons. When the state label and value need more room,
+they wrap inside the left cell beside the clock
 (`tests/status-card-layout-browser.mjs`: 320, 375, 430 px, 200 % text, desktop). The boxed active-tab selector opens the tab
 picker without pushing content down. The previous
 “My Dashboard” tab now maps to Dashboard and retains its saved cards.

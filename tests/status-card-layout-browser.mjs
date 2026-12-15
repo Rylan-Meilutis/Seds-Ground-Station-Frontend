@@ -43,6 +43,8 @@ try {
   broadcast({ty:'Warning',data:{timestamp_ms:at,message:'Fill system battery voltage low'}});
   const shell=page.locator('.gs26-status-shell');
   await shell.getByText('Attention',{exact:true}).waitFor();
+  await shell.getByRole('button',{name:/^Errors:/}).waitFor();
+  await shell.getByRole('button',{name:/^Warnings:/}).waitFor();
   await shell.getByRole('button',{name:'Clear warnings',exact:true}).waitFor();
   await page.locator('.gs26-launch-clock-value').getByText('00:10',{exact:true}).waitFor({timeout:15000});
   await page.waitForTimeout(400);
@@ -95,6 +97,26 @@ try {
   }
   const audit=await page.evaluate(auditText,{root:'.gs26-status-shell'});
   assert.deepEqual([audit.walls,audit.overlaps],[[],[]],'text audit on the card '+c.name+' '+JSON.stringify(audit));
+  if(c.name==='320'){
+   // Text magnification preserves the viewport width and increases the space used by the clock.
+   await page.evaluate(()=>{
+    const text=[...document.body.querySelectorAll('*')].filter(el=>[...el.childNodes].some(n=>n.nodeType===3&&n.textContent.trim()));
+    const sizes=text.map(el=>parseFloat(getComputedStyle(el).fontSize));
+    text.forEach((el,i)=>el.style.setProperty('font-size',2*sizes[i]+'px','important'));
+   });
+   const bounds=await shell.evaluate(card=>{
+    const state=card.querySelector('.gs26-status-flight');
+    const cell=state.getBoundingClientRect(),clock=card.querySelector('.gs26-launch-clock').getBoundingClientRect();
+    const text=[...state.querySelectorAll('.gs26-status-label,.gs26-status-phase-label')].flatMap(label=>{
+     const range=document.createRange();range.selectNodeContents(label);
+     return [...range.getClientRects()].map(r=>({left:r.left,right:r.right}));
+    });
+    return {left:cell.left,right:cell.right,clock:clock.left,text};
+   });
+   assert(bounds.text.length>=2&&bounds.text.every(r=>r.left>=bounds.left-1&&r.right<=bounds.right+1&&r.right<bounds.clock),
+    'state label and value remain inside their cell before the clock at 320 px and 200% text '+JSON.stringify(bounds));
+   if(shots)await page.screenshot({path:path.join(shots,'status-card-320-full-text200.png')});
+  }
   assert.deepEqual(errors,[]);
   await context.close();
   console.log('PASS status card '+c.name+': rows apart, buttons 44 px, nothing overlaps or scrolls sideways');

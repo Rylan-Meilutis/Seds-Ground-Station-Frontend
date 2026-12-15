@@ -32,7 +32,7 @@
   .gs26-status-ack { grid-column: 1 / -1 !important; grid-row: 3 !important; justify-self: start !important; }
   .gs26-network-time-label { display: none; }
   .gs26-status-row .gs26-status-value { min-width: 0 !important; }
-  .gs26-status-phase { gap: 6px !important; }
+  .gs26-status-phase { flex-wrap: wrap; white-space: normal !important; gap: 0 6px !important; }
   .gs26-status-row, .gs26-status-flight { line-height: 1.3 !important; }
   .gs26-status-flight { min-height: 1.3em; }
   /* Status buttons: a pill drawn inside the 44 px target, so the rows stay compact. */
