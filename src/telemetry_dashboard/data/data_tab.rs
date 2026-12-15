@@ -19,8 +19,7 @@ use std::rc::Rc;
 
 use super::data_chart::{
     CHART_GRID_BOTTOM_PAD, CHART_GRID_LEFT, CHART_GRID_RIGHT_PAD, CHART_GRID_TOP,
-    CHART_X_LABEL_BOTTOM, CHART_X_LABEL_LEFT_INSET, CHART_Y_LABEL_LEFT, CHART_Y_LABEL_MAX_WIDTH,
-    ChartCanvas, SeriesSwatch, charts_cache_get,
+    CHART_Y_LABEL_LEFT, CHART_Y_LABEL_MAX_WIDTH, ChartCanvas, SeriesSwatch, charts_cache_get,
     charts_cache_get_multi_series_per_series_with_grid, charts_cache_get_subset,
     charts_cache_get_subset_per_series_with_grid, charts_cache_source_generation,
     charts_cache_source_generation_multi, sender_scoped_chart_key, series_color,

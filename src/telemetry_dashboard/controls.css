@@ -163,3 +163,20 @@
 @media(forced-colors:active){
   .gs26-settings-icon-tile[aria-pressed=true] {outline:2px solid SelectedItem;outline-offset:-3px}
 }
+/* Time controls for sampled Data and connection-history charts. */
+.gs26-time-axis {min-width:0;color:var(--gs-text);font-size:var(--gs-text-sm);font-variant-numeric:tabular-nums}
+.gs26-time-track {position:relative;min-height:44px;padding-block:var(--gs-space-2);touch-action:none;cursor:crosshair;box-sizing:border-box}
+.gs26-time-track:focus-visible {outline:2px solid var(--gs-accent);outline-offset:2px}
+.gs26-time-track [data-time-ticks] {position:relative;min-height:1.6em;border-top:1px solid var(--gs-line)}
+.gs26-time-track [data-time-ticks]>span {position:absolute;white-space:nowrap;padding-top:var(--gs-space-1)}
+.gs26-time-marker-area {position:absolute;inset-block:0;pointer-events:none}
+.gs26-time-marker-area [data-time-cursor] {position:absolute;inset-block:0;border-left:2px solid currentColor}
+.gs26-time-tools {display:flex;align-items:center;gap:var(--gs-space-2);flex-wrap:wrap}
+.gs26-time-axis button.gs-btn {height:auto!important;min-height:44px;line-height:1.4!important;max-width:100%}
+.gs26-time-axis summary {padding-block:var(--gs-space-2);cursor:pointer;min-height:44px;box-sizing:border-box}
+.gs26-time-axis ol {padding-inline-start:var(--gs-space-5);margin-block:var(--gs-space-1)}
+.gs26-time-axis [hidden],.gs26-time-marker-area [hidden] {display:none}
+.gs26-time-help {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.gs26-time-plot:is(:fullscreen,.gs26-time-expanded) {box-sizing:border-box;width:100%;height:100%;overflow:auto;padding:var(--gs-space-4);background:var(--gs-surface)}
+.gs26-time-expanded {position:fixed!important;inset:0;z-index:1200}
+.gs26-time-plot:is(:fullscreen,.gs26-time-expanded) :is(.gs26-time-drawing,.gs26-time-canvas-row) {min-height:45vh}

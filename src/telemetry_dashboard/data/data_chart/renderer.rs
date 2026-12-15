@@ -132,6 +132,8 @@ pub(super) fn chart_canvas_renderer_bootstrap() -> &'static str {
                       renderScale = Math.max(1, renderScale);
                       const pxW = Math.max(1, Math.round(cssW * renderScale));
                       const pxH = Math.max(1, Math.round(cssH * renderScale));
+                      const viewLow = el.gsTimeLow ?? 0;
+                      const viewHigh = el.gsTimeHigh ?? 1;
                       const renderSignature = [
                         data.signature,
                         pxW,
@@ -139,7 +141,7 @@ pub(super) fn chart_canvas_renderer_bootstrap() -> &'static str {
                         data.grid_left,
                         data.grid_right,
                         data.grid_top,
-                        data.grid_bottom
+                        data.grid_bottom, viewLow, viewHigh
                       ].join("|");
                       if (el.__gs26RenderSignature === renderSignature) {{
                         cache.pendingData = null;
@@ -226,6 +228,17 @@ pub(super) fn chart_canvas_renderer_bootstrap() -> &'static str {
                       const right = Number.isFinite(data.grid_right) ? data.grid_right : (data.view_w - {chart_grid_right_pad});
                       const top = Number.isFinite(data.grid_top) ? data.grid_top : {chart_grid_top};
                       const bottom = Number.isFinite(data.grid_bottom) ? data.grid_bottom : (data.view_h - {chart_grid_bottom_pad});
+                      // Reframe existing sample paths only; the scale and cached grid stay fixed.
+                      const clipTimeWindow = (target, sx) => {{
+                        target.save();
+                        if (viewLow === 0 && viewHigh === 1) return;
+                        target.beginPath();
+                        target.rect(left * sx, 0, (right - left) * sx, pxH);
+                        target.clip();
+                        const k = 1 / (viewHigh - viewLow);
+                        target.translate(sx * (left - k * (left + viewLow * (right - left))), 0);
+                        target.scale(k, 1);
+                      }};
                       const drawGrid = (targetCtx, widthPx, heightPx) => {{
                         if (typeof targetCtx.resetTransform === "function") {{
                           targetCtx.resetTransform();
@@ -395,6 +408,7 @@ pub(super) fn chart_canvas_renderer_bootstrap() -> &'static str {
                         const alignOffset = firstChunk
                           ? Math.round(firstChunk.x * scaleX) - (firstChunk.x * scaleX)
                           : 0;
+                        clipTimeWindow(ctx, scaleX);
                         drawOverRange(ctx, scaleX, scaleY, alignOffset, false);
                         let drewCombined = false;
                         for (const i of seriesDrawOrder) {{
@@ -413,6 +427,7 @@ pub(super) fn chart_canvas_renderer_bootstrap() -> &'static str {
                           }}
                         }}
                         drawOverRange(ctx, scaleX, scaleY, alignOffset, true);
+                        ctx.restore();
                         return;
                       }}
 
@@ -479,6 +494,7 @@ pub(super) fn chart_canvas_renderer_bootstrap() -> &'static str {
                           }}
                         }}
                       }}
+                      clipTimeWindow(ctx, scaleX);
                       drawOverRange(ctx, scaleX, scaleY, alignOffset, false);
                       let drewCombined = false;
                       for (const i of seriesDrawOrder) {{
@@ -497,6 +513,7 @@ pub(super) fn chart_canvas_renderer_bootstrap() -> &'static str {
                         }}
                       }}
                       drawOverRange(ctx, scaleX, scaleY, alignOffset, true);
+                      ctx.restore();
                       cache.pendingData = null;
                       chartCanvasCacheRoot.set(canvasId, cache);
                       el.__gs26RenderSignature = renderSignature;

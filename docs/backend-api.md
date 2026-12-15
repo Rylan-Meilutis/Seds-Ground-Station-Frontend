@@ -252,6 +252,8 @@ The frontend sends a POST and only needs a success status code.
 
 ### `GET /api/recent`
 
+The Data chart time axis uses the existing sample window. Cursor, zoom, full screen and reset operate on this device. Connection history uses the sampled last-seen timestamps already held by that chart.
+
 Response types:
 
 ```json

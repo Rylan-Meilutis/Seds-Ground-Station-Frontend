@@ -26,6 +26,7 @@ mod replay;
 mod safety;
 mod sequence;
 mod settings;
+mod time_axis;
 mod transport;
 use actions::{
     abort_press, action_sections, actions_tab, auto_vent_notice, command_confirmation,

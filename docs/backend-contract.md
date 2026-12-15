@@ -1539,6 +1539,8 @@ fallback to the current value.
 
 ### 7.2 Data types and channels
 
+The Data and connection-history charts display time relative to their sample window end. Connection gap captions reuse the intervals already detected by the chart. Chart navigation requires no station permission beyond the existing read access.
+
 | # | Location | Hard-coded | Backend already supplies? | Severity | Recommended fix |
 | --- | --- | --- | --- | --- | --- |
 | D1 | `src/telemetry_dashboard/calibration/calibration_tab/drafts.rs:126-128`; `src/telemetry_dashboard/calibration/calibration_tab.rs:1508`; `calibration_capture.rs:114-116` | Load-cell behaviour (mV units, input selector, thermal zero) only for `KG1000`/`KG50` | Partial: `sensors[].formatter`, `raw_label` | Partial | New `sensors[].kind` (`"load_cell"`) and `sensors[].raw_unit` in `/api/calibration_config` |

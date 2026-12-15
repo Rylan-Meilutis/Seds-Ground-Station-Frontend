@@ -95,16 +95,6 @@ pub(super) fn fullscreen_view_height() -> f64 {
     }
 }
 
-pub(super) fn fmt_span(span_min: f32) -> String {
-    if !span_min.is_finite() || span_min <= 0.0 {
-        "-0 s".to_string()
-    } else if span_min < 1.0 {
-        format!("-{:.0} s", span_min * 60.0)
-    } else {
-        format!("-{:.1} min", span_min)
-    }
-}
-
 /// One DAQ load-cell input setting as the station describes it
 /// (`GET /api/calibration/inputs` `inputs[]`): the app knows no input names.
 #[derive(Clone, Debug, PartialEq, serde::Deserialize)]

@@ -360,7 +360,7 @@ fn render_latency_chart(
     let inner_h = height - pad_top - pad_bottom;
     let grid_x_step = inner_w / 6.0_f64;
     let grid_y_step = inner_h / 6.0_f64;
-    let (solid, dotted, y_min, y_max, span_min) =
+    let (solid, dotted, y_min, y_max, duration_ms, events) =
         build_latency_polylines(points.as_slice(), width, height, Some(LATENCY_WINDOW_MS));
     if solid.is_empty() && dotted.is_empty() {
         return latency_empty_state("Collecting...", reseed_note.as_ref(), theme);
@@ -370,14 +370,14 @@ fn render_latency_chart(
     let x_pct = |x: f64, total: f64| format!("{:.4}%", (x / total) * 100.0);
     let y_pct = |y: f64, total: f64| format!("{:.4}%", (y / total) * 100.0);
     rsx! {
-        div { style: "display:flex; flex-direction:column;",
+        div { class:"gs26-time-plot", "data-time-plot":"", style: "display:flex; flex-direction:column;",
             if let Some((kind, note)) = reseed_note.as_ref() {
                 {reseed_note_banner(kind, note, theme, true)}
             }
-            div { style: "position:relative; width:100%; aspect-ratio:{width}/{height};",
+            div { class:"gs26-time-drawing", style: "position:relative; width:100%; aspect-ratio:{width}/{height};",
                 svg {
                     style: "position:absolute; inset:0; width:100%; height:100%; display:block; background:{theme.app_background}; border-radius:10px; border:1px solid {theme.border_soft};",
-                    view_box: "0 0 {width} {height}",
+                    view_box: "0 0 {width} {height}", preserve_aspect_ratio:"none",
 
                     defs {
                         clipPath { id: "latency-plot-clip",
@@ -413,6 +413,7 @@ fn render_latency_chart(
                     line { x1:"{left}", y1:"{pad_top}",  x2:"{left}",   y2:"{height - pad_bottom}", stroke:"{theme.border}", "stroke-width":"1" }
 
                     g { "clip-path": "url(#latency-plot-clip)",
+                        g { "data-time-trace":"",
                         for pts in solid.iter() {
                             if !pts.is_empty() {
                                 polyline {
@@ -438,15 +439,19 @@ fn render_latency_chart(
                                 }
                             }
                         }
+                        }
                     }
                 }
+                {crate::telemetry_dashboard::time_axis::cursor_line(left, right, width)}
                 div { style: "position:absolute; inset:0; pointer-events:none; font-size:clamp(8px, 1.8vw, 10px); color:{theme.text_muted};",
                     span { style: "position:absolute; left:8px; top:{y_pct(pad_top + 6.0, height)}; width:{x_pct(left - 16.0, width)}; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:right;", {format!("{:.2}", y_max)} }
                     span { style: "position:absolute; left:8px; top:{y_pct(pad_top + inner_h / 2.0 + 4.0, height)}; transform:translateY(-50%); width:{x_pct(left - 16.0, width)}; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:right;", {format!("{:.2}", y_mid)} }
                     span { style: "position:absolute; left:8px; top:{y_pct(height - pad_bottom + 2.0, height)}; transform:translateY(-100%); width:{x_pct(left - 16.0, width)}; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:right;", {format!("{:.2}", y_min)} }
-                    span { style: "position:absolute; left:{x_pct(left + 16.0, width)}; bottom:8px;", {format!("-{:.1} min", span_min)} }
-                    span { style: "position:absolute; left:{x_pct(width * 0.5, width)}; bottom:8px; transform:translateX(-50%);", {format!("-{:.1} min", span_min * 0.5)} }
-                    span { style: "position:absolute; left:{x_pct(right - 52.0, width)}; bottom:8px;", "now" }
+                }
+            }
+            if duration_ms > 0 {
+                crate::telemetry_dashboard::time_axis::TimeAxis {
+                    duration_ms, plot_left:left, plot_right:right, view_width:width, events
                 }
             }
             div { style: "margin-top:8px; display:flex; gap:12px; align-items:center; font-size:12px; color:{theme.text_secondary};",
@@ -498,9 +503,16 @@ fn build_latency_polylines(
     width: f64,
     height: f64,
     window_ms: Option<i64>,
-) -> (Vec<String>, Vec<String>, f64, f64, f64) {
+) -> (
+    Vec<String>,
+    Vec<String>,
+    f64,
+    f64,
+    i64,
+    Vec<crate::telemetry_dashboard::time_axis::TimeEvent>,
+) {
     if points.len() < 2 {
-        return (Vec::new(), Vec::new(), 0.0, 0.0, 0.0);
+        return (Vec::new(), Vec::new(), 0.0, 0.0, 0, Vec::new());
     }
 
     let mut pts: Vec<LatencyPoint> = points.to_vec();
@@ -517,7 +529,7 @@ fn build_latency_polylines(
     }
 
     if pts.len() < 2 {
-        return (Vec::new(), Vec::new(), 0.0, 0.0, 0.0);
+        return (Vec::new(), Vec::new(), 0.0, 0.0, 0, Vec::new());
     }
 
     let (t_min, t_max) = pts.iter().fold((i64::MAX, i64::MIN), |(mn, mx), point| {
@@ -564,6 +576,7 @@ fn build_latency_polylines(
     let mut solid: Vec<String> = Vec::new();
     let mut dotted: Vec<String> = Vec::new();
     let mut cur_solid = String::new();
+    let mut events = Vec::new();
 
     for (idx, point) in pts.iter().enumerate() {
         let (x, yy) = to_xy(point.timestamp_ms, point.value_ms);
@@ -571,6 +584,10 @@ fn build_latency_polylines(
             let prev = pts[idx - 1];
             let dt = (point.timestamp_ms - prev.timestamp_ms).max(0);
             if dt > gap_threshold_ms {
+                events.push(crate::telemetry_dashboard::time_axis::TimeEvent {
+                    ms: point.timestamp_ms - t_max,
+                    label: "Samples resumed after gap".to_string(),
+                });
                 if !cur_solid.is_empty() {
                     solid.push(std::mem::take(&mut cur_solid));
                 }
@@ -593,8 +610,14 @@ fn build_latency_polylines(
         solid.push(cur_solid);
     }
 
-    let span_min = t_span / 60_000.0;
-    (solid, dotted, y_min, y_max, span_min)
+    (
+        solid,
+        dotted,
+        y_min,
+        y_max,
+        t_max.saturating_sub(t_min),
+        events,
+    )
 }
 
 fn install_connection_scroll_pause_marker() {

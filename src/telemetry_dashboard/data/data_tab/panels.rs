@@ -352,7 +352,6 @@ pub(super) fn DataGraphPanel(
     if charts_enabled || fullscreen {
         let _ = *CHART_RENDER_EPOCH.read();
     }
-    let x_pct = |x: f64, total: f64| format!("{:.4}%", (x / total) * 100.0);
     let y_pct = |y: f64, total: f64| format!("{:.4}%", (y / total) * 100.0);
     let on_toggle_fullscreen = move |_: Event<MouseData>| {
         let next = {
@@ -407,7 +406,6 @@ pub(super) fn DataGraphPanel(
                                 pad_top,
                                 pad_bottom,
                                 inner_h,
-                                &x_pct,
                                 &y_pct,
                                 &theme,
                             ))
@@ -453,7 +451,6 @@ pub(super) fn DataGraphPanel(
                                     pad_top,
                                     pad_bottom,
                                     inner_h_full,
-                                    &x_pct,
                                     &y_pct,
                                     &theme,
                                 ))

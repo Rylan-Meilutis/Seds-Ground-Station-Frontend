@@ -647,6 +647,10 @@ Theme notes:
 - the full window shell, menus, tabs, chart panels, and major dashboard pages are intended to follow the active theme
 - button and panel colors are normalized to keep borders and text readable across themes
 
+## Reading a chart
+
+Data charts and connection interval history show elapsed time relative to the right edge of the sample window. The axis selects regular ticks in milliseconds, seconds or minutes to fit the available space. Select a point on the axis to read its time. Drag across an interval, pinch or scroll over the axis to zoom. With the axis focused, use the arrow keys to move the cursor, plus or minus to zoom, and 0 to reset. Full screen expands one chart. Connection history lists the time of each return after a recorded gap under Events.
+
 ## Telemetry Reseed Behavior
 
 When the app reconnects or explicitly reseeds, it keeps existing chart history visible while reseed is in progress.
