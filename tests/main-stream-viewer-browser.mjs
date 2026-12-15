@@ -16,6 +16,9 @@ const root = path.resolve('station_ui');
 const html = await fs.readFile(path.join(root, 'pages/program.html'));
 let live = false;
 let deny = false;
+let logo = null;
+const requests = [];
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/0XkAAAAASUVORK5CYII=', 'base64');
 const writes = [];
 const mediaReads = [];
 const page = await browser.newPage();
@@ -38,13 +41,16 @@ try {
   await page.route('**/*', async route => {
     const request = route.request();
     const url = new URL(request.url());
+    requests.push([url.origin,url.pathname]);
     if (url.origin !== origin) return route.abort();
+    if (url.pathname === '/frame') return route.fulfill({contentType:'text/html',body:`<iframe src="/api/media-assets/program"></iframe><script>window.fallbacks=[];addEventListener('message',e=>{if(e.data?.type==='gs26-program-fallback')window.fallbacks.push(e.data.fallback)})</script>`});
+    if (url.pathname === '/api/media-assets/program/logo') return route.fulfill({contentType:'image/png',body:png});
     if (request.method() !== 'GET') writes.push(url.pathname);
     if (url.pathname === '/api/media-assets/program') return route.fulfill({contentType:'text/html', body:html});
     if (url.pathname === '/api/media-assets/program/state') {
       if (deny) return route.fulfill({status:403,body:'Programme unavailable'});
       return route.fulfill({json:{
-        main_stream:{live,logo_url:null}, broadcast:{layout:live?'hero':'splash',label:'Desk camera',tiles:[],delay_seconds:3},
+        main_stream:{live,logo_url:logo}, broadcast:{layout:live?'hero':'splash',label:'Desk camera',tiles:[],delay_seconds:3},
         server_now_ms:1700000000000, streams:[], telemetry:null, studio:null,
       }});
     }
@@ -62,6 +68,14 @@ try {
   await splash.waitFor({timeout:5000});
   assert.equal(await page.locator('#programme-splash img:visible').count(), 0);
   await capture('stopped');
+  logo='/api/media-assets/program/logo';
+  const logoImg=page.locator('#programme-splash img');
+  await page.waitForFunction(()=>{const image=document.querySelector('#programme-splash img');return image&&!image.hidden&&image.complete&&image.naturalWidth>0;});
+  await capture('station-logo');
+  logo='https://example.invalid/outside.png';
+  await logoImg.waitFor({state:'hidden'});
+  assert(!requests.some(([host])=>host==='https://example.invalid'));
+  logo=null;
   live = true;
   await splash.waitFor({state:'hidden',timeout:5000});
   await capture('programme');
@@ -72,5 +86,11 @@ try {
   await capture('unavailable');
   assert.deepEqual(mediaReads, []);
   assert.deepEqual(writes, []);
-  console.log('4 audience states passed, zero publication requests and zero media reads.');
+  deny=false;
+  await page.goto(origin+'/frame');
+  await page.frameLocator('iframe').getByText('Stream coming soon',{exact:true}).waitFor();
+  await page.waitForFunction(()=>window.fallbacks?.length>0);
+  await page.waitForTimeout(2100);
+  assert.ok((await page.evaluate(()=>window.fallbacks)).every(flag=>flag===false),'the host must leave the splash visible');
+  console.log('7 audience cases passed: stopped, station logo, off-origin logo ignored, live, stopped again, refused and embedded splash. Zero writes or media reads.');
 } finally {await browser.close();}
