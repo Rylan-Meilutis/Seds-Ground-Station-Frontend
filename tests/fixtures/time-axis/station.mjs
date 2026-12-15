@@ -22,7 +22,7 @@ export async function openDesk(chromium,bundle,theme) {
     const since=Date.now()-15000;
     const rows=Array.from({length:81},(_,i)=>({data_type:'LIBRARY_COPIES',sender_id:'DESK',timestamp_ms:since+i*100,
         received_timestamp_ms:since+i*100,values:[(i%13)+3]}));
-    const context=await chromium.newContext({viewport:{width:1280,height:800},colorScheme:theme,serviceWorkers:'block',locale:'en-US'});
+    const context=await chromium.newContext({viewport:{width:1280,height:800},colorScheme:theme,hasTouch:true,serviceWorkers:'block',locale:'en-US'});
     const errors=[],writes=[],sockets=new Set(),timers=new Set();
     await context.addInitScript(({viewer,origin,theme})=>{
         localStorage.setItem('navigation-style','sidebar');localStorage.setItem('gs_theme_preset',theme==='light'?'light':'default');

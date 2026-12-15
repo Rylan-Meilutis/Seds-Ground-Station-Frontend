@@ -53,6 +53,15 @@ async function exercise(page,root){
     const box=await axis.boundingBox();const x=box.x+box.width*.2,y=box.y+box.height*.5;
     await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(x+box.width*.5,y,{steps:5});await page.mouse.up();
     assert.ok(Number(await min())>original);await axis.press('0');
+    const touches=await page.context().newCDPSession(page);
+    const point=(fraction,id)=>({x:box.x+box.width*fraction,y,id});
+    try {
+        await touches.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point(.4,1),point(.6,2)]});
+        await touches.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[point(.2,1),point(.8,2)]});
+        await touches.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+        assert.ok(Number(await min())>original,'pinching the actual axis changes its visible interval');
+    }finally{await touches.detach();}
+    await axis.press('0');
     await root.getByRole('button',{name:'Full screen',exact:true}).click();
     await root.getByRole('button',{name:'Exit full screen'}).click();
     assert.equal(Number(await min()),original);
