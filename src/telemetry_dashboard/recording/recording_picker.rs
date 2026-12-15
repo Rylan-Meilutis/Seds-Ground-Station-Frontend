@@ -1,6 +1,6 @@
 //! One saved-recording chooser for Recordings, map replay and Studio.
 use crate::telemetry_dashboard::{
-    js_eval, neutral_request_owner,
+    RememberedDetails, js_eval, list_keys, neutral_request_owner,
     vehicle_replay::{Flights, Recording},
 };
 use catalogue::{Row, Section, Store, folders};
@@ -70,7 +70,7 @@ pub(in crate::telemetry_dashboard) fn RecordingPicker(
     rsx! {
         style { "{CSS}" }
         button { id, class: "{class} gs26-picker-trigger", r#type:"button", disabled,
-            aria_label:label, aria_haspopup:"dialog", aria_expanded:open(), title:"{title}",
+            aria_label:label, aria_haspopup:"dialog", title:"{title}",
             "data-recording-picked":"{selected}", onclick:move |_|open.set(true), "{title}" }
         if open() && !disabled {
             PickerDialog { id, recordings, flights, selected, clearable, runs_only, offer_live, live_selected,
@@ -138,24 +138,24 @@ fn PickerDialog(
                 if groups.is_empty() {
                     p { role:"status", if searching { "No matching recordings." } else if runs_only { "No saved runs." } else { "No saved recordings." } }
                 }
-                for (section, days) in groups {
-                    section { key:"{section.title()}", aria_label:section.title(),
+                for (section_key, (section, days)) in list_keys::keyed(groups, |(section,_)|section.title().to_owned()) {
+                    section { key:"{section_key}", aria_label:section.title(),
                         h3 { "{section.title()}" }
-                        for (date, kinds) in days {
+                        for (day_key, (date, kinds)) in list_keys::keyed(days, |(date,_)|format!("{:?}",date.0)) {
                             {let day = date.0.map(|d|format!("{d} UTC")).unwrap_or_else(||"Date unknown".into());
-                            rsx! { details { key:"{day}-{searching}", open:section != Section::Rolling || searching,
-                                summary { "{day}" }
-                                for (kind, rows) in kinds {
+                            rsx! { PickerFolder { key:"{day_key}", folder:format!("{id}.{section_key}.{day_key}"),
+                                title:day, searching, default_open:section != Section::Rolling,
+                                for (kind_key, (kind, rows)) in list_keys::keyed(kinds, |(kind,_)|kind.title().to_owned()) {
                                     if section == Section::Captures && !runs_only {
-                                        details { key:"{kind.title()}", open:true,
-                                            summary { "{kind.title()}" }
-                                            for row in rows {
-                                                PickerRow { key:"{row.id}", selected:row.id == selected, row, onchoice }
+                                        PickerFolder { key:"{kind_key}", folder:format!("{id}.{section_key}.{day_key}.{kind_key}"),
+                                            title:kind.title().to_string(), searching, default_open:true,
+                                            for (row_key, row) in list_keys::keyed(rows, |row|row.id.clone()) {
+                                                PickerRow { key:"{row_key}", selected:row.id == selected, row, onchoice }
                                             }
                                         }
                                     } else {
-                                        for row in rows {
-                                            PickerRow { key:"{row.id}", selected:row.id == selected, row, onchoice }
+                                        for (row_key, row) in list_keys::keyed(rows, |row|row.id.clone()) {
+                                            PickerRow { key:"{row_key}", selected:row.id == selected, row, onchoice }
                                         }
                                     }
                                 }
@@ -165,6 +165,22 @@ fn PickerDialog(
                 }
             }
         }
+    }
+}
+
+#[component]
+fn PickerFolder(
+    folder: String,
+    title: String,
+    searching: bool,
+    default_open: bool,
+    children: Element,
+) -> Element {
+    // A search exposes every match without changing the saved disclosure choice.
+    if searching {
+        rsx! { div { class:"gs26-picker-matches", h4 { "{title}" } {children} } }
+    } else {
+        rsx! { RememberedDetails { section_id:"recording.picker.{folder}", default_open, summary:rsx! { "{title}" }, {children} } }
     }
 }
 
