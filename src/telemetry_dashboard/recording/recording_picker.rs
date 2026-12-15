@@ -75,7 +75,7 @@ pub(in crate::telemetry_dashboard) fn RecordingPicker(
             aria_label:label, aria_haspopup:"dialog", title:"{title}",
             "data-recording-picked":"{selected}", onclick:move |_|open.set(true), "{title}" }
         if open() && !disabled {
-            PickerDialog { id, recordings, flights, selected, clearable, runs_only, loading, unavailable, offer_live, live_selected,
+            PickerDialog { id, recordings, flights, selected:selected.clone(), clearable, runs_only, loading, unavailable, offer_live, live_selected,
                 onclose:close, onchoice:move |choice|{
                     onchoice.call(choice);
                     close.call(());
