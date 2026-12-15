@@ -28,17 +28,22 @@ export function portable(hasGeometry=true) {
 
 // Build a tiny stored ZIP entirely in memory. Its manifest covers both source
 // files; no existing recording or bundle file is read by the fixture.
-export function zippedWater(){
-    const program=`import hashlib,io,json,sys,zipfile
-doc,layout=json.load(sys.stdin)
+export function zippedWater(video=null){
+    const program=`import base64,hashlib,io,json,sys,zipfile
+doc,layout,video=json.load(sys.stdin)
 entries={"replay.json":json.dumps(doc).encode(),"config/diagrams.json":json.dumps({"diagrams":[layout]}).encode()}
+if video:
+ raw=base64.b64decode(video)
+ name="2024-01-01_09-00-00-000000.mp4";path="media/video/desk/"+name
+ entries[path]=raw
+ entries["media/index.json"]=json.dumps({"version":1,"clips":[{"kind":"video","stream":"desk","file":name,"path":path,"start_ms":doc["start_ms"]+1000,"end_ms":doc["start_ms"]+11000,"bytes":len(raw),"media_type":"video/mp4"}],"video":{"requested":True,"recorded":True}}).encode()
 manifest={"format":"gsreplay","version":1,"source":{"recording":doc["recording"]},"entries":[{"path":p,"sha256":hashlib.sha256(data).hexdigest()} for p,data in entries.items()]}
 buf=io.BytesIO()
 with zipfile.ZipFile(buf,"w",compression=zipfile.ZIP_STORED) as archive:
  for key,data in entries.items(): archive.writestr(key,data)
  archive.writestr("manifest.json",json.dumps(manifest))
 sys.stdout.buffer.write(buf.getvalue())`;
-    const built=spawnSync('python3',['-B','-c',program],{input:JSON.stringify([water,topology])});
+    const built=spawnSync('python3',['-B','-c',program],{input:JSON.stringify([water,topology,video?.toString("base64")??null])});
     assert.equal(built.status,0,built.stderr.toString());
     return {name:'utility.gsreplay',mimeType:'application/octet-stream',buffer:built.stdout};
 }

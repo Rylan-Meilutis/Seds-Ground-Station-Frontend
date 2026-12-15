@@ -4,7 +4,7 @@ import {execFileSync} from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {auditText} from './lib/text-audit.mjs';
-import {openPeer, water} from './fixtures/replay-diagrams/peer.mjs';
+import {openPeer, water, zippedWater} from './fixtures/replay-diagrams/peer.mjs';
 
 const id='event.manual.utility-desk.db';
 const deskClip=execFileSync('ffmpeg',['-v','error','-f','lavfi','-i','color=c=blue:s=48x32:r=4:d=11',
@@ -100,5 +100,26 @@ try {
             peer.assertReadOnly();
             console.log('PASS',theme,'recorded video follows the chosen capture, exact gaps and camera selection');
         } finally {await peer.close();}
+    }
+    if(process.env.GS_VIDEO_EXPECT_BEFORE!=='1'){
+        const file=await openPeer(browser,'local','light');
+        try {
+            const {page}=file;
+            await page.getByLabel('Open replay file',{exact:true}).first().setInputFiles(zippedWater(deskClip));
+            await page.getByText('Replay: utility.gsreplay',{exact:true}).waitFor();
+            const toolbar=page.getByRole('toolbar',{name:'Playback'});
+            const pause=toolbar.getByRole('button',{name:'Pause',exact:true});
+            if(await pause.isVisible()) await pause.click();
+            const toggle=page.getByRole('button',{name:'Recorded video',exact:true});
+            await toggle.click();
+            const region=page.getByRole('region',{name:'Recorded video'});
+            const slider=toolbar.getByRole('slider',{name:'Position',exact:true});
+            await slider.evaluate(el=>{el.value='4000';el.dispatchEvent(new Event('change',{bubbles:true}));});
+            await region.locator('video').waitFor();
+            await page.waitForFunction(()=>{const v=document.querySelector('[aria-label="Recorded video"] video');return v&&v.readyState>=1&&Math.abs(v.currentTime-3)<0.2;});
+            assert.equal(await toggle.getAttribute('aria-expanded'),'true');
+            file.assertReadOnly();
+            console.log('PASS local saved camera remains selected across a file seek');
+        }finally{await file.close();}
     }
 } finally {await browser.close();}
