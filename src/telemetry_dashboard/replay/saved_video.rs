@@ -158,7 +158,7 @@ fn VideoIndex(recording: String, at_ms: i64, playing: bool, speed: f64) -> Eleme
         }
     };
     rsx! {section {class:"gs-card", "aria-label":"Recorded video",
-        style {".gs-replay-video-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,18rem),1fr));gap:var(--gs-space-3)}.gs-replay-video-grid video{display:block;width:100%;aspect-ratio:16/9}.gs-replay-video-grid article{min-width:0;overflow-wrap:anywhere}"}
+        style {{include_str!("saved_video/player.css")}}
         {content}
     }}
 }
