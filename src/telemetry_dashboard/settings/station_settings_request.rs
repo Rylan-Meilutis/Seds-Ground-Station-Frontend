@@ -110,6 +110,22 @@ impl Factory {
         let path = path.to_owned();
         async move { bounded(saved_json(&path, owner?)).await }
     }
+    /// Read a saved report using the mounted station and account's original request owner.
+    pub(in crate::telemetry_dashboard) fn get_archive<T: DeserializeOwned + 'static>(
+        self,
+        path: &str,
+    ) -> impl std::future::Future<Output = Result<T, String>> + 'static + use<T> {
+        let owner = self.capture();
+        let path = path.to_owned();
+        async move {
+            let request = super::recording_download::saved_json_classified(
+                &path,
+                owner?,
+                Some(archive_read_error),
+            );
+            bounded(async { request.await.map_err(|error| error.message) }).await
+        }
+    }
     pub(in crate::telemetry_dashboard) fn post<B: Serialize, T: DeserializeOwned + 'static>(
         self,
         path: &str,
@@ -578,6 +594,52 @@ pub(in crate::telemetry_dashboard) async fn bounded<T>(
         {
             futures_util::future::Either::Left((result, _)) => result,
             futures_util::future::Either::Right(_) => Err("Settings request timed out".into()),
+        }
+    }
+}
+
+fn archive_read_error(status: u16, body: &str) -> String {
+    let body = body.trim();
+    let reason = match serde_json::from_str::<serde_json::Value>(body) {
+        Ok(serde_json::Value::Object(fields)) => ["reason", "error", "message"]
+            .into_iter()
+            .filter_map(|key| fields.get(key)?.as_str())
+            .map(str::trim)
+            .find(|value| !value.is_empty())
+            .map(str::to_owned),
+        Ok(serde_json::Value::String(text)) => Some(text.trim().to_owned()),
+        Err(_) if !body.starts_with(['<', '{', '[']) => Some(body.to_owned()),
+        _ => None,
+    };
+    reason
+        .filter(|text| !text.is_empty())
+        .unwrap_or_else(|| format!("Station request failed (HTTP {status})."))
+}
+
+#[cfg(test)]
+mod archive_error_tests {
+    use super::archive_read_error;
+
+    #[test]
+    fn archive_reads_show_published_reasons_and_plain_http_fallbacks() {
+        for body in [
+            r#"{"reason":"Index unavailable"}"#,
+            r#"{"error":"Index unavailable"}"#,
+            r#""Index unavailable""#,
+            "  Index unavailable  ",
+        ] {
+            assert_eq!(archive_read_error(503, body), "Index unavailable");
+        }
+        for body in [
+            "",
+            r#"{"details":"debug-only"}"#,
+            "<html>Bad gateway</html>",
+            "{invalid",
+        ] {
+            assert_eq!(
+                archive_read_error(503, body),
+                "Station request failed (HTTP 503)."
+            );
         }
     }
 }

@@ -7,6 +7,8 @@
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 
+mod catalog;
+
 pub(crate) const LIST_PATH: &str = "/api/burn_reports";
 
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
@@ -29,7 +31,7 @@ pub(crate) struct Summary {
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
 #[serde(default)]
 pub(crate) struct List {
-    pub reports: Vec<Summary>,
+    pub reports: Vec<catalog::Card>,
 }
 
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
@@ -588,7 +590,7 @@ pub(in crate::telemetry_dashboard) fn BurnReportsPanel(
     let mut detail = use_signal(|| None::<Result<Report, String>>);
     use_future(move || async move {
         loop {
-            list.set(Some(factory.get::<List>(LIST_PATH).await));
+            list.set(Some(factory.get_archive::<List>(LIST_PATH).await));
             #[cfg(target_arch = "wasm32")]
             gloo_timers::future::TimeoutFuture::new(10_000).await;
             #[cfg(not(target_arch = "wasm32"))]
@@ -598,7 +600,7 @@ pub(in crate::telemetry_dashboard) fn BurnReportsPanel(
     let mut open = move |id: String| {
         selected.set(Some(id.clone()));
         detail.set(None);
-        let request = factory.get::<Report>(&detail_path(&id));
+        let request = factory.get_archive::<Report>(&detail_path(&id));
         spawn(async move {
             let reply = request.await;
             if selected.peek().as_deref() == Some(id.as_str()) {
@@ -607,7 +609,8 @@ pub(in crate::telemetry_dashboard) fn BurnReportsPanel(
         });
     };
     rsx! {
-        BurnReportsView { theme, list: list(), detail: detail(), selected: selected(), on_open: move |id: String| open(id) }
+        BurnReportsView { theme, list: list(), detail: detail(), selected: selected(), on_open: move |id: String| open(id),
+            on_back: move |_| { selected.set(None); detail.set(None); } }
     }
 }
 
@@ -618,37 +621,26 @@ pub(super) fn BurnReportsView(
     detail: Option<Result<Report, String>>,
     selected: Option<String>,
     on_open: EventHandler<String>,
+    on_back: Option<EventHandler<()>>,
 ) -> Element {
     rsx! {
         section { class: "gs26-burn-reports", "data-burn-reports": "", style: "display:grid;gap:8px;min-width:0;",
-            crate::telemetry_dashboard::settings::info_modal::InfoHeading {
-                title: "Burn reports".to_string(),
-                info: "Thrust = KG1000 + KG50 unloading, measured after every burn.\n\nPROVISIONAL uses the station's telemetry; FINAL adds the DAQ SD launch file.".to_string(),
-            }
-            match list {
-                None => rsx! { p { role: "status", "Reading burn reports…" } },
-                Some(Err(e)) => rsx! { p { role: "status", class: "gs-notice gs-notice--warn", "Cannot read burn reports: {super::igt::refusal(&e)}" } },
-                Some(Ok(l)) if l.reports.is_empty() => rsx! { p { role: "status", "No burns measured yet." } },
-                Some(Ok(l)) => rsx! {
-                    ul { style: "display:grid;gap:4px;padding:0;margin:0;list-style:none;",
-                        for r in l.reports.iter().cloned() {
-                            li { key: "{r.id}",
-                                button { r#type: "button", class: "gs-btn", "aria-pressed": selected.as_deref() == Some(r.id.as_str()),
-                                    style: "width:100%;text-align:left;",
-                                    onclick: { let id = r.id.clone(); move |_| on_open.call(id.clone()) },
-                                    Badges { status: r.status.clone(), simulated: r.simulated }
-                                    " {r.capture_label} — {r.total_impulse_ns:.0} N·s, {r.burn_time_s:.2} s, peak {r.peak_thrust_n:.0} N"
-                                    if !r.flags.is_empty() { " ⚠ {r.flags.len()} flag(s)" }
-                                }
-                            }
-                        }
-                    }
-                },
-            }
-            if selected.is_some() {
+            h3 { style:"margin:0;", "Saved reports" }
+            if selected.is_none() {
+                match list {
+                    None => rsx! { p { role:"status", "Reading saved reports…" } },
+                    Some(Err(e)) => rsx! { p { role:"status", class:"gs-notice gs-notice--warn", "{e}" } },
+                    Some(Ok(l)) if l.reports.is_empty() => rsx! { p { role:"status", "No saved reports yet." } },
+                    Some(Ok(l)) => rsx! { catalog::Catalog { cards:l.reports, on_open } },
+                }
+            } else {
+                if let Some(back)=on_back {
+                    button { r#type:"button", class:"gs-btn gs-btn--ghost", style:"justify-self:start;", "data-archive-back":"",
+                        onclick:move |_|back.call(()), "Back to saved reports" }
+                }
                 match detail {
                     None => rsx! { p { role: "status", "Reading the report…" } },
-                    Some(Err(e)) => rsx! { p { role: "status", class: "gs-notice gs-notice--warn", "Cannot read the report: {super::igt::refusal(&e)}" } },
+                    Some(Err(e)) => rsx! { p { role: "status", class: "gs-notice gs-notice--warn", "{e}" } },
                     Some(Ok(report)) => rsx! { BurnReportDetail { theme: theme.clone(), report } },
                 }
             }
@@ -866,7 +858,9 @@ mod tests {
         let prov = report("provisional", true);
         let page = render(
             List {
-                reports: vec![prov.summary.clone()],
+                reports: vec![
+                    serde_json::from_value(serde_json::to_value(&prov.summary).unwrap()).unwrap(),
+                ],
             },
             Some(prov),
         );
@@ -880,7 +874,9 @@ mod tests {
         let fin = report("final", false);
         let page = render(
             List {
-                reports: vec![fin.summary.clone()],
+                reports: vec![
+                    serde_json::from_value(serde_json::to_value(&fin.summary).unwrap()).unwrap(),
+                ],
             },
             Some(fin),
         );
@@ -888,7 +884,7 @@ mod tests {
             page.contains("FINAL") && !page.contains("SIMULATED") && !page.contains("Provisional:"),
             "{page}"
         );
-        assert!(render(List::default(), None).contains("No burns measured yet."));
+        assert!(render(List::default(), None).contains("No saved reports yet."));
     }
 
     /// The fire's tank and chamber PT sources: which the station used, why,
@@ -965,7 +961,9 @@ mod tests {
         assert_eq!(get("Phase notes"), "no chamber pressure");
         let page = render(
             List {
-                reports: vec![r.summary.clone()],
+                reports: vec![
+                    serde_json::from_value(serde_json::to_value(&r.summary).unwrap()).unwrap(),
+                ],
             },
             Some(r.clone()),
         );
@@ -980,7 +978,10 @@ mod tests {
         assert!(
             !render(
                 List {
-                    reports: vec![old.summary.clone()]
+                    reports: vec![
+                        serde_json::from_value(serde_json::to_value(&old.summary).unwrap())
+                            .unwrap()
+                    ]
                 },
                 Some(old)
             )

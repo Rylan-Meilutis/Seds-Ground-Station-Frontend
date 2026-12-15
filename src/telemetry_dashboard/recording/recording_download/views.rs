@@ -323,7 +323,6 @@ pub fn RecordingDownloads(theme: ThemeConfig) -> Element {
             if let Some(id) = reviewing() {
                 super::super::flight_review_view::RecordingReviewPanel { key: "{id}", theme: theme.clone(), recording: id.clone(), on_close: move |_| reviewing.set(None) }
             }
-            super::super::burn_report_view::BurnReportsPanel { theme: theme.clone() }
             super::super::fire_archive_view::FireArchivePanel { theme: theme.clone() }
             crate::telemetry_dashboard::RememberedDetails { section_id: "export.whats_included", class:"gs-info", summary: rsx! {"What's included"},
                 div {

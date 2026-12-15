@@ -45,7 +45,7 @@ BEFORE = {
     "telemetry_dashboard/firmware/firmware_recorded.rs": 1,
     "telemetry_dashboard/firmware/firmware_sim_panel.rs": 6,
     "telemetry_dashboard/flight/apogee_planner.rs": 12,
-    "telemetry_dashboard/flight/burn_report_view.rs": 4,
+    "telemetry_dashboard/flight/burn_report_view.rs": 3,
     "telemetry_dashboard/flight/fire_archive_view.rs": 4,
     "telemetry_dashboard/flight/flight_plans_view.rs": 2,
     "telemetry_dashboard/flight/flight_review_view.rs": 9,

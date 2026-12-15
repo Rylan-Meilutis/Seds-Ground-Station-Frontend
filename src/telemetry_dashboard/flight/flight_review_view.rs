@@ -1018,6 +1018,7 @@ pub(crate) fn FlightReviewTab(theme: ThemeConfig) -> Element {
     });
     rsx! {
         div { style: "height:100%;width:100%;overflow:auto;box-sizing:border-box;padding:10px;display:grid;gap:12px;align-content:start;color:{theme.text_primary};",
+            super::burn_report_view::BurnReportsPanel { theme: theme.clone() }
             LiveReviewView { theme: theme.clone(), live: live() }
             if let Some((id, label)) = latest {
                 div { style: "display:grid;gap:8px;",

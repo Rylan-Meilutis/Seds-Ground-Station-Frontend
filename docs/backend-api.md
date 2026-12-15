@@ -1734,3 +1734,19 @@ On the existing Loadcells source field, the optional `help` and `choices:[{"valu
 ### Station choice readout
 
 The Settings page reads the station’s `GET /api/station/motor-prediction` select descriptors with its existing ViewData access. Choice labels, counts, reasons and configured status come from the response. Both Settings and Checklists use the same response. Settings displays the station’s ordered select descriptors, while Checklists reads file provenance from its separate `setup` field. Even a descriptor marked editable is read-only on these surfaces. The station’s separately authorized `PUT` is outside both readers.
+
+### Saved report index
+
+Motor & flight lists saved reports from `GET /api/burn_reports`, grouped by their
+station-published creation date in UTC. An undated entry remains reachable.
+Choosing a card reads its existing detail by the report ID. Recording files,
+SD downloads and general recording exports remain on the recording page.
+
+The index distinguishes the station’s processing status from its burn outcome.
+When a producer explicitly supplies the optional boolean `burn_detected`,
+false displays “No burn detected” and true permits display of independently
+supplied impulse and duration (including zero). Current legacy indexes omit
+this boolean and show “Burn result unavailable”. A missing scalar and a
+provisional or final label do not establish a burn outcome. Independently
+reported peak values retain their supplied N or kgf units. No preview image
+is available in the existing index.
