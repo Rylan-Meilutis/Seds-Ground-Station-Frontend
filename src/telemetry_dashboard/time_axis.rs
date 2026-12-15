@@ -49,7 +49,7 @@ pub(super) fn TimeAxis(
                 div { "data-time-ticks": "", aria_hidden: "true" }
             }
             div { class: "gs26-time-tools",
-                output { "Time from last sample" }
+                output { "Time from window end" }
                 button { class:"gs-btn gs-btn--ghost", r#type:"button", "data-time-reset":"", disabled:true, "Reset zoom" }
                 button { class:"gs-btn gs-btn--ghost", r#type:"button", "data-time-fullscreen":"", "Full screen" }
             }

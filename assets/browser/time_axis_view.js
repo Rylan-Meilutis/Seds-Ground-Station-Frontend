@@ -39,7 +39,7 @@
                     el.textContent = tick.label;
                     el.style.left = 100*tick.fraction+'%';
                     // End labels stay inside the plot on narrow screens.
-                    el.style.transform = 'translateX(-'+(100*tick.fraction)+'%)';
+                    el.style.setProperty('--gs26-time-anchor',100*tick.fraction+'%');
                     return el;
                 }));
             }
@@ -59,7 +59,7 @@
             track.setAttribute('aria-valuemin',String(start)); track.setAttribute('aria-valuemax',String(end));
             track.setAttribute('aria-valuenow',String(displayAt??end));
             track.setAttribute('aria-valuetext',clock || label(end,unit,3));
-            const text = clock ? 'Cursor '+clock : 'Time from last sample';
+            const text = clock ? 'Cursor '+clock : 'Time from window end';
             if (output.textContent!==text) output.textContent=text;
             if (cursor) {
                 cursor.hidden=cursorAt===null;

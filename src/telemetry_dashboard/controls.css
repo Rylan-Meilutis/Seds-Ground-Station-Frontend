@@ -168,7 +168,8 @@
 .gs26-time-track {position:relative;min-height:44px;padding-block:var(--gs-space-2);touch-action:none;cursor:crosshair;box-sizing:border-box}
 .gs26-time-track:focus-visible {outline:2px solid var(--gs-accent);outline-offset:2px}
 .gs26-time-track [data-time-ticks] {position:relative;min-height:1.6em;border-top:1px solid var(--gs-line)}
-.gs26-time-track [data-time-ticks]>span {position:absolute;white-space:nowrap;padding-top:var(--gs-space-1)}
+.gs26-time-track [data-time-ticks]>span {position:absolute;white-space:nowrap;padding-top:var(--gs-space-1);transform:translateX(calc(-1 * var(--gs26-time-anchor)))}
+.gs26-time-track [data-time-ticks]>span::before {content:"";position:absolute;top:0;left:var(--gs26-time-anchor);height:var(--gs-space-1);border-inline-start:1px solid currentColor}
 .gs26-time-marker-area {position:absolute;inset-block:0;pointer-events:none}
 .gs26-time-marker-area [data-time-cursor] {position:absolute;inset-block:0;border-left:2px solid currentColor}
 .gs26-time-tools {display:flex;align-items:center;gap:var(--gs-space-2);flex-wrap:wrap}
