@@ -190,7 +190,9 @@ fun CompassPage(
     val openSettings = completedPrompt && activity != null &&
         !activity.shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION)
     val allow: @Composable () -> Unit = {
-        if (!permitted) {
+        if (!permitted && settingsUnavailable) {
+            Text("Settings › Apps › GS26 › Permissions")
+        } else if (!permitted) {
             Chip(
                 onClick = {
                     if (openSettings) {
@@ -207,7 +209,6 @@ fun CompassPage(
                 label = { Text(if (openSettings) "Location settings" else "Allow location", fontSize = 12.sp) },
                 colors = ChipDefaults.secondaryChipColors(),
             )
-            if (settingsUnavailable) Text("Settings › Apps › GS26 › Permissions")
         }
     }
 
