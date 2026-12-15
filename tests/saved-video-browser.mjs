@@ -1,12 +1,40 @@
 // Exercise ordinary saved replay through the Recordings page, using an invented desk fixture.
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {auditText} from './lib/text-audit.mjs';
 import {openPeer, water, id} from './fixtures/replay-diagrams/peer.mjs';
 
 const deskClip=execFileSync('ffmpeg',['-v','error','-f','lavfi','-i','color=c=blue:s=48x32:r=4:d=11',
     '-an','-c:v','libx264','-threads','1','-pix_fmt','yuv420p','-movflags','frag_keyframe+empty_moov+default_base_moof','-f','mp4','pipe:1']);
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_BINARY});
+async function capture(page,region,state,theme) {
+    if(!process.env.GS_UI_ARTIFACTS) return;
+    const folder=process.env.GS_UI_ARTIFACTS;
+    await fs.mkdir(folder,{recursive:true});
+    for(const [width,height] of [[320,800],[375,812],[430,932],[1280,800]]){
+        await page.setViewportSize({width,height});
+        for(const scale of [1,2]){
+            await region.evaluate((el,factor)=>{
+                const all=[el,...el.querySelectorAll('*')];
+                for(const n of all) if(n.dataset.videoQaFont){n.style.fontSize=n.dataset.videoQaFont==='inherit-original'?'':n.dataset.videoQaFont;delete n.dataset.videoQaFont;}
+                const fonts=all.map(n=>parseFloat(getComputedStyle(n).fontSize));
+                if(factor===2) all.forEach((n,i)=>{n.dataset.videoQaFont=n.style.fontSize||'inherit-original';n.style.fontSize=fonts[i]*2+'px';});
+            },scale);
+            await region.scrollIntoViewIfNeeded();
+            const widthFit=await region.evaluate(n=>n.scrollWidth<=n.clientWidth+2);
+            assert.ok(widthFit,state+' panel width at '+width+'/'+scale);
+            if(await region.getAttribute('aria-label')==='Recorded video'){
+                const audit=await page.evaluate(auditText,{root:'section[aria-label="Recorded video"]'});
+                assert.equal(audit.overlaps.length,0,state+' optical overlap');
+            }
+            await region.screenshot({animations:'disabled',path:path.join(folder,[state,theme,width,scale+'x'].join('-')+'.png')});
+        }
+    }
+    await page.setViewportSize({width:1280,height:800});
+}
 try {
     for (const theme of ['light','dark']) {
         const peer=await openPeer(browser,'station',theme);
@@ -15,11 +43,20 @@ try {
             const replay=page.getByRole('region',{name:'Saved-data replay (not live)'});
             await replay.getByRole('slider',{name:'Replay position'}).waitFor();
             const toggle=replay.getByRole('button',{name:'Recorded video',exact:true});
+            if(process.env.GS_VIDEO_EXPECT_BEFORE==='1'){
+                assert.equal(await toggle.count(),0);
+                await capture(page,replay.getByRole('group',{name:'Replay controls'}),'before-controls',theme);
+                console.log('EXPECTED BASELINE MISSING SAVED VIDEO',theme);
+                continue;
+            }
             assert.equal(await toggle.count(),1,'Selected recording must expose its saved video');
             const requests=[];
             const t=water.start_ms;
+            let responseMode='normal';
             await page.route('**/replay/video',async route=>{
                 requests.push(route.request().method());
+                if(responseMode==='denied')return route.fulfill({status:403,json:{reason:'Archive access was denied.'}});
+                if(responseMode==='empty')return route.fulfill({json:{recording:id,start_ms:t,end_ms:t+42000,clips:[]}});
                 await route.fulfill({json:{recording:id,start_ms:t,end_ms:t+42000,clips:[
                     {stream:'desk',file:'2024-01-01_09-00-00-000000.mp4',role:'camera',start_ms:t+1000,end_ms:t+11000,bytes:deskClip.length},
                     {stream:'program',file:'2024-01-01_09-00-01-000000.mp4',role:'program',start_ms:t+2000,end_ms:t+12000,bytes:deskClip.length}
@@ -35,6 +72,7 @@ try {
             await toggle.click();
             const region=replay.getByRole('region',{name:'Recorded video'});
             await region.getByText('No video at this time.').first().waitFor();
+            await capture(page,region,'missing-at-cursor',theme);
             const select=region.getByRole('checkbox',{name:'Program',exact:true});
             await select.check();
             const seek=async offset=>{
@@ -45,6 +83,7 @@ try {
             await page.waitForFunction(()=>document.querySelectorAll('[aria-label="Recorded video"] video').length===2);
             await page.waitForFunction(()=>Array.from(document.querySelectorAll('[aria-label="Recorded video"] video')).every(v=>v.readyState>=1));
             await page.waitForFunction(()=>{const [a,b]=document.querySelectorAll('[aria-label="Recorded video"] video');return a&&b&&Math.abs(a.currentTime-2)<0.2&&Math.abs(b.currentTime-1)<0.2;});
+            await capture(page,region,'two-sources',theme);
             assert.equal(assetReads,2);
             assert.deepEqual(requests,['GET']);
             await seek(12000);
@@ -52,6 +91,10 @@ try {
             assert.equal(await region.locator('video').count(),0);
             await toggle.click();
             assert.equal(await region.count(),0);
+            for(const [mode,text] of [['empty','No saved video from'],['denied','Recorded video unavailable.']]){
+                responseMode=mode;await toggle.click();await region.getByText(text,{exact:false}).waitFor();
+                await capture(page,region,mode,theme);await toggle.click();
+            }
             console.log('PASS',theme,'recorded video follows the chosen capture, exact gaps and camera selection');
         } finally {await peer.close();}
     }

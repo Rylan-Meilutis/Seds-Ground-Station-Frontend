@@ -1043,7 +1043,9 @@ pub(in crate::telemetry_dashboard) fn SavedReplayView(
                     }
                 }
                 ReplayStage { ctx: c.clone(), view: current_view.clone(), tab: tab(), frame, labels: labels(), overlay: overlay(), alerts: alerts(), theme: theme.clone() }
-                super::saved_video::VideoPanel {key:"{recording}",recording:if super::station_link::local().is_some() || c.source_kind == "attachment" {recording.clone()} else {c.capture_id.clone().unwrap_or_else(||recording.clone())},at_ms:at,playing:playing(),speed:speed()}
+                if !inside_file {
+                    super::saved_video::VideoPanel {key:"{recording}",recording:if c.source_kind == "attachment" {recording.clone()} else {c.capture_id.clone().unwrap_or_else(||recording.clone())},at_ms:at,playing:playing(),speed:speed()}
+                }
             }
         }
     };

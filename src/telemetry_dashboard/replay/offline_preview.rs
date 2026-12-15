@@ -391,6 +391,9 @@ pub fn OfflinePreview(
                     {exit_button}
                 }
             }
+            if !current.session.is_demo() && let Some(recording) = current.recording_id() {
+                super::saved_video::VideoPanel {key:"{key}-video",recording,at_ms:p.position,playing:!p.paused,speed:p.speed}
+            }
             if !file_status().is_empty() { p { class: "gs-notice gs-notice--warn gs26-local-file-status", role: "status", "{file_status}" } }
             div { class: "gs26-local-dashboard",
                 if ready() == generation() {
