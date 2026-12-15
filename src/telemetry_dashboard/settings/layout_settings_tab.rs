@@ -101,7 +101,23 @@ pub fn SettingsPage(
     // Reopens on the last section (also after the layout editor closes).
     // The former "proximity" tab now lives in Ground Station > Safety.
     let can_choose_station = !cfg!(target_arch = "wasm32") && station_chooser.is_some();
-    let saved_tab = use_hook(|| persist::get_string(SETTINGS_SECTION_KEY).unwrap_or_default());
+    let saved_tab = use_hook(|| {
+        let saved = persist::get_string(SETTINGS_SECTION_KEY).unwrap_or_default();
+        if saved == "keyboard"
+            && !cfg!(all(
+                not(target_arch = "wasm32"),
+                any(
+                    target_os = "macos",
+                    target_os = "linux",
+                    target_os = "windows"
+                )
+            ))
+        {
+            String::new()
+        } else {
+            saved
+        }
+    });
     let legacy_proximity = saved_tab == super::settings_navigation::LEGACY_PROXIMITY_TAB;
     let mut active_settings_tab = use_signal(|| {
         if legacy_proximity || (saved_tab == "station" && !can_choose_station) {
@@ -868,6 +884,8 @@ pub fn SettingsPage(
                     ("history", settings_tab_history.clone(), super::section_descriptions::client("history"), "M3 12a9 9 0 1 0 3-6.7 M3 4v5h5 M12 7v5l3 3"),
                     ("maintenance", settings_tab_maintenance.clone(), super::section_descriptions::client("maintenance"), "M14 7l3-3 3 3-3 3 M4 20l9-9 M12 4l8 8"),
                 ];
+                #[cfg(all(not(target_arch="wasm32"),any(target_os="macos",target_os="linux",target_os="windows")))]
+                sections.push(("keyboard", "Keyboard".into(), "Desktop shortcuts".into(), "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"));
                 if show_watch_settings {
                     sections.push(("watch", "Watch".to_string(), super::section_descriptions::client("watch"), "M8 2h8l1 4H7z M7 18h10l-1 4H8z M6 6h12v12H6z"));
                 }
@@ -901,6 +919,9 @@ pub fn SettingsPage(
                         }
                     }
                 }
+            }
+            if active_settings_tab.read().as_str() == "keyboard" {
+                {desktop_keyboard_settings()}
             }
             if active_settings_tab.read().as_str() == "layout" {
                 div { class: "gs26-settings-layout", style: "display:grid; grid-template-columns:repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap:12px;",
@@ -1785,5 +1806,22 @@ fn MapAfterLandingSetting(theme: ThemeConfig, chip_selected: String, chip_idle: 
                 button { "aria-pressed": "{!value}", style: if !value { chip_selected.clone() } else { chip_idle.clone() }, onclick: move |_| set(false), "Off" }
             }
         }
+    }
+}
+
+fn desktop_keyboard_settings() -> Element {
+    #[cfg(all(
+        not(target_arch = "wasm32"),
+        any(target_os = "macos", target_os = "linux", target_os = "windows")
+    ))]
+    {
+        rsx! {crate::desktop_shortcuts::ShortcutList{}}
+    }
+    #[cfg(not(all(
+        not(target_arch = "wasm32"),
+        any(target_os = "macos", target_os = "linux", target_os = "windows")
+    )))]
+    {
+        rsx! {}
     }
 }

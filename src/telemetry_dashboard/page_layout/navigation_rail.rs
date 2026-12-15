@@ -256,7 +256,7 @@ pub(in crate::telemetry_dashboard) fn NavigationRail(
        }
       }
       footer {
-       a {href:"#",onclick:move|e|{e.prevent_default();sidebar.close_popout();on_settings.call(());},title:"Settings","aria-label":"Settings",svg {view_box:"0 0 24 24","aria-hidden":"true",path {d:"M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1z"}} span {"Settings"}}
+       a {href:"#","data-desktop-settings":"",onclick:move|e|{e.prevent_default();sidebar.close_popout();on_settings.call(());},title:"Settings","aria-label":"Settings",svg {view_box:"0 0 24 24","aria-hidden":"true",path {d:"M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1z"}} span {"Settings"}}
       }
      }
     }
@@ -299,7 +299,7 @@ fn NavigationLink(
         .then_some(error_review_description)
         .flatten();
     rsx! {
-        a {href:"#",title:review.clone().unwrap_or_else(||item.label.clone()),"aria-description":review.clone(),"aria-label":item.label.clone(),"data-alert":if item.id=="warnings" && warning_alert {"warning"}else if item.id=="errors" && error_alert {"error"}else{"none"},"aria-current":if active==id {"page"}else{"false"},onclick:move |e|{e.prevent_default();on_navigate.call(id.clone());},
+        a {href:"#","data-desktop-page":"",title:review.clone().unwrap_or_else(||item.label.clone()),"aria-description":review.clone(),"aria-label":item.label.clone(),"data-alert":if item.id=="warnings" && warning_alert {"warning"}else if item.id=="errors" && error_alert {"error"}else{"none"},"aria-current":if active==id {"page"}else{"false"},onclick:move |e|{e.prevent_default();on_navigate.call(id.clone());},
          svg {view_box:"0 0 24 24", role:review.as_ref().map(|_|"img"),"aria-hidden":review.is_none().then_some("true"),"aria-label":review.clone(),"data-error-attention-icon":(item.id=="errors").then_some("true"),path {d:icon(&item.id)}}
          if item.id=="errors" {super::errors_tab::OutageReviewCount {count:pending_outage_reviews}}
          span {"{item.label}"}

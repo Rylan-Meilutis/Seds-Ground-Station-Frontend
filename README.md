@@ -1038,3 +1038,13 @@ not in the parent GroundStation source.
 In **Warnings** and **Errors**, the station can group a duplicate warning with the related active error. If the station identifies a reviewable board disconnection there, an administrator may choose **Acknowledge board outage**. Both viewers then see who reviewed the outage. The error keeps its original message and active indication until the station reports a change.
 
 When an outage needs review, the Errors button in the status header shows both the error count and the number of outages to review. At larger text sizes, this caption and the outage acknowledgement button wrap to keep their full labels readable.
+### Desktop keyboard shortcuts
+
+Open **Help → Keyboard shortcuts**, press **?**, or open **Settings → Client →
+Keyboard** to see this device’s shortcuts. The desktop menu uses Command on
+macOS and the Windows or Linux window convention on other systems. Search
+focuses a visible search field. Page shortcuts follow the sidebar order.
+Typing in a text field and handling a dialog keep their existing keys.
+
+See [desktop keyboard shortcuts](docs/desktop-keyboard.md) for the platform
+table and original desktop guidelines.

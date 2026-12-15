@@ -192,7 +192,17 @@ pub fn App() -> Element {
         });
     }
 
-    rsx! { AppContent {} }
+    #[cfg(all(
+        not(target_arch = "wasm32"),
+        any(target_os = "macos", target_os = "linux", target_os = "windows")
+    ))]
+    let keys = rsx! {crate::desktop_shortcuts::DesktopKeys{}};
+    #[cfg(not(all(
+        not(target_arch = "wasm32"),
+        any(target_os = "macos", target_os = "linux", target_os = "windows")
+    )))]
+    let keys = rsx! {};
+    rsx! { AppContent {} {keys} }
 }
 
 /// A replay file opened from another app (`crate::opened_file`) lands in the

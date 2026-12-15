@@ -2649,6 +2649,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
         let mut header_actions_expanded = header_actions_expanded;
         rsx! {
             button {
+                "data-desktop-settings":"",
                 style: format!("
                     padding:0.45rem 0.85rem;
                     border-radius:0.75rem;

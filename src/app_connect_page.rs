@@ -106,6 +106,7 @@ pub fn Connect() -> Element {
                     div {
                         style: "display:flex; gap:10px; flex-wrap:wrap;",
                         button {
+                            "data-desktop-settings":"",
                             style: shell_button_style(&theme),
                             onclick: move |_| {
                                 let _ = nav.push(Route::Settings {});

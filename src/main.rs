@@ -8,6 +8,11 @@ mod debug_log;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 #[path = "native_app_icon/desktop.rs"]
 mod desktop_app_icon;
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    any(target_os = "macos", target_os = "windows", target_os = "linux")
+))]
+mod desktop_shortcuts;
 mod geo_position;
 mod ground_map_js;
 mod log_redaction;
@@ -318,6 +323,11 @@ fn main() {
         let base = telemetry_dashboard::persisted_base_http_for_native_io();
         let skip_tls = telemetry_dashboard::persisted_skip_tls_for_base_for_native_io(&base);
         cfg = cfg.with_windows_browser_args(native_media::windows_browser_args(&base, skip_tls));
+    }
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+    match desktop_shortcuts::build() {
+        Ok(menu) => cfg = cfg.with_menu(menu),
+        Err(_) => debug_log::append("[startup] using the standard window menu"),
     }
     cfg = cfg.with_custom_head(startup_custom_head());
     // The app's dark background (app_shell GLOBAL_CSS `--gs26-app-background`)
