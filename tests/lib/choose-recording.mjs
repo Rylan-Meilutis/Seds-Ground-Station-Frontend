@@ -14,17 +14,22 @@ export function inspectPickerRows(dialog) {
     if (!row.checkVisibility()) continue;
     const bounds = row.getBoundingClientRect();
     const background = luminance(getComputedStyle(row).backgroundColor);
-    let bottom = bounds.top;
+    const painted = [];
     for (const part of row.children) {
       const range = document.createRange();
       range.selectNodeContents(part);
       for (const rect of range.getClientRects()) {
         if (rect.width === 0 || rect.height === 0) continue;
-        if (rect.top < bottom - 1 || rect.bottom > bounds.bottom + 1 ||
+        if (rect.top < bounds.top - 1 || rect.bottom > bounds.bottom + 1 ||
             rect.left < bounds.left - 1 || rect.right > bounds.right + 1) {
-          findings.push("Text extends outside its row or overlaps another line: " + row.dataset.recordingId);
+          findings.push("Text extends outside its row: " + row.dataset.recordingId);
         }
-        bottom = rect.bottom;
+        // The time and size can be separate text nodes beside each other on a line.
+        if (painted.some(prev =>
+          Math.min(prev.right, rect.right) - Math.max(prev.left, rect.left) > 1 &&
+          Math.min(prev.bottom, rect.bottom) - Math.max(prev.top, rect.top) > 1
+        )) findings.push("Text fragments overlap inside the row: " + row.dataset.recordingId);
+        painted.push(rect);
       }
       const color = luminance(getComputedStyle(part).color);
       const contrast = (Math.max(color, background) + 0.05) / (Math.min(color, background) + 0.05);
