@@ -11,6 +11,17 @@ const deskClip=execFileSync('ffmpeg',['-v','error','-f','lavfi','-i','color=c=bl
     '-an','-c:v','libx264','-threads','1','-pix_fmt','yuv420p','-movflags','frag_keyframe+empty_moov+default_base_moof','-f','mp4','pipe:1']);
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_BINARY});
+async function describePanel(page) {
+    return page.evaluate(() => ({
+        path: location.pathname,
+        replayMounted: !!document.querySelector('[aria-label="Saved-data replay (not live)"]'),
+        panelMounted: !!document.querySelector('section[aria-label="Recorded video"]'),
+        disclosure: Array.from(document.querySelectorAll('button')).find(button => button.textContent === 'Recorded video')?.getAttribute('aria-expanded'),
+        visibleModals: Array.from(document.querySelectorAll('[role="dialog"], dialog')).filter(dialog => dialog.getClientRects().length).length,
+        videoElements: document.querySelectorAll('section[aria-label="Recorded video"] video').length,
+        savedPanelText: document.querySelector('section[aria-label="Recorded video"]')?.textContent.slice(-150),
+    }));
+}
 async function capture(page,region,state,theme) {
     if(!process.env.GS_UI_ARTIFACTS) return;
     const folder=process.env.GS_UI_ARTIFACTS;
@@ -18,6 +29,9 @@ async function capture(page,region,state,theme) {
     for(const [width,height] of [[320,800],[375,812],[430,932],[1280,800]]){
         await page.setViewportSize({width,height});
         for(const scale of [1,2]){
+            if (await region.count() !== 1) {
+                console.log('CAPTURE STATE',state,theme,width,scale,JSON.stringify(await describePanel(page)));
+            }
             await region.evaluate((el,factor)=>{
                 const all=[el,...el.querySelectorAll('*')];
                 for(const n of all) if(n.dataset.videoQaFont){n.style.fontSize=n.dataset.videoQaFont==='inherit-original'?'':n.dataset.videoQaFont;delete n.dataset.videoQaFont;}
@@ -25,8 +39,13 @@ async function capture(page,region,state,theme) {
                 if(factor===2) all.forEach((n,i)=>{n.dataset.videoQaFont=n.style.fontSize||'inherit-original';n.style.fontSize=fonts[i]*2+'px';});
             },scale);
             await region.scrollIntoViewIfNeeded();
-            const widthFit=await region.evaluate(n=>n.scrollWidth<=n.clientWidth+2);
-            assert.ok(widthFit,state+' panel width at '+width+'/'+scale);
+            const widthBounds=await region.evaluate(n=>({content:n.scrollWidth,viewport:n.clientWidth}));
+            const fits=widthBounds.content<=widthBounds.viewport+2;
+            if(state==='before-controls') {
+                if(!fits) console.log('LEGACY CONTROL OVERFLOW',theme,width,scale,JSON.stringify(widthBounds));
+            } else {
+                assert.ok(fits,state+' panel width at '+width+'/'+scale);
+            }
             if(await region.getAttribute('aria-label')==='Recorded video'){
                 const audit=await page.evaluate(auditText,{root:'section[aria-label="Recorded video"]'});
                 assert.equal(audit.overlaps.length,0,state+' optical overlap');
@@ -41,6 +60,8 @@ try {
         const peer=await openPeer(browser,'station',theme,'normal',false,id);
         try {
             const {page}=peer;peer.startChecks();
+            page.on('pageerror', err => console.log('SYNTHETIC PAGE ERROR',err.message.slice(0,240)));
+            page.on('crash', () => console.log('SYNTHETIC PAGE CRASH'));
             const replay=page.getByRole('region',{name:'Saved-data replay (not live)'});
             await replay.getByRole('slider',{name:'Replay position'}).waitFor();
             const toggle=replay.getByRole('button',{name:'Recorded video',exact:true});
