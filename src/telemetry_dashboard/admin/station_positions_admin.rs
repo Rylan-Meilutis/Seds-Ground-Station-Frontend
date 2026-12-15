@@ -391,6 +391,31 @@ fn valid_position(latitude: f64, longitude: f64) -> bool {
     crate::geo_position::valid_lat_lon(latitude, longitude)
 }
 /// Fills the draft from a measured position, marking it unsaved.
+/// Read one device fix for this foreground map. This does not edit a form or station settings.
+pub(in crate::telemetry_dashboard) async fn foreground_map_location()
+-> Result<((f64, f64), u64), String> {
+    let result = device_location_bounded().await;
+    let reason = if result.failure == Some(LocationFailure::Denied)
+        || result.error.as_deref() == Some(LocationFailure::Denied.message())
+    {
+        if cfg!(target_os = "macos") {
+            "Location access denied. Allow this app in System Settings → Privacy & Security → Location Services.".into()
+        } else {
+            "Location access denied. Allow location for this page or app in device settings.".into()
+        }
+    } else {
+        result.error_message()
+    };
+    let point = result
+        .coordinate
+        .filter(|c| valid_position(c.latitude, c.longitude))
+        .ok_or(reason)?;
+    Ok((
+        (point.latitude, point.longitude),
+        result.age_ms.unwrap_or_default(),
+    ))
+}
+
 fn fill_measured(form: &mut Form, coordinate: Coordinate, source: &str) {
     let mut next = Form::from_coordinate(Some(Coordinate {
         altitude_m: coordinate.altitude_m.filter(|v| v.is_finite()),

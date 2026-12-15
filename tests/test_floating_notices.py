@@ -24,7 +24,7 @@ class FloatingNotices(unittest.TestCase):
 
     def test_the_station_notice_floats_in_the_shared_stack(self):
         stack = self.dashboard[self.dashboard.index("floating_notice::FloatingStack {"):]
-        stack = stack[:stack.index("floating_notice::LocationNotice")]
+        stack = stack[:stack.index("ToastFrame")]
         self.assertIn("if station_notice_shown {", stack)
         self.assertIn("&& (!*WS_CONNECTED_SIGNAL.read() || layout_cached_error_banner.is_some());", self.dashboard)
         self.assertIn("floating_notice::StationNotice {", stack)
@@ -42,7 +42,8 @@ class FloatingNotices(unittest.TestCase):
 
     def test_the_location_warning_floats_over_the_map(self):
         self.assertNotIn('"{warning_text}"', self.map, "no strip above the map")
-        self.assertIn("warning: diagnostics_warning,", self.map)
+        self.assertNotIn("floating_notice::LocationNotice {", self.dashboard)
+        self.assertIn("floating_notice::LocationNotice {", self.map)
         self.assertIn("MAP_OVERLAY.write() = overlay", self.map)
         self.assertIn("use_drop(", self.map, "leaving the map clears its notice")
         # The notice and the dot read the same position (docs/native-map-and-gse.md).
@@ -53,7 +54,7 @@ class FloatingNotices(unittest.TestCase):
         self.assertIn("minimized_for == Some(episode)", self.notice)
         self.assertIn('format!("lost:{links}")', self.notice)
         self.assertIn("links_established()", self.notice)
-        self.assertIn("episode: text.clone()", self.notice)
+        self.assertIn("episode,", self.notice)
 
     def test_the_stack_takes_no_layout_and_keeps_clear(self):
         # In the fixed toast dock, lowest (column-reverse: first child at the bottom).

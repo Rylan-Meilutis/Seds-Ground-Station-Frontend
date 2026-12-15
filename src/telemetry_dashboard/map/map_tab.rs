@@ -434,6 +434,65 @@ pub fn MapTab(
     let effective_user = move || -> Option<(f64, f64)> {
         crate::geo_position::valid_position(*browser_user_gps.read())
     };
+    // The explicitly requested device reading belongs to this map mount only.
+    // The normal listener takes over as soon as it has a position.
+    let mut foreground_fix = use_signal(|| None::<(f64, f64)>);
+    let mut requesting_location = use_signal(|| false);
+    let mut request_id = use_signal(|| 0_u64);
+    let mut request_failure = use_signal(|| None::<String>);
+    let live_position = effective_user();
+    let discard_requested = replay || user_location_manual || live_position.is_some();
+    use_effect(use_reactive!(|discard_requested| {
+        if discard_requested {
+            request_id += 1;
+            requesting_location.set(false);
+            foreground_fix.set(None);
+            request_failure.set(None);
+        }
+    }));
+    let effective_user = move || {
+        effective_user().or_else(|| {
+            (!replay && !user_location_manual)
+                .then(|| *foreground_fix.read())
+                .flatten()
+        })
+    };
+    let request_location = move |_: MouseEvent| {
+        if replay || user_location_manual || *requesting_location.peek() {
+            return;
+        }
+        request_id += 1;
+        let generation = *request_id.peek();
+        requesting_location.set(true);
+        request_failure.set(None);
+        spawn(async move {
+            let result = super::station_positions_admin::foreground_map_location().await;
+            if *request_id.peek() != generation {
+                return;
+            }
+            match result {
+                Ok((point, age_ms)) if age_ms < 30_000 => {
+                    foreground_fix.set(Some(point));
+                    requesting_location.set(false);
+                    // Discard the one-shot copy if the normal provider never delivers a fix.
+                    let remaining_ms = 30_000 - age_ms;
+                    #[cfg(target_arch = "wasm32")]
+                    gloo_timers::future::TimeoutFuture::new(remaining_ms as u32).await;
+                    #[cfg(not(target_arch = "wasm32"))]
+                    tokio::time::sleep(std::time::Duration::from_millis(remaining_ms)).await;
+                    if *request_id.peek() == generation {
+                        foreground_fix.set(None);
+                    }
+                    return;
+                }
+                Ok(_) => {
+                    request_failure.set(Some(translate_text("The last device fix is too old.")))
+                }
+                Err(reason) => request_failure.set(Some(reason)),
+            }
+            requesting_location.set(false);
+        });
+    };
     // No fix is no position: no marker, guide line, distance or altitude from it.
     let rocket_fix = move || crate::geo_position::valid_position(*rocket_gps.read());
     let rendered_user_coords = effective_user();
@@ -446,16 +505,7 @@ pub fn MapTab(
         sanitize_altitude_m(user_altitude_m.as_ref().and_then(|signal| *signal.read()));
     let rocket_elevation_text = format_elevation(rocket_altitude_value, distance_units_metric);
     let user_elevation_text = format_elevation(user_altitude_value, distance_units_metric);
-    #[cfg(any(target_os = "ios", target_os = "macos", target_os = "android"))]
-    let native_location_warning = if !user_location_manual && rendered_user_coords.is_none() {
-        Some(translate_text(
-            "User location unavailable. Native GPS has not provided coordinates yet.",
-        ))
-    } else {
-        None
-    };
-    #[cfg(not(any(target_os = "ios", target_os = "macos", target_os = "android")))]
-    let native_location_warning = None::<String>;
+    let needs_location = !replay && !user_location_manual && rendered_user_coords.is_none();
     #[cfg(target_os = "ios")]
     let native_compass_warning = if !user_heading_manual
         && gps_apple::latest_heading_deg().is_none()
@@ -469,15 +519,6 @@ pub fn MapTab(
     };
     #[cfg(not(target_os = "ios"))]
     let native_compass_warning = None::<String>;
-    let diagnostics_warning = native_location_warning
-        .clone()
-        .or_else(|| native_compass_warning.clone());
-    let warning_chip = if native_location_warning.is_some() {
-        "No location"
-    } else {
-        "No compass"
-    };
-
     // Which source the map's viewer position comes from, and whether it has
     // one, for the app's log (the banner above says the same on screen).
     use_effect(move || {
@@ -586,13 +627,9 @@ pub fn MapTab(
 
     let three_d = super::map_3d::view_is_3d();
     let fullscreen = *is_fullscreen.read();
-    // The location warning floats over the map with the station notice, in
-    // the page's floating stack (floating_notice.rs): it takes no map height.
     let overlay = super::floating_notice::MapOverlay {
         mounted: true,
         fullscreen,
-        warning: diagnostics_warning,
-        warning_chip,
     };
     use_effect(use_reactive!(|overlay| {
         if *super::floating_notice::MAP_OVERLAY.peek() != overlay {
@@ -681,13 +718,23 @@ pub fn MapTab(
                 style: "flex:1 1 auto; min-height:0; width:100%; overflow:hidden; position:relative; --gs26-map-ctrl-top:{control_offset}px;",
                 {map_canvas(&theme)}
                 {super::map_3d::map3d_layer()}
-                if meta_chip.is_some() || show_compass_chip || search.chip_text().is_some() || no_tiles_text.is_some() || chips.is_some() {
+                if needs_location || (!replay && native_compass_warning.is_some()) || meta_chip.is_some() || show_compass_chip || search.chip_text().is_some() || no_tiles_text.is_some() || chips.is_some() {
                     div { class: "gs26-map-chips",
                         if let Some(text) = no_tiles_text {
                             {no_tiles_chip(text, &theme)}
                         }
                         if let Some(text) = meta_chip.clone() {
                             span { class: "gs26-map-chip", "data-map-distance": "", "{text}" }
+                        }
+                        if !replay && needs_location {
+                            super::floating_notice::LocationNotice {
+                                label:translate_text("No location"),
+                                message:if *requesting_location.read() {Some(translate_text("Waiting for this device…"))} else {request_failure.read().clone()},
+                                pending:*requesting_location.read(), on_request:EventHandler::new(request_location)
+                            }
+                        }
+                        if !replay && let Some(message) = native_compass_warning {
+                            super::floating_notice::LocationNotice { label:translate_text("No compass"), message }
                         }
                         if show_compass_chip {
                             button { r#type: "button", class: "gs26-map-chip", style: "color:{theme.warning_text}; border-color:{theme.warning_border}; background:{theme.warning_background};",

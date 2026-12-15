@@ -96,26 +96,26 @@ fn a_warn_only_notice_is_a_status_not_an_alert() {
 }
 
 #[test]
-fn the_location_notice_follows_the_map_overlay() {
+fn location_notice_exposes_a_foreground_action_only_for_the_location() {
     let mut dom = VirtualDom::new(|| {
-        rsx! { LocationNotice { colors: colors() } }
-    });
-    dom.rebuild_in_place();
-    assert_eq!(dioxus::ssr::render(&dom), "", "no warning, no notice");
-
-    let mut dom = VirtualDom::new(|| {
-        use_hook(|| {
-            *MAP_OVERLAY.write() = MapOverlay {
-                mounted: true,
-                fullscreen: false,
-                warning: Some("User location unavailable.".into()),
-                warning_chip: "No location",
-            }
-        });
-        rsx! { LocationNotice { colors: colors() } }
+        rsx! {
+            LocationNotice { label:"No location".to_owned(), message:"Waiting for this device…".to_owned(), pending:true, on_request:EventHandler::new(|_|{}) }
+        }
     });
     dom.rebuild_in_place();
     let html = dioxus::ssr::render(&dom);
-    assert!(html.contains("User location unavailable."), "{html}");
-    assert!(html.contains("data-floating-notice=\"location\""), "{html}");
+    assert!(
+        html.contains("No location")
+            && html.contains("Allow location")
+            && html.contains("disabled"),
+        "{html}"
+    );
+    assert!(!html.contains("role=\"alert\""), "{html}");
+    let mut compass = VirtualDom::new(|| rsx! { LocationNotice { label:"No compass".to_owned() } });
+    compass.rebuild_in_place();
+    let html = dioxus::ssr::render(&compass);
+    assert!(
+        html.contains("No compass") && !html.contains("Allow location"),
+        "{html}"
+    );
 }

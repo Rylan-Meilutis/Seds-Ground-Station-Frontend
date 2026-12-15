@@ -93,6 +93,14 @@ pub(super) const MAP_CHROME_CSS: &str = r#"
       font:700 0.76rem/1.1 system-ui, sans-serif; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
     }
     button.gs26-map-chip { cursor:pointer; }
+    .gs26-map-chips { max-height:calc(100% - 20px); overflow-y:auto; }
+    .gs26-map-location.gs26-map-chip {
+      flex:none; display:flex; align-items:center; flex-wrap:wrap; gap:4px 8px;
+      white-space:normal; overflow-wrap:anywhere; border-radius:var(--gs-radius-control,10px);
+    }
+    .gs26-map-location span { min-width:0; }
+    .gs26-map-location button { min-height:44px; max-width:100%; white-space:normal; }
+
 "#;
 
 /// Where the map's own control stack starts below the view buttons (`--gs26-map-ctrl-top`).

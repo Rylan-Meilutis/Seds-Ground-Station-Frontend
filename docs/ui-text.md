@@ -49,13 +49,13 @@ unavailable…"; warn-only, `role="status"`) and a simulation in progress
 ("SIMULATION running": the run's name, stage and progress; its chip
 "SIMULATION 40 %"; `role="status"`, on every page until the run ends).
 
-- They share one stack fixed at the bottom of the screen (no layout height:
+- Station, simulation and toast notices share one stack fixed at the bottom of the screen (no layout height:
   the header, the page and the map keep their size), at most half the screen
   high, clear of the header and ABORT at the top and, on the map, of the map's
   control column. Over the full-screen map too.
 - The **–** button minimizes a notice to a chip that stays visible: a red
-  "Disconnected · retry N s" (or "Connecting…", "Saved dashboard"), an amber
-  "No location" / "No compass". A tap on the chip expands it.
+  "Disconnected · retry N s" (or "Connecting…", "Saved dashboard"). A tap on the chip expands it.
+- On the live Map, the top-left status group holds the altitude or no-fix chip and this device’s location status. Allow location asks this device for one foreground fix. The right-hand map controls remain accessible. The replay map does not offer live device permission.
 - A minimize holds only for that problem: once the station reconnects or the
   location returns, the next disconnect or lost location shows expanded.
 - Data stays marked stale as before; nothing here changes what may be sent.

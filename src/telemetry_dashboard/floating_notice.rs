@@ -1,5 +1,5 @@
 //! Floating notices: problems that must stay in view (the station link, the
-//! map's own location) float over the page in one stack instead of pushing
+//! dashboard connection) float over the page instead of pushing
 //! it down. Each notice minimizes to a small chip that stays visible and
 //! expands again on a tap; the choice holds only for the problem it was made
 //! for, so a new problem (a new disconnect, a location lost again) always
@@ -12,16 +12,11 @@ use super::*;
 
 pub(crate) const FLOATING_NOTICE_CSS: &str = include_str!("floating_notice.css");
 
-/// The map's state the stack needs: whether the map page is showing (the
-/// stack keeps clear of its control column), whether it is full screen (the
-/// stack floats over it) and its location warning, if any.
+/// The bottom dock uses the map mount and fullscreen state to avoid its controls.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct MapOverlay {
     pub mounted: bool,
     pub fullscreen: bool,
-    pub warning: Option<String>,
-    /// The minimized chip's words for the warning ("No location", "No compass").
-    pub warning_chip: &'static str,
 }
 
 pub(crate) static MAP_OVERLAY: GlobalSignal<MapOverlay> = Signal::global(MapOverlay::default);
@@ -316,29 +311,25 @@ pub(crate) fn StationNotice(
     }
 }
 
-/// The map's location warning ("User location unavailable", the iOS compass),
-/// published by the map page while it shows (MAP_OVERLAY). Warn-only.
+/// Location and orientation stay with the map status group, including in full screen.
 #[component]
-pub(crate) fn LocationNotice(colors: NoticeColors) -> Element {
-    let (warning, chip) = {
-        let map = MAP_OVERLAY.read();
-        (map.warning.clone(), map.warning_chip)
-    };
-    let Some(text) = warning else {
-        return rsx! {};
-    };
+pub(crate) fn LocationNotice(
+    label: String,
+    #[props(default)] message: Option<String>,
+    #[props(default)] on_request: Option<EventHandler<MouseEvent>>,
+    #[props(default)] pending: bool,
+) -> Element {
     rsx! {
-        FloatingNotice {
-            kind: "location",
-            class: "gs26-location-notice",
-            title: "Your location",
-            chip: translate_text(chip),
-            icon: ChipIcon::Location,
-            episode: text.clone(),
-            colors,
-            role: "status",
-            div { class: "gs26-layout-notice-body",
-                p { "data-location-warning": "", "{text}" }
+        div { class: "gs26-map-chip gs26-map-location", "data-floating-notice": "location",
+            span { role: "status",
+                "{label}"
+                if let Some(message) = message { " · {message}" }
+            }
+            if let Some(request) = on_request {
+                button { r#type:"button", class:"gs-btn gs-btn--ghost", disabled:pending,
+                    onclick:move |event| request.call(event),
+                    {translate_text("Allow location")}
+                }
             }
         }
     }

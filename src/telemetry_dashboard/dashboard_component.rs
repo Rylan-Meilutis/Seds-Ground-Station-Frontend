@@ -4533,7 +4533,6 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                     colors: floating_notice::NoticeColors::error(&theme),
                                 }
                             }
-                            floating_notice::LocationNotice { colors: floating_notice::NoticeColors::warning(&theme) }
                             sim_run_view::SimRunNotice { theme: theme.clone() }
                         }
                         if active_warning_alert && visible_warning_ts > *warning_toast_dismissed.read() && !workspace.contains(MainTab::Warnings) {
