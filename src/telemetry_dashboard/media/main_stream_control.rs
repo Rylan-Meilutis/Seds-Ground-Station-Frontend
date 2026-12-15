@@ -27,6 +27,7 @@ pub(super) fn MainStreamControl() -> Element {
     let mut status = use_signal(|| None::<Status>);
     let mut confirm = use_signal(|| None::<Status>);
     let mut error = use_signal(String::new);
+    let mut station_detail = use_signal(|| None::<String>);
     let mut pending = use_signal(|| false);
     let mut loaded = use_signal(|| false);
     let mut generation = use_signal(|| 0_u64);
@@ -72,12 +73,14 @@ pub(super) fn MainStreamControl() -> Element {
         pending.set(true);
         generation.with_mut(|n| *n = n.wrapping_add(1));
         error.set(String::new());
+        station_detail.set(None);
         let request = serde_json::json!({"live":!before.live,"expected_revision":before.revision,"expected_instance":before.instance_id});
         owner.spawn(async move {
             match owner.post::<_, Status>(PATH, &request).await {
                 Ok(updated) => status.set(Some(updated)),
-                Err(_) => {
+                Err(reason) => {
                     status.set(None);
+                    station_detail.set(super::obs_source::supplied_station_reason(&reason));
                     error.set("The station did not confirm the change.".to_string());
                 }
             }
@@ -107,15 +110,21 @@ pub(super) fn MainStreamControl() -> Element {
                         }
                     }}
                 } else {
-                    button { r#type:"button", class:"gs-btn gs-btn--primary", disabled:pending(), onclick:move |_|{error.set(String::new());confirm.set(Some(snapshot.clone()));},
+                    button { r#type:"button", class:"gs-btn gs-btn--primary", disabled:pending(), onclick:move |_|{error.set(String::new());station_detail.set(None);confirm.set(Some(snapshot.clone()));},
                         if current_live {"Stop main stream"} else {"Start main stream"}
                     }
                 }
             } else {
                 p { role:"status", if loaded() {"Main stream status unavailable."} else {"Loading main stream…"} }
             }
+            if pending() { p { role:"status", class:"gs-disabled-reason", "Waiting for the station…" } }
             if status.read().is_some() { StreamHistory { revision: status.read().as_ref().map_or(0, |s| s.revision) } }
-            if !error().is_empty() { p { role:"alert", "{error}" } }
+            if !error().is_empty() {
+                p { role:"alert", "{error}" }
+                if let Some(reason) = station_detail() {
+                    crate::telemetry_dashboard::info_modal::InfoButton { title:"Station response",body:reason,full_size:true }
+                }
+            }
         }
     }
 }

@@ -98,6 +98,7 @@ async function exercise(theme) {
         hold=true;
         await confirm.getByRole('button',{name:'Start main stream'}).click();
         await page.waitForFunction(()=>document.querySelector('[data-main-stream] button:disabled'));
+        await panel.getByText('Waiting for the station…',{exact:true}).waitFor();
         assert.equal(writes.length,1);
         hold=false;
         for(const release of queued.splice(0)) release();
@@ -121,6 +122,10 @@ async function exercise(theme) {
         await button('Start main stream').click();
         await confirm.getByRole('button',{name:'Start main stream'}).click();
         await panel.getByRole('alert').getByText('The station did not confirm the change.').waitFor();
+        await button('About Station response').click();
+        const response=panel.getByRole('dialog',{name:'Station response'});
+        await response.getByText('Programme changed. Refresh before trying again.').waitFor();
+        await response.getByRole('button',{name:'Close',exact:true}).click();
         await capture('refused');
         assert.equal(snapshot.live,false);
         deny=true;

@@ -50,12 +50,15 @@ impl Change {
     }
 }
 
+pub(super) fn supplied_station_reason(error: &str) -> Option<String> {
+    let start = error.find('{')?;
+    let value: serde_json::Value = serde_json::from_str(&error[start..]).ok()?;
+    value.get("reason")?.as_str().map(str::to_owned)
+}
+
 fn station_reason(error: &str) -> String {
-    if let Some(start) = error.find('{')
-        && let Ok(value) = serde_json::from_str::<serde_json::Value>(&error[start..])
-        && let Some(reason) = value["reason"].as_str()
-    {
-        return reason.to_owned();
+    if let Some(reason) = supplied_station_reason(error) {
+        return reason;
     }
     if error.contains("404") {
         "This station does not offer OBS addresses.".into()
