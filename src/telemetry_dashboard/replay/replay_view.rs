@@ -14,6 +14,7 @@
 use super::layout::ThemeConfig;
 use super::map_3d::{FlightTrack, REPLAY_TRACK};
 use super::*;
+use crate::telemetry_dashboard::recording::recording_picker::{Choice, RecordingPicker};
 use serde_json::json;
 
 /// The player (installed once per page): window.GS26ReplayMap.
@@ -303,17 +304,12 @@ pub(in crate::telemetry_dashboard) fn ReplayView(
     } else {
         String::new()
     };
-    let source_value = source.value();
     let chips = rsx! {
-        select { class: "gs26-map-chip gs26-replay-source", "aria-label": "Recording to replay", value: "{source_value}",
-            onchange: move |e| selected.set(Source::from_value(&e.value())),
-            option { value: "", disabled: true, selected: source == Source::None, "Choose a recording" }
-            if live || source == Source::Live { option { value: "live", selected: source == Source::Live, "Live flight" } }
-            for item in items.iter() {
-                option { value: "rec:{item.id}", selected: source == Source::Recording(item.id.clone()),
-                    "{item.id}" if item.active { " (recording now)" }
-                }
-            }
+        RecordingPicker { id:"recording-picker-replay", label:"Recording to replay", class:"gs26-map-chip gs26-replay-source",
+            selected:selected_recording.clone(), recordings:items, offer_live:live || source == Source::Live,
+            live_selected:source == Source::Live, onchoice:move |choice| selected.set(match choice {
+                Choice::Recording(id) => Source::Recording(id), Choice::Live => Source::Live
+            })
         }
         if has_doc {
             details { class: "gs26-replay-readouts", "data-replay-readouts": "", open: true,

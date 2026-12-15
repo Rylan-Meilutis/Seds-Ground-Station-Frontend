@@ -14,6 +14,7 @@
 //  - the floating notice dock sits above the bar; leaving the page disposes the player.
 //
 //   GS_UI_BUNDLE=…/release/web/public PLAYWRIGHT_MODULE=… CHROME_BINARY=… node tests/replay-map-browser.mjs
+import {chooseRecording} from './lib/choose-recording.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -49,7 +50,7 @@ async function run(width, height) {
     const source = page.locator('.gs26-replay-source');await source.waitFor();
     await page.waitForFunction(() => window.__gs26Replay?.ready === true && window.__gs26Replay.key === 'live', null, {timeout: 60000});
     assert.equal(await page.locator('.gs26-replay-live').count(), 1, label + ': Go live is offered while the station has a flight');
-    await source.selectOption('rec:flight.db');
+    await chooseRecording(page,source,'flight.db');
     await page.waitForFunction(() => window.__gs26Replay?.key === 'rec:flight.db', null, {timeout: 60000});
     await page.waitForFunction(() => window.__gs26_flight_track?.points?.length > 100 && window.__gs26_replay_cursor);
 

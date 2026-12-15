@@ -4,6 +4,7 @@ use super::{
     live_stream_tab::{BroadcastState, LiveStreamConfig, RecordedReplayPlan},
     vehicle_replay::{DataSource, Flights, Recording, Snapshot},
 };
+use crate::telemetry_dashboard::recording::recording_picker::{Choice, RecordingPicker};
 use dioxus::prelude::*;
 use serde::Deserialize;
 
@@ -335,22 +336,9 @@ pub(in crate::telemetry_dashboard) fn RecordedReplayControls(broadcast: Broadcas
     rsx! {section {class:"gs26-recorded-replay-controls",style:"padding:16px;border:1px solid #344454;border-radius:12px;display:grid;gap:12px;",
         h3 {style:"margin:0;","Recorded flight replay"}
         div {style:"display:flex;align-items:end;gap:10px;flex-wrap:wrap;",
-            label {style:"display:grid;gap:6px;max-width:28rem;min-width:0;","Recording"
-                select {"aria-label":"Flight replay recording",value:"{selected}",disabled:*busy.read(),onchange:move|e|selected.set(e.value()),
-                    option {value:"","Select saved flight…"}
-                    if !flight_list.flights.is_empty() {
-                        optgroup {label:"Saved flights · best data first",
-                            for flight in flight_list.flights.iter() {
-                                for source in flight.sources() {
-                                    option {value:"{source.replay_id}",{format!("{} · {}{}",flight.label,source.data_source.label,if flight.simulated{" · simulated"}else{""})}}
-                                }
-                            }
-                        }
-                    }
-                    optgroup {label:"All recordings",
-                        for recording in options {option {value:"{recording.id}","{recording.id}",if recording.active{" · recording"}}}
-                    }
-                }
+            RecordingPicker { id:"recording-picker-studio", label:"Flight replay recording", selected:selected(),
+                recordings:options, flights:flight_list, disabled:*busy.read(), clearable:true,
+                onchoice:move |choice|if let Choice::Recording(id) = choice { selected.set(id); }
             }
             button {class:"gs26-button",disabled:*busy.read()||selected.read().is_empty(),onclick:move|_|dispatch(authority,Action::Select(selected.read().clone()),base,busy,message),"Play replay on stream"}
         }

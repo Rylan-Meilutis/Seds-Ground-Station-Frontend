@@ -1,6 +1,7 @@
 // Demo mode and replay files at /preview of the web bundle: the live
 // dashboard's own tabs, connected to a station answered in the page, with no
 // station, no credentials, an empty browser profile and zero network.
+import {chooseRecording} from './lib/choose-recording.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
@@ -128,7 +129,7 @@ try {
  assert.doesNotMatch(positions,/Rocket/);
  await open('3D replay');
  const stationsRecording=JSON.parse(fs.readFileSync(fixture('replay-bundle/flight.manifest.json'),'utf8')).source.recording;
- await page.locator('.gs26-replay-source').selectOption('rec:'+stationsRecording);
+ await chooseRecording(page,page.locator('.gs26-replay-source'),stationsRecording);
  await page.waitForFunction(r=>window.__gs26Replay?.key==='rec:'+r&&window.__gs26_flight_track?.points?.length>1,stationsRecording,{timeout:60000});
  // The replay is the Map page's map: the bundle's station markers are on it too.
  await page.waitForFunction(()=>Array.isArray(window.__gs26_pending_stations)&&window.__gs26_pending_stations.length===2,null,{timeout:20000});

@@ -43,7 +43,7 @@ fn csv_route_and_selection_are_mode_independent() {
         active: true,
         kind: None,
         event_type: None,
-        label: None,
+        ..Default::default()
     }];
     for id in [
         "rolling.segment_2026-11-20_12-00-00_000.db",

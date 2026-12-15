@@ -20,6 +20,7 @@
 //
 //   GS_UI_BUNDLE=target/dx/groundstation_frontend/release/web/public node tests/map-teardown-browser.mjs
 //   MAP_TEARDOWN_BROWSER=webkit runs it in Playwright's WebKit instead (WEBKIT_BINARY: its executable).
+import {chooseRecording} from './lib/choose-recording.mjs';
 import strict from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -202,7 +203,7 @@ try{
  // left while its ground is still loading.
  await phase('replay');from=await mark();station.tileDelayMs=600;
  await openPage('3D replay');
- const source=page.locator('.gs26-replay-source');await source.waitFor();await source.selectOption('rec:flight.db');
+ const source=page.locator('.gs26-replay-source');await source.waitFor();await chooseRecording(page,source,'flight.db');
  await page.waitForFunction(()=>window.__gs26Replay?.key==='rec:flight.db',null,{timeout:60000});
  const to3dReplay=page.locator('[data-map-view="3d"]');if(await to3dReplay.count())await to3dReplay.click();
  await page.waitForFunction(()=>{const v=window.__gs26Map3dView;return v&&!v.disposed&&v.replay&&Number(v.host.dataset.rendered)>0;},null,{timeout:120000});

@@ -1,5 +1,6 @@
 //! Recording downloads page, range/clock selection and the system clock settings.
 use super::*;
+use crate::telemetry_dashboard::recording::recording_picker::{Choice, RecordingPicker};
 
 pub(in crate::telemetry_dashboard) fn input_utc_ms(value: &str) -> Result<i64, String> {
     let format = time::macros::format_description!("[year]-[month]-[day]T[hour]:[minute]");
@@ -311,15 +312,12 @@ pub fn RecordingDownloads(theme: ThemeConfig) -> Element {
                 }
             }
             div { style:"display:flex;gap:8px;flex-wrap:wrap;",
-                select { aria_label:"Recording to download", value:"{selected}", disabled:loading() || downloading(),
-                    onchange:move |e| {
-                        let next = e.value();
-                        if next != selected() { downloading.set(false); selection_epoch.set(selection_epoch().saturating_add(1)); selected.set(next); }
-                    },
-                    option { value:"", "1. Select a recording…" }
-                    if recordings.read().is_empty() { option { value:"", "No recordings yet" } }
-                    for recording in recordings.read().iter() {
-                        option { value:"{recording.id}", "{recording.option_label()}" }
+                RecordingPicker { id:"recording-picker-export", label:"Recording to download",
+                    selected:selected(), recordings:recordings(), clearable:true, disabled:loading() || downloading(),
+                    onchoice:move |choice| {
+                        if let Choice::Recording(next) = choice && next != selected() {
+                            downloading.set(false); selection_epoch.set(selection_epoch().saturating_add(1)); selected.set(next);
+                        }
                     }
                 }
                 button { disabled:loading() || downloading(), onclick:move |_| refresh += 1,

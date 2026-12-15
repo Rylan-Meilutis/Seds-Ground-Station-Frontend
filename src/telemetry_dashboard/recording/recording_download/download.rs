@@ -1,50 +1,7 @@
 //! Recording list, CSV downloads and saved-byte transfers.
 use super::*;
 
-#[derive(Clone, Debug, Deserialize, PartialEq)]
-pub(super) struct Recording {
-    pub(super) id: String,
-    pub(super) bytes: u64,
-    pub(super) active: bool,
-    /// legacy, rolling, capture or attachment (older stations: absent).
-    #[serde(default)]
-    pub(super) kind: Option<String>,
-    #[serde(default)]
-    pub(super) event_type: Option<String>,
-    #[serde(default)]
-    pub(super) label: Option<String>,
-}
-
-impl Recording {
-    pub(super) fn option_label(&self) -> String {
-        let size = super::super::recording_store_view::size_label(self.bytes);
-        match self.kind.as_deref() {
-            Some("capture") => format!(
-                "Capture · {} · {} · {size}",
-                self.event_type.as_deref().unwrap_or("event"),
-                self.label.as_deref().unwrap_or(&self.id)
-            ),
-            Some("attachment") => format!(
-                "Capture attachment · {} · {size}",
-                self.label.as_deref().unwrap_or(&self.id)
-            ),
-            Some("rolling") => format!(
-                "Rolling segment · {} · {size}{}",
-                self.id
-                    .trim_start_matches("rolling.")
-                    .trim_end_matches(".db"),
-                if self.active { " · being written" } else { "" }
-            ),
-            Some("legacy") => format!("Legacy · {} · {size}", self.id),
-            _ => format!(
-                "{} · {} bytes{}",
-                self.id,
-                self.bytes,
-                if self.active { " · active" } else { "" }
-            ),
-        }
-    }
-}
+pub(super) use crate::telemetry_dashboard::vehicle_replay::Recording;
 
 /// Legacy files, rolling segments (`rolling.<file>.db`) and event captures
 /// (`event.<type>.<folder>[.<file>].db`); never a path.

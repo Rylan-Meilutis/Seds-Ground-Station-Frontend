@@ -6,6 +6,7 @@ const source=fs.readFileSync('tests/operation-workflow.mjs','utf8');
 const boundary=source.indexOf('\ntry {\n const context=');
 if(boundary<0)throw Error('Operation fixture boundary changed');
 const module=process.env.PLAYWRIGHT_MODULE?pathToFileURL(path.resolve(process.env.PLAYWRIGHT_MODULE)).href:import.meta.resolve('playwright');
+const pickerHelper=pathToFileURL(path.resolve("tests/lib/choose-recording.mjs")).href;
 let fixture=source.slice(0,boundary).replace("process.env.PLAYWRIGHT_MODULE || 'playwright'",JSON.stringify(module));
 fixture=fixture.replace('const server=http.createServer',`let heldPreview=null,previewRequests=0,sessionReads=0;\nconst server=http.createServer`);
 fixture=fixture.replace("  if(pathname.startsWith('/api/')){",`
@@ -14,6 +15,7 @@ fixture=fixture.replace("  if(pathname.startsWith('/api/')){",`
   if(pathname==='/api/auth/session')sessionReads++;
   if(pathname.startsWith('/api/')){`);
 fixture+=`
+const {chooseRecording}=await import(${JSON.stringify(pickerHelper)});
 try {
  const context=await browser.newContext({viewport:{width:1440,height:1000}});
  await context.addInitScript(({session,origin})=>{
@@ -25,15 +27,15 @@ try {
  const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
  async function waitFor(predicate,message){for(let i=0;i<300;i++){if(await predicate())return;await new Promise(r=>setTimeout(r,50));}throw Error(message);}
  function release(){const response=heldPreview;heldPreview=null;if(response&&!response.destroyed){response.setHeader('Content-Type','application/json');response.end(JSON.stringify({start_ms:1000,end_ms:2000,recorded_rows:2,channels:[{key:'sourceA-valve',label:'Original valve state',sender:'AB',data_type:'VALVE_STATE',unit:'state',value_kind:'valve_state',count:2,points:[[1000,0],[1999,1]],regression:{}}]}));}}
- async function open(){await page.goto(origin+'/dashboard');await page.getByRole('navigation',{name:'Mission navigation'}).waitFor({timeout:20000});await page.getByRole('link',{name:'Data Export',exact:true}).click();await page.getByRole('combobox',{name:'Recording to download'}).selectOption('groundstation_recording_1.db');await page.getByRole('button',{name:'Load / refresh graphs',exact:true}).waitFor();}
+ async function open(){await page.goto(origin+'/dashboard');await page.getByRole('navigation',{name:'Mission navigation'}).waitFor({timeout:20000});await page.getByRole('link',{name:'Data Export',exact:true}).click();await chooseRecording(page,page.getByRole('button',{name:'Recording to download'}),'groundstation_recording_1.db');await page.getByRole('button',{name:'Load / refresh graphs',exact:true}).waitFor();}
  await open().catch(async error=>{console.error((await page.locator('body').innerText()).slice(-7000));console.error(errors);throw error;});
  for(const mode of ['current','recordingABA','authABA']){
   console.log('CASE '+mode);
-  assert.equal(await page.getByRole('combobox',{name:'Recording to download'}).inputValue(),'groundstation_recording_1.db');
+  assert.equal(await page.getByRole('button',{name:'Recording to download'}).getAttribute('data-recording-picked'),'groundstation_recording_1.db');
   const before=previewRequests;await page.getByRole('button',{name:'Load / refresh graphs',exact:true}).click();await waitFor(()=>previewRequests>before,'actual preview request not received');
   if(mode==='recordingABA'){
-   const choose=page.getByRole('combobox',{name:'Recording to download'});
-   await choose.selectOption('groundstation_recording_2.db');await choose.selectOption('groundstation_recording_1.db');
+   const choose=page.getByRole('button',{name:'Recording to download'});
+   await chooseRecording(page,choose,'groundstation_recording_2.db');await chooseRecording(page,choose,'groundstation_recording_1.db');
   }
   if(mode==='authABA'){
    let count=sessionReads;session.permissions.send_commands=false;
@@ -61,7 +63,7 @@ try {
    await page.waitForTimeout(500);
   }
   await page.getByRole('button',{name:'Refresh recordings',exact:true}).click();
-  await page.getByRole('combobox',{name:'Recording to download'}).selectOption('groundstation_recording_1.db');
+  await chooseRecording(page,page.getByRole('button',{name:'Recording to download'}),'groundstation_recording_1.db');
   const before=previewRequests;await page.getByRole('button',{name:'Load / refresh graphs',exact:true}).click();
   await waitFor(()=>previewRequests>before,'fresh selected preview missing');release();
   await page.getByRole('img',{name:'Recorded channel sourceA-valve',exact:true}).waitFor();

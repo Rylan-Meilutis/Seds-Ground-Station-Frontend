@@ -1,0 +1,172 @@
+//! One saved-recording chooser for Recordings, map replay and Studio.
+use crate::telemetry_dashboard::{
+    js_eval, neutral_request_owner,
+    vehicle_replay::{Flights, Recording},
+};
+use catalogue::{Row, Section, Store, folders};
+use dioxus::prelude::*;
+
+mod catalogue;
+#[cfg(test)]
+mod tests;
+
+const CSS: &str = include_str!("recording_picker/picker.css");
+
+#[derive(Clone, Debug, PartialEq)]
+pub(in crate::telemetry_dashboard) enum Choice {
+    Recording(String),
+    Live,
+}
+
+#[component]
+pub(in crate::telemetry_dashboard) fn RecordingPicker(
+    id: &'static str,
+    label: &'static str,
+    recordings: Vec<Recording>,
+    selected: String,
+    onchoice: EventHandler<Choice>,
+    #[props(default)] flights: Flights,
+    #[props(default)] disabled: bool,
+    #[props(default)] clearable: bool,
+    #[props(default)] offer_live: bool,
+    #[props(default)] live_selected: bool,
+    #[props(default = "gs-btn")] class: &'static str,
+) -> Element {
+    let mut open = use_signal(|| false);
+    let title = if live_selected {
+        "Live flight".into()
+    } else if selected.is_empty() {
+        "Choose a recording".into()
+    } else {
+        flights
+            .flights
+            .iter()
+            .find_map(|f| {
+                f.sources()
+                    .iter()
+                    .any(|s| s.replay_id == selected)
+                    .then(|| f.label.clone())
+                    .filter(|s| !s.trim().is_empty())
+            })
+            .or_else(|| {
+                recordings
+                    .iter()
+                    .find(|r| r.id == selected)
+                    .and_then(|r| r.label.clone())
+                    .filter(|s| !s.trim().is_empty())
+            })
+            .unwrap_or_else(|| selected.clone())
+    };
+    let close = move |_| {
+        open.set(false);
+        let opener = serde_json::to_string(id).expect("static picker ID");
+        js_eval(&format!(
+            "requestAnimationFrame(()=>document.getElementById({opener})?.focus())"
+        ));
+    };
+    rsx! {
+        style { "{CSS}" }
+        button { id, class: "{class} gs26-picker-trigger", r#type:"button", disabled,
+            aria_label:label, aria_haspopup:"dialog", aria_expanded:open(), title:"{title}",
+            "data-recording-picked":"{selected}", onclick:move |_|open.set(true), "{title}" }
+        if open() && !disabled {
+            PickerDialog { id, recordings, flights, selected, clearable, offer_live, live_selected,
+                onclose:close, onchoice:move |choice|{
+                    onchoice.call(choice);
+                    close(());
+                } }
+        }
+    }
+}
+
+#[component]
+fn PickerDialog(
+    id: &'static str,
+    recordings: Vec<Recording>,
+    flights: Flights,
+    selected: String,
+    clearable: bool,
+    offer_live: bool,
+    live_selected: bool,
+    onclose: EventHandler<()>,
+    onchoice: EventHandler<Choice>,
+) -> Element {
+    let authority = neutral_request_owner::use_factory();
+    // Optional store metadata never grants additional choices. Old stations still
+    // provide their original recordings even when their richer catalogue is absent.
+    let store = use_resource(move || authority.get::<Store>("/api/recordings/store"));
+    let mut search = use_signal(String::new);
+    let groups = folders(
+        &recordings,
+        &flights,
+        store.read().as_ref().and_then(|v| v.as_ref().ok()),
+        &search.read(),
+    );
+    let searching = !search.read().trim().is_empty();
+    let dialog_id = format!("{id}-dialog");
+    let dialog_js = serde_json::to_string(&dialog_id).expect("static picker ID");
+    rsx! {
+        dialog { id:"{dialog_id}", class:"gs26-info-dialog gs26-recording-picker",
+            aria_label:"Choose a recording", aria_modal:true,
+            onmounted:move |_|js_eval(&format!("(()=>{{const d=document.getElementById({dialog_js});if(d&&!d.open){{d.showModal();d.querySelector('input')?.focus()}}}})()")),
+            oncancel:move |event|{event.prevent_default();onclose.call(())},
+            div { class:"gs26-picker-head",
+                h2 { "Choose a recording" }
+                button { class:"gs-btn gs-btn--ghost", r#type:"button", onclick:move |_|onclose.call(()),"Close" }
+            }
+            input { class:"gs-input", r#type:"search", aria_label:"Search recordings", placeholder:"Search recordings",
+                value:"{search}", oninput:move |event|search.set(event.value()) }
+            div { class:"gs26-picker-results",
+                if offer_live && !searching {
+                    button { class:"gs-btn gs26-picker-row", r#type:"button", aria_pressed:live_selected,
+                        onclick:move |_|onchoice.call(Choice::Live), "Live flight" }
+                }
+                if clearable && !selected.is_empty() && !searching {
+                    button { class:"gs-btn gs-btn--ghost", r#type:"button",
+                        onclick:move |_|onchoice.call(Choice::Recording(String::new())), "Clear selection" }
+                }
+                if groups.is_empty() {
+                    p { role:"status", if searching { "No matching recordings." } else { "No saved recordings." } }
+                }
+                for (section, days) in groups {
+                    section { key:"{section.title()}", aria_label:section.title(),
+                        h3 { "{section.title()}" }
+                        for (date, kinds) in days {
+                            {let day = date.0.map(|d|format!("{d} UTC")).unwrap_or_else(||"Date unknown".into());
+                            rsx! { details { key:"{day}-{searching}", open:section != Section::Rolling || searching,
+                                summary { "{day}" }
+                                for (kind, rows) in kinds {
+                                    if section == Section::Captures {
+                                        details { key:"{kind.title()}", open:true,
+                                            summary { "{kind.title()}" }
+                                            for row in rows {
+                                                PickerRow { key:"{row.id}", selected:row.id == selected, row, onchoice }
+                                            }
+                                        }
+                                    } else {
+                                        for row in rows {
+                                            PickerRow { key:"{row.id}", selected:row.id == selected, row, onchoice }
+                                        }
+                                    }
+                                }
+                            }}}
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn PickerRow(row: Row, selected: bool, onchoice: EventHandler<Choice>) -> Element {
+    let time = row.time_line();
+    rsx! {
+        button { class:"gs-btn gs26-picker-row", r#type:"button", aria_pressed:selected,
+            "data-recording-id":"{row.id}", onclick:move |_|onchoice.call(Choice::Recording(row.id.clone())),
+            strong { "{row.title}" }
+            span { "{time}" if !row.detail.is_empty() { " · {row.detail}" } }
+            if let Some(result) = row.result { span { "{result}" } }
+        }
+    }
+}
