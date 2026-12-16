@@ -185,13 +185,8 @@ fn Artwork(
             frame.vehicle = None;
         }
     }
-    rsx! {
-        div {id:"recorded-art-{id}",class:"gs26-recorded-art",style:"{vars}",onmounted:move |_| {
-            if pane {
-                let labels = include_str!("reading_layout.js");
-                js_eval(&format!("{labels}\nwindow.gs26RecordedLabels.mount({id});"));
-            }
-        },DiagramSvg{topology:view,store:store.clone(),vertical_padding,vehicle:geometry.as_deref().cloned()}}
+    let show_key = pane && !lines.is_empty();
+    let readings = rsx! {
         dl {class:"gs26-recorded-values",
             for (row_key, row) in crate::telemetry_dashboard::list_keys::keyed(lines, |row| row.id.clone()) {
                 div {key:"{row_key}","data-recorded-id":"{row.id}","data-recorded-state":"{row.state}",
@@ -199,6 +194,22 @@ fn Artwork(
                     dt{"{row.label}"} dd{"{row.value}"}
                 }
             }
+        }
+    };
+    rsx! {
+        div {id:"recorded-art-{id}",class:"gs26-recorded-art",style:"{vars}",onmounted:move |_| {
+            if pane {
+                let labels = include_str!("reading_layout.js");
+                js_eval(&format!("{labels}\nwindow.gs26RecordedLabels.mount({id});"));
+            }
+        },DiagramSvg{topology:view,store:store.clone(),vertical_padding,vehicle:geometry.as_deref().cloned()}}
+        if show_key {
+            section {class:"gs26-recorded-key", aria_labelledby:"recorded-key-{id}",
+                h4 {id:"recorded-key-{id}", "Diagram readings"}
+                {readings}
+            }
+        } else {
+            {readings}
         }
     }
 }

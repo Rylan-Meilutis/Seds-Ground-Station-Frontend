@@ -108,6 +108,8 @@ async function visual(peer){
     await p.keyboard.press('Escape');
     await p.locator(PICK).waitFor({state:'hidden'});await selected(p,first);await position(p,first.start_ms);
     assert.equal(await p.locator(ROOT).getAttribute('data-playing'),'false');
+    const equivalent=p.getByRole('region',{name:'Diagram readings',exact:true});
+    await equivalent.locator('[data-recorded-id]').filter({hasText:'Shelf depth'}).getByText('17 cm',{exact:true}).waitFor();
     await capture(p,ROOT,'paused-recording',result,out,async()=>{
         await textContrast(p.locator('[data-r1-play]'));
         await trackContrast(p);

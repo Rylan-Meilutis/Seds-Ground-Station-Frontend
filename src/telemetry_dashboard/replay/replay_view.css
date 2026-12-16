@@ -262,7 +262,7 @@ dialog.gs26-replay-dialog[open] { display:grid; gap:var(--gs-space-3); }
         }
         .gs26-replay-observations .gs26-replay-observation-values,
         .gs26-replay-observations .gs26-recorded-art,
-        .gs26-replay-observations .gs26-recorded-values { grid-column:1 / -1; }
+        .gs26-replay-observations .gs26-recorded-key { grid-column:1 / -1; }
     }
 }
 
@@ -272,6 +272,16 @@ dialog.gs26-replay-dialog[open] { display:grid; gap:var(--gs-space-3); }
 }
 .gs26-replay-observations .gs26-recorded-diagram {
     padding: 0; box-sizing: border-box; overflow-wrap: normal;
+}
+.gs26-replay-observations .gs26-recorded-key {
+    min-width:0;
+    border-block-start:1px solid var(--gs-line);
+    padding-block-start:var(--gs-space-2);
+}
+.gs26-replay-observations .gs26-recorded-key h4 {
+    margin:0;
+    font-size:var(--gs-text-sm);
+    line-height:1.4;
 }
 .gs26-replay-observations .gs26-recorded-diagram > p {
     color: var(--gs-text-muted); font-size: var(--gs-text-sm);
