@@ -205,6 +205,11 @@ are enabled. Preparation and readback retain the existing session.
 
 ### `GET /api/auth/session`
 
+The app scopes each check to its station and current session. Changing
+station or replacing a login retires outstanding checks. A 401 clears only
+the login whose request was rejected. The app then asks once as a guest.
+A late reply cannot restore the old login or sign out its replacement.
+
 Response:
 
 ```json

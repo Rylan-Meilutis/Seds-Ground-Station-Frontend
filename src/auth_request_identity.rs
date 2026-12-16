@@ -2,6 +2,76 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
 pub(super) struct Revision(AtomicU64);
+
+pub(super) enum Purpose {
+    Read,
+    Refresh,
+    ChangeLogin,
+}
+
+pub(super) struct SessionRequest {
+    identity: Identity,
+    refresh: Option<u64>,
+    login: Option<u64>,
+}
+
+impl SessionRequest {
+    pub(super) fn token(&self) -> Option<&str> {
+        self.identity.token()
+    }
+
+    pub(super) fn capture(
+        revision: &Revision,
+        refreshes: &Revision,
+        logins: &Revision,
+        token: Option<String>,
+        purpose: Purpose,
+    ) -> Option<Self> {
+        // A failed sign-in must leave ongoing page reads usable. Competing
+        // sign-ins and outstanding polls retire independently of those reads.
+        let advance = |counter: &Revision| {
+            counter.invalidate();
+            let value = counter.value();
+            (value != u64::MAX).then_some(value)
+        };
+        let (refresh, login) = match purpose {
+            Purpose::Refresh => (Some(advance(refreshes)?), None),
+            Purpose::ChangeLogin => {
+                advance(refreshes)?;
+                (None, Some(advance(logins)?))
+            }
+            Purpose::Read => (None, None),
+        };
+        Some(Self {
+            identity: revision.capture(token)?,
+            refresh,
+            login,
+        })
+    }
+
+    pub(super) fn matches(
+        &self,
+        revision: &Revision,
+        refreshes: &Revision,
+        logins: &Revision,
+        token: Option<&str>,
+    ) -> bool {
+        revision.matches(&self.identity, token)
+            && self.refresh.is_none_or(|seq| seq == refreshes.value())
+            && self.login.is_none_or(|seq| seq == logins.value())
+    }
+
+    /// The caller has matched and cleared this request's rejected credential
+    /// under the session mutex. Keep the original refresh's place in line.
+    pub(super) fn anonymous_retry(&self, revision: &Revision) -> Option<Self> {
+        Some(Self {
+            identity: revision.capture(None)?,
+            refresh: self.refresh,
+            login: self.login,
+        })
+    }
+}
+
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct Identity {
     revision: u64,
@@ -15,6 +85,9 @@ impl Identity {
 impl Revision {
     pub(super) const fn new() -> Self {
         Self(AtomicU64::new(1))
+    }
+    pub(super) fn value(&self) -> u64 {
+        self.0.load(Ordering::SeqCst)
     }
     /// Caller holds the existing CURRENT_SESSION mutation mutex.
     pub(super) fn invalidate(&self) {

@@ -226,9 +226,13 @@ pub(in crate::telemetry_dashboard) async fn connect_ws_supervisor(
         #[cfg(not(target_arch = "wasm32"))]
         if last_station_sweep.elapsed() >= std::time::Duration::from_secs(5) {
             last_station_sweep = std::time::Instant::now();
-            if let Some(mut session) = auth::current_session()
+            let current_base = UrlConfig::base_http();
+            if let Some(owner) = auth::request_identity()
+                && let Some(mut session) = auth::current_session()
                 && let Some((base, status)) =
                     crate::native_station::find(&session, UrlConfig::_skip_tls_verify()).await
+                && UrlConfig::base_http() == current_base
+                && auth::request_identity_is_current(&owner)
                 && alive.load(Ordering::Relaxed)
                 && *WS_EPOCH.read() == epoch
             {

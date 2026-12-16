@@ -1,47 +1,102 @@
-//! Authenticated GET/POST requests.
+//! Authentication requests use the credential captured for this operation.
 use super::*;
 
+pub(super) struct RequestError {
+    pub(super) unauthorized: bool,
+    pub(super) message: String,
+}
+
+impl RequestError {
+    pub(super) fn unreadable(status: u16) -> Self {
+        // Headers have already established whether this session was rejected.
+        Self::http(
+            status,
+            format!("HTTP {status}. Could not read the station reply."),
+        )
+    }
+
+    pub(super) fn http(status: u16, message: String) -> Self {
+        Self {
+            unauthorized: status == 401,
+            message,
+        }
+    }
+}
+
+impl From<String> for RequestError {
+    fn from(message: String) -> Self {
+        Self {
+            unauthorized: false,
+            message,
+        }
+    }
+}
+
 #[cfg(target_arch = "wasm32")]
-pub(super) async fn auth_request_get(
+pub(super) async fn auth_request(
+    method: &str,
     url: &str,
+    body: Option<&str>,
+    token: Option<&str>,
     _skip_tls_verify: bool,
-    include_token: bool,
-    clear_on_unauthorized: bool,
-) -> Result<String, String> {
-    if let Some(result) = local_auth("GET", url, None) {
+) -> Result<String, RequestError> {
+    if let Some(result) = local_auth(method, url, body) {
         return result;
     }
     use gloo_net::http::Request;
-
-    let mut request = Request::get(url);
-    if include_token && let Some(token) = current_token() {
+    let mut request = if method == "GET" {
+        Request::get(url)
+    } else {
+        Request::post(url)
+    };
+    if let Some(token) = token {
         request = request.header("Authorization", &format!("Bearer {token}"));
     }
-    let response = request.send().await.map_err(|e| e.to_string())?;
-    let status = response.status();
-    let text = response.text().await.map_err(|e| e.to_string())?;
-    if clear_on_unauthorized && status == 401 {
-        clear_current_session();
+    let response = if let Some(body) = body {
+        request
+            .header("Content-Type", "application/json")
+            .body(body)
+            .map_err(|e| e.to_string())?
+            .send()
+            .await
+    } else {
+        request.send().await
     }
+    .map_err(|e| e.to_string())?;
+    let status = response.status();
+    let text = response
+        .text()
+        .await
+        .map_err(|_| RequestError::unreadable(status))?;
     if !(200..300).contains(&status) {
-        return Err(format_http_error(status, &text));
+        return Err(RequestError::http(status, format_http_error(status, &text)));
     }
     Ok(text)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(super) async fn auth_request_get(
+pub(super) async fn auth_request(
+    method: &str,
     url: &str,
+    body: Option<&str>,
+    token: Option<&str>,
     skip_tls_verify: bool,
-    include_token: bool,
-    clear_on_unauthorized: bool,
-) -> Result<String, String> {
-    if let Some(result) = local_auth("GET", url, None) {
+) -> Result<String, RequestError> {
+    if let Some(result) = local_auth(method, url, body) {
         return result;
     }
     let client = build_native_auth_client(skip_tls_verify)?;
-    let mut request = client.get(url.to_string());
-    if include_token && let Some(token) = current_token() {
+    let mut request = if method == "GET" {
+        client.get(url)
+    } else {
+        client.post(url)
+    };
+    if let Some(body) = body {
+        request = request
+            .header("Content-Type", "application/json")
+            .body(body.to_string());
+    }
+    if let Some(token) = token {
         request = request.bearer_auth(token);
     }
     let response = request
@@ -49,132 +104,17 @@ pub(super) async fn auth_request_get(
         .await
         .map_err(|e| format_native_auth_error(&e.to_string(), skip_tls_verify))?;
     let status = response.status();
-    let text = response.text().await.map_err(|e| e.to_string())?;
-    if clear_on_unauthorized && status == reqwest::StatusCode::UNAUTHORIZED {
-        clear_current_session();
-    }
+    let text = response
+        .text()
+        .await
+        .map_err(|_| RequestError::unreadable(status.as_u16()))?;
     if !status.is_success() {
-        return Err(format_http_error(status, &text));
+        return Err(RequestError::http(
+            status.as_u16(),
+            format_http_error(status, &text),
+        ));
     }
     Ok(text)
-}
-
-#[cfg(target_arch = "wasm32")]
-pub(super) async fn auth_request_post_json(
-    url: &str,
-    body: &str,
-    _skip_tls_verify: bool,
-) -> Result<String, String> {
-    if let Some(result) = local_auth("POST", url, Some(body)) {
-        return result;
-    }
-    use gloo_net::http::Request;
-
-    let mut request = Request::post(url).header("Content-Type", "application/json");
-    if let Some(token) = current_token() {
-        request = request.header("Authorization", &format!("Bearer {token}"));
-    }
-    let response = request
-        .body(body)
-        .map_err(|e| e.to_string())?
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
-    let status = response.status();
-    let text = response.text().await.map_err(|e| e.to_string())?;
-    if status == 401 {
-        clear_current_session();
-    }
-    if !(200..300).contains(&status) {
-        return Err(format_http_error(status, &text));
-    }
-    Ok(text)
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-pub(super) async fn auth_request_post_json(
-    url: &str,
-    body: &str,
-    skip_tls_verify: bool,
-) -> Result<String, String> {
-    if let Some(result) = local_auth("POST", url, Some(body)) {
-        return result;
-    }
-    let client = build_native_auth_client(skip_tls_verify)?;
-    let mut request = client
-        .post(url.to_string())
-        .header("Content-Type", "application/json")
-        .body(body.to_string());
-    if let Some(token) = current_token() {
-        request = request.bearer_auth(token);
-    }
-    let response = request
-        .send()
-        .await
-        .map_err(|e| format_native_auth_error(&e.to_string(), skip_tls_verify))?;
-    let status = response.status();
-    let text = response.text().await.map_err(|e| e.to_string())?;
-    if status == reqwest::StatusCode::UNAUTHORIZED {
-        clear_current_session();
-    }
-    if !status.is_success() {
-        return Err(format_http_error(status, &text));
-    }
-    Ok(text)
-}
-
-#[cfg(target_arch = "wasm32")]
-pub(super) async fn auth_request_post_empty(
-    url: &str,
-    _skip_tls_verify: bool,
-) -> Result<(), String> {
-    if let Some(result) = local_auth("POST", url, None) {
-        return result.map(|_| ());
-    }
-    use gloo_net::http::Request;
-
-    let mut request = Request::post(url);
-    if let Some(token) = current_token() {
-        request = request.header("Authorization", &format!("Bearer {token}"));
-    }
-    let response = request.send().await.map_err(|e| e.to_string())?;
-    let status = response.status();
-    let text = response.text().await.unwrap_or_default();
-    if status == 401 {
-        clear_current_session();
-    }
-    if !(200..300).contains(&status) {
-        return Err(format_http_error(status, &text));
-    }
-    Ok(())
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-pub(super) async fn auth_request_post_empty(
-    url: &str,
-    skip_tls_verify: bool,
-) -> Result<(), String> {
-    if let Some(result) = local_auth("POST", url, None) {
-        return result.map(|_| ());
-    }
-    let client = build_native_auth_client(skip_tls_verify)?;
-    let mut request = client.post(url.to_string());
-    if let Some(token) = current_token() {
-        request = request.bearer_auth(token);
-    }
-    let response = request
-        .send()
-        .await
-        .map_err(|e| format_native_auth_error(&e.to_string(), skip_tls_verify))?;
-    let status = response.status();
-    let text = response.text().await.unwrap_or_default();
-    if status == reqwest::StatusCode::UNAUTHORIZED {
-        clear_current_session();
-    }
-    if !status.is_success() {
-        return Err(format_http_error(status, &text));
-    }
-    Ok(())
 }
 
 pub(super) fn build_url(base: &str, path: &str) -> Result<String, String> {

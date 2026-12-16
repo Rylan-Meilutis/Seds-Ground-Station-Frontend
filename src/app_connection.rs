@@ -37,10 +37,11 @@ mod objc_poke {
 /// address. Public discovery hints are never used to send stored credentials.
 #[cfg(not(target_arch = "wasm32"))]
 async fn recover_paired_station(original_base: &str, skip_tls: bool) -> Option<AuthSessionStatus> {
+    let owner = auth::request_identity()?;
     let mut session = auth::current_session()?;
     let (base, status) = crate::native_station::find(&session, skip_tls).await?;
     // Do not override a station the user selected while discovery was running.
-    if UrlConfig::base_http() != original_base {
+    if UrlConfig::base_http() != original_base || !auth::request_identity_is_current(&owner) {
         return None;
     }
     UrlConfig::_set_skip_tls_verify_for_base(&base, skip_tls);

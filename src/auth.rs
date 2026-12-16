@@ -28,6 +28,15 @@ use storage::*;
 
 static REQUEST_REVISION: request_identity::Revision = request_identity::Revision::new();
 
+static LOGIN_GENERATION: request_identity::Revision = request_identity::Revision::new();
+static LOGIN_ATTEMPTS: request_identity::Revision = request_identity::Revision::new();
+static SESSION_REFRESHES: request_identity::Revision = request_identity::Revision::new();
+
+/// A nonsecret epoch for the active station login, stable across grant refreshes.
+pub(crate) fn login_generation() -> u64 {
+    LOGIN_GENERATION.value()
+}
+
 static CURRENT_SESSION: Lazy<Mutex<Option<StoredAuthSession>>> = Lazy::new(|| Mutex::new(None));
 static CURRENT_STATUS: Lazy<Mutex<SessionStatus>> =
     Lazy::new(|| Mutex::new(SessionStatus::default()));
@@ -71,22 +80,37 @@ permission_set! {
 
 pub fn init_from_storage(base: &str) {
     let host_scope = host_scope_for_base(base);
-    // Rendering the same connection must not restore an older saved login over
-    // a fresh session or clear the connected station's identity.
+    // A native sidecar lock may wait on another process. Do not keep
+    // in-memory session reads waiting for that file. Check the scope again
+    // under the mutation lock before adopting a saved snapshot.
     if CURRENT_HOST_SCOPE.lock().ok().as_deref() == Some(&Some(host_scope.clone())) {
         return;
     }
-    let restored = read_storage_session(&host_scope);
-    if let Ok(mut slot) = CURRENT_SESSION.lock() {
-        REQUEST_REVISION.invalidate();
-        *slot = restored.clone();
+    let restored = if host_scope == crate::telemetry_dashboard::station_link::LOCAL_BASE {
+        None
+    } else {
+        read_storage_session(&host_scope)
+    };
+    let Ok(mut slot) = CURRENT_SESSION.lock() else {
+        return;
+    };
+    let Ok(mut current_host) = CURRENT_HOST_SCOPE.lock() else {
+        return;
+    };
+    if current_host.as_ref() == Some(&host_scope) {
+        return;
     }
-    if let Ok(mut status) = CURRENT_STATUS.lock() {
-        *status = restored.map(|session| session.session).unwrap_or_default();
-    }
-    if let Ok(mut current_host) = CURRENT_HOST_SCOPE.lock() {
-        *current_host = Some(host_scope);
-    }
+    let Ok(mut status) = CURRENT_STATUS.lock() else {
+        return;
+    };
+    REQUEST_REVISION.invalidate();
+    LOGIN_GENERATION.invalidate();
+    *status = restored
+        .as_ref()
+        .map(|session| session.session.clone())
+        .unwrap_or_default();
+    *slot = restored;
+    *current_host = Some(host_scope);
 }
 
 #[cfg(test)]

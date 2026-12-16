@@ -1,4 +1,5 @@
 //! Setting, clearing and fetching sessions; login and logout.
+use super::request_identity::{Purpose, SessionRequest};
 use super::*;
 
 /// Serializes unit tests that change the process-wide station identity: the
@@ -29,53 +30,120 @@ pub(crate) fn hold_station_identity_for_test() {
     });
 }
 
-pub fn set_current_session(mut session: StoredAuthSession) {
+const SESSION_CHANGED: &str = "The station or sign-in changed.";
+
+fn capture_session_request(base: &str, purpose: Purpose) -> Result<SessionRequest, String> {
+    let slot = CURRENT_SESSION.lock().map_err(|_| SESSION_CHANGED)?;
+    let host = CURRENT_HOST_SCOPE.lock().map_err(|_| SESSION_CHANGED)?;
+    if host.as_deref() != Some(host_scope_for_base(base).as_str()) {
+        return Err(SESSION_CHANGED.into());
+    }
+    SessionRequest::capture(
+        &REQUEST_REVISION,
+        &SESSION_REFRESHES,
+        &LOGIN_ATTEMPTS,
+        slot.as_ref().map(|s| s.token.clone()),
+        purpose,
+    )
+    .ok_or_else(|| SESSION_CHANGED.into())
+}
+
+/// All response effects, including persisted state, share the session mutation lock.
+fn with_current<T>(
+    owner: &SessionRequest,
+    apply: impl FnOnce(&mut Option<StoredAuthSession>) -> T,
+) -> Result<T, String> {
+    let mut slot = CURRENT_SESSION.lock().map_err(|_| SESSION_CHANGED)?;
+    if !owner.matches(
+        &REQUEST_REVISION,
+        &SESSION_REFRESHES,
+        &LOGIN_ATTEMPTS,
+        slot.as_ref().map(|s| s.token.as_str()),
+    ) {
+        return Err(SESSION_CHANGED.into());
+    }
+    Ok(apply(&mut slot))
+}
+
+fn signed_in(status: &SessionStatus) -> bool {
+    status.authenticated && !status.anonymous
+}
+
+fn account_changed(before: &SessionStatus, after: &SessionStatus) -> bool {
+    signed_in(before) != signed_in(after) || (signed_in(after) && before.username != after.username)
+}
+
+fn install_session(
+    slot: &mut Option<StoredAuthSession>,
+    mut session: StoredAuthSession,
+    explicit_login: bool,
+) {
     session.session = session.session.with_station_grants();
+    let Ok(mut current) = CURRENT_STATUS.lock() else {
+        return;
+    };
+    if explicit_login
+        || slot
+            .as_ref()
+            .is_none_or(|previous| previous.token != session.token)
+        || account_changed(&current, &session.session)
+    {
+        LOGIN_GENERATION.invalidate();
+    }
+    REQUEST_REVISION.invalidate();
+    *current = session.session.clone();
+    *slot = Some(session.clone());
     let host_scope = current_host_scope();
-    if let Ok(mut slot) = CURRENT_SESSION.lock() {
-        REQUEST_REVISION.invalidate();
-        *slot = Some(session.clone());
-    }
-    if let Ok(mut status) = CURRENT_STATUS.lock() {
-        *status = session.session.clone();
-    }
-    if session.remember_me && !host_scope.is_empty() {
+    if session.remember_me {
         write_storage_session(&host_scope, Some(&session));
     } else {
         clear_storage_session_for_host(&host_scope);
     }
 }
 
+pub fn set_current_session(session: StoredAuthSession) {
+    if let Ok(mut slot) = CURRENT_SESSION.lock() {
+        install_session(&mut slot, session, false);
+    }
+}
+
 #[allow(dead_code)]
 pub fn set_logged_out_status(status: SessionStatus) {
-    let status = status.with_station_grants();
-    let host_scope = current_host_scope();
-    if let Ok(mut slot) = CURRENT_SESSION.lock() {
+    if let Ok(mut slot) = CURRENT_SESSION.lock()
+        && let Ok(mut current) = CURRENT_STATUS.lock()
+    {
+        if slot.is_some() || account_changed(&current, &status) {
+            LOGIN_GENERATION.invalidate();
+        }
         REQUEST_REVISION.invalidate();
         *slot = None;
+        *current = status.with_station_grants();
+        clear_storage_session_for_host(&current_host_scope());
     }
-    if let Ok(mut current) = CURRENT_STATUS.lock() {
-        *current = status;
-    }
-    clear_storage_session_for_host(&host_scope);
 }
 
 pub fn clear_current_session() {
-    let old_token = current_token();
-    let host_scope = current_host_scope();
     if let Ok(mut slot) = CURRENT_SESSION.lock() {
-        REQUEST_REVISION.invalidate();
-        *slot = None;
+        clear_session(&mut slot);
     }
-    if let Ok(mut status) = CURRENT_STATUS.lock() {
-        *status = SessionStatus {
-            station_name: status.station_name.clone(),
-            station_role: status.station_role.clone(),
-            station_pairing: status.station_pairing.clone(),
-            ..SessionStatus::default()
-        };
+}
+
+fn clear_session(slot: &mut Option<StoredAuthSession>) {
+    let Ok(mut status) = CURRENT_STATUS.lock() else {
+        return;
+    };
+    if slot.is_some() || signed_in(&status) {
+        LOGIN_GENERATION.invalidate();
     }
-    clear_storage_session_for_host(&host_scope);
+    REQUEST_REVISION.invalidate();
+    let old_token = slot.take().map(|s| s.token);
+    *status = SessionStatus {
+        station_name: status.station_name.clone(),
+        station_role: status.station_role.clone(),
+        station_pairing: status.station_pairing.clone(),
+        ..SessionStatus::default()
+    };
+    clear_storage_session_for_host(&current_host_scope());
     if let Some(token) = old_token.filter(|t| t.starts_with("paired1.")) {
         #[cfg(not(target_arch = "wasm32"))]
         let _file_lock = match crate::native_storage::transaction_lock(&auth_storage_path()) {
@@ -92,13 +160,18 @@ pub fn clear_current_session() {
 }
 
 pub fn clear_all_stored_sessions() {
-    if let Ok(mut slot) = CURRENT_SESSION.lock() {
-        REQUEST_REVISION.invalidate();
-        *slot = None;
+    let Ok(mut slot) = CURRENT_SESSION.lock() else {
+        return;
+    };
+    let Ok(mut status) = CURRENT_STATUS.lock() else {
+        return;
+    };
+    if slot.is_some() || signed_in(&status) {
+        LOGIN_GENERATION.invalidate();
     }
-    if let Ok(mut status) = CURRENT_STATUS.lock() {
-        *status = SessionStatus::default();
-    }
+    REQUEST_REVISION.invalidate();
+    *slot = None;
+    *status = SessionStatus::default();
     #[cfg(not(target_arch = "wasm32"))]
     let _file_lock = match crate::native_storage::transaction_lock(&auth_storage_path()) {
         Ok(lock) => lock,
@@ -110,46 +183,80 @@ pub fn clear_all_stored_sessions() {
     write_storage_store(&StoredAuthSessionStore::default());
 }
 
+fn install_status(owner: &SessionRequest, status: SessionStatus) -> Result<SessionStatus, String> {
+    with_current(owner, |slot| {
+        // Some stations represent expiry as a successful guest response.
+        let expired = slot.as_ref().is_some_and(|s| signed_in(&s.session)) && !signed_in(&status);
+        if expired {
+            clear_session(slot);
+        }
+        let mut current = CURRENT_STATUS.lock().map_err(|_| SESSION_CHANGED)?;
+        if account_changed(&current, &status) {
+            LOGIN_GENERATION.invalidate();
+        }
+        if authority_changed(&current, &status)
+            || current.flightforge_grants != status.flightforge_grants
+        {
+            REQUEST_REVISION.invalidate();
+        }
+        *current = status.clone();
+        if let Some(session) = slot.as_mut() {
+            session.session = status.clone();
+            if session.remember_me {
+                write_storage_session(&current_host_scope(), Some(session));
+            }
+        }
+        #[cfg(target_arch = "wasm32")]
+        configure_browser_discovery(status.station_pairing.as_ref());
+        Ok(status)
+    })?
+}
+
+fn expire_for_anonymous_retry(owner: &SessionRequest) -> Result<SessionRequest, String> {
+    with_current(owner, |slot| {
+        clear_session(slot);
+        owner.anonymous_retry(&REQUEST_REVISION)
+    })?
+    .ok_or_else(|| SESSION_CHANGED.into())
+}
+
 pub async fn fetch_session_status(
     base: &str,
     skip_tls_verify: bool,
 ) -> Result<SessionStatus, String> {
+    use crate::telemetry_dashboard::station_link;
+    if base == station_link::LOCAL_BASE && station_link::is_local() {
+        init_from_storage(base);
+    }
     let url = build_url(base, "/api/auth/session")?;
-    let had_token = current_token().is_some();
-    let text = match auth_request_get(&url, skip_tls_verify, true, true).await {
-        // The saved token was rejected (401 cleared it): ask again without it so
-        // the app falls back to guest access or the sign-in page instead of
-        // retrying every request with a dead token.
-        Err(_) if had_token && current_token().is_none() => {
+    let owner = capture_session_request(base, Purpose::Refresh)?;
+    let had_credential = owner.token().is_some();
+    read_session_status(owner, async |token: Option<&str>| {
+        if had_credential && token.is_none() {
             debug_log::append("[auth] saved session rejected; checking again without it");
-            auth_request_get(&url, skip_tls_verify, false, false).await?
         }
-        result => result?,
-    };
+        auth_request("GET", &url, None, token, skip_tls_verify).await
+    })
+    .await
+}
+
+async fn read_session_status(
+    mut owner: SessionRequest,
+    mut read: impl AsyncFnMut(Option<&str>) -> Result<String, RequestError>,
+) -> Result<SessionStatus, String> {
+    let mut reply = read(owner.token()).await;
+    if reply.as_ref().is_err_and(|error| error.unauthorized) && owner.token().is_some() {
+        owner = expire_for_anonymous_retry(&owner)?;
+        with_current(&owner, |_| ())?;
+        reply = read(None).await;
+    }
+    with_current(&owner, |_| ())?;
+    let text = reply.map_err(|error| error.message)?;
     let status = serde_json::from_str::<SessionStatus>(&text)
         .map_err(|e| format!("invalid auth JSON: {e}"))?
         .with_station_grants()
         .with_role_authority();
-    #[cfg(target_arch = "wasm32")]
-    configure_browser_discovery(status.station_pairing.as_ref());
-    if let Ok(mut session_slot) = CURRENT_SESSION.lock() {
-        if let Ok(mut current) = CURRENT_STATUS.lock() {
-            if authority_changed(&current, &status) {
-                REQUEST_REVISION.invalidate();
-            }
-            *current = status.clone();
-        }
-        if let Some(session) = session_slot.as_mut() {
-            session.session = status.clone();
-            if session.remember_me {
-                let host_scope = current_host_scope();
-                if !host_scope.is_empty() {
-                    write_storage_session(&host_scope, Some(session));
-                }
-            }
-        }
-    }
-    Ok(status)
+    install_status(&owner, status)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -278,8 +385,31 @@ pub async fn fetch_logged_out_session_status(
     skip_tls_verify: bool,
 ) -> Result<SessionStatus, String> {
     let url = build_url(base, "/api/auth/session")?;
-    let text = auth_request_get(&url, skip_tls_verify, false, false).await?;
+    let owner = capture_session_request(base, Purpose::Read)?;
+    let text = auth_request("GET", &url, None, None, skip_tls_verify)
+        .await
+        .map_err(|e| e.message)?;
+    with_current(&owner, |_| ())?;
     serde_json::from_str::<SessionStatus>(&text).map_err(|e| format!("invalid auth JSON: {e}"))
+}
+
+async fn post_login(
+    owner: &SessionRequest,
+    url: &str,
+    body: &str,
+    skip_tls_verify: bool,
+) -> Result<String, String> {
+    with_current(owner, |_| ())?;
+    let reply = auth_request("POST", url, Some(body), owner.token(), skip_tls_verify).await;
+    with_current(owner, |slot| match reply {
+        Err(error) => {
+            if error.unauthorized && owner.token().is_some() {
+                clear_session(slot);
+            }
+            Err(error.message)
+        }
+        Ok(text) => Ok(text),
+    })?
 }
 
 pub async fn login(
@@ -289,11 +419,12 @@ pub async fn login(
     password: &str,
     remember_me: bool,
 ) -> Result<StoredAuthSession, String> {
+    let owner = capture_session_request(base, Purpose::ChangeLogin)?;
     let challenge_url = build_url(base, "/api/auth/challenge")?;
     let challenge_body =
         serde_json::to_string(&LoginChallengeRequest { username }).map_err(|e| e.to_string())?;
     let challenge_text =
-        auth_request_post_json(&challenge_url, &challenge_body, skip_tls_verify).await?;
+        post_login(&owner, &challenge_url, &challenge_body, skip_tls_verify).await?;
     let challenge = serde_json::from_str::<LoginChallengeResponse>(&challenge_text)
         .map_err(|e| format!("invalid auth challenge JSON: {e}"))?;
 
@@ -308,18 +439,15 @@ pub async fn login(
         remember_me,
     })
     .map_err(|e| e.to_string())?;
-    let text = auth_request_post_json(&url, &body, skip_tls_verify).await?;
+    let text = post_login(&owner, &url, &body, skip_tls_verify).await?;
     let response = serde_json::from_str::<LoginResponse>(&text)
         .map_err(|e| format!("invalid auth JSON: {e}"))?;
-    if let Ok(mut current_host) = CURRENT_HOST_SCOPE.lock() {
-        *current_host = Some(host_scope_for_base(base));
-    }
     let stored = StoredAuthSession {
         token: response.token,
         session: response.session,
         remember_me,
     };
-    set_current_session(stored.clone());
+    with_current(&owner, |slot| install_session(slot, stored.clone(), true))?;
     debug_log::append("[auth] login succeeded");
     Ok(stored)
 }
@@ -387,8 +515,9 @@ pub(super) async fn build_login_request(
 
 pub async fn logout(base: &str, skip_tls_verify: bool) -> Result<(), String> {
     let url = build_url(base, "/api/auth/logout")?;
-    let _ = auth_request_post_empty(&url, skip_tls_verify).await;
-    clear_current_session();
+    let owner = capture_session_request(base, Purpose::ChangeLogin)?;
+    let _ = auth_request("POST", &url, None, owner.token(), skip_tls_verify).await;
+    with_current(&owner, clear_session)?;
     debug_log::append("[auth] logout completed");
     Ok(())
 }
@@ -398,7 +527,7 @@ pub(super) fn local_auth(
     method: &str,
     url: &str,
     body: Option<&str>,
-) -> Option<Result<String, String>> {
+) -> Option<Result<String, RequestError>> {
     let reply = crate::telemetry_dashboard::station_link::request_url(
         method,
         url,
@@ -407,6 +536,13 @@ pub(super) fn local_auth(
     Some(if reply.ok() {
         Ok(reply.text())
     } else {
-        Err(format!("HTTP {}: {}", reply.status, reply.text()))
+        Err(RequestError::http(
+            reply.status,
+            format!("HTTP {}: {}", reply.status, reply.text()),
+        ))
     })
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "session_change_tests.rs"]
+mod session_change_tests;
