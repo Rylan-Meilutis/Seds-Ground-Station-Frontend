@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {desk} from './fixtures/replay-workspace/peer.mjs';
 import {active,attachment,empty,first,localDocument,mark,rolling,saved,savedRun,second} from './fixtures/replay-workspace/archive.mjs';
-import {capture,failurePage,heights,waitFor,textContrast} from './fixtures/replay-workspace/screens.mjs';
+import {capture,failurePage,heights,waitFor,textContrast,trackContrast} from './fixtures/replay-workspace/screens.mjs';
 
 const ROOT='[data-replay-workspace]', PICK='[data-replay-picker]', BANNER='[data-replay-banner]';
 const before='c50acfca46114bda52fa5969a42261435ab4fe80';
@@ -95,19 +95,34 @@ async function visual(peer){
     const rail=p.locator('#gs26-sidebar-navigation');
     assert.equal(await rail.locator('a[aria-label="Replay"][aria-current="page"]').count(),1);
     assert.equal(await rail.locator('a[aria-label="3D replay"]').count(),0);
-    await capture(p,ROOT,'opening',result,out);
-    await picker(p);await row(p,first).waitFor();
-    await capture(p,PICK,'picker',result,out,async()=>{
+    const pickerText=async()=>{
         await textContrast(p.locator(PICK+' input[type="search"]'),true);
         await unbroken(p.locator(PICK+' .gs26-r1-duration'));
-    });
+    };
+    await picker(p);await row(p,first).waitFor();
+    await capture(p,ROOT,'opening',result,out,pickerText);
     await row(p,first).click();await selected(p,first);await position(p,first.start_ms);
+    // Compare the actual switch dialog with the old picker. Escape preserves the open recording.
+    await picker(p);await row(p,first).waitFor();
+    await capture(p,PICK,'picker',result,out,pickerText);
+    await p.keyboard.press('Escape');
+    await p.locator(PICK).waitFor({state:'hidden'});await selected(p,first);await position(p,first.start_ms);
     assert.equal(await p.locator(ROOT).getAttribute('data-playing'),'false');
-    await capture(p,ROOT,'paused-recording',result,out,()=>textContrast(p.locator('[data-r1-play]')));
+    await capture(p,ROOT,'paused-recording',result,out,async()=>{
+        await textContrast(p.locator('[data-r1-play]'));
+        await trackContrast(p);
+    });
     await preset(p,'Single view');await chooseView(p,'Sensors');await expectReading(p,17);
     await capture(p,ROOT,'sensors',result,out);
     await p.locator('[data-r1-events]').click();
-    await capture(p,'[data-r1-event-dialog]','events',result,out,()=>unbroken(p.locator('.gs26-r1-event-date')));
+    await capture(p,'[data-r1-event-dialog]','events',result,out,async()=>{
+        await unbroken(p.locator('.gs26-r1-event-date'));
+        const fits=await p.locator('[data-r1-jump]').first().evaluate(button=>{
+            const box=button.getBoundingClientRect(),dlg=button.closest('dialog').getBoundingClientRect();
+            return box.top>=dlg.top && box.bottom<=dlg.bottom && box.left>=dlg.left && box.right<=dlg.right;
+        });
+        assert.ok(fits,'The first event and the whole Jump control fit in the open list');
+    });
 }
 async function savedPicker(peer){
     const p=peer.page;await openPage(peer);await picker(p);

@@ -4,19 +4,27 @@ import {large} from '../../lib/phone-width.mjs';
 import {auditText} from '../../lib/text-audit.mjs';
 
 export const heights={320:568,375:667,430:932,768:1024,1280:800};
-export async function textContrast(field,placeholder=false) {
-    const ratio=await field.evaluate((el,placeholder)=>{
+async function contrast(field,kind){
+    return field.evaluate((el,kind)=>{
         const base=getComputedStyle(el);
-        const style=placeholder?getComputedStyle(el,'::placeholder'):base;
+        const style=kind==='placeholder'?getComputedStyle(el,'::placeholder'):base;
         const parts=s=>s.match(/[.0-9]+/g).map(Number);
-        const bg=parts(base.backgroundColor),fg=parts(style.color);
+        const surface=kind==='track'?getComputedStyle(el.closest('[data-r1-timeline]')):base;
+        const bg=parts(surface.backgroundColor),fg=parts(kind==='track'?base.backgroundColor:style.color);
         const alpha=(fg[3]??1)*Number(style.opacity);
         const blend=fg.slice(0,3).map((value,i)=>alpha*value+(1-alpha)*bg[i]);
         const luminance=rgb=>rgb.slice(0,3).map(v=>v/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4)
             .reduce((sum,v,i)=>sum+v*[.2126,.7152,.0722][i],0);
         const pair=[luminance(bg),luminance(blend)].sort((a,b)=>a-b);
         return (pair[1]+.05)/(pair[0]+.05);
-    },placeholder);
+    },kind);
+}
+export async function trackContrast(page) {
+    const ratio=await contrast(page.locator('.gs26-r1-progress'),'track');
+    assert.ok(ratio>=3,'Unplayed track contrast '+ratio);
+}
+export async function textContrast(field,placeholder=false) {
+    const ratio=await contrast(field,placeholder?'placeholder':'text');
     assert.ok(ratio>=4.5,(placeholder?'Search':await field.innerText())+' text contrast '+ratio);
 }
 export async function capture(page,selector,label,receipt,out,beforeScreenshot){

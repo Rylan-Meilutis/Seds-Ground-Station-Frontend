@@ -384,7 +384,7 @@ dialog.gs26-replay-dialog[open] { display:grid; gap:var(--gs-space-3); }
     height: 100%;
     margin-inline: calc(var(--r1-thumb) / 2);
     border-radius: var(--gs-radius-sm);
-    background: var(--gs-line);
+    background: var(--gs-text-muted);
 }
 .gs26-r1-progress > span {
     display: block;
@@ -556,9 +556,9 @@ dialog.gs26-r1-event-dialog {
     gap: var(--gs-space-2, 8px);
 }
 .gs26-r1-event-dialog :is(h2, p, ol) { margin: 0; }
-.gs26-r1-event-dialog > p { margin-block: .5em; }
+.gs26-r1-event-dialog > p { margin-block: var(--gs-space-2); }
 .gs26-r1-event-dialog ol { list-style: none; padding: 0; }
-.gs26-r1-event-dialog li { padding-block: .5em; border-top: 1px solid var(--gs-line); }
+.gs26-r1-event-dialog li { padding-block: var(--gs-space-2); border-top: 1px solid var(--gs-line); }
 .gs26-r1-event-dialog li > div {
     flex: 1 1 12em;
     display: grid;
