@@ -195,7 +195,8 @@ pub(super) fn use_writer(mut result: Signal<Option<Observation>>) -> Callback<Ch
             if observed.status.busy() || !owner.is_current() {
                 return;
             }
-            let Some(reviewed) = observed.review(&change, &settings_access::ACCESS.peek()) else {
+            let Some(reviewed) = observed.review(&change, settings_access::ACCESS.peek().current())
+            else {
                 return;
             };
             observed.status = Status::Confirming;
@@ -210,7 +211,9 @@ pub(super) fn use_writer(mut result: Signal<Option<Observation>>) -> Callback<Ch
                         current
                             .as_ref()
                             .filter(|o| o.status == Status::Confirming && o.belongs_to(&original))
-                            .and_then(|o| o.review(&change, &settings_access::ACCESS.peek()))
+                            .and_then(|o| {
+                                o.review(&change, settings_access::ACCESS.peek().current())
+                            })
                             .as_ref()
                             == Some(&reviewed)
                     })

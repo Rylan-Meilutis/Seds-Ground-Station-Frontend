@@ -328,6 +328,12 @@ fn reviewing_a_choice_again_detects_a_changed_grant_consequence_or_default() {
     };
     let initial = access(true, "required", "Notebook appearance.");
     let observed = observe(&field);
+    for pending in [
+        settings_access::Known::Loading,
+        settings_access::Known::Failed("Account changed.".into()),
+    ] {
+        assert!(observed.review(&change, &pending).is_none());
+    }
     let reviewed = observed.review(&change, &initial).unwrap();
     assert_eq!(reviewed.0.from, "Choice 2 of 2 (Printed)");
     assert_eq!(reviewed.0.to, "Choice 1 of 2 (Printed)");

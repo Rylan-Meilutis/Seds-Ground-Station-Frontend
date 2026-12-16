@@ -731,6 +731,9 @@ On the existing source setting, **Source unavailable** opens the station’s rea
 
 Open **Settings → Ground Station** and the category named by the station. For example, an ordinary shared display preference may appear under **Network**. The station supplies its label, units, range, choices and permission. The same app can show different choices and numeric fields on another station. A viewer can read the values when the station lists them. A change or **Use default** stays in the form until **Save**. The app checks the station's current values after saving. If the station refuses a change, the form shows its response. On longer messages, open the information button for the full explanation. **Reload** retrieves the current settings. Device theme and unit preferences remain in Client settings.
 
+When an account changes, a choice waits for that account’s current permissions.
+An open confirmation cannot authorize a selection from an earlier session.
+
 The Loadcells source picker can also use station-authored names and help. Older stations keep the existing labels.
 
 ## Settings, Cache, And Map Prefetch

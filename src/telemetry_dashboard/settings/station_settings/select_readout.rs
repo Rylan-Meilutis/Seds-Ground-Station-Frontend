@@ -465,7 +465,10 @@ fn Row(
     let missing = field.missing_label();
     let notes = field.option_notes();
     let count = field.options.len();
-    let editable = field.can_change(revision, field.has_grant(&settings_access::ACCESS.read()));
+    let editable = field.can_change(
+        revision,
+        field.has_grant(settings_access::ACCESS.read().current()),
+    );
     let busy = status.busy();
     let id = field.id.clone();
     let submit = move |value: String| {
