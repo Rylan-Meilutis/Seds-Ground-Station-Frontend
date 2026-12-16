@@ -151,19 +151,37 @@ try {
             });
             await refresh({contentType:'text/html',body:'<!DOCTYPE html><html><body>Stationery index shell</body></html>'},absent,false);
             assert.equal(await page.getByText('Stationery index shell',{exact:true}).count(),0);
-            await refresh({json:{...example,setup:'invalid'}},()=>panel.getByText('The station’s file details could not be read.',{exact:true}).waitFor());
-            await picture('malformed');
+            const unreadable=panel.getByRole('status').filter({hasText:/^Could not read file details\.$/});
+            await refresh({json:{...example,setup:'invalid'}},()=>unreadable.waitFor());
+            await capture(page,region,'malformed',theme,panel,undefined,async ({width,scale})=>{
+                const lines=await unreadable.evaluate(element=>{
+                    const range=document.createRange();
+                    range.selectNodeContents(element);
+                    return new Set([...range.getClientRects()].filter(rect=>rect.width>0).map(rect=>rect.top)).size;
+                });
+                assert(lines>0 && lines<=3,
+                    `Unreadable status uses ${lines} lines at ${width}px and ${scale}× text`);
+            });
+            const noteButton=panel.getByRole('button',{name:'About Station note',exact:true});
+            const note=page.getByRole('dialog',{name:'Station note',exact:true});
+            const verifyNote=async message=>{
+                await noteButton.click();
+                assert.equal(await note.getByText(message,{exact:true}).innerText(),message);
+                await note.getByRole('button',{name:'Close',exact:true}).click();
+                await note.waitFor({state:'detached'});
+            };
             const refusal='The sample entry has no recorded source.';
             await refresh({json:{version:1,settings:[],setup:{grain:null,refusal,motor:{name:'notes.txt',sha256:null}}}},async()=>{
-                await panel.getByText(refusal,{exact:true}).waitFor();await field('Grain','Not provided');
+                await noteButton.waitFor();await field('Grain','Not provided');
                 await field('Motor file','notes.txt');await field('File version (SHA-256)','Not provided');
-            });await picture('station-note');
+            });
+            await capture(page,region,'station-note',theme,panel,undefined,async ({width,scale})=>{
+                if (width===320 && scale===2) await verifyNote(refusal);
+            });
+            await verifyNote(refusal);
             const longReason='This sample was archived before the catalogue supplied an entry for this page.';
-            await refresh({json:{...example,setup:{refusal:longReason}}},()=>panel.getByRole('button',{name:'About Station note',exact:true}).waitFor());
-            await panel.getByRole('button',{name:'About Station note',exact:true}).click();
-            const note=page.getByRole('dialog',{name:'Station note',exact:true});
-            await note.getByText(longReason,{exact:true}).waitFor();
-            await note.getByRole('button',{name:'Close',exact:true}).click();
+            await refresh({json:{...example,setup:{refusal:longReason}}},()=>noteButton.waitFor());
+            await verifyNote(longReason);
             await refresh({status:403,json:{reason:'Archive access denied.'}},async()=>{
                 await page.locator(status).filter({hasText:'Archive access denied.'}).waitFor();
                 assert.equal(await panel.count(),0);

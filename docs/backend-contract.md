@@ -2661,7 +2661,9 @@ section 5. WebSocket upgrades are listed as `GET`.
 - `GET /api/checklists/export`
 - `GET /api/checklists/export.csv`
 
-The Checklists page also displays optional read-only provenance from `GET /api/station/motor-prediction` (ViewData). Its `setup` object can contain a `grain`, `grain_source` (`record`, `setting`, `motor_file_default`) and `motor` with `name` and optional `sha256`. A 64-digit hexadecimal digest identifies that file version. Missing names, sources or digests remain unknown. When the grain is missing, the station may explain it in its optional `setup.refusal` string. The checklist document has no pre-fire role discriminator, so opening any named checklist shows the same station configuration alongside the selected list. This separate viewer read has no effect on completion or sign-off.
+The app reads optional file details from `GET /api/station/motor-prediction` with ViewData permission. Its `setup` object can contain a `grain`, `grain_source` (`record`, `setting`, `motor_file_default`) and `motor` with `name` and optional `sha256`. A 64-digit hexadecimal digest identifies that file version. Missing names, sources or digests remain unknown. If the grain is missing, **Station note** in Settings shows any explanation from `setup.refusal`.
+
+A selected checklist marked `required_before_launch` shows a short summary with a link to the file details in Settings when available. Editing the checklist hides the summary. Reading these details leaves checklist progress and sign-off unchanged.
 
 5.5 Commands, action policy and RRLS
 

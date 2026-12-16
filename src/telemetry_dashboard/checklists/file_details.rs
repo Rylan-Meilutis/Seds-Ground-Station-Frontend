@@ -9,7 +9,7 @@ use serde_json::Value;
 const PATH: &str = "/api/station/motor-prediction";
 const NOT_PROVIDED: &str = "Not provided";
 const NO_DETAILS: &str = "This station does not provide file details.";
-const UNREADABLE: &str = "The station’s file details could not be read.";
+const UNREADABLE: &str = "Could not read file details.";
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(in crate::telemetry_dashboard) enum FileMetadata {
@@ -260,9 +260,7 @@ pub(in crate::telemetry_dashboard) fn FileDetailsSection(metadata: FileMetadata)
                         HashDetails {key:"{version_key}", version:version.clone()}
                     }
                     if let Some(reason) = details.refusal {
-                        if reason.chars().count() > 48 {
-                            crate::telemetry_dashboard::info_modal::InfoHeading {title:"Station note".to_owned(),info:reason,level:4}
-                        } else {p {role:"status", "{reason}"}}
+                        crate::telemetry_dashboard::info_modal::InfoHeading {title:"Station note".to_owned(),info:reason,level:4}
                     }
                 },
             }

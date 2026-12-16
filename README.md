@@ -126,7 +126,8 @@ station has provided the file information. The
 **File details** section shows the source and the first 12 characters of the
 file version. **Details** reveals the full SHA-256 value. **Copy full hash**
 copies it. This device remembers the disclosure state without saving the
-hash in that preference. Browsing a checklist never writes a setting.
+hash in that preference. If the station explains a missing grain, open
+**Station note** to read its message. Browsing a checklist never writes a setting.
 
 In **Checklists**, choose **Read only** to browse the station’s lists without changing them.
 Choose a list to see its items in the station’s order with their recorded status. If two
