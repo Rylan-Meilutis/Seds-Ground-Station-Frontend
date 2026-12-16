@@ -11,7 +11,6 @@ pub(in crate::telemetry_dashboard) fn MissionSettings(
     theme: ThemeConfig,
 ) -> Element {
     let settings_owner = super::super::station_settings_request::use_factory();
-    let abort_only_mode = abort_only_mode || !auth::can_view_actions();
     layout.show_fill_targets = true;
     let mut fill_targets = use_signal(|| None::<FillTargetsConfig>);
     let mut fill_targets_status = use_signal(String::new);
@@ -51,8 +50,33 @@ pub(in crate::telemetry_dashboard) fn MissionSettings(
         }
     });
     let software_buttons_enabled = action_policy.read().software_buttons_enabled;
-    let fill_targets_editable = !abort_only_mode
-        && (!layout.fill_targets_require_actions_enabled || software_buttons_enabled);
+    let phase = crate::telemetry_dashboard::mission_phase::MISSION_PHASE
+        .read()
+        .clone();
+    let no_sequence_running =
+        crate::telemetry_dashboard::mission_phase::no_sequence_running(phase.as_ref());
+    let fill_targets_editable = fill_targets_editable(
+        auth::can_view_actions(),
+        no_sequence_running,
+        abort_only_mode,
+        !layout.fill_targets_require_actions_enabled || software_buttons_enabled,
+    );
+    // A known running phase is named; before the station reports one the
+    // plain Actions reason stands.
+    let running = phase.is_some();
+    let locked_reason = (!fill_targets_editable).then(|| {
+        match (auth::can_view_actions(), abort_only_mode, running) {
+            (false, _, _) => "Saving fill targets needs command permission.".to_string(),
+            (true, true, true) => {
+                "A sequence is running and Actions Disabled is on (header toggle).".to_string()
+            }
+            (true, true, false) => "Actions Disabled is on (header toggle).".to_string(),
+            (true, false, true) => {
+                "A sequence is running: enable actions to edit fill targets.".to_string()
+            }
+            (true, false, false) => translate_text("Enable actions to edit fill targets."),
+        }
+    });
     rsx! {
         section { class: "gs26-station-mission-settings", style: "display:grid;gap:12px;min-width:0;",
             div { style: "display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap:12px; align-items:start; width:100%; max-width:none; box-sizing:border-box;",
@@ -106,7 +130,7 @@ pub(in crate::telemetry_dashboard) fn MissionSettings(
                             },
                             "{translate_text(\"Save fill targets\")}"
                         }
-                        super::super::disabled_reason::DisabledReason {subject:"Saving".to_string(),reason:(!fill_targets_editable).then(|| if abort_only_mode { "Actions Disabled is on (header toggle).".to_string() } else { translate_text("Enable actions to edit fill targets.") }).or_else(|| crate::telemetry_dashboard::settings::numeric_draft::form_problem(&fill_target_errors.read())),control:"save-fill-targets".to_string()}
+                        super::super::disabled_reason::DisabledReason {subject:"Saving".to_string(),reason:locked_reason.clone().or_else(|| crate::telemetry_dashboard::settings::numeric_draft::form_problem(&fill_target_errors.read())),control:"save-fill-targets".to_string()}
                         if !fill_targets_status.read().is_empty() {
                             div { style: "font-size:12px; color:{theme.text_muted};", "{fill_targets_status.read().clone()}" }
                         }
@@ -118,6 +142,20 @@ pub(in crate::telemetry_dashboard) fn MissionSettings(
             }
         }
     }
+}
+
+/// Saving fill targets needs command permission. While no sequence runs it
+/// needs nothing else; while one runs (or the phase is unknown) it also needs
+/// the Actions unlock: Actions Disabled off and, when the layout asks for it,
+/// the station's software buttons enabled. The station keeps its refusals
+/// and a save never sends a board command.
+pub(in crate::telemetry_dashboard) fn fill_targets_editable(
+    command_permission: bool,
+    no_sequence_running: bool,
+    actions_disabled: bool,
+    station_actions_enabled: bool,
+) -> bool {
+    command_permission && (no_sequence_running || (!actions_disabled && station_actions_enabled))
 }
 
 /// Automatic loadcell zeroing (Settings > Ground Station > Loadcells).
@@ -376,4 +414,24 @@ pub(super) fn FillTargetEditor(
 /// "<setting>: on/off", as the confirmation shows a checkbox.
 fn on_off(on: bool, setting: &str) -> String {
     format!("{setting}: {}", if on { "on" } else { "off" })
+}
+
+#[cfg(test)]
+mod fill_target_gate_tests {
+    use super::fill_targets_editable;
+
+    #[test]
+    fn with_no_sequence_running_saving_needs_only_command_permission() {
+        // Actions Disabled on and the station's software buttons off.
+        assert!(fill_targets_editable(true, true, true, false));
+        assert!(!fill_targets_editable(false, true, false, true));
+    }
+
+    #[test]
+    fn while_a_sequence_runs_saving_keeps_the_actions_unlock() {
+        assert!(!fill_targets_editable(true, false, true, true));
+        assert!(!fill_targets_editable(true, false, false, false));
+        assert!(fill_targets_editable(true, false, false, true));
+        assert!(!fill_targets_editable(false, false, false, true));
+    }
 }

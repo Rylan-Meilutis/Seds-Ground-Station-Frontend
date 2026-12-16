@@ -48,8 +48,11 @@ unavailable: Actions Disabled is on (header toggle)."), and so does an option it
 may not pick within a select.
 
 Settings are not actions: the header's **Actions Disabled** toggle (and the
-station's board-recovery lock) blocks only commands to hardware such as **Save fill
-targets**, GSE sequences and limits, re-zero and captures. Every other setting
+station's board-recovery lock) blocks only commands to hardware such as re-zero
+and captures. **Save fill targets** and the GSE sequences and limits need only
+command permission while no sequence runs (the station's phase is Startup, Idle
+or Landed); while a fill, an armed vehicle, Launch or flight is under way they
+stay behind Actions, with the reason shown. Every other setting
 (automatic zero, load-cell
 inputs, fill cutoff loadcell, DAQ reference, calibration, planner, weather,
 clocks, station parameters, administration) needs only the account's permission;

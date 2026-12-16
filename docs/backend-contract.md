@@ -778,7 +778,7 @@ burn's charts with the station's `label`, whatever their `kind`. A flight or bur
 | GET | `/api/apogee_planner` | → planner `Status` (below) | Apogee planner | view_data | H |
 | PUT | `/api/apogee_planner/settings` | settings → `Status` (merged into the stored settings; the UI sends back every field it was served, including ones it does not model; another `version` → 409) | same | send_commands | M |
 | POST | `/api/apogee_planner/compute` | `{}` → `Plan` | same | send_commands | M |
-| POST | `/api/apogee_planner/apply` | `{plan_id}` → `Applied`; "Set as fill targets", gated like a manual fill-target edit (send_commands, operator admission, and in the UI Actions enabled when `fill_targets_require_actions_enabled`); 409 with the reason above the regulator that caps the tank pressure (N2 supercharged, N2O not), outside the Launch mass window, stale, unreachable or mid-fill; only the two nitrous targets change | same | send_commands | M (reason shown) |
+| POST | `/api/apogee_planner/apply` | `{plan_id}` → `Applied`; "Set as fill targets", gated like a manual fill-target edit (send_commands, operator admission, and in the UI, only while a sequence runs, Actions enabled when `fill_targets_require_actions_enabled`); 409 with the reason above the regulator that caps the tank pressure (N2 supercharged, N2O not), outside the Launch mass window, stale, unreachable or mid-fill; only the two nitrous targets change | same | send_commands | M (reason shown) |
 | POST | `/api/apogee_planner/weather/fetch` | `{}` → `Weather`; 429 while one runs; within 60 s of the last request the cache is returned | same | send_commands | M |
 | POST | `/api/apogee_planner/sim_environment/apply` | `{}` → any | same | send_commands | M |
 | POST | `/api/apogee_planner/calibrate_flight` | `{actual_apogee_m}` → `Status` | same | send_commands | M |
@@ -2943,10 +2943,24 @@ the DAQ reference and the calibration while a fill/launch sequence is active
 or its state is unknown; automatic zero during fill or launch; a fill source
 change during a fill or zero capture; a capture or recording in progress).
 Kept behind Actions because they move hardware or change what a running
-sequence does: "Save fill targets" (with the
-layout's `fill_targets_require_actions_enabled`), "Set as fill targets", the
-GSE sequences and limits, the operating mode change and the ground-test
-toggles.
+sequence does: the operating mode change and the ground-test toggles.
+"Save fill targets", "Set as fill targets" and "Save GSE configuration" (GSE
+sequences and limits) need only command permission (`send_commands`, the
+station's `requires` for `fill_targets` and `gse_config`) while no sequence
+runs: the station's `MissionPhase` is Startup, Idle or Landed, not aborted and
+without `fill_activity` (`mission_phase::no_sequence_running`). While a
+sequence runs (Fill, which covers GSE work and a loaded vehicle (Armed),
+Launch or In flight), or before the station has reported a phase, they keep
+the Actions unlock: Actions Disabled off and, for the fill targets, the
+station's software buttons when the layout's
+`fill_targets_require_actions_enabled` asks for it; the reason says so ("A
+sequence is running and Actions Disabled is on (header toggle)."). Saving
+still asks first (`fill_targets`, `gse_config` in the confirm dialog below)
+and sends no command. The station keeps its refusals: a GSE configuration
+save during an active GSE sequence or Cold Flow (409 "Stop the active
+sequence before editing GSE configuration"), either save while board
+recovery closes operator admission, and a fill source change during a fill
+or zero capture.
 
 A setting that matters asks first. `settings/setting_confirm.rs` is the one
 place: station settings declare `confirm` and `affects` in the access list,

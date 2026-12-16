@@ -414,6 +414,20 @@ pub(crate) struct MissionPhaseView {
 
 pub(crate) static MISSION_PHASE: GlobalSignal<Option<MissionPhaseView>> = Signal::global(|| None);
 
+/// No sequence runs: the station's mission phase is Startup, Idle or Landed,
+/// not aborted and without fill activity. The station counts GSE work and
+/// loaded propellant (Armed) as Fill, so a fill, an armed vehicle, Launch and
+/// flight all read false, and so does an unknown phase (None). Settings that
+/// need the Actions unlock only while a sequence runs (fill targets, GSE
+/// limits) use it; the station's own refusals still apply.
+pub(crate) fn no_sequence_running(view: Option<&MissionPhaseView>) -> bool {
+    view.is_some_and(|view| {
+        matches!(view.phase, Phase::Startup | Phase::Idle | Phase::Landed)
+            && !view.aborted
+            && !view.fill_activity
+    })
+}
+
 #[derive(Deserialize, Clone, Debug, PartialEq, Default)]
 pub(crate) struct Extreme {
     pub value: f64,

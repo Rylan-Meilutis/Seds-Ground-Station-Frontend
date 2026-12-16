@@ -388,3 +388,25 @@ fn formats_maxima_with_time_and_source() {
         "98.1 m/s² (10.0 g) · T+2.5 s · Raw accelerometer"
     );
 }
+
+#[test]
+fn only_a_quiet_ground_phase_counts_as_no_sequence_running() {
+    for phase in [Phase::Startup, Phase::Idle, Phase::Landed] {
+        assert!(no_sequence_running(Some(&view(phase, 1))), "{phase:?}");
+    }
+    for phase in [Phase::Fill, Phase::Launch, Phase::InFlight] {
+        assert!(!no_sequence_running(Some(&view(phase, 1))), "{phase:?}");
+    }
+    assert!(
+        !no_sequence_running(None),
+        "an unknown phase keeps the gate"
+    );
+    let aborted = message(serde_json::json!({
+        "phase": "idle", "label": "Idle", "detailed": "Aborted", "aborted": true, "since_ms": 1
+    }));
+    assert!(!no_sequence_running(Some(&aborted)));
+    let filling = message(serde_json::json!({
+        "phase": "idle", "label": "Idle", "detailed": "Idle", "fill_activity": true, "since_ms": 1
+    }));
+    assert!(!no_sequence_running(Some(&filling)));
+}

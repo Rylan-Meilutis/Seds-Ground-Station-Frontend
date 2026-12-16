@@ -65,6 +65,11 @@ pub(in crate::telemetry_dashboard) fn GseConfiguration(
         }
     });
     let active = !["idle", "passed", "cancelled", "fault"].contains(&status.read().phase.as_str());
+    let no_sequence_running = crate::telemetry_dashboard::mission_phase::no_sequence_running(
+        crate::telemetry_dashboard::mission_phase::MISSION_PHASE
+            .read()
+            .as_ref(),
+    );
     let can_edit = online()
         && config_grant
             .read()
@@ -73,8 +78,17 @@ pub(in crate::telemetry_dashboard) fn GseConfiguration(
         && auth::current_status().station_role.as_deref() != Some("rrls")
         && auth::can_view_actions()
         && !active
-        && !abort_only_mode
+        // The Actions unlock matters only while a sequence runs; the station
+        // still refuses a save during an active GSE sequence or Cold Flow.
+        && (!abort_only_mode || no_sequence_running)
         && !busy();
+    let lock_reason = if active {
+        Some("A GSE sequence is running.".to_string())
+    } else if abort_only_mode && !no_sequence_running && auth::can_view_actions() {
+        Some("A sequence is running and Actions Disabled is on (header toggle).".to_string())
+    } else {
+        None
+    };
     let cold_flow_supported = config_grant
         .read()
         .as_ref()
@@ -216,6 +230,7 @@ pub(in crate::telemetry_dashboard) fn GseConfiguration(
                                 busy.set(false);
                             });
                         },"Save GSE configuration"}
+                        super::super::disabled_reason::DisabledReason {subject:"Saving".to_string(),reason:lock_reason.clone(),control:"save-gse-configuration".to_string()}
                         if let Some(error)=limit_error.as_ref() {p {role:"alert","data-gse-limit-error":"",style:"margin:0;font-size:13px;color:{theme.text_primary};", "Save unavailable: {error}"}}
                     }
                 }
