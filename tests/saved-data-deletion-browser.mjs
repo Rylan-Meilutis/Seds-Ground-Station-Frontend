@@ -364,7 +364,7 @@ async function doubleClickProtected(d){
     await closeAndReturn(d,null,'cancel');
 }
 
-async function losesAccess(d){
+async function losesAccess(d,state='permission-denied'){
     await legacyRows(d);
     const item=recording(legacy);
     await start(d,[item]);
@@ -374,7 +374,7 @@ async function losesAccess(d){
     await d.page.locator(modal).waitFor({state:'detached'});
     assert.equal(await control(d,item).count(),0,'Do not keep a revoked delete button');
     assert.equal(d.calls.length,1,'No preview or execution after losing permission');
-    await measurePermission(d,'permission-denied','No permission to delete.');
+    await measurePermission(d,state,'No permission to delete.');
     await quiet(d);
 }
 
@@ -418,7 +418,7 @@ async function crossCollectionAccess(d){
         await control(d,other,name).waitFor();
         assert(await control(d,other,name).isEnabled());
     }
-    await losesAccess(d);
+    await losesAccess(d,'cross-collection-denied');
     for(const name of ['item','pick'])
         assert.equal(await control(d,other,name).count(),0,'Archive retained '+name+' after the recording panel observed a denial');
     const otherBulk=d.page.locator(byId('kind','fire_archive')+' '+hook('selected'));
@@ -598,7 +598,9 @@ assert.deepEqual(errors,[],'Synthetic deletion scenarios');
 assert.equal(checks.length,outcomesOnly?4:refusalOnly?12:followupOnly?8:34);
 assert.equal(frames.length,outcomesOnly?40:refusalOnly||followupOnly?0:160);
 assert.deepEqual(bad.map(f=>({state:f.state,theme:f.theme,width:f.width,scale:f.scale,layout:f.layout.out,text:f.text})),[],'Deletion review layout');
-const states=outcomesOnly||refusalOnly?[]:followupOnly?['permission-unavailable']:['permission-denied','permission-unavailable'];
+// The cross-collection case repeats the same notice while the other archive is open.
+const followupNotices=['cross-collection-denied','permission-unavailable'];
+const states=outcomesOnly||refusalOnly?[]:followupOnly?followupNotices:['permission-denied',...followupNotices];
 const cells=permissionLayout.map(({state,theme,width,scale})=>[state,theme,width,scale].join('/'));
 const expected=states.flatMap(state=>['light','dark'].flatMap(theme=>widths.flatMap(([width])=>[1,2].map(scale=>[state,theme,width,scale].join('/')))));
 assert.deepEqual(cells.sort(),expected.sort(),'Permission prompt observations');
