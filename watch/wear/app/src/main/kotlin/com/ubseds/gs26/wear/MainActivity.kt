@@ -43,6 +43,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WatchAppIconListener.restore(applicationContext)
         lifecycle.addObserver(ambientObserver)
         takeOpenPage(intent)
         setContent {

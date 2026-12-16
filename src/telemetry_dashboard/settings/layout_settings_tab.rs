@@ -19,6 +19,28 @@ const SETTINGS_LIST_CSS: &str = r#"
 .gs26-settings-section-text{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0}
 .gs26-settings-section-text b{font-size:15px}
 .gs26-settings-section-text small{font-size:12px;font-weight:400;color:var(--gs26-text-muted,#94a3b8);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gs26-settings :is(.gs26-settings-scope,.gs26-settings-layout > div,.gs26-dashboard-view-settings > div) > button:not(.gs26-info-button){height:auto!important;max-width:100%;white-space:normal;line-height:1.5!important}
+.gs26-settings .gs26-settings-sections button[data-settings-tab]{flex-wrap:wrap}
+.gs26-settings-sections [data-settings-tab] .gs26-settings-section-text{flex-basis:min-content;min-width:0;max-width:100%;overflow-wrap:break-word}
+.gs26-settings-sections [data-settings-tab] .gs26-settings-section-text :is(b,small){white-space:normal;overflow:visible;text-overflow:clip;line-height:1.5}
+.gs26-settings .gs26-station-choice button{height:auto!important;min-height:44px!important;max-width:100%;white-space:normal;line-height:1.25!important}
+.gs26-settings-about{container-type:inline-size;min-width:0}
+@container(max-width:340px){.gs26-settings-about > div{--gs26-version-inset:2px}}
+/* Reclaim nested insets inside the scroll viewport, keeping the full card visible. */
+@media(max-width:390px){
+  .gs26-settings-dialog:has(:is([data-settings-tab],[data-testid="account-settings"],.gs26-settings-appearance,.gs26-settings-layout)){padding-inline:var(--gs-space-2)!important}
+  .gs26-settings:has(:is([data-settings-tab],[data-testid="account-settings"],.gs26-settings-appearance,.gs26-settings-layout)){padding-inline:var(--gs-space-1)!important}
+  .gs26-settings .gs26-settings-sections button[data-settings-tab]{flex-wrap:nowrap;gap:var(--gs-space-1);padding-inline:var(--gs-space-1)!important}
+  .gs26-settings :is([data-testid="account-settings"],.gs26-settings-appearance){padding-inline:var(--gs-space-1)!important}
+}
+/* Match the closed native menu to the app palette even when the OS uses the opposite theme. */
+.gs26-settings-appearance .gs26-setting-field:has(> [data-setting-select="theme"]){position:relative;width:min(100%,22rem)}
+.gs26-settings-appearance select[data-setting-select="theme"]{appearance:none;padding-inline:var(--gs-space-1) calc(var(--gs-space-4) + var(--gs-space-1))!important;color:var(--gs-field-text,var(--gs-text));background:var(--gs-field-bg,var(--gs-surface-2))}
+.gs26-settings-appearance .gs26-setting-field:has(> [data-setting-select="theme"])::after{content:"";pointer-events:none;position:absolute;inset-inline-end:var(--gs-space-1);top:50%;width:var(--gs-space-2);height:var(--gs-space-2);border:solid var(--gs-field-text,var(--gs-text));border-width:0 2px 2px 0;transform:translateY(-70%) rotate(45deg)}
+@media(forced-colors:active){
+  .gs26-settings-appearance select[data-setting-select="theme"]{appearance:auto}
+  .gs26-settings-appearance .gs26-setting-field:has(> [data-setting-select="theme"])::after{display:none}
+}
 .gs26-settings-chevron{font-size:22px;color:var(--gs26-text-muted,#94a3b8)}
 .gs26-settings-subhead{display:flex;align-items:center;gap:12px;margin:0 0 12px;flex-wrap:wrap}
 .gs26-settings-subhead h2{margin:0;font-size:18px}
@@ -58,7 +80,7 @@ pub fn SettingsPage(
     storage_breakdown: Vec<(String, String)>,
     measured_cache_bytes: u64,
     theme: ThemeConfig,
-    on_open_antenna: EventHandler<()>,
+    #[props(default)] station_chooser: Option<Element>,
     on_clear_data_cache: EventHandler<()>,
     on_clear_current_data: EventHandler<()>,
     on_clear_data_and_map_cache: EventHandler<()>,
@@ -78,10 +100,11 @@ pub fn SettingsPage(
     // Empty: the section list. Otherwise the open section.
     // Reopens on the last section (also after the layout editor closes).
     // The former "proximity" tab now lives in Ground Station > Safety.
+    let can_choose_station = !cfg!(target_arch = "wasm32") && station_chooser.is_some();
     let saved_tab = use_hook(|| persist::get_string(SETTINGS_SECTION_KEY).unwrap_or_default());
     let legacy_proximity = saved_tab == super::settings_navigation::LEGACY_PROXIMITY_TAB;
     let mut active_settings_tab = use_signal(|| {
-        if legacy_proximity {
+        if legacy_proximity || (saved_tab == "station" && !can_choose_station) {
             String::new()
         } else {
             saved_tab.clone()
@@ -820,7 +843,7 @@ pub fn SettingsPage(
             // Station settings exist only while connected to a station's
             // dashboard; disconnected, Settings shows client preferences only.
             if station_connected {
-            nav { aria_label: "Settings scope", style: "display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px;",
+            nav { class: "gs26-settings-scope", aria_label: "Settings scope", style: "display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px;",
                 for (scope, label) in [("client", "Client"), ("station", "Ground Station")] {
                     button { r#type: "button", aria_pressed: settings_scope.read().as_str() == scope,
                         style: if settings_scope.read().as_str() == scope { chip_selected.clone() } else { chip_idle.clone() },
@@ -848,6 +871,10 @@ pub fn SettingsPage(
                 if show_watch_settings {
                     sections.push(("watch", "Watch".to_string(), "Watch pages and voice".to_string(), "M8 2h8l1 4H7z M7 18h10l-1 4H8z M6 6h12v12H6z"));
                 }
+                if can_choose_station {
+                    sections.push(("station", "Station".to_string(), "Choose a station".to_string(), super::settings_navigation::StationSection::Network.icon()));
+                }
+                sections.push(("about", "About".to_string(), "Version and credits".to_string(), "M12 3l9 5v8l-9 5-9-5V8z M12 11v6 M12 7v1"));
                 let current = active_settings_tab.read().clone();
                 let current_label = sections.iter().find(|section| section.0 == current).map(|section| section.1.clone()).unwrap_or_default();
                 if current.is_empty() {
@@ -876,7 +903,7 @@ pub fn SettingsPage(
                 }
             }
             if active_settings_tab.read().as_str() == "layout" {
-                div { style: "display:grid; grid-template-columns:repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap:12px;",
+                div { class: "gs26-settings-layout", style: "display:grid; grid-template-columns:repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap:12px;",
                     if !station_connected {
                         p { style: "margin:0;color:{theme.text_muted};", "Connect to a station to arrange its pages and dashboard." }
                     }
@@ -927,6 +954,14 @@ pub fn SettingsPage(
                     }
                 }
             }
+            if active_settings_tab.read().as_str() == "station" && can_choose_station {
+                if let Some(chooser) = station_chooser {
+                    div { class: "gs-btn-row gs26-station-choice", {chooser} }
+                }
+            }
+            if active_settings_tab.read().as_str() == "about" {
+                div { class: "gs26-settings-about", super::super::version_page::VersionTab { theme: theme.clone() } }
+            }
             if active_settings_tab.read().as_str() == "account" {
                 super::account_settings::AccountSettings { theme: theme.clone(), station_connected }
             }
@@ -940,11 +975,6 @@ pub fn SettingsPage(
             div { style: "display:grid; grid-template-columns:repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap:12px;",
                 if super::live_activity::card_available() {
                     super::live_activity::LiveActivitySettingsCard { theme: theme.clone() }
-                }
-                div { style: "{card_style}",
-                    h3 { style:"margin:0;font-size:15px;", "Antenna alignment" }
-                    p { style:"margin:0;color:{theme.text_soft};font-size:14px;", "Aim toward the rocket, RRLS or GroundStation." }
-                    button { class:"gs26-settings-aim", style:"{chip_idle}", onclick:move |_| on_open_antenna.call(()), "Aim antenna" }
                 }
                 div { style: "{card_style}",
                     div { style: "font-size:15px; color:{theme.text_primary}; font-weight:700; display:flex; align-items:center; gap:2px;", span { "Viewing mode" } super::info_modal::InfoButton { title: format!("Viewing mode"), body: format!("The dashboard supports custom telemetry and live camera cards. Optionally show ground controls below your cards. Streamer mode shows delayed video and cycling telemetry; no stream-manager role is needed to watch.") } }
@@ -1006,7 +1036,7 @@ pub fn SettingsPage(
                     }
                 }
 
-                div { style: "{card_style}",
+                div { class: "gs26-settings-appearance", style: "{card_style}",
                     div { style: "font-size:15px; color:{theme.text_primary}; font-weight:700;", "{section_appearance}" }
                     div { style: "font-size:13px; color:{theme.text_muted}; display:flex; align-items:center; gap:2px;", span { "{theme_title}" } super::info_modal::InfoButton { title: format!("{theme_title}"), body: format!("{theme_desc}") } }
                     super::form_controls::SettingSelect {
@@ -1019,6 +1049,7 @@ pub fn SettingsPage(
                             .collect::<Vec<_>>(),
                         onchange: move |value: String| theme_preset.set(value),
                     }
+                    super::app_icon_settings::AppIconSetting { language: language.clone() }
                 }
             }
             }

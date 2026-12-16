@@ -1538,6 +1538,15 @@ def _stage_windows_app_payload(
             else:
                 shutil.copy2(item, target)
 
+    app_icons = stage_dir / "app-icons"
+    app_icons.mkdir(exist_ok=True)
+    catalog = json.loads((frontend_dir / "icons/app-icons.json").read_text(encoding="utf-8"))
+    for entry in catalog["icons"]:
+        icon_id = entry["id"]
+        if not re.fullmatch(r"[a-z0-9_-]+", icon_id):
+            raise ValueError("Invalid app icon identifier")
+        shutil.copy2(frontend_dir / "icons" / "app" / icon_id / "icon.ico", app_icons / f"{icon_id}.ico")
+
     staged_exe = stage_dir / f"{WINDOWS_APP_NAME}.exe"
     if not staged_exe.exists():
         raise FileNotFoundError(f"Staged Windows app executable missing: {staged_exe}")
@@ -1560,6 +1569,7 @@ def _write_windows_nsis_script(
         "Unicode True",
         "SetCompressor /SOLID lzma",
         '!include "MUI2.nsh"',
+        f'!include "{Path(__file__).resolve().parent / "platform/windows/shortcut-uninstall.nsh"}"',
         "",
         f'Name "{WINDOWS_APP_NAME}"',
         f'OutFile "{installer_path}"',
@@ -1586,8 +1596,28 @@ def _write_windows_nsis_script(
         '  WriteUninstaller "$INSTDIR\\Uninstall.exe"',
         "",
         f'  CreateDirectory "$SMPROGRAMS\\{WINDOWS_APP_NAME}"',
-        f'  CreateShortcut "$SMPROGRAMS\\{WINDOWS_APP_NAME}\\{WINDOWS_APP_NAME}.lnk" "$INSTDIR\\'
-        f'{WINDOWS_APP_NAME}.exe"',
+        # Capture links with native NSIS, including the installer's exact working directory.
+        # The byte-identical templates let the app preserve any user-edited shortcut.
+        '  FindFirst $0 $1 "$INSTDIR\\app-icons\\*.ico"',
+        'icons_loop:',
+        '  StrCmp $1 "" icons_done',
+        '  StrCpy $2 $1 -4',
+        '  IfFileExists "$INSTDIR\\app-icons\\$2.lnk" next_icon 0',
+        '  StrCpy $3 "$INSTDIR\\app-icons\\$1"',
+        '  StrCmp $2 "station" 0 +2',
+        f'    StrCpy $3 "$INSTDIR\\{WINDOWS_APP_NAME}.exe"',
+        f'  CreateShortCut "$INSTDIR\\app-icons\\$2.lnk" "$INSTDIR\\{WINDOWS_APP_NAME}.exe" "" "$3" 0',
+        'next_icon:',
+        '  FindNext $0 $1',
+        '  Goto icons_loop',
+        'icons_done:',
+        '  FindClose $0',
+        '  FileOpen $0 "$INSTDIR\\app-icons\\menu.path" w',
+        f'  FileWriteUTF16LE $0 "$SMPROGRAMS\\{WINDOWS_APP_NAME}\\{WINDOWS_APP_NAME}.lnk"',
+        '  FileClose $0',
+        # CopyFileW takes an exact destination and a fail-if-exists flag. Preserve existing links.
+        f'  System::Call \'kernel32::CopyFileW(w "$INSTDIR\\app-icons\\station.lnk", '
+        f'w "$SMPROGRAMS\\{WINDOWS_APP_NAME}\\{WINDOWS_APP_NAME}.lnk", i 1)i\'',
         f'  CreateShortcut "$SMPROGRAMS\\{WINDOWS_APP_NAME}\\Uninstall {WINDOWS_APP_NAME}.lnk" '
         f'"$INSTDIR\\Uninstall.exe"',
         "",
@@ -1617,8 +1647,8 @@ def _write_windows_nsis_script(
         "SectionEnd",
         "",
         'Section "Uninstall"',
-        f'  Delete "$DESKTOP\\{WINDOWS_APP_NAME}.lnk"',
-        f'  Delete "$SMPROGRAMS\\{WINDOWS_APP_NAME}\\{WINDOWS_APP_NAME}.lnk"',
+        f'  Push "$SMPROGRAMS\\{WINDOWS_APP_NAME}\\{WINDOWS_APP_NAME}.lnk"',
+        '  Call un.RemoveInstalledMenuLink',
         f'  Delete "$SMPROGRAMS\\{WINDOWS_APP_NAME}\\Uninstall {WINDOWS_APP_NAME}.lnk"',
         f'  RMDir "$SMPROGRAMS\\{WINDOWS_APP_NAME}"',
         '  RMDir /r "$INSTDIR"',
@@ -1639,14 +1669,20 @@ $ErrorActionPreference = "Stop"
 $appName = "{WINDOWS_APP_NAME}"
 $installDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 
-$startMenuDir = Join-Path $env:ProgramData "Microsoft\\Windows\\Start Menu\\Programs\\$appName"
-if (Test-Path $startMenuDir) {{
-    Remove-Item $startMenuDir -Recurse -Force
-}}
-
+$startMenuDir = Join-Path ([Environment]::GetFolderPath("Programs")) $appName
 $desktopShortcut = Join-Path ([Environment]::GetFolderPath("Desktop")) "$appName.lnk"
-if (Test-Path $desktopShortcut) {{
-    Remove-Item $desktopShortcut -Force
+$iconDir = Join-Path $installDir "app-icons"
+$ownedHashes = @()
+if (Test-Path -LiteralPath $iconDir -PathType Container) {{
+    $ownedHashes = @(Get-ChildItem -LiteralPath $iconDir -Filter "*.lnk" -File | Get-FileHash | ForEach-Object Hash)
+}}
+foreach ($shortcut in @((Join-Path $startMenuDir "$appName.lnk"), $desktopShortcut)) {{
+    if ((Test-Path -LiteralPath $shortcut -PathType Leaf) -and $ownedHashes -contains (Get-FileHash -LiteralPath $shortcut).Hash) {{
+        Remove-Item -LiteralPath $shortcut -Force
+    }}
+}}
+if ((Test-Path -LiteralPath $startMenuDir) -and -not (Get-ChildItem -LiteralPath $startMenuDir -Force)) {{
+    Remove-Item -LiteralPath $startMenuDir
 }}
 
 $uninstallKey = "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\$appName"
@@ -1692,27 +1728,40 @@ def _write_windows_install_script(script_path: Path) -> None:
         "$installDir = $folderDialog.SelectedPath",
         '$uninstallScript = Join-Path $installDir "uninstall.ps1"',
         f'$exePath = Join-Path $installDir "{WINDOWS_APP_NAME}.exe"',
-        '$startMenuDir = Join-Path $env:ProgramData "Microsoft\\Windows\\Start Menu\\Programs\\$appName"',
+        '$startMenuDir = Join-Path ([Environment]::GetFolderPath("Programs")) $appName',
         '$desktopShortcut = Join-Path ([Environment]::GetFolderPath("Desktop")) "$appName.lnk"',
         "",
         'Write-InstallLog ("installing to: " + $installDir)',
         "New-Item -ItemType Directory -Force -Path $installDir | Out-Null",
         "Expand-Archive -LiteralPath $zipPath -DestinationPath $installDir -Force",
         "",
-        "$wsh = New-Object -ComObject WScript.Shell",
-        "New-Item -ItemType Directory -Force -Path $startMenuDir | Out-Null",
-        "",
-        '$startShortcut = $wsh.CreateShortcut((Join-Path $startMenuDir "$appName.lnk"))',
-        "$startShortcut.TargetPath = $exePath",
-        "$startShortcut.WorkingDirectory = $installDir",
-        "$startShortcut.IconLocation = $exePath",
-        "$startShortcut.Save()",
-        "",
-        "$desktop = $wsh.CreateShortcut($desktopShortcut)",
-        "$desktop.TargetPath = $exePath",
-        "$desktop.WorkingDirectory = $installDir",
-        "$desktop.IconLocation = $exePath",
-        "$desktop.Save()",
+        "try {",
+        "    $wsh = New-Object -ComObject WScript.Shell",
+        "    New-Item -ItemType Directory -Force -Path $startMenuDir | Out-Null",
+        '    $iconDir = Join-Path $installDir "app-icons"',
+        '    foreach ($ico in (Get-ChildItem -LiteralPath $iconDir -Filter "*.ico" -File)) {',
+        '        $templatePath = Join-Path $iconDir ($ico.BaseName + ".lnk")',
+        '        if (Test-Path -LiteralPath $templatePath) { continue }',
+        '        $template = $wsh.CreateShortcut($templatePath)',
+        '        $template.TargetPath = $exePath',
+        '        $template.WorkingDirectory = $installDir',
+        '        $template.IconLocation = if ($ico.BaseName -eq "station") { $exePath } else { $ico.FullName }',
+        '        $template.Save()',
+        '    }',
+        '    $startLink = Join-Path $startMenuDir "$appName.lnk"',
+        '    [IO.File]::WriteAllText((Join-Path $iconDir "menu.path"), $startLink, [Text.Encoding]::Unicode)',
+        '    [IO.File]::WriteAllText((Join-Path $iconDir "desktop.path"), $desktopShortcut, [Text.Encoding]::Unicode)',
+        '    $defaultLink = Join-Path $iconDir "station.lnk"',
+        '    foreach ($installedLink in @($startLink, $desktopShortcut)) {',
+        '        if (-not (Test-Path -LiteralPath $installedLink)) {',
+        '            Copy-Item -LiteralPath $defaultLink -Destination $installedLink',
+        '        }',
+        '    }',
+        "} catch {",
+        '    $warning = "The application was installed. Windows could not create its shortcuts. You can open $exePath directly."',
+        '    Write-InstallLog $warning',
+        '    [void][System.Windows.Forms.MessageBox]::Show($warning, $appName)',
+        "}",
         "",
         'New-Item -Path "HKCU:\\Software\\UBSEDS\\$appName" -Force | Out-Null',
         'Set-ItemProperty -Path "HKCU:\\Software\\UBSEDS\\$appName" -Name "InstallDir" -Value $installDir',
@@ -2812,11 +2861,9 @@ ANDROID_MAIN_ACTIVITY_OPENED_FILES = """class MainActivity : WryActivity() {
     override fun onDestroy() {
         if (isChangingConfigurations) {
             android.util.Log.i("GS26", "[lifecycle] activity relaunched by the system; restarting the app")
-            packageManager.getLaunchIntentForPackage(packageName)?.let { launch ->
-                launch.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or
-                    android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK)
-                startActivity(launch)
-            }
+            val launch = com.ubseds.gs26.PhoneAppIntent.open(this)
+            launch.addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            startActivity(launch)
             android.os.Process.killProcess(android.os.Process.myPid())
         }
         super.onDestroy()
@@ -2826,17 +2873,24 @@ ANDROID_MAIN_ACTIVITY_OPENED_FILES = """class MainActivity : WryActivity() {
 
 
 def _forward_opened_files(raw: str) -> str:
-    """Hand ACTION_VIEW / ACTION_SEND intents to OpenedFileBridge.
+    """Install the phone's startup and file-opening hooks in the generated activity.
 
     dx generates `class MainActivity : WryActivity()` with no body; the
     activity is singleTask (platform/android/AndroidManifest.xml), so a file
     opened while the app runs arrives through onNewIntent.
     """
-    if "OpenedFileBridge.accept" in raw:
+    if "OpenedFileBridge.accept" not in raw:
+        if ANDROID_MAIN_ACTIVITY_DECLARATION not in raw:
+            raise RuntimeError("MainActivity.kt no longer has the generated declaration to extend")
+        raw = raw.replace(ANDROID_MAIN_ACTIVITY_DECLARATION, ANDROID_MAIN_ACTIVITY_OPENED_FILES, 1)
+    # Incremental Android builds can reuse an activity with the earlier file-opening overlay.
+    publish = "        com.ubseds.gs26.AppIconBridge.publishCurrent(applicationContext)\n"
+    if publish in raw:
         return raw
-    if ANDROID_MAIN_ACTIVITY_DECLARATION not in raw:
-        raise RuntimeError("MainActivity.kt no longer has the generated declaration to extend")
-    return raw.replace(ANDROID_MAIN_ACTIVITY_DECLARATION, ANDROID_MAIN_ACTIVITY_OPENED_FILES, 1)
+    start = "        super.onCreate(savedInstanceState)\n"
+    if raw.count(start) != 1:
+        raise RuntimeError("MainActivity.kt has no unique onCreate hook for the launcher icon")
+    return raw.replace(start, start + publish, 1)
 
 
 ANDROID_MIXED_CONTENT_LINE = "        settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW\n"
@@ -2937,6 +2991,8 @@ def _configure_android_signing(frontend_dir: Path, project_dir: Path) -> bool:
 
 
 def patch_generated_android_project(frontend_dir: Path, debug_mode: bool) -> Path:
+    from scripts import android_launcher_catalog
+    android_launcher_catalog.sync(frontend_dir)
     project_dir = _generated_android_app_dir(frontend_dir, debug_mode)
     app_src_main = project_dir / "app" / "src" / "main"
     if not app_src_main.exists():
@@ -2956,6 +3012,7 @@ def patch_generated_android_project(frontend_dir: Path, debug_mode: bool) -> Pat
 
     _merge_tree(overlay_root / "res", app_src_main / "res")
     _merge_tree(overlay_root / "java", app_src_main / "java")
+    _merge_tree(overlay_root / "launcher" / "java", app_src_main / "java")
     _merge_tree(overlay_root / "kotlin", app_src_main / "kotlin")
     _configure_android_app_gradle(frontend_dir, project_dir)
     _configure_android_root_gradle(project_dir)
@@ -6517,6 +6574,8 @@ def _patch_macos_bundle_icon(frontend_dir: Path) -> None:
     icon_dst = resources_dir / "icon.icns"
     if not icon_dst.exists() or icon_src.read_bytes() != icon_dst.read_bytes():
         shutil.copy2(icon_src, icon_dst)
+    run([sys.executable, str(frontend_dir / "scripts/apple_app_icons.py"), "macos",
+         str(frontend_dir), str(app)], cwd=frontend_dir)
 
     plist_path = app / "Contents" / "Info.plist"
     if not plist_path.exists():

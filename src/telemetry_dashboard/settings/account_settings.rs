@@ -1,7 +1,6 @@
 //! Settings → Account: who this app is signed in as on the station, what
-//! the account may do, and Sign in / Sign out. The header has the same
-//! button; this is the place the watch points to ("Settings → Account →
-//! Sign in") for the watch's direct link.
+//! the account may do, and Sign in / Sign out. Stream-only viewers and the
+//! watch use this same account entry.
 use super::*;
 use crate::telemetry_dashboard::layout::ThemeConfig;
 
@@ -67,7 +66,7 @@ pub(in crate::telemetry_dashboard) fn AccountSettings(
     let view = AccountView::of(crate::auth::current_session().as_ref());
     let station = crate::auth::station_name();
     let card = format!(
-        "padding:16px; border-radius:14px; border:1px solid {}; background:{}; display:flex; flex-direction:column; gap:10px; max-width:640px;",
+        "padding:16px; border-radius:14px; border:1px solid {}; background:{}; display:flex; flex-direction:column; gap:10px; max-width:640px; min-width:0; overflow-wrap:anywhere;",
         theme.border, theme.panel_background
     );
     let muted = format!(

@@ -171,3 +171,32 @@ fn actual_native_settings_route_first_open_has_pin_context_without_connect_or_au
     .unwrap();
     println!("ACTUAL_NATIVE_SETTINGS_ROUTE {proof}");
 }
+
+#[test]
+#[ignore = "Exports a native Settings document into an isolated visual review profile"]
+fn render_disconnected_station_settings_for_text_review() {
+    let output = std::env::var_os("GS_TOOLS_SETTINGS_HTML").expect("visual review output");
+    let section = std::env::var("GS_TOOLS_SETTINGS_SECTION").unwrap();
+    assert!(section.is_empty() || section == "station");
+    let mut dom = VirtualDom::new(settings_route_root);
+    dom.in_scope(ScopeId::ROOT, || {
+        assert!(UrlConfig::_stored_base_url().is_none());
+        assert!(crate::auth::current_token().is_none());
+        crate::telemetry_dashboard::test_open_settings_section(&section);
+    });
+    dom.rebuild_in_place();
+    dom.process_events();
+    dom.render_immediate_to_vec();
+    assert!(
+        !component_names(&dom)
+            .iter()
+            .any(|name| name.ends_with("Connect"))
+    );
+    let body = dioxus::ssr::render(&dom);
+    assert!(!body.contains("Encountered panic"));
+    let document = format!(
+        "<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>Settings</title><style>{}</style></head><body>{body}</body></html>",
+        include_str!("design_system.css")
+    );
+    std::fs::write(output, document).unwrap();
+}

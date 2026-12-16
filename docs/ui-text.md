@@ -105,3 +105,5 @@ sticky, z-index 100 or more) that does not contain it, so it is not on screen.
 An audit run with the drawer open therefore reports the drawer's own labels,
 not the page behind them. A control merely overlapping text is not such a
 layer and is still reported.
+
+Use **Antenna aim** and **Mic controls** in Tools. Keep **Sign in** and **Sign out** under Client → Account. Use **Client → About** for version information. In installed apps, **Change station** under **Client → Station** opens the station chooser and **App icon** changes the icon on this device.

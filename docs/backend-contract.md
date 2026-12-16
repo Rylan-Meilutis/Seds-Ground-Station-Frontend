@@ -247,6 +247,7 @@ Browser: `localStorage` of the origin. Native: `storage.json` and
 | Telemetry rows | `gs_telemetry_rows_cache_v1` (opt-in `gs_data_cache_enabled`) | yes | Discarded on reseed; history comes from `/api/recent` |
 | Alert acks, dismissed notifications, dismissed board aborts | `gs_last_warning_ack_ts`, `gs_last_error_ack_ts`, `gs_notification_dismissed_ids_v1`, `gs_dismissed_board_aborts` | yes | Shared acks come from `AlertAckState` when enabled |
 | UI preferences | theme, language, tabs, units, chart options, personal dashboard, watch settings (`watch_settings_v1`), proximity prefs | yes | Watch settings also sync via `/api/account/client-settings/watch` |
+| Native app icon | Device launcher or desktop app preference (for example, `dish`) | yes | Local to the installed app. Read the device again after changing it. Android also shares its selection with a paired Wear OS watch. |
 
 Nothing persisted locally grants command authority. After a disconnect the UI
 keeps the last values with a stale/disconnected banner, reconnects

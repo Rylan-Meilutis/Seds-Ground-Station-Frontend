@@ -1,12 +1,13 @@
 {
  "sources": {
+  "icons/app-icons.json": "8b99bf7203c223e4ad528913128b22164d98539a4fb8d4fd61495a7b6863a58d",
   "scripts/app_icons/drawings.py": "4611954faae5bde0fe97db23dbd85111606f5201812f411285caa77be2fbcc51",
   "scripts/app_icons/geometry.py": "24a6f6b96a6af006a81afac2f577dfde15113ca412b5c6bda99d34c2db94171d",
   "scripts/app_icons/lettering.py": "4adbcfb83d5ae20b3138e7f2b1626165d096b9cd1a46ff5ca1932c7c8ade64ce",
   "scripts/app_icons/requirements.txt": "9327de8c8387663775d4acb3de7bcb037b9e145aa38c9dd2a84c8e10b82fea76",
   "scripts/app_icons/ubseds-1024.png": "34e13c827e9cf9b8fe7d2400dc31f8f9e800aa3a08d869b26098591816a3715b",
   "scripts/app_icons/ubseds-512.png": "272c90d4c7c4da13760340db7409a7dbe626eb147a67bd12191d0289c92a814e",
-  "scripts/generate_app_icons.py": "a094b414f0b0dd4f01ca46652dfe192ca2db2fe959401074ae7ec49dcc5a232d"
+  "scripts/generate_app_icons.py": "44f67b75309635ee47335911a63cd18709ae064076bd87990bcb5723fc4339c3"
  },
  "files": {
   "assets/AppIcon60x60@2x.png": "488767319721caa0b5b315a9177bd7c71533d5da5d814784aa42c4a907cb0890",

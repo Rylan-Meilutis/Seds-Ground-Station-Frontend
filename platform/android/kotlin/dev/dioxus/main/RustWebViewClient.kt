@@ -269,12 +269,8 @@ class RustWebViewClient(private val context: Context): WebViewClient() {
     private fun restartApp() {
         restartWhenResumed = false
         val activity = context as? Activity
-        val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
-        if (launch == null) {
-            Log.e(tag, "[webview] no launch intent; the app must be reopened")
-            return
-        }
-        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        val launch = com.ubseds.gs26.PhoneAppIntent.open(context)
+        launch.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK)
         Log.e(tag, "[webview] restarting the app to replace the dead WebView")
         context.startActivity(launch)
         activity?.finishAffinity()

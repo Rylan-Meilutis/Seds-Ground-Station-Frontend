@@ -4,8 +4,7 @@ set -euo pipefail
 # scripts/patch_plist.sh
 #
 # iOS .app bundle post-processing (METADATA + SCENE CONFIGURATION):
-#  - Copies Assets.car into the bundle (asset catalog icons)
-#  - (Optionally) removes loose AppIcon*.png so Transporter doesn't get confused
+#  - Compiles the catalog and installs its iPhone and iPad icon declarations
 #  - Patches Info.plist (display name, icon name, privacy strings)
 #  - Adds required Xcode/SDK metadata keys commonly required by Transporter validation
 #
@@ -31,13 +30,8 @@ VERSION_INPUT="${1:-${APP_VERSION:-}}"
 BUILD_INPUT="${2:-${APP_BUILD:-}}"
 
 ICON_SRC_DIR="./assets"
-ASSETS_CAR_SRC="${ICON_SRC_DIR}/Assets.car"
 
 PB="/usr/libexec/PlistBuddy"
-
-# If true, delete loose AppIcon*.png after copying Assets.car
-# Recommended when you want Transporter to rely on the asset catalog only.
-REMOVE_LOOSE_ICONS=true
 
 if [[ "$debug" == true ]]; then
   exec 3>&1 4>&2
@@ -209,19 +203,6 @@ dump_plist_sections() {
 }
 
 # -----------------------------------------------------------------------------
-# 1) Copy asset catalog (Assets.car)
-# -----------------------------------------------------------------------------
-[[ -f "$ASSETS_CAR_SRC" ]] || die "Missing Assets.car at: $ASSETS_CAR_SRC"
-log "Copying Assets.car from $ASSETS_CAR_SRC into bundle"
-cp -f "$ASSETS_CAR_SRC" "$APP_DIR/Assets.car"
-
-# Optional: remove loose icons so Transporter uses the asset catalog
-if [[ "$REMOVE_LOOSE_ICONS" == true ]]; then
-  log "Removing loose AppIcon*.png from bundle (asset catalog only)"
-  rm -f "$APP_DIR"/AppIcon*.png 2>/dev/null || true
-fi
-
-# -----------------------------------------------------------------------------
 # 2) Patch Info.plist
 # -----------------------------------------------------------------------------
 dump_plist_sections
@@ -241,17 +222,6 @@ if [[ -n "$BUILD_INPUT" ]]; then
 elif [[ -n "$VERSION_INPUT" ]]; then
   set_string "CFBundleVersion" "$VERSION_INPUT"
 fi
-
-# Asset-catalog icons:
-# With Assets.car, do NOT use CFBundleIconFiles / CFBundleIconFile.
-# Instead, set the icon *name* to match the AppIcon set inside the asset catalog.
-ensure_dict "CFBundleIcons"
-ensure_dict "CFBundleIcons:CFBundlePrimaryIcon"
-set_string "CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName" "AppIcon"
-
-ensure_dict "CFBundleIcons~ipad"
-ensure_dict "CFBundleIcons~ipad:CFBundlePrimaryIcon"
-set_string "CFBundleIcons~ipad:CFBundlePrimaryIcon:CFBundleIconName" "AppIcon"
 
 # iPad multitasking requires a launch screen.
 # Since MinimumOSVersion >= 15, use UILaunchScreen dictionary (no storyboard file needed).
@@ -273,13 +243,8 @@ fi
 if plist_has "CFBundleIconFile"; then
   pb "Delete :CFBundleIconFile"
 fi
-# Some builds may have added this under CFBundleIcons primary icon
-if plist_has "CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconFiles"; then
-  pb "Delete :CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconFiles"
-fi
-if plist_has "CFBundleIcons~ipad:CFBundlePrimaryIcon:CFBundleIconFiles"; then
-  pb "Delete :CFBundleIcons~ipad:CFBundlePrimaryIcon:CFBundleIconFiles"
-fi
+# Keep the names, loose images and both device dictionaries from the same SDK build.
+python3 scripts/apple_app_icons.py ios "$PWD" "$APP_DIR" "$IOS_BUNDLE_PLATFORM" "15.0"
 
 # Use the actual scene delegate registered by vendored Tao. iOS 27 requires
 # scene lifecycle adoption for apps linked with the current SDK; a manifest

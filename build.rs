@@ -1,5 +1,7 @@
 #[path = "scripts/apple_objc_target.rs"]
 mod apple_objc_target;
+#[path = "scripts/native_icon_catalog.rs"]
+mod native_icon_catalog;
 use std::process::Output;
 use std::{env, fs, io::Write, path::Path, path::PathBuf, process::Command};
 
@@ -106,7 +108,11 @@ fn build_apple_objc(manifest_dir: &Path, target: &str) {
     // Station link: OS network-path changes wake the reconnect wait (iOS and macOS).
     let network_src = manifest_dir.join("assets/NetworkPathShim.m");
     println!("cargo:rerun-if-changed={}", network_src.display());
+    let icon_src = manifest_dir.join("assets/AppIconShim.m");
+    println!("cargo:rerun-if-changed={}", icon_src.display());
+    println!("cargo:rerun-if-changed=assets/AppIconShim.h");
     let mut sources = vec![
+        (icon_src, out_dir.join("AppIconShim.o")),
         (src, out_dir.join("LocationShim.o")),
         (media_src, out_dir.join("MediaWebViewShim.o")),
         (network_src, out_dir.join("NetworkPathShim.o")),
@@ -247,6 +253,7 @@ fn main() {
     build_apple_objc(&manifest_dir, &target);
     build_windows_resources(&manifest_dir, &target);
     compile_theme_catalog(&manifest_dir);
+    native_icon_catalog::compile(&manifest_dir, &target);
     // Re-run if this file changes
     println!("cargo:rerun-if-changed=build.rs");
 

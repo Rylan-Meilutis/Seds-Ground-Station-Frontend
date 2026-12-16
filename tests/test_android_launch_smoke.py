@@ -188,13 +188,14 @@ class ActivityAndStart(unittest.TestCase):
         import xml.etree.ElementTree as ET
         ns = "{http://schemas.android.com/apk/res/android}"
         phone = ET.parse(ROOT / "platform/android/AndroidManifest.xml").getroot()
-        names = [a.get(ns + "name") for a in phone.iter("activity")
-                 if any(c.get(ns + "name") == "android.intent.category.LAUNCHER" for c in a.iter("category"))]
-        self.assertEqual(names, [COMPONENT.split("/")[1]])
         wear = ET.parse(ROOT / "watch/wear/app/src/main/AndroidManifest.xml").getroot()
-        names = [a.get(ns + "name") for a in wear.iter("activity")
-                 if any(c.get(ns + "name") == "android.intent.category.LAUNCHER" for c in a.iter("category"))]
-        self.assertEqual(names, [".MainActivity"])
+        for manifest, target in [(phone, COMPONENT.split("/")[1]), (wear, ".MainActivity")]:
+            self.assertTrue(any(a.get(ns + "name") == target and a.get(ns + "exported") == "true"
+                                for a in manifest.iter("activity")))
+            defaults = [alias for alias in manifest.iter("activity-alias") if alias.get(ns + "enabled") == "true"
+                        and any(c.get(ns + "name") == "android.intent.category.LAUNCHER"
+                                for c in alias.iter("category"))]
+            self.assertEqual([alias.get(ns + "targetActivity") for alias in defaults], [target])
         self.assertIn('namespace = "com.ubseds.gs26.wear"', (ROOT / "watch/wear/app/build.gradle.kts").read_text())
         for workflow in ["platforms.yml", "release.yml"]:
             text = (ROOT / ".github/workflows" / workflow).read_text()

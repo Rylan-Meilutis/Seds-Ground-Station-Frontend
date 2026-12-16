@@ -4,6 +4,7 @@
 use super::*;
 
 pub(super) mod account_settings;
+pub(super) mod app_icon_settings;
 pub(super) mod data_filter_settings;
 pub(super) mod device_pairing;
 pub(super) mod form_controls;

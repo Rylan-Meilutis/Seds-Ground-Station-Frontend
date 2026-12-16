@@ -67,7 +67,7 @@ import com.ubseds.gs26.wear.core.actionsSettingsRows
  * view, gives rotary input back to the list.
  */
 @Composable
-fun SettingsScreen(state: WatchState, link: PhoneLink, onEdit: (String) -> Unit, onDone: () -> Unit) {
+fun SettingsScreen(state: WatchState, link: PhoneLink, onIcon: () -> Unit, onEdit: (String) -> Unit, onDone: () -> Unit) {
     val s = state.settings
     val catalog = state.snapshot?.catalog
     val direct by link.direct.state.collectAsStateWithLifecycle()
@@ -134,6 +134,7 @@ fun SettingsScreen(state: WatchState, link: PhoneLink, onEdit: (String) -> Unit,
         rotaryScrollableBehavior = null,
     ) {
         item { ListHeader { Text("Watch settings") } }
+        item { AppIconSettingsEntry(onIcon) }
         item {
             // Text, glyph and colour from one state (core `AccountSyncState`):
             // an account sync error is never shown as synced.

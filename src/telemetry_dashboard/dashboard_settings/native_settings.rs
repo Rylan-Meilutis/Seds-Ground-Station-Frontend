@@ -16,7 +16,6 @@ pub fn NativeSettingsPage() -> Element {
     // pin editor the same persisted card model without requiring a dashboard.
     let cards = use_signal(custom_dashboard::load_cards);
     use_context_provider(|| cards);
-    let mut aiming = use_signal(|| false);
     let distance_units_metric = use_signal(|| {
         persist::get_string(MAP_DISTANCE_UNITS_STORAGE_KEY)
             .map(|v| v == "metric")
@@ -492,12 +491,15 @@ pub fn NativeSettingsPage() -> Element {
         }
     };
 
-    if *aiming.read() {
-        return rsx! {antenna_aiming::AntennaAiming {on_register_retirement: move |(alive, reset): antenna_aiming::RetirementRegistration| { mode_live_view::register_antenna(alive, move || reset.call(())); }, on_exit: move |_| aiming.set(false)}};
-    }
     rsx! {
         SettingsPage {
-            on_open_antenna: move |_| aiming.set(true),
+            station_chooser: Some(rsx! {
+                button {
+                    r#type: "button", class: "gs-btn gs-btn--ghost",
+                    onclick: move |_| { let _ = dioxus_router::navigator().replace(Route::Connect {}); },
+                    {translate_text("Change station")}
+                }
+            }),
             distance_units_metric,
             map_header_distance_visible,
             map_header_altitude_visible,

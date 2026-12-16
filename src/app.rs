@@ -592,7 +592,7 @@ pub fn Settings() -> Element {
                 "min-height:var(--gs26-app-height); height:var(--gs26-app-height); overflow:hidden; display:flex; align-items:center; justify-content:center; padding:24px 16px; background:{}; color:{}; font-family:var(--gs-font);",
                 theme.app_background, theme.text_primary
             ),
-            div {
+            div { class: "gs26-settings-dialog",
                 style: format!(
                     "{} display:flex; flex-direction:column; width:min(980px, 94vw); height:min(900px, calc(var(--gs26-app-height) - 48px)); max-height:min(900px, calc(var(--gs26-app-height) - 48px)); overflow:hidden;",
                     shell_card_style(&theme, "min(980px, 94vw)")

@@ -15,3 +15,6 @@
 -keep class * implements androidx.versionedparcelable.VersionedParcelable { void <init>(); }
 -keep public class androidx.versionedparcelable.ParcelImpl { void <init>(); }
 -keep,allowshrinking class * extends androidx.startup.Initializer { void <init>(); }
+
+# Rust loads this bridge and its static methods by name.
+-keep class com.ubseds.gs26.AppIconBridge { *; }

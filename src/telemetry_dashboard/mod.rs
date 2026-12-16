@@ -64,7 +64,7 @@ use location::gps_windows;
 use map::map_3d;
 pub use map::map_tab;
 use map::{antenna_aiming, map_overlays, replay_terrain, station_fix};
-use media::{live_stream_tab, media_tool_tab};
+use media::{live_stream_tab, media_tool_tab, mic_controls};
 #[cfg(test)]
 use mode::station_mode_contract;
 #[cfg(test)]

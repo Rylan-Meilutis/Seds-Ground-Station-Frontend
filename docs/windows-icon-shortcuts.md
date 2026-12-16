@@ -1,0 +1,7 @@
+# Installed Windows shortcuts
+
+The current Windows installers keep the six supplied icon files and native Shell Link templates in the installation’s `app-icons` folder. NSIS makes an entry in the current user’s Start menu. The IExpress fallback makes a Start menu entry and a desktop shortcut. The app updates these existing entries when their bytes match an installer template. Choosing Ground station restores the executable’s icon. Opening the app again with the same choice leaves the links untouched. If Windows policy prevents the IExpress fallback installer from creating shortcuts, it shows the installed executable path and continues registering the app. Runtime updates use filesystem reads and atomic replacement, so Windows Script Host is unnecessary after installation. The app opens with the saved window icon while it checks the optional shortcuts in the background.
+
+A portable copy still applies the selected small and large window icons. If a recognized installed shortcut cannot be updated, the window changes and the app saves that choice; Settings shows which part failed. Removed shortcuts, personalized links, older links without a matching installer template, and taskbar pins stay as the user configured them. An existing pin can continue to show its own artwork. The executable file, file associations, and the installer retain the packaged icon.
+
+[Desktop icon choice](desktop-icon-choice.md)

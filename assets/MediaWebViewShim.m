@@ -16,7 +16,7 @@
 
 #import <Foundation/Foundation.h>
 #import <Security/Security.h>
-#import <WebKit/WebKit.h>
+#import "AppIconShim.h"
 #import <objc/runtime.h>
 #include <TargetConditionals.h>
 #if TARGET_OS_IPHONE
@@ -219,6 +219,7 @@ void gs26_webview_install_recovery(void *webview_ptr) {
     }
     void (^install)(void) = ^{
         GS26RecoveryWebView = (__bridge WKWebView *)webview_ptr;
+        GS26InstallAppIconHandler(GS26RecoveryWebView);
         dispatch_once(&GS26RecoveryObserverOnce, ^{
 #if TARGET_OS_IPHONE
             NSNotificationName name = UIApplicationDidBecomeActiveNotification;

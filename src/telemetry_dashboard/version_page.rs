@@ -242,10 +242,10 @@ pub fn VersionTab(theme: ThemeConfig) -> Element {
     }
 
     rsx! {
-        div { style: "padding:16px; overflow:visible; font-family:var(--gs-font); color:{theme.text_primary};",
+        div { style: "min-width:0; padding:16px var(--gs26-version-inset,16px); overflow:visible; overflow-wrap:anywhere; font-family:var(--gs-font); color:{theme.text_primary};",
             h2 { style: "margin:0 0 14px 0; color:{theme.text_primary};", "Version" }
 
-            div { style: "display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:12px;",
+            div { style: "display:grid; grid-template-columns:repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap:12px;",
                 SectionCard {
                     theme: theme.clone(),
                     title: "Runtime",
@@ -265,11 +265,11 @@ pub fn VersionTab(theme: ThemeConfig) -> Element {
                 }
             }
 
-            div { style: "margin-top:12px; padding:14px; border:1px solid {theme.border}; border-radius:14px; background:{theme.panel_background};",
+            div { style: "margin-top:12px; padding:14px var(--gs26-version-inset,14px); border:1px solid {theme.border}; border-radius:14px; background:{theme.panel_background};",
                 div { style: "font-size:14px; color:{theme.text_muted}; margin-bottom:10px;", "Critical Package Info" }
-                div { style: "display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:10px;",
+                div { style: "display:grid; grid-template-columns:repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap:10px;",
                     for (name, version) in info.critical_packages.iter() {
-                        div { style: "padding:10px 12px; border:1px solid {theme.border_soft}; border-radius:10px; background:{theme.panel_background_alt};",
+                        div { style: "padding:10px var(--gs26-version-inset,12px); border:1px solid {theme.border_soft}; border-radius:10px; background:{theme.panel_background_alt};",
                             div { style: "font-size:12px; color:{theme.text_muted}; text-transform:uppercase; letter-spacing:0.05em;", "{name}" }
                             div { style: "margin-top:4px; font-size:15px; color:{theme.text_primary}; font-weight:700;", "{version}" }
                         }
@@ -287,12 +287,12 @@ pub fn VersionTab(theme: ThemeConfig) -> Element {
             // Credits the connected ground station supplies (map imagery, terrain, buildings and
             // its own libraries), separate from the app's own packages above.
             if let Some(credits) = station_credits.read().as_ref().filter(|c| !c.ordered().is_empty()) {
-                div { class: "gs26-station-credits", style: "margin-top:12px; padding:14px; border:1px solid {theme.border}; border-radius:14px; background:{theme.panel_background};",
+                div { class: "gs26-station-credits", style: "margin-top:12px; padding:14px var(--gs26-version-inset,14px); border:1px solid {theme.border}; border-radius:14px; background:{theme.panel_background};",
                     div { style: "font-size:14px; color:{theme.text_muted}; margin-bottom:10px;", "Credits supplied by the ground station" }
-                    div { role: "list", style: "display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:10px;",
+                    div { role: "list", style: "display:grid; grid-template-columns:repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap:10px;",
                         for credit in credits.ordered() {
                             div { role: "listitem", key: "{credit.id}{credit.name}", "data-credit": "{credit.id}",
-                                style: "padding:10px 12px; border:1px solid {theme.border_soft}; border-radius:10px; background:{theme.panel_background_alt}; min-width:0;",
+                                style: "padding:10px var(--gs26-version-inset,12px); border:1px solid {theme.border_soft}; border-radius:10px; background:{theme.panel_background_alt}; min-width:0;",
                                 div { style: "font-size:12px; color:{theme.text_muted}; text-transform:uppercase; letter-spacing:0.05em;", "{credit.name}" }
                                 div { style: "margin-top:4px; font-size:14px; color:{theme.text_primary}; word-break:break-word;", "{credit.text}" }
                                 if let Some(license) = credit.license.as_ref() {
@@ -317,11 +317,11 @@ fn SectionCard(
     rows: Vec<(&'static str, String)>,
 ) -> Element {
     rsx! {
-        div { style: "padding:14px; border:1px solid {theme.border}; border-radius:14px; background:{theme.panel_background}; font-family:var(--gs-font); color:{theme.text_primary};",
+        div { style: "padding:14px var(--gs26-version-inset,14px); border:1px solid {theme.border}; border-radius:14px; background:{theme.panel_background}; font-family:var(--gs-font); color:{theme.text_primary};",
             div { style: "font-size:14px; color:{theme.text_muted}; margin-bottom:10px;", "{title}" }
             div { style: "display:flex; flex-direction:column; gap:10px;",
                 for (label, value) in rows {
-                    div { style: "padding:10px 12px; border:1px solid {theme.border_soft}; border-radius:10px; background:{theme.panel_background_alt};",
+                    div { style: "padding:10px var(--gs26-version-inset,12px); border:1px solid {theme.border_soft}; border-radius:10px; background:{theme.panel_background_alt};",
                         div { style: "font-size:12px; color:{theme.text_muted}; text-transform:uppercase; letter-spacing:0.05em;", "{label}" }
                         div { style: "margin-top:4px; font-size:15px; color:{theme.text_primary}; font-weight:700; word-break:break-word;", "{value}" }
                     }

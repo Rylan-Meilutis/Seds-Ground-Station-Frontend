@@ -174,10 +174,9 @@ class SearchTrackService : Service() {
                 Intent(context, SearchTrackService::class.java).setAction(ACTION_STOP),
                 PendingIntent.FLAG_UPDATE_CURRENT or immutable,
             )
-            val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
-            val open = launch?.let {
-                PendingIntent.getActivity(context, 0, it, PendingIntent.FLAG_UPDATE_CURRENT or immutable)
-            }
+            val open = PendingIntent.getActivity(
+                context, 0, PhoneAppIntent.open(context), PendingIntent.FLAG_UPDATE_CURRENT or immutable,
+            )
             builder
                 .setContentTitle(SearchTrackPolicy.NOTIFICATION_TITLE)
                 .setContentText(SearchTrackPolicy.NOTIFICATION_TEXT)
@@ -187,7 +186,7 @@ class SearchTrackService : Service() {
                 .addAction(
                     Notification.Action.Builder(null, SearchTrackPolicy.STOP_LABEL, stop).build(),
                 )
-            if (open != null) builder.setContentIntent(open)
+            builder.setContentIntent(open)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
             }

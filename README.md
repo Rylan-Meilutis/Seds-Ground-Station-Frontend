@@ -4,6 +4,17 @@ This repository contains the Dioxus-based frontend for the UBSEDS ground station
 
 ## Settings and calibration
 
+Use **Settings → Client → Account** to sign in or out. **Tools → Antenna aim** opens
+alignment. With voice access, **Tools → Mic controls** opens the existing voice
+panel below the header. Closing it keeps your voice connection.
+
+**Settings → Client → About** shows version information and credits. The cards fit the available Settings width, including on phones with enlarged text.
+Installed apps offer **Change station** under **Settings → Client → Station**. Select the
+new target in the connection screen. **Settings → Client → General → Appearance
+→ App icon** selects the icon on this device. [App icons](docs/app-icons.md)
+
+Client category descriptions, Layout buttons and app icon names wrap when you enlarge the text. The theme selector keeps space between the selected name and its arrow.
+
 Settings has two scopes. **Client** contains presentation, units, navigation,
 maps, local history and cache preferences; existing user-account synchronization
 is unchanged. **Ground Station** contains shared fill targets and cutoff source,

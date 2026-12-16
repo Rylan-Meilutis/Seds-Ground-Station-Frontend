@@ -2545,6 +2545,8 @@ pub(super) fn TelemetryDashboardInner() -> Element {
         }
     };
 
+    let settings_station_chooser = (!cfg!(target_arch = "wasm32")).then(|| connect_button.clone());
+
     let version_button: Element = {
         let show_version_overlay = show_version_overlay;
         let mut header_actions_expanded = header_actions_expanded;
@@ -2601,50 +2603,10 @@ pub(super) fn TelemetryDashboardInner() -> Element {
     let close_button_label = translate_text("Close");
     let _version_title = localized_copy(&language_snapshot, "UBSEDS GS", "UBSEDS GS", "UBSEDS GS");
     let settings_title = localized_copy(&language_snapshot, "Settings", "Ajustes", "Parametres");
-    let sign_in_label = localized_copy(
-        &language_snapshot,
-        "Sign in",
-        "Iniciar sesión",
-        "Se connecter",
-    );
-    let sign_out_prefix = localized_copy(
-        &language_snapshot,
-        "Sign out",
-        "Cerrar sesión",
-        "Se déconnecter",
-    );
-    let auth_label = auth::current_session()
-        .and_then(|session| session.session.username)
-        .map(|username| format!("{sign_out_prefix} {username}"))
-        .unwrap_or(sign_in_label);
     let disable_actions_label = if *abort_only_mode.read() {
         translate_text("Actions Disabled")
     } else {
         translate_text("Actions Enabled")
-    };
-
-    let auth_button: Element = {
-        use dioxus_router::use_navigator;
-        let nav = use_navigator();
-        let mut header_actions_expanded = header_actions_expanded;
-        rsx! {
-            button {
-                style: format!("
-                    padding:0.45rem 0.85rem;
-                    border-radius:0.75rem;
-                    border:1px solid {};
-                    background:{};
-                    color:{};
-                    font-weight:800;
-                    cursor:pointer;
-                ", theme.button_border, theme.button_background, theme.button_text),
-                onclick: move |_| {
-                    header_actions_expanded.set(false);
-                    super::settings::account_settings::sign_in_or_out(nav);
-                },
-                "{auth_label}"
-            }
-        }
     };
 
     let layout_config = layout_config;
@@ -2874,6 +2836,13 @@ pub(super) fn TelemetryDashboardInner() -> Element {
             _ => rsx! {},
         }
     };
+    let surface_session = auth::current_status();
+    let surface_viewer = surface_session.roles.iter().any(|r| r == "stream_viewer")
+        && !auth::can_manage_stream()
+        && !auth::can_view_actions()
+        && !auth::can_publish_camera()
+        && !auth::can_join_voice()
+        && !surface_session.permissions.set_system_time;
     let settings_overlay: Element = {
         if settings_overlay_open {
             // A filter on this scrolling overlay would contain nested fixed
@@ -2900,7 +2869,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                         let mut show_settings_overlay = show_settings_overlay;
                         move |_| show_settings_overlay.set(false)
                     },
-                    div {
+                    div { class: "gs26-settings-dialog",
                         style: "
                             width:min(980px, 100%);
                             padding:24px;
@@ -2936,6 +2905,10 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                 "{close_button_label}"
                             }
                         }
+                        if surface_viewer {
+                            h2 { class: "gs-section-label", "Account" }
+                            super::settings::account_settings::AccountSettings { theme: theme.clone(), station_connected: true }
+                        } else {
                         SettingsPage {
                             station_settings: Some(rsx! {
                                 if let Some(layout) = layout_snapshot.as_ref() {
@@ -2946,7 +2919,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                     }
                                 } else { p { "Waiting for station configuration." } }
                             }),
-                            on_open_antenna: move |_| { let mut overlay = show_settings_overlay; overlay.set(false); antenna_aiming.set(true); },
+                            station_chooser: settings_station_chooser,
                             on_open_layout_editor: move |target: String| { let mut editor = layout_editor_target; editor.set(Some(target)); },
                             on_reset_layout: move |_| {
                                 let mut customization = dashboard_customization;
@@ -3076,6 +3049,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                             },
                             title: settings_title.clone(),
                         }
+                        }
                     }
                 }
             }
@@ -3084,13 +3058,6 @@ pub(super) fn TelemetryDashboardInner() -> Element {
         }
     };
 
-    let surface_session = auth::current_status();
-    let surface_viewer = surface_session.roles.iter().any(|r| r == "stream_viewer")
-        && !auth::can_manage_stream()
-        && !auth::can_view_actions()
-        && !auth::can_publish_camera()
-        && !auth::can_join_voice()
-        && !surface_session.permissions.set_system_time;
     let surface_stream = *streamer_mode.read()
         || surface_viewer
         || matches!(
@@ -3112,17 +3079,11 @@ pub(super) fn TelemetryDashboardInner() -> Element {
     let view = (|| -> Element {
         // Keep hooks stable, but unmount all normal data views while aiming.
         if *antenna_aiming.read() {
-            return rsx! { igt_view::IgtBanner {} proximity_lock_view::ProximityBanner {} antenna_aiming::AntennaAiming {on_register_retirement: move |(alive, reset): antenna_aiming::RetirementRegistration| { mode_live_view::register_antenna(alive, move || reset.call(())); }, on_exit: move |_| { antenna_aiming.set(false); let mut overlay = show_settings_overlay; overlay.set(true); }} };
+            return rsx! { igt_view::IgtBanner {} proximity_lock_view::ProximityBanner {} antenna_aiming::AntennaAiming {on_register_retirement: move |(alive, reset): antenna_aiming::RetirementRegistration| { mode_live_view::register_antenna(alive, move || reset.call(())); }, on_exit: move |_| antenna_aiming.set(false)} };
         }
 
         // Dedicated media devices must not mount dashboard alerts, warnings or controls.
-        let stream_roles = auth::current_status();
-        let viewer_only = stream_roles.roles.iter().any(|r| r == "stream_viewer")
-            && !auth::can_manage_stream()
-            && !auth::can_view_actions()
-            && !auth::can_publish_camera()
-            && !auth::can_join_voice()
-            && !stream_roles.permissions.set_system_time;
+        let viewer_only = surface_viewer;
         let dedicated_stream = *streamer_mode.read()
             || viewer_only
             || matches!(
@@ -3163,7 +3124,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                 div {style:"height:var(--gs26-app-height,100dvh);font-family:system-ui,sans-serif;display:flex;flex-direction:column;background:{theme.tab_shell_background};color:{theme.text_primary};",
                     igt_view::IgtBanner {}
                     proximity_lock_view::ProximityBanner {}
-                    if viewer_only {div {style:"position:fixed;top:8px;right:8px;z-index:1000;opacity:.7;",{auth_button}}}
+                    if viewer_only {div {style:"position:fixed;top:8px;right:8px;z-index:1000;opacity:.7;",{settings_button.clone()}} {settings_overlay.clone()}}
                     if !viewer_only {
                         // Mission Live and Stream Manager are pages, not a mode:
                         // an operator goes back to the page they came from (the
@@ -3955,7 +3916,16 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                                 span { class:"gs26-split-state","aria-hidden":"true", if workspace.split_on() { "On" } else { "Off" } }
                                             }
                                         }
-                                        {auth_button}{reload_button}{version_button}{connect_button}
+                                        button {
+                                            r#type: "button",
+                                            onclick: {let mut menu = header_actions_expanded; move |_| {
+                                                menu.set(false);
+                                                antenna_aiming.set(true);
+                                            }},
+                                            "Antenna aim"
+                                        }
+                                        mic_controls::MicControlsToolButton {on_open:{let mut header_actions_expanded=header_actions_expanded;move |_| {header_actions_expanded.set(false);js_eval("for(const menu of document.querySelectorAll('.gs26-utility-menu[open]'))menu.open=false;");}}}
+                                        {reload_button}
                                     }
                                 }
 
@@ -4594,6 +4564,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
     })();
     rsx! {
         style {{include_str!("modals.css")}}
+        mic_controls::MicControlsPanel {}
         media_tool_tab::MediaSurface {media_visible,voice_visible,stream_visible:surface_stream,{view}}
         command_confirmation::CommandConfirmation {}
         // Mounted outside every view (aiming, stream and hidden pages too) so

@@ -5,9 +5,14 @@ mod auth;
 #[cfg(test)]
 mod backend_contract;
 mod debug_log;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+#[path = "native_app_icon/desktop.rs"]
+mod desktop_app_icon;
 mod geo_position;
 mod ground_map_js;
 mod log_redaction;
+#[cfg(not(target_arch = "wasm32"))]
+mod native_app_icon;
 mod native_assets;
 #[cfg(not(target_arch = "wasm32"))]
 mod native_media;
@@ -33,7 +38,7 @@ use dioxus_desktop::RequestAsyncResponder;
 use dioxus_desktop::tao::window::{Fullscreen, WindowBuilder};
 #[cfg(not(target_arch = "wasm32"))]
 use dioxus_desktop::wry::http::{Request as HttpRequest, Response as HttpResponse};
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(any(target_arch = "wasm32", target_os = "linux", target_os = "windows")))]
 use image::ImageFormat;
 #[cfg(not(target_arch = "wasm32"))]
 use std::backtrace::Backtrace;
@@ -328,6 +333,8 @@ fn main() {
         debug_log::append("[startup] fullscreen launch requested");
         window = window.with_fullscreen(Some(Fullscreen::Borderless(None)));
     }
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    let window = desktop_app_icon::startup_window(window);
     cfg = cfg.with_window(window);
     // Replay files opened from other apps (docs/replay-bundle.md): Finder,
     // Files, AirDrop and share sheets deliver them as tao `Opened` events,
@@ -342,6 +349,7 @@ fn main() {
     }
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     opened_file::offer_launch_arguments();
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     if let Some(icon) = load_desktop_window_icon() {
         cfg = cfg.with_icon(icon);
     }
@@ -372,7 +380,7 @@ fn handle_gs26_protocol_safely(request: HttpRequest<Vec<u8>>) -> HttpResponse<Co
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(any(target_arch = "wasm32", target_os = "linux", target_os = "windows")))]
 /// Loads the desktop window icon from the bundled PNG asset.
 fn load_desktop_window_icon() -> Option<dioxus_desktop::tao::window::Icon> {
     let image =

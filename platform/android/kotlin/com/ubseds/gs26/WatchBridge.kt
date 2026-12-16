@@ -278,8 +278,13 @@ object WatchBridge : MessageClient.OnMessageReceivedListener,
     }
 
     override fun onCapabilityChanged(info: CapabilityInfo) {
-        watchNodes = info.nodes.size
-        watchNodeIds = info.nodes.map { it.id }
-        appContext?.let(::refreshInstalled)
+        val nodes = info.nodes.map { it.id }
+        val newPeer = nodes.any { it !in watchNodeIds }
+        watchNodes = nodes.size
+        watchNodeIds = nodes
+        appContext?.let { ctx ->
+            if (newPeer) AppIconBridge.publishCurrent(ctx)
+            refreshInstalled(ctx)
+        }
     }
 }

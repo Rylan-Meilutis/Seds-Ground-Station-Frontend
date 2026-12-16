@@ -90,6 +90,7 @@ fun WatchApp(link: PhoneLink, ambient: Boolean = false) {
     val direct by link.direct.state.collectAsStateWithLifecycle()
     val actionsUnlocked by link.direct.actionsUnlocked.collectAsStateWithLifecycle()
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    var showAppIcon by rememberSaveable { mutableStateOf(false) }
     // Layout editor on screen: "dashboard", "cards" or "tabs".
     var editor by rememberSaveable { mutableStateOf<String?>(null) }
     val watchFix = remember { mutableStateOf<Location?>(null) }
@@ -152,6 +153,7 @@ fun WatchApp(link: PhoneLink, ambient: Boolean = false) {
             joinRequest++
             editor = null
             showSettings = false
+            showAppIcon = false
             // Without a voice page in the layout, show it on its own.
             voiceOverlay = view.pages().none { it.kind == PageKind.VOICE }
             if (voiceOverlay) MainActivity.openPage.value = null
@@ -159,7 +161,7 @@ fun WatchApp(link: PhoneLink, ambient: Boolean = false) {
     }
 
     MaterialTheme {
-        Scaffold(timeText = { if (!ambient) TimeText() }) {
+        Scaffold(timeText = { if (!ambient && !showAppIcon) TimeText() }) {
             val open = editor
             when {
                 ambient -> AmbientScreen(view, status, now)
@@ -168,9 +170,17 @@ fun WatchApp(link: PhoneLink, ambient: Boolean = false) {
                     BackHandler { voiceOverlay = false }
                     VoicePage(link, visible = true, joinRequest = joinRequest)
                 }
-                showSettings && state.snapshot != null -> {
+                showAppIcon -> {
+                    BackHandler { showAppIcon = false }
+                    AppIconScreen(onDone = { showAppIcon = false })
+                }
+                showSettings && state.snapshot == null -> {
                     BackHandler { showSettings = false }
-                    SettingsScreen(state, link, onEdit = { editor = it }, onDone = { showSettings = false })
+                    OfflineWatchSettings(onIcon = { showAppIcon = true }, onDone = { showSettings = false })
+                }
+                showSettings -> {
+                    BackHandler { showSettings = false }
+                    SettingsScreen(state, link, onIcon = { showAppIcon = true }, onEdit = { editor = it }, onDone = { showSettings = false })
                 }
                 else -> MainPager(
                     view, status, route, now, link, watchFix, actions, joinRequest,
@@ -269,7 +279,7 @@ private fun MainPager(
                     when {
                         index == DASHBOARD_TAB -> DashboardTab(state, status, route, now, link, actions, visible, onEdit = { onEdit(EDIT_DASHBOARD) })
                         index == DATA_TAB -> DataTab(state, status, now, actions, visible)
-                        page == null -> SettingsEntry(onOpenSettings, enabled = state.snapshot != null)
+                        page == null -> SettingsEntry(onOpenSettings)
                         page.kind == PageKind.ACTIONS -> ActionsTab(page, actions, visible)
                         page.kind == PageKind.CYCLE -> CyclePage(state, now, visible, onLongPress = onOpenSettings)
                         page.kind == PageKind.VOICE -> VoicePage(link, visible, joinRequest)
@@ -396,7 +406,7 @@ fun StatusText(line: StatusLine) {
 }
 
 @Composable
-private fun SettingsEntry(onOpen: () -> Unit, enabled: Boolean) {
+private fun SettingsEntry(onOpen: () -> Unit) {
     Column(
         Modifier.fillMaxSize().padding(horizontal = 24.dp),
         verticalArrangement = Arrangement.Center,
@@ -404,7 +414,6 @@ private fun SettingsEntry(onOpen: () -> Unit, enabled: Boolean) {
     ) {
         Chip(
             onClick = onOpen,
-            enabled = enabled,
             label = { Text("Settings") },
             colors = ChipDefaults.secondaryChipColors(),
             modifier = Modifier.fillMaxWidth(),

@@ -85,3 +85,11 @@ button[data-abort-press] span.gs26-abort-notice,button[data-abort-press][data-ab
 [data-abort-press][data-abort-note]::after{content:attr(data-abort-note)}
 [data-abort-press][data-abort-note]>span{display:none !important}
 .gs26-abort-gone{position:fixed;inset:auto 12px 12px;z-index:200200;padding:12px;border:2px solid #fca5a5;border-radius:8px;background:#7f1d1d;color:#fff;font-weight:800}
+
+/* Mic controls (media/mic_controls.rs): a panel under the header, never over
+   ABORT; the voice page's frame fills its slot. Full width on phones, a
+   column at the right on wider screens. */
+.gs26-mic-panel{position:fixed;z-index:45;top:calc(var(--gs26-mic-top,64px) + var(--gs-space-2));right:var(--gs-space-2);left:var(--gs-space-2);bottom:var(--gs-space-2);display:flex;flex-direction:column;gap:var(--gs-space-2);padding:var(--gs-space-3)}
+.gs26-mic-panel .gs-section-header>h2{font-size:var(--gs-text-md)}
+.gs26-mic-slot{flex:1 1 auto;min-height:0;border:1px solid var(--gs-line);border-radius:var(--gs-radius);background:var(--gs-surface-2)}
+@media (min-width:861px){.gs26-mic-panel{left:auto;width:min(460px,calc(100% - 2 * var(--gs-space-2)))}}

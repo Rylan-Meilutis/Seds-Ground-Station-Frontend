@@ -17,8 +17,13 @@
 :where(.gs26-dashboard-shell,.gs26-settings,.gs26-admin) input[type=number] {width:10rem !important;max-width:100% !important;flex-grow:0 !important;align-self:start}
 :where(.gs26-dashboard-shell,.gs26-settings,.gs26-admin) :is(input[type=checkbox],input[type=radio]) {width:20px;height:20px;flex:none;accent-color:#4faed5;vertical-align:middle}
 :where(.gs26-dashboard-shell,.gs26-settings,.gs26-admin) :is(button,input,select,textarea):focus-visible {outline:2px solid #6ec9ed;outline-offset:3px}
+/* Keep the Tools menu touch target while letting wrapped labels follow the user's text size. */
+.gs26-dashboard-shell details.gs26-utility-menu > div > button {
+  height:auto !important;
+  line-height:1.25 !important;
+}
+.gs26-utility-menu .gs26-split-state {flex:none;white-space:nowrap}
 .gs26-settings {min-width:0;box-sizing:border-box}
-.gs26-settings-aim {align-self:start}
 
 .gs26-stream-studio label {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 .gs26-stream-studio input:not([type=checkbox]) {width:18rem;max-width:100%}
@@ -128,3 +133,28 @@
 .gs26-actions-page section[aria-label="Launch readiness"] > p[role=alert]{margin:0;font-weight:600;color:var(--gs-danger-text,#ffd1db)}
 .gs26-actions-page .gs26-recovery-status{grid-area:auto;padding:6px 10px;border:1px solid var(--gs-line,#314156);border-radius:var(--gs-radius-sm,8px);background:var(--gs-surface-2,#142033);color:var(--gs-text-muted,#9fb0c7)}
 .gs26-actions-page .gs26-cold-flow-start > button{height:auto !important;min-height:44px !important}
+
+.gs26-settings-app-icon {display:grid;gap:var(--gs-space-2);min-width:0}
+.gs26-settings-app-icon .gs-btn {justify-self:start}
+/* These buttons are the choices themselves. Keep tiles narrow in a wide row,
+   and allow long translated names to wrap at spaces when text is enlarged. */
+.gs26-settings-icon-grid {
+  display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,6.75em),1fr));
+  max-width:44em; gap:var(--gs-space-2,8px); min-width:0;
+}
+.gs26-settings .gs26-settings-icon-grid .gs26-settings-icon-tile {
+  position:relative; display:grid; justify-items:center; align-content:start; gap:4px;
+  box-sizing:border-box; width:100%; min-width:0; height:auto !important; min-height:44px;
+  padding:6px !important; border:1px solid var(--gs-control-border,var(--gs-line));
+  border-radius:var(--gs-radius-sm,6px); background:var(--gs-control-bg,var(--gs-surface-2));
+  color:var(--gs-control-text,var(--gs-text)); font:inherit; line-height:1.4;
+  text-align:center; white-space:normal; word-break:normal; overflow-wrap:normal;
+}
+.gs26-settings-icon-tile > span:not([aria-hidden]) {line-height:1.5}
+.gs26-settings-icon-tile img {border-radius:var(--gs-radius-sm,6px)}
+.gs26-settings-icon-tile[aria-pressed=true] {box-shadow:inset 0 0 0 2px currentColor}
+.gs26-settings-icon-tile:focus-visible {outline:2px solid currentColor;outline-offset:2px}
+.gs26-settings-icon-check {position:absolute;inset-block-start:2px;inset-inline-end:5px;font-weight:bold}
+@media(forced-colors:active){
+  .gs26-settings-icon-tile[aria-pressed=true] {outline:2px solid SelectedItem;outline-offset:-3px}
+}

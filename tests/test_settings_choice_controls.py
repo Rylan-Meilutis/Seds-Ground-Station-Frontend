@@ -7,7 +7,8 @@ and Ground Station settings sources honest so that walk sees every toggle:
 * every chip-styled toggle (style switches on ``chip_selected``) says whether
   it is pressed (``aria_pressed`` / ``"aria-pressed"``);
 * a ``for`` loop that renders chip toggles iterates a literal list of at most
-  three entries (a longer or open-ended list is a select).
+  three entries (a longer or open-ended list is a select). The native icon
+  artwork grid has its own one-button-per-image accessibility and layout tests.
 """
 import re
 import unittest
@@ -17,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MAX_BUTTON_CHOICES = 3
 CLIENT_SETTINGS = [
     "src/telemetry_dashboard/settings/layout_settings_tab.rs",
+    "src/telemetry_dashboard/settings/app_icon_settings.rs",
     "src/telemetry_dashboard/settings/data_filter_settings.rs",
     "src/telemetry_dashboard/settings/history_settings.rs",
     "src/telemetry_dashboard/settings/form_controls.rs",
@@ -103,6 +105,11 @@ class SettingsChoiceControlsTest(unittest.TestCase):
                 start = loop.end()
                 body = text[start:start + 600]
                 if "aria_pressed" not in body and '"aria-pressed"' not in body:
+                    continue
+                if (rel.endswith("/app_icon_settings.rs")
+                        and 'class: "gs26-settings-icon-tile"' in body
+                        and "ICONS.iter().zip(PICTURES.iter())" in loop.group(1)):
+                    # Each button is the artwork choice itself, not a text chip.
                     continue
                 length = literal_len(loop.group(1))
                 if length is None or length > MAX_BUTTON_CHOICES:

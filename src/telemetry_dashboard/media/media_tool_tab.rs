@@ -194,6 +194,8 @@ pub(in crate::telemetry_dashboard) fn MediaSurface(
     // iframe navigation set up before these documents mount.
     #[cfg(not(target_arch = "wasm32"))]
     crate::native_media::use_station_media_webview(UrlConfig::base_http());
+    // The Mic controls panel shows the same voice document in its own slot.
+    let voice_visible = voice_visible || super::mic_controls::is_open();
     use_drop(|| {
         // Iframe capture messages cannot clear their parent lock after removal.
         // Release only this surface's owners; other mounted media stays awake.
@@ -217,7 +219,7 @@ pub(in crate::telemetry_dashboard) fn MediaSurface(
                 MediaToolTab {id:"gs26-media",path:"/media?embedded=1",title:"Cameras and recordings",visible:media_visible}
             }
             }
-            if crate::auth::can_join_voice() { MediaHost {host:"gs26-voice-host",slot:"gs26-voice-slot",visible:voice_visible,
+            if crate::auth::can_join_voice() { MediaHost {host:"gs26-voice-host",slot:"gs26-voice-slot",panel_slot:super::mic_controls::SLOT_ID,visible:voice_visible,
                 MediaToolTab {id:"gs26-crew-voice",path:"/radio?embedded=1",title:"Voice chat",visible:voice_visible}
             }
             }
@@ -226,19 +228,28 @@ pub(in crate::telemetry_dashboard) fn MediaSurface(
     }
 }
 #[component]
-fn MediaHost(host: &'static str, slot: &'static str, visible: bool, children: Element) -> Element {
-    rsx! {div {id:host,"data-visible":visible.to_string(),style:"position:fixed;display:none;z-index:50;",onmounted:move |_|bind_slot(host,slot),{children}}}
+fn MediaHost(
+    host: &'static str,
+    slot: &'static str,
+    /// A slot that wins while it exists (the Mic controls panel's).
+    #[props(default)]
+    panel_slot: &'static str,
+    visible: bool,
+    children: Element,
+) -> Element {
+    rsx! {div {id:host,"data-visible":visible.to_string(),style:"position:fixed;display:none;z-index:50;",onmounted:move |_|bind_slot(host,slot,panel_slot),{children}}}
 }
-fn bind_slot(host: &str, slot: &str) {
+fn bind_slot(host: &str, slot: &str, panel_slot: &str) {
     let host = serde_json::to_string(host).unwrap();
     let slot = serde_json::to_string(slot).unwrap();
+    let panel_slot = serde_json::to_string(panel_slot).unwrap();
     document::eval(&format!(
         r#"
             const host=document.getElementById({host});
             if(host && !host.gs26SlotBridge) {{
                 const layout=()=>{{
                     if(!host.isConnected) {{clearInterval(timer);removeEventListener('resize',layout);removeEventListener('scroll',layout,true);return;}}
-                    const slot=host.dataset.visible==='true'?document.getElementById({slot}):null;
+                    const slot=host.dataset.visible==='true'?(({panel_slot}&&document.getElementById({panel_slot}))||document.getElementById({slot})):null;
                     if(!slot){{host.style.display='none';return;}}
                     const r=slot.getBoundingClientRect();host.style.display=r.width&&r.height?'block':'none';
                     const key=[r.left,r.top,r.width,r.height].join(',');

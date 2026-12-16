@@ -1,3 +1,4 @@
+import groovy.json.JsonSlurper
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -18,7 +19,47 @@ val gsApplicationId = (findProperty("gs26.applicationId") as String?) ?: "com.UB
 // and the Play bundle came out unsigned.
 val gsSigningStore = findProperty("gs26SigningStoreFile") as String?
 
+// The standalone Wear build checks the same packaged IDs and aliases as the phone overlay.
+val iconRepo = rootProject.file("../..")
+val iconCatalog = iconRepo.resolve("icons/app-icons.json")
+val verifyLauncherCatalog = tasks.register<Exec>("verifyLauncherCatalog") {
+    workingDir(iconRepo)
+    val python = providers.environmentVariable("PYTHON").orElse(
+        if (System.getProperty("os.name").startsWith("Windows")) "python" else "python3"
+    )
+    commandLine(python.get(), "scripts/android_launcher_catalog.py", "--check")
+}
+tasks.named("preBuild") { dependsOn(verifyLauncherCatalog) }
+
+// Wear supplies the default artwork. Other IDs share the phone's packaged artwork.
+val entries = (JsonSlurper().parse(iconCatalog) as Map<*, *>)["icons"] as List<*>
+val alternateLauncherIds = entries.drop(1).map { (it as Map<*, *>)["id"] as String }
+
+abstract class WearLauncherResources : Sync() {
+    @get:OutputDirectory abstract val iconResources: DirectoryProperty
+}
+
+val wearLauncherResources = tasks.register<WearLauncherResources>("copyLauncherResources") {
+    iconResources.set(layout.buildDirectory.dir("generated/launcherIcons"))
+    into(iconResources)
+    from(rootProject.file("../../platform/android/res")) {
+        for (id in alternateLauncherIds) {
+            include("mipmap-*/ic_launcher_${id}.*", "mipmap-*/ic_launcher_${id}_*")
+        }
+    }
+    from(rootProject.file("../../platform/android/res")) {
+        include("values/ic_launcher_colors.xml")
+        filter { line: String -> line.takeUnless { it.contains("name=\"ic_launcher_background\"") } }
+    }
+}
+
+androidComponents.onVariants { variant ->
+    variant.sources.res?.addGeneratedSourceDirectory(wearLauncherResources, WearLauncherResources::iconResources)
+}
+
 android {
+    sourceSets["main"].java.directories.add(rootProject.file("../../platform/android/launcher/java").absolutePath)
+    sourceSets["androidTest"].java.directories.add(rootProject.file("../../platform/android/launcher/androidTest").absolutePath)
     namespace = "com.ubseds.gs26.wear"
     // API 37.2: Compose UI 1.13 needs at least 37.1. targetSdk stays 36.
     compileSdk {
@@ -26,6 +67,7 @@ android {
     }
 
     defaultConfig {
+        testInstrumentationRunner = "com.ubseds.gs26.wear.WatchIconInstrumentation"
         applicationId = gsApplicationId
         minSdk = 30
         targetSdk = 36

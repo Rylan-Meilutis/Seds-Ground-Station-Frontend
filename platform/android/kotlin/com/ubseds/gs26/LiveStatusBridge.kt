@@ -177,17 +177,12 @@ object LiveStatusBridge {
             builder.setShowWhen(false)
         }
         if (LiveStatusPolicy.requestPromotion(Build.VERSION.SDK_INT)) promote(builder, status)
-        context.packageManager.getLaunchIntentForPackage(context.packageName)?.let { launch ->
-            builder.setContentIntent(
-                PendingIntent.getActivity(
-                    context,
-                    0,
-                    launch,
-                    PendingIntent.FLAG_UPDATE_CURRENT or
-                        (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0),
-                ),
-            )
-        }
+        builder.setContentIntent(
+            PendingIntent.getActivity(
+                context, 0, PhoneAppIntent.open(context), PendingIntent.FLAG_UPDATE_CURRENT or
+                    (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0),
+            ),
+        )
         return builder.build()
     }
 

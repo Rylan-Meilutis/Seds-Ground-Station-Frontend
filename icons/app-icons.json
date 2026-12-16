@@ -1,0 +1,12 @@
+{
+  "about": "The app icons a person can choose from, in this order; the first is the default (docs/app-icons.md). 'retired': ids of icons that were in a release and are gone. Their Android alias stays in the manifest with the default icon: without it the app would vanish from the launcher of a phone that used it.",
+  "icons": [
+    {"id": "station", "android_legacy_index": 0, "name": {"en": "Ground station", "es": "Estación de tierra", "fr": "Station au sol"}},
+    {"id": "light", "android_legacy_index": 1, "name": {"en": "Ground station, light", "es": "Estación de tierra, clara", "fr": "Station au sol, claire"}},
+    {"id": "dish", "android_legacy_index": 2, "name": {"en": "Dish and planet", "es": "Antena y planeta", "fr": "Antenne et planète"}},
+    {"id": "pad", "android_legacy_index": 3, "name": {"en": "Launch pad", "es": "Plataforma de lanzamiento", "fr": "Pas de tir"}},
+    {"id": "mono", "android_legacy_index": 4, "name": {"en": "One colour", "es": "Un solo color", "fr": "Une couleur"}},
+    {"id": "ubseds", "android_legacy_index": 5, "name": {"en": "UB SEDS", "es": "UB SEDS", "fr": "UB SEDS"}}
+  ],
+  "retired": []
+}

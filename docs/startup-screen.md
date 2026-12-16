@@ -62,14 +62,9 @@ screen; what matters is that nothing white shows before the page draws.
   (`assets/Assets.xcassets/LaunchBackground.colorset`, `#020617`). The key
   takes an asset name, not a hex value; a name the bundle's `Assets.car` does
   not hold falls back to the system background (white in light mode). The
-  script also removes `UILaunchStoryboardName`, as the bundle has no storyboard.
-  `Assets.car` is compiled on a Mac from `assets/Assets.xcassets`:
-
-  ```sh
-  xcrun actool assets/Assets.xcassets --compile assets --platform iphoneos \
-    --minimum-deployment-target 15.0 --app-icon AppIcon --include-all-app-icons \
-    --output-partial-info-plist /tmp/gs26-assets-partial.plist
-  ```
+  iOS packaging step compiles the launch colour and all app icons together
+  for the selected SDK, using the source catalog under `assets/Assets.xcassets`.
+  See [Apple icon choices](app-icons.md#apple-icon-choices) for the bundle metadata.
 
 ## Tests
 

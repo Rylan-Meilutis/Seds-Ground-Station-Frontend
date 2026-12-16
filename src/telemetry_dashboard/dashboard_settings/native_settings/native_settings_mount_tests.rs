@@ -150,3 +150,26 @@ fn saved_card_pin_edits_roundtrip_between_native_settings_and_dashboard() {
         serde_json::from_str(&persist::get_string(&key).unwrap()).unwrap();
     assert_eq!(persisted, expected);
 }
+
+#[test]
+fn disconnected_settings_lists_station_and_about_and_keeps_chooser_in_station() {
+    if isolated("disconnected_settings_lists_station_and_about_and_keeps_chooser_in_station") {
+        return;
+    }
+    let render_section = |section: &str| {
+        let mut dom = VirtualDom::new(NativeSettingsPage);
+        dom.in_scope(ScopeId::ROOT, || {
+            persist::set_string(super::layout_settings_tab::SETTINGS_SECTION_KEY, section);
+        });
+        dom.rebuild_in_place();
+        dioxus::ssr::render(&dom)
+    };
+    let root = render_section("");
+    assert!(root.contains("data-settings-tab=\"about\""));
+    assert!(root.contains("data-settings-tab=\"station\""));
+    assert!(!root.contains(">Change station<"));
+    let station = render_section("station");
+    assert!(station.contains(">Station</h2>"));
+    assert!(station.contains(">Change station</button>"));
+    assert!(!station.contains("Settings scope"));
+}

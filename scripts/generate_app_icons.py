@@ -21,14 +21,8 @@ MANIFEST = SOURCES / "files.json"
 
 # id -> name in the app. The first one is the default; "light" is the same drawing on white;
 # "ubseds" is the icon used before these. An icon looks the same in dark and in light mode.
-ICONS = {
-    "station": "Ground station",
-    "light": "Ground station, light",
-    "dish": "Dish and planet",
-    "pad": "Launch pad",
-    "mono": "One colour",
-    "ubseds": "UB SEDS",
-}
+LIST = ROOT / "icons/app-icons.json"
+ICONS = {i["id"]: i["name"]["en"] for i in json.loads(LIST.read_text(encoding="utf-8"))["icons"]}
 DEFAULT = next(iter(ICONS))
 DRAWN = [k for k in ICONS if k != "ubseds"]
 DARK = "#0b1628"  # background, and the icons that have another
@@ -128,7 +122,7 @@ def expected():
     out["icons/icon.icns"] = sorted(ICNS.values())
     for name, size in LOOSE_IOS.items():
         out[f"assets/AppIcon{name}.png"] = (size, False)
-    # The watches have one icon: neither system lets an app change it.
+    # The watch targets have their own default. Wear packages alternate icons from the phone artwork.
     out[WATCHOS] = (1024, False)
     for density, factor in DENSITIES.items():
         for layer in ("foreground", "monochrome"):
@@ -151,7 +145,7 @@ def digest(path):
 
 def sources():
     files = [p for p in SOURCES.iterdir() if p.is_file() and p != MANIFEST]
-    return sorted(files + [Path(__file__).resolve()])
+    return sorted(files + [LIST, Path(__file__).resolve()])
 
 
 def icns_entries(data):

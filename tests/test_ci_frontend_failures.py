@@ -577,7 +577,9 @@ class RuntimeResourcesAndPackaging(unittest.TestCase):
         self.assertIn('out_dir.join("theme_presets.json")', build)
         self.assertIn('"/theme_presets.json"', (ROOT / "src/telemetry_dashboard/signals.rs").read_text())
         ios = (ROOT / "scripts/patch_plist.sh").read_text()
-        self.assertIn('cp -f "$ASSETS_CAR_SRC" "$APP_DIR/Assets.car"', ios)
+        self.assertIn('python3 scripts/apple_app_icons.py ios', ios)
+        packager = (ROOT / "scripts/apple_app_icons.py").read_text()
+        self.assertIn('shutil.copy2(output / "Assets.car", app / "Assets.car")', packager)
 
     def test_common_icons_preserve_png_and_ico_and_existing_mac_icns_patch(self):
         import tomllib

@@ -86,6 +86,7 @@ class AndroidContract(unittest.TestCase):
     def setUp(self):
         root = ET.parse(ROOT / "platform/android/AndroidManifest.xml").getroot()
         activities = {a.get(ANDROID + "name"): a for a in root.find("application").findall("activity")}
+        self.aliases = root.find("application").findall("activity-alias")
         self.activity = activities["dev.dioxus.main.MainActivity"]
 
     def filters(self, action):
@@ -128,10 +129,13 @@ class AndroidContract(unittest.TestCase):
         self.assertIn(MEDIA_TYPE, self.data(sends[0], "mimeType"))
         self.assertIn("android.intent.category.DEFAULT", {c.get(ANDROID + "name") for c in sends[0].findall("category")})
 
-    def test_launcher_filter_is_unchanged(self):
-        mains = self.filters("android.intent.action.MAIN")
-        self.assertEqual(len(mains), 1)
-        self.assertEqual({c.get(ANDROID + "name") for c in mains[0].findall("category")}, {"android.intent.category.LAUNCHER"})
+    def test_default_launcher_and_file_intents_reach_the_same_activity(self):
+        self.assertEqual(self.filters("android.intent.action.MAIN"), [])
+        defaults = [alias for alias in self.aliases if alias.get(ANDROID + "enabled") == "true"]
+        self.assertEqual(len(defaults), 1)
+        self.assertEqual(defaults[0].get(ANDROID + "targetActivity"), self.activity.get(ANDROID + "name"))
+        self.assertEqual([a.get(ANDROID + "name") for a in defaults[0].iter("action")], ["android.intent.action.MAIN"])
+        self.assertEqual([c.get(ANDROID + "name") for c in defaults[0].iter("category")], ["android.intent.category.LAUNCHER"])
 
     def test_generated_main_activity_forwards_intents_once(self):
         with tempfile.TemporaryDirectory() as temporary:

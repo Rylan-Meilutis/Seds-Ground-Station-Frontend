@@ -17,6 +17,10 @@ core/   pure Kotlin/JVM: wire models + parsing, geodesy, formatting,
 app/    Wear OS app (Compose for Wear OS, minSdk 30)
 ```
 
+## App icon
+
+Open **Watch settings → App icon** to select one of the six designs or **Follow phone**. A local watch choice survives reconnecting and restarting. Follow phone uses the last icon received from Android while the watch is offline. The picker is available before the station sends any data. Turn the crown or swipe to reach the remaining designs. [Android launcher behavior](../../docs/android-launcher-icons.md).
+
 ## Voice chat
 
 The Voice page (and the "GS push to talk" tile, which opens it and joins)

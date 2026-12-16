@@ -178,6 +178,14 @@ class IOSPlistMetadataTests(unittest.TestCase):
         (self.root/'Dioxus.toml').write_text('[application]\nbuild="36"\n')
         (self.root/'assets').mkdir();(self.root/'assets/Assets.car').write_bytes(b'test-only asset placeholder')
         (self.root/'scripts').mkdir();self.buddy=self.root/'plist-buddy-adapter';self.buddy.write_text(BUDDY_ADAPTER);self.buddy.chmod(0o755)
+        (self.root/'icons').symlink_to(ROOT/'icons',target_is_directory=True)
+        (self.root/'assets/Assets.xcassets').symlink_to(ROOT/'assets/Assets.xcassets',target_is_directory=True)
+        (self.root/'scripts/apple_app_icons.py').symlink_to(ROOT/'scripts/apple_app_icons.py')
+        xcrun=self.root/'xcrun'
+        xcrun.write_bytes((ROOT/'tests/fixtures/apple_icon_actool.py').read_bytes())
+        xcrun.chmod(0o755)
+        path=patch.dict(os.environ,{"PATH":str(self.root)+os.pathsep+os.environ["PATH"]})
+        path.start();self.addCleanup(path.stop)
     def app(self,platform):
         app=self.root/'dist'/build.APP_BUNDLE_NAME;app.mkdir(parents=True,exist_ok=True)
         info={'CFBundleExecutable':'groundstation_frontend','CFBundleIdentifier':'com.UBSEDS.GS26','DTPlatformName':'iphoneos','DTSDKName':'iphoneos17.0'}

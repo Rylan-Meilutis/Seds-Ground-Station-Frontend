@@ -51,10 +51,6 @@
                 android:label="@string/app_name">
             <meta-data android:name="android.app.lib_name" android:value="main"/>
             <meta-data android:name="android.app.func_name" android:value="ANativeActivity_onCreate"/>
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN"/>
-                <category android:name="android.intent.category.LAUNCHER"/>
-            </intent-filter>
 
             <!-- Replay files opened from other apps (docs/replay-bundle.md,
                  "Opening files from other apps"). singleTask: a file opened
@@ -93,6 +89,86 @@
                 <data android:mimeType="application/octet-stream"/>
             </intent-filter>
         </activity>
+
+        <!-- Begin generated launcher aliases (scripts/android_launcher_catalog.py). -->
+        <activity-alias
+            android:name="com.ubseds.gs26.launcher.Station"
+            android:targetActivity="dev.dioxus.main.MainActivity"
+            android:exported="true"
+            android:enabled="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name="com.ubseds.gs26.launcher.Light"
+            android:targetActivity="dev.dioxus.main.MainActivity"
+            android:exported="true"
+            android:enabled="false"
+            android:icon="@mipmap/ic_launcher_light"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name="com.ubseds.gs26.launcher.Dish"
+            android:targetActivity="dev.dioxus.main.MainActivity"
+            android:exported="true"
+            android:enabled="false"
+            android:icon="@mipmap/ic_launcher_dish"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name="com.ubseds.gs26.launcher.Pad"
+            android:targetActivity="dev.dioxus.main.MainActivity"
+            android:exported="true"
+            android:enabled="false"
+            android:icon="@mipmap/ic_launcher_pad"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name="com.ubseds.gs26.launcher.Mono"
+            android:targetActivity="dev.dioxus.main.MainActivity"
+            android:exported="true"
+            android:enabled="false"
+            android:icon="@mipmap/ic_launcher_mono"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name="com.ubseds.gs26.launcher.Ubseds"
+            android:targetActivity="dev.dioxus.main.MainActivity"
+            android:exported="true"
+            android:enabled="false"
+            android:icon="@mipmap/ic_launcher_ubseds"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <!-- End generated launcher aliases. -->
 
         <!-- Background services (docs/proximity-lock.md, "In the
              background"): each runs only while the app does, with its
