@@ -20,6 +20,25 @@ async function check(name, task) {
     try { await task(); checks.push({name,pass:true}); }
     catch (error) { checks.push({name,pass:false,error:error.message.split('\n').slice(0,3).join(' ')}); }
 }
+// Include the shared hover brightness in the sRGB values actually painted.
+function selectedContrast(button) {
+    const style = getComputedStyle(button);
+    const brightness = style.filter === 'none' ? 1 : Number(/^brightness\(([\d.]+)\)$/.exec(style.filter)?.[1]);
+    function luminance(color) {
+        const rgb = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(color);
+        if (!rgb) return NaN;
+        const [r,g,b] = rgb.slice(1).map(channel => {
+            const s = Math.min(255, Number(channel) * brightness) / 255;
+            return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126*r + 0.7152*g + 0.0722*b;
+    }
+    const bg = luminance(style.backgroundColor);
+    return [button, ...button.querySelectorAll('span, small')].map(part => {
+        const fg = luminance(getComputedStyle(part).color);
+        return (Math.max(bg,fg)+0.05) / (Math.min(bg,fg)+0.05);
+    });
+}
 async function shot(page, selector, name, theme) {
     const region = page.locator(selector).first();
     const font = () => region.evaluate(e => parseFloat(getComputedStyle(e).fontSize));
@@ -51,6 +70,20 @@ async function choices(theme, kind) {
         const small = row(page,paper), many = row(page,index);
         await small.waitFor();
         await shot(page,group,kind,theme);
+        if (kind === 'editor') {
+            await check(id+'/selected-choice-contrast',async () => {
+                const selected = small.getByRole('button',{pressed:true});
+                assert(await selected.isEnabled());
+                try {
+                    for (const hover of [false,true]) {
+                        if (hover) await selected.hover();
+                        else await page.mouse.move(0,0);
+                        const ratios = await selected.evaluate(selectedContrast);
+                        assert(ratios.every(ratio=>ratio>=4.5), 'Selected preference caption contrast: '+ratios.join(', '));
+                    }
+                } finally { await page.mouse.move(0,0); }
+            });
+        }
         await check(id+'/no-noise',async () => assert.doesNotMatch(await page.locator(group).innerText(), /\bNot set\b|\b\d+ options?\b|View only\./i));
         await check(id+'/no-internal-identifiers',async () => assert.doesNotMatch(await small.innerText(), /stock_011|stock_022|example-notebook\.txt/));
         await check(id+'/current-default',async () => {

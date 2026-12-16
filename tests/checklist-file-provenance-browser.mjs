@@ -2,6 +2,32 @@
 import assert from 'node:assert/strict';
 import {capture, deferred, launch, navigate, openStation, readJson, themes} from './lib/generic-settings-station.mjs';
 
+// The full digest and arbitrary unbroken identifiers may wrap. These ordinary
+// fixture words and filename segments fit in the phone settings surface.
+function metadataFit(panel, state) {
+    const problems = [];
+    const bounds = panel.getBoundingClientRect();
+    const value = state === 'configured' ? 'sample-catalogue.txt' : 'Replacement entry';
+    const td = [...panel.querySelectorAll('dd')].find(el=>el.textContent.trim()===value);
+    const text = td && document.createTreeWalker(td,NodeFilter.SHOW_TEXT).nextNode();
+    if (!text || text.textContent.trim() !== value) return ['Expected metadata value is missing'];
+    for (const match of text.textContent.matchAll(/[^\s-]+/g)) {
+        const range = document.createRange();
+        range.setStart(text,match.index);
+        range.setEnd(text,match.index+match[0].length);
+        const boxes = [...range.getClientRects()].filter(r=>r.width && r.height);
+        if (new Set(boxes.map(r=>r.top)).size !== 1 || boxes.some(r=>r.left<bounds.left-1 || r.right>bounds.right+1)) {
+            problems.push('Word breaks or leaves the file details: '+match[0]);
+        }
+    }
+    if (state === 'configured') {
+        const copy = panel.querySelector('[data-file-copy]').getBoundingClientRect();
+        const details = panel.querySelector('button[aria-expanded]').getBoundingClientRect();
+        if (Math.max(details.left-copy.right, details.top-copy.bottom) < 4) problems.push('File detail buttons touch');
+    }
+    return problems;
+}
+const fitFindings = [];
 const endpoint = '/api/station/motor-prediction';
 const digest = '0123456789abcdef'.repeat(4);
 const lists = {revision:1,enforce_before_launch:false,checklists:[
@@ -78,7 +104,10 @@ try {
             });
             await link.click();
             await panel.waitFor();
-            const picture = name=>capture(page,region,name,theme,panel);
+            const picture = name=>capture(page,region,name,theme,panel,undefined,async ({width,scale})=>{
+                if (name !== 'configured' && name !== 'replacement') return;
+                for (const problem of await panel.evaluate(metadataFit,name)) fitFindings.push({theme,name,width,scale,problem});
+            });
             const field = async(label,value)=>{
                 const term=panel.getByText(label,{exact:true});
                 assert.equal(await term.count(),1,label);
@@ -176,6 +205,12 @@ try {
                 await field('Motor file','notes.txt');await field('File version (SHA-256)','Not provided');
             });
             await capture(page,region,'station-note',theme,panel,undefined,async ({width,scale})=>{
+                const aligned = await noteButton.evaluate(button=>{
+                    const title = button.parentElement.querySelector('h4').getBoundingClientRect();
+                    const info = button.getBoundingClientRect();
+                    return info.left >= title.right-1 && info.top < title.bottom && info.bottom > title.top;
+                });
+                if (!aligned) fitFindings.push({theme,name:'station-note',width,scale,problem:'Info button wraps below its heading'});
                 if (width===320 && scale===2) await verifyNote(refusal);
             });
             await verifyNote(refusal);
@@ -234,3 +269,4 @@ try {
     }
     assert.ok(!before,'Historical baseline only: the original checklist had no file provenance readout');
 } finally {await browser.close();}
+assert.deepEqual(fitFindings, [], 'Metadata fits at each captured width and text size');

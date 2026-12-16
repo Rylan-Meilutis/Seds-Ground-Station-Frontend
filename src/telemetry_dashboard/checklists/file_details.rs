@@ -257,7 +257,7 @@ pub(in crate::telemetry_dashboard) fn FileDetailsSection(metadata: FileMetadata)
                         }
                     }
                     for (version_key, version) in crate::telemetry_dashboard::list_keys::keyed(details.version, String::clone) {
-                        HashDetails {key:"{version_key}", version:version.clone()}
+                        div {key:"{version_key}", class:"gs26-file-version", HashDetails {version:version.clone()}}
                     }
                     if let Some(reason) = details.refusal {
                         crate::telemetry_dashboard::info_modal::InfoHeading {title:"Station note".to_owned(),info:reason,level:4}

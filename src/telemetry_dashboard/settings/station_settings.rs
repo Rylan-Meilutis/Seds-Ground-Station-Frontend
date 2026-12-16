@@ -356,8 +356,12 @@ const STATION_SETTINGS_CSS: &str = r#"
 .gs26-settings .gs26-choice-current,.gs26-settings [data-station-select-id] .gs-btn-row{display:flex;flex-wrap:wrap;gap:var(--gs-space-2);align-items:center;max-width:100%}
 .gs26-settings .gs26-choice-current span{overflow-wrap:anywhere}
 .gs26-settings [data-station-select-id] .gs-btn[aria-pressed]{display:inline-flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:var(--gs-space-1);max-width:100%}
+.gs26-settings [data-station-select-id] .gs-btn[aria-pressed="true"]:enabled{color:var(--gs-surface);filter:none}
 .gs26-settings .gs26-choice-default{display:inline-block;white-space:nowrap;border:1px solid currentColor;border-radius:var(--gs-radius-sm);padding-inline:var(--gs-space-1);font-size:var(--gs-text-xs);line-height:1.35}
 .gs26-settings [data-station-file-details]{min-width:0;scroll-margin:var(--gs-space-3);overflow-wrap:anywhere}
+.gs26-settings [data-station-file-details]>.gs26-info-heading{flex-wrap:nowrap}
+.gs26-settings .gs26-file-version{display:flex;flex-wrap:wrap;align-items:center;gap:var(--gs-space-2);margin-block-start:var(--gs-space-1)}
+.gs26-settings .gs26-file-version>p{flex-basis:100%;min-width:0;margin:0}
 .gs26-settings [data-station-file-details] dl{display:grid;margin:0;gap:var(--gs-space-1) var(--gs-space-3);grid-template-columns:fit-content(40%) minmax(0,1fr)}
 .gs26-settings [data-station-file-details] :is(dt,dd){margin:0;min-width:0}
 .gs26-settings [data-station-file-details] dt{color:var(--gs-text-muted)}
@@ -371,6 +375,7 @@ const STATION_SETTINGS_CSS: &str = r#"
 .gs26-settings [data-site-preferences] .gs-btn{height:auto!important;line-height:1.3!important;white-space:normal;overflow-wrap:anywhere;padding-block:var(--gs-space-2)!important}
 .gs26-settings [data-site-preferences] select[data-setting-select]{width:100%;max-width:100%;box-sizing:border-box}
 @media(max-width:375px){
+  .gs26-settings-dialog:has([data-station-file-details]),.gs26-settings:has([data-station-file-details]){padding-inline:var(--gs-space-2)!important}
   .gs26-settings .gs-card[data-station-select-group]{padding-inline:var(--gs-space-1)!important}
   .gs26-settings [data-station-select-group] .gs26-readout-caption{padding-inline:var(--gs-space-1) var(--gs-space-4)}
   .gs26-settings .gs-card[data-site-preferences]{padding-inline:var(--gs-space-2)!important}
