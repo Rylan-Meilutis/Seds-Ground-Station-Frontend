@@ -6,6 +6,13 @@ DASHBOARD = Path(__file__).resolve().parents[1] / "src" / "telemetry_dashboard"
 
 
 class PreviewPlacement(unittest.TestCase):
+    def test_standalone_flightforge_preview_includes_the_shared_place_module(self):
+        example = DASHBOARD.parents[1] / "examples" / "flightforge_preview.rs"
+        source = example.read_text()
+        self.assertRegex(source, r"\bmod place_preview\s*\{")
+        for name in ("editor", "model", "saved_site", "surface"):
+            self.assertIn(f"mod {name};", source)
+
     def test_simulator_keeps_the_map_inside_the_page(self):
         page = (DASHBOARD / "flight/simulator_page.rs").read_text()
         self.assertNotIn('request_tab("map")', page, "the simulator still navigates away")

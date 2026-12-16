@@ -2,6 +2,7 @@
 //! picture. Opening it leaves the selected dashboard tab and main map unchanged.
 mod editor;
 mod model;
+mod saved_site;
 mod surface;
 
 use super::map_layers::{self, LANDING_AREA, LANDING_SPOT, PREDICTED_PATH, PREVIEW_DISTANCES};
@@ -11,26 +12,11 @@ use crate::telemetry_dashboard::{flight::simulator_page, list_keys};
 use dioxus::prelude::*;
 pub(in crate::telemetry_dashboard) use editor::PlaceEditor;
 use model::{Camera, Point};
+use saved_site::STYLE;
+pub(in crate::telemetry_dashboard) use saved_site::{SavedSite, now_rfc3339};
 use serde_json::Value;
 use std::fmt::Write;
 use surface::{Drawing, Surface};
-
-const STYLE: &str = include_str!("preview.css");
-
-pub(in crate::telemetry_dashboard) fn now_rfc3339() -> String {
-    #[cfg(target_arch = "wasm32")]
-    let now = time::OffsetDateTime::from_unix_timestamp((js_sys::Date::now() / 1000.) as i64);
-    #[cfg(not(target_arch = "wasm32"))]
-    let now = Ok::<_, time::error::ComponentRange>(time::OffsetDateTime::now_utc());
-    now.ok()
-        .and_then(|t| {
-            t.format(time::macros::format_description!(
-                "[year]-[month]-[day]T[hour]:[minute]:[second]Z"
-            ))
-            .ok()
-        })
-        .unwrap_or_default()
-}
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(in crate::telemetry_dashboard) struct Preview {
@@ -356,24 +342,5 @@ mod tests {
         );
         assert_eq!(data.distances, [None, Some(2.5), None]);
         assert!(data.geometry().bounds.is_empty());
-    }
-}
-
-#[component]
-pub(in crate::telemetry_dashboard) fn SavedSite(place: gs_sim_core::site::Place) -> Element {
-    let Some(point) = Point::new(place.latitude, place.longitude) else {
-        return rsx! {p {class:"gs-empty","No saved location."}};
-    };
-    let name = place
-        .name
-        .as_deref()
-        .filter(|s| !s.is_empty())
-        .unwrap_or("Location");
-    rsx! {
-        style {{STYLE}}
-        div {class:"gs26-place", "data-saved-site":"",
-            p {class:"gs-lead",strong {"{name}"} " · {point.text()}"}
-            if point.on_map(){Surface {camera:Camera::at(Some(point),14),selected:point}}
-        }
     }
 }

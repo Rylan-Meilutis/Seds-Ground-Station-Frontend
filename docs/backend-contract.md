@@ -1475,6 +1475,8 @@ The built-in Simulator distinguishes a missing catalog, an access refusal, an un
 
 The standalone FlightForge preview uses invented replies. Its proposed station-facing transport is pending. The UI makes no FlightForge requests on stations without an adapter. The station owns the worker handshake, filters every request by the current session and forwards numbered progress events while the page is open. A worker pipe or a worker URL must never be given to a browser. The existing Simulator has a separate API.
 
+The standalone preview uses the dashboard’s location picker and saved-site display. Saving a named location uses the preview’s own guest storage. Station GPS, the current pad and cached map imagery are unavailable in this example.
+
 | Session grant | Data used by the page |
 |---|---|
 | `view_data` | The public description and public saved results |
