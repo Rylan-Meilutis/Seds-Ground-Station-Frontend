@@ -463,7 +463,7 @@ pub(super) fn FireArchiveView(
                 info: "Each measured burn is kept here. Accepted fires that are real and not excluded feed the apogee planner's motor fit." }
             match archive {
                 None => rsx! { p { role: "status", "Reading the fire archive…" } },
-                Some(Err(e)) => rsx! { p { role: "status", class: "gs-notice gs-notice--warn", "Cannot read the fire archive: {crate::telemetry_dashboard::review_details::read_problem(&e)}" } },
+                Some(Err(e)) => rsx! { p { role: "status", class: "gs-notice gs-notice--warn", "{crate::telemetry_dashboard::review_details::read_problem(&e)}" } },
                 Some(Ok(fires)) if fires.is_empty() => rsx! { p { role: "status", "No fires archived yet." } },
                 Some(Ok(fires)) => rsx! {
                     if !can_review {

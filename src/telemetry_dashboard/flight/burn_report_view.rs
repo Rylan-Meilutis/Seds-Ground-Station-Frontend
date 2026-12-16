@@ -441,7 +441,7 @@ pub(super) fn BurnReportsView(
             }
             match list {
                 None => rsx! { p { role: "status", "Reading burn reports…" } },
-                Some(Err(e)) => rsx! { p { role: "status", class: "gs-notice gs-notice--warn", "Cannot read burn reports: {crate::telemetry_dashboard::review_details::read_problem(&e)}" } },
+                Some(Err(e)) => rsx! { p { role: "status", class: "gs-notice gs-notice--warn", "{crate::telemetry_dashboard::review_details::read_problem(&e)}" } },
                 Some(Ok(l)) if l.reports.is_empty() => rsx! { p { role: "status", "No burns measured yet." } },
                 Some(Ok(l)) => rsx! {
                     ul { class: "gs26-report-choices",

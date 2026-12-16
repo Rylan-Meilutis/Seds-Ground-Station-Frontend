@@ -180,6 +180,10 @@ software fallback) and pauses when the view is hidden.
 
 ## Data capture downloads
 
+Data Export shows the station’s reason under the affected archive or report heading
+when a list cannot be read. At larger text sizes the recording chooser and
+export buttons wrap their captions.
+
 **Data Export** now includes channel graphs and CSV/Excel/PDF reports. Select a
 recording (or all recordings), optionally enter UTC date bounds, and load the
 preview. Select channels and use the start/end sliders to highlight a time window,

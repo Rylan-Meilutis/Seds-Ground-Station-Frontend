@@ -187,6 +187,13 @@ async function mainViews(theme) {
         await run('data export',async(d,page,exp)=>{
             const captures=page.locator('.gs26-capture');await captures.first().waitFor();
             await matrix(page,exp+' .gs26-recording-store','data-export',theme);
+            const download=page.getByRole('button',{name:'Download full recording CSV',exact:true});
+            const replay=page.getByRole('button',{name:'Replay selected recording',exact:true});
+            assert(await download.isDisabled() && await replay.isDisabled());
+            const choices=download.locator('xpath=..');
+            assert.equal(await choices.getByRole('button',{name:'Recording to download',exact:true}).count(),1);
+            await choices.evaluate(el=>el.setAttribute('data-layout-probe','unselected-export'));
+            await frame(page,'[data-layout-probe="unselected-export"]','unselected-export',theme,320,800,2);
             await captures.nth(1).evaluate(el=>el.setAttribute('data-layout-probe','saved-capture'));
             await matrix(page,'[data-layout-probe="saved-capture"]','capture-details',theme);
         });
@@ -335,6 +342,14 @@ async function states(theme) {
                 const text=await panel.innerText();
                 check(theme,state+' uses the plain reason',text.includes('Example catalogue is unavailable.')
                     && !/Export request failed|[{}]|"reason"/.test(text),text);
+            }
+            if(status!==200){
+                for(const [label,scope] of [['report','[data-burn-reports]'],['archive','[data-fire-archive]']]){
+                    const warning=d.page.locator(scope).getByRole('status').filter({hasText:'Example catalogue is unavailable.'});
+                    await warning.waitFor();
+                    check(theme,state+' '+label+' retains the complete reason once',(await warning.innerText()).trim()==='Example catalogue is unavailable.');
+                    await frame(d.page,scope,label+'-'+state+'-warning',theme,320,800,2);
+                }
             }
             await matrix(d.page,'[data-burn-reports]',state,theme,false);
         },{responses:override});
