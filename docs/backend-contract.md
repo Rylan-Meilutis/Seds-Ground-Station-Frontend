@@ -3018,4 +3018,3 @@ click handler), so Enter, Space or a keyboard shortcut never confirm. After
 the station accepts the change the app posts
 `/api/station/settings/confirmations`. Tests fail when a setting the app asks
 about, or a served row, has no declared level.
-
