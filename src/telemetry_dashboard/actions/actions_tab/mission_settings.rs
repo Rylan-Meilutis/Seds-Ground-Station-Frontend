@@ -12,32 +12,13 @@ pub(in crate::telemetry_dashboard) fn MissionSettings(
 ) -> Element {
     let settings_owner = super::super::station_settings_request::use_factory();
     let abort_only_mode = abort_only_mode || !auth::can_view_actions();
-    layout.show_flight_setup = true;
     layout.show_fill_targets = true;
-    let mut flight_setup = use_signal(|| None::<FlightSetupConfig>);
-    let mut flight_setup_status = use_signal(String::new);
-    let mut flight_setup_busy = use_signal(|| false);
     let mut fill_targets = use_signal(|| None::<FillTargetsConfig>);
     let mut fill_targets_status = use_signal(String::new);
     let mut fill_targets_busy = use_signal(|| false);
     // Target fields whose typed text is not a usable value yet.
     let fill_target_errors =
         use_signal(crate::telemetry_dashboard::settings::numeric_draft::NumberFormErrors::new);
-    use_effect(move || {
-        if !settings_owner.current() {
-            return;
-        }
-        spawn(async move {
-            match settings_owner
-                .get::<FlightSetupConfig>("/api/flight_setup")
-                .await
-            {
-                Ok(cfg) => flight_setup.set(Some(cfg)),
-                Err(_) if !settings_owner.current() => (),
-                Err(err) => flight_setup_status.set(format!("Flight setup load failed: {err}")),
-            }
-        });
-    });
     use_effect(move || {
         if !settings_owner.current() {
             return;
@@ -75,107 +56,6 @@ pub(in crate::telemetry_dashboard) fn MissionSettings(
     rsx! {
         section { class: "gs26-station-mission-settings", style: "display:grid;gap:12px;min-width:0;",
             div { style: "display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap:12px; align-items:start; width:100%; max-width:none; box-sizing:border-box;",
-                if layout.show_flight_setup {
-                    div { style: "{setup_panel_style(&theme)}",
-                    h3 { style: "margin:0; color:{theme.text_primary};", "Flight and weather profile" }
-                    if let Some(cfg) = flight_setup.read().clone() {
-                        div { style: "display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap:12px; align-items:start; min-width:0;",
-                            div { style: "display:flex; flex-direction:column; gap:8px; min-width:0;",
-                                crate::telemetry_dashboard::settings::form_controls::SettingSelect {
-                                    label: translate_text("Flight profile"),
-                                    id: "gs26-flight-profile".to_string(),
-                                    test_id: "flight-profile".to_string(),
-                                    value: cfg.selected_profile_id.clone(),
-                                    options: cfg.profiles.iter().map(|profile| crate::telemetry_dashboard::settings::form_controls::SelectOption::new(
-                                        profile.id.clone(),
-                                        format!("{} (wind {})", profile.label, profile.wind_level),
-                                    )).collect::<Vec<_>>(),
-                                    disabled: abort_only_mode || flight_setup_busy(),
-                                    onchange: {
-                                        move |next_id: String| {
-                                            let Some(mut next_cfg) = flight_setup.read().clone() else {
-                                                return;
-                                            };
-                                            next_cfg.selected_profile_id = next_id.clone();
-                                            flight_setup.set(Some(next_cfg.clone()));
-                                            flight_setup_status.set("Saving flight setup…".to_string());
-                                            spawn(async move {
-                                                match settings_owner.post::<FlightSetupConfig, FlightSetupConfig>(
-                                                    "/api/flight_setup",
-                                                    &next_cfg,
-                                                ).await {
-                                                    Ok(saved) => {
-                                                        flight_setup.set(Some(saved));
-                                                        flight_setup_status.set(format!("Selected profile {next_id}."));
-                                                    }
-                                                    Err(_) if !settings_owner.current() => (),
-                                                    Err(err) => {
-                                                        flight_setup_status.set(format!("Flight setup save failed: {err}"));
-                                                    }
-                                                }
-                                            });
-                                        }
-                                    },
-                                }
-                                button {
-                                    class: "gs-btn gs-btn--primary", style: "justify-self:start;",
-                                    disabled: *flight_setup_busy.read() || abort_only_mode,
-                                    onclick: move |_| {
-                                        let is_busy = *flight_setup_busy.read();
-                                        if is_busy || abort_only_mode {
-                                            return;
-                                        }
-                                        flight_setup_busy.set(true);
-                                        flight_setup_status.set("Applying flight setup…".to_string());
-                                        spawn(async move {
-                                            let body = EmptyApplyReq {};
-                                            match settings_owner.post::<EmptyApplyReq, FlightSetupApplyResponse>(
-                                                "/api/flight_setup/apply",
-                                                &body,
-                                            ).await {
-                                                Ok(resp) => {
-                                                    flight_setup_status.set(format!(
-                                                        "Applied wind {} profile ({} bytes queued).",
-                                                        resp.wind_level, resp.payload_bytes
-                                                    ));
-                                                }
-                                                Err(_) if !settings_owner.current() => return,
-                                                Err(err) => {
-                                                    flight_setup_status.set(format!("Flight setup apply failed: {err}"));
-                                                }
-                                            }
-                                            flight_setup_busy.set(false);
-                                        });
-                                    },
-                                    "{translate_text(\"Apply to flight computer\")}"
-                                }
-                                if abort_only_mode {
-                                    super::super::disabled_reason::DisabledReason {subject:"Apply".to_string(),reason:Some("Actions Disabled is on (header toggle).".to_string()),control:"apply-flight-setup".to_string()}
-                                }
-                                if !flight_setup_status.read().is_empty() {
-                                    div { style: "font-size:12px; color:{theme.text_muted};", "{flight_setup_status.read().clone()}" }
-                                }
-                            }
-                            crate::telemetry_dashboard::RememberedDetails { section_id: "mission.flight_setup.profile_values", class: "gs26-profile-values gs26-disclosure", style: "min-width:0;", summary: rsx! { "Profile values" },
-                            div { style: "display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap:8px; min-width:0;",
-                                if let Some(profile) = selected_profile(&cfg) {
-                                    {flight_setup_metric("Profile", profile.label.clone(), &theme)}
-                                    {flight_setup_metric("Wind", format!("{}", profile.wind_level), &theme)}
-                                    {flight_setup_metric("Q position", format!("{:.3}", profile.kalman.process_position_variance), &theme)}
-                                    {flight_setup_metric("Q velocity", format!("{:.3}", profile.kalman.process_velocity_variance), &theme)}
-                                    {flight_setup_metric("Accel R", format!("{:.3}", profile.kalman.accel_variance), &theme)}
-                                    {flight_setup_metric("Baro R", format!("{:.3}", profile.kalman.baro_altitude_variance), &theme)}
-                                    {flight_setup_metric("GPS altitude R", format!("{:.3}", profile.kalman.gps_altitude_variance), &theme)}
-                                    {flight_setup_metric("GPS velocity R", format!("{:.3}", profile.kalman.gps_velocity_variance), &theme)}
-                                }
-                            }
-                            }
-                        }
-                    } else {
-                        div { style: "font-size:13px; color:{theme.text_muted};", "{translate_text(\"Loading flight setup…\")}" }
-                    }
-                }
-                }
                 if layout.show_fill_targets {
                     div { style: "{setup_panel_style(&theme)}",
                     h3 { style: "margin:0; color:{theme.text_primary};", "{translate_text(\"Fill targets\")}" }
@@ -331,15 +211,6 @@ pub(in crate::telemetry_dashboard) fn LoadcellZeroSettings(abort_only_mode: bool
             super::super::disabled_reason::DisabledReason {subject:"Changing".to_string(),reason:reason.clone(),control:"loadcell-zero".to_string()}
             if !auto_zero_message().is_empty() { p { class: "gs26-station-note", "{auto_zero_message}" } }
             }
-    }
-}
-
-pub(super) fn flight_setup_metric(label: &str, value: String, theme: &ThemeConfig) -> Element {
-    rsx! {
-        div { style: "padding:10px 12px; border-radius:10px; border:1px solid {theme.border}; background:{theme.panel_background_alt};",
-            div { style: "font-size:12px; color:{theme.text_muted}; margin-bottom:4px;", "{translate_text(label)}" }
-            div { style: "font-size:14px; color:{theme.text_primary}; font-family:var(--gs-font-mono);", "{value}" }
-        }
     }
 }
 

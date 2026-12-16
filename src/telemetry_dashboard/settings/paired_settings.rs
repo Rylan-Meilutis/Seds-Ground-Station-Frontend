@@ -55,7 +55,6 @@ fn label(key: &str) -> &str {
         "calibration/full_mass_kg" => "Full-mass reference",
         "mission/fill_targets" => "Fill targets",
         "mission/gse_limits" => "Sequence limits",
-        "mission/saved_flight_setup" => "Saved flight setup",
         "mission/auto_zero_preference" => "Automatic zeroing",
         "mission/saved_station_positions" => "Saved station positions",
         _ => "Saved settings",
@@ -72,7 +71,6 @@ fn is_mission(key: &str) -> bool {
         key,
         "mission/fill_targets"
             | "mission/gse_limits"
-            | "mission/saved_flight_setup"
             | "mission/auto_zero_preference"
             | "mission/saved_station_positions"
     )
@@ -85,14 +83,6 @@ fn can_resolve(key: &str, calibration_edit: bool, send_commands: bool, admin: bo
 }
 fn can_view(key: &str, calibration_view: bool) -> bool {
     is_mission(key) || (is_calibration(key) && calibration_view)
-}
-fn short(value: &str) -> String {
-    let mut chars = value.chars();
-    let mut text: String = chars.by_ref().take(80).collect();
-    if chars.next().is_some() {
-        text.push('…');
-    }
-    text
 }
 fn number(value: &Value, decimals: usize, suffix: &str) -> String {
     value
@@ -237,36 +227,6 @@ fn summary(key: &str, value: &Value) -> Vec<(String, String)> {
                     (label.into(), text)
                 })
                 .collect();
-        }
-        "mission/saved_flight_setup" => {
-            let selected = value["selected_profile_id"].as_str().unwrap_or("");
-            let profiles = value["profiles"].as_array();
-            let profile = profiles.and_then(|profiles| {
-                profiles
-                    .iter()
-                    .find(|profile| profile["id"].as_str() == Some(selected))
-            });
-            return vec![
-                (
-                    "Profile".into(),
-                    short(
-                        profile
-                            .and_then(|profile| profile["label"].as_str())
-                            .unwrap_or(selected),
-                    ),
-                ),
-                (
-                    "Wind level".into(),
-                    profile
-                        .and_then(|profile| profile["wind_level"].as_u64())
-                        .map(|level| level.to_string())
-                        .unwrap_or_else(|| "Not set".into()),
-                ),
-                (
-                    "Saved profiles".into(),
-                    profiles.map_or(0, Vec::len).to_string(),
-                ),
-            ];
         }
         _ => {}
     }
@@ -512,11 +472,6 @@ mod tests {
             &json!({"nitrogen_target_psi":120.,"pressure_step_psi":20.,"pressure_ceiling_psi":null,"maximum_zero_offset_psi":20.}),
         );
         assert!(limits.contains(&("Pressure ceiling".into(), "Default".into())));
-        let setup = summary(
-            "mission/saved_flight_setup",
-            &json!({"selected_profile_id":"wind2","profiles":[{"id":"wind2","label":"Wind 2","wind_level":2}]}),
-        );
-        assert!(setup.contains(&("Profile".into(), "Wind 2".into())));
         assert_eq!(
             summary("mission/auto_zero_preference", &json!({"enabled":true})),
             vec![("Automatic zeroing".into(), "Enabled".into())]
@@ -531,7 +486,6 @@ mod tests {
                 ("Zero before Launch".into(), "Enabled".into())
             ]
         );
-        assert!(short(&"😀".repeat(100)).chars().count() <= 81);
         assert!(!limits.iter().any(|(name, _)| name == "Launch mass window"));
         let windowed = summary(
             "mission/gse_limits",
@@ -550,10 +504,8 @@ mod tests {
             "Cold Flow nitrogen target".into(),
             "Unset · Auto Cold Flow disabled".into(),
         )));
-        for rows in [&fill, &setup] {
-            assert!(rows.len() <= 4);
-        }
-        for rows in [fill, limits, setup] {
+        assert!(fill.len() <= 4);
+        for rows in [fill, limits] {
             assert!(!rows.iter().any(|(name, _)| name == "Fit"));
         }
     }

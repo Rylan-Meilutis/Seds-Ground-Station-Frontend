@@ -285,7 +285,6 @@ mod tests {
         assert!(shows(&viewer, false, "proximity_participation"));
         for id in [
             "fill_targets",
-            "flight_profile",
             "kg50_input",
             "gse_config",
             "los_prediction",

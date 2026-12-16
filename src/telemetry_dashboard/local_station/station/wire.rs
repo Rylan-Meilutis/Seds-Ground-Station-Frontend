@@ -186,9 +186,8 @@ pub(super) fn state_wire(
 
 /// Station settings a replay bundle snapshots (GroundStation26
 /// `recording_bundle_settings`); a session without them says so.
-pub(crate) const STATION_SETTINGS: [&str; 9] = [
+pub(crate) const STATION_SETTINGS: [&str; 8] = [
     "/api/fill_targets",
-    "/api/flight_setup",
     "/api/auto_zero",
     "/api/calibration/kg50_input",
     "/api/gse/config",

@@ -185,7 +185,7 @@ pub(crate) fn layout() -> Value {
         "main_tabs": ["state", "data", "connection-status", "map", "actions", "network-topology", "detailed", "notifications", "warnings", "errors", "firmware-update", "calibration"],
         "connection_tab": {"sections": [{"kind": "board_status", "title": "Boards"}]},
         "network_tab": {"enabled": true, "title": "Network", "expected_boards": ["FC", "RF", "PB", "VB", "GB", "AB", "DAQ"]},
-        "actions_tab": {"disable_actions_by_default": false, "show_flight_setup": false, "show_fill_targets": false, "actions": [
+        "actions_tab": {"disable_actions_by_default": false, "show_fill_targets": false, "actions": [
             {"label": "Launch", "cmd": "Launch", "border": "#22c55e", "bg": "#022c22", "fg": "#bbf7d0", "group": "Flight controls"},
             {"label": "Fill lines", "cmd": "RetractPlumbing", "border": "#eab308", "bg": "#1f2937", "fg": "#fef9c3", "group": "Flight controls"},
             {"label": "Vent", "cmd": "NormallyOpen", "border": "#60a5fa", "bg": "#0b1220", "fg": "#bfdbfe", "group": "Manual GSE valves"},

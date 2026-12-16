@@ -1,46 +1,5 @@
-//! Flight setup DTOs, network UTC controls and request-gate diagnostics.
+//! Settings panel styles, network UTC controls and request-gate diagnostics.
 use super::*;
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub(super) struct KalmanFilterConstants {
-    pub(super) process_position_variance: f32,
-    pub(super) process_velocity_variance: f32,
-    pub(super) accel_variance: f32,
-    pub(super) baro_altitude_variance: f32,
-    pub(super) gps_altitude_variance: f32,
-    pub(super) gps_velocity_variance: f32,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub(super) struct FlightProfileConfig {
-    pub(super) id: String,
-    pub(super) label: String,
-    pub(super) wind_level: u8,
-    pub(super) kalman: KalmanFilterConstants,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub(super) struct FlightSetupConfig {
-    pub(super) version: u32,
-    pub(super) selected_profile_id: String,
-    pub(super) profiles: Vec<FlightProfileConfig>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub(super) struct FlightSetupApplyResponse {
-    pub(super) selected_profile_id: String,
-    pub(super) wind_level: u8,
-    pub(super) payload_bytes: usize,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub(super) struct EmptyApplyReq {}
-
-pub(super) fn selected_profile(cfg: &FlightSetupConfig) -> Option<&FlightProfileConfig> {
-    cfg.profiles
-        .iter()
-        .find(|profile| profile.id == cfg.selected_profile_id)
-}
 
 pub(super) fn setup_panel_style(theme: &ThemeConfig) -> String {
     format!(

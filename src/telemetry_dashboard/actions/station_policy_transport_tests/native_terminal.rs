@@ -14,7 +14,7 @@ pub(super) fn native_terminal_actions() -> Element {
         .unwrap()
     });
     let layout=serde_json::from_value::<dashboard::layout::ActionsTabLayout>(serde_json::json!({
-        "show_flight_setup":false,"show_fill_targets":false,"actions":[{"label":"Native terminal control","cmd":"Underglow","group":"Input control","border":"#fff","bg":"#000","fg":"#fff"},{"label":"Native Stop control","cmd":"Abort","group":"Input control","border":"#fff","bg":"#000","fg":"#fff"}]
+        "show_fill_targets":false,"actions":[{"label":"Native terminal control","cmd":"Underglow","group":"Input control","border":"#fff","bg":"#000","fg":"#fff"},{"label":"Native Stop control","cmd":"Abort","group":"Input control","border":"#fff","bg":"#000","fg":"#fff"}]
     })).unwrap();
     rsx! {dashboard::ActionsTab{layout,action_policy:dashboard::ACTION_POLICY_SIGNAL.signal(),recording_status:recording,abort_only_mode:false,theme:dashboard::layout::ThemeConfig::default()}}
 }

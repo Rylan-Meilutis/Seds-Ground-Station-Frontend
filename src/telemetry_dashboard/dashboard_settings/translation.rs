@@ -101,14 +101,11 @@ pub(in crate::telemetry_dashboard) fn builtin_translation_es(text: &str) -> Opti
         "Actions" => "Acciones",
         "Flight Setup" => "Configuración de vuelo",
         "Fill targets" => "Objetivos de llenado",
-        "Flight profile" => "Perfil de vuelo",
-        "Apply to flight computer" => "Aplicar a la computadora de vuelo",
         "Save fill targets" => "Guardar objetivos de llenado",
         "Enable actions to edit fill targets." => {
             "Activa las acciones para editar los objetivos de llenado."
         }
         "Loading fill targets…" => "Cargando objetivos de llenado…",
-        "Loading flight setup…" => "Cargando configuración de vuelo…",
         "Disable Actions is enabled. All action and flight-state buttons except Abort are disabled." => {
             "Desactivar acciones está activado. Todos los botones de acción y estado de vuelo excepto Abortar están desactivados."
         }

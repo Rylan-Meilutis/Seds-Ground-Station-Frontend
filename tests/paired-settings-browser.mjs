@@ -67,13 +67,11 @@ try {
   if('enabled'in earlier) earlier.enabled=!earlier.enabled;
   else if('nitrous'in earlier) earlier.nitrous.target_mass_kg-=1;
   else if('pressure_step_psi'in earlier) earlier.pressure_step_psi-=5;
-  else if('profiles'in earlier) earlier.profiles[0].label='Earlier profile';
   return {heads:[{clock:{gs:2,rrls:1},value:earlier},{clock:{gs:1,rrls:2},value}]};
  };
  const cases=[
   ['mission/fill_targets','Fill targets',{version:1,fill_source:'kg1000_absolute',nitrous:{target_mass_kg:21,target_pressure_psi:745},nitrogen:{target_mass_kg:10,target_pressure_psi:120}},'21.00 kg · 745 psi'],
   ['mission/gse_limits','Sequence limits',{nitrogen_target_psi:120,pressure_step_psi:20,pressure_ceiling_psi:null,maximum_zero_offset_psi:20,grouped_panel:false},'Pressure step'],
-  ['mission/saved_flight_setup','Saved flight setup',{version:1,selected_profile_id:'w2',profiles:[{id:'w2',label:'Wind 2',wind_level:2,kalman:{accel_variance:.2}}]},'Wind 2'],
   ['mission/auto_zero_preference','Automatic zeroing',{enabled:true},'Enabled'],
  ];
  for(const [key,title,value,expected] of cases){
@@ -109,7 +107,7 @@ try {
  assert.equal(await page.getByRole('button',{name:'Use RRLS',exact:true}).count(),1,'calibration editor cannot resolve mission settings');
  const fillArticle=page.getByRole('heading',{name:'Fill targets',exact:true}).locator('..');
  assert.equal(await fillArticle.getByRole('button',{name:/^Use /}).count(),0);
- assert.equal(requests.length,7);assert(posts.every(path=>path==='/api/mission-settings/resolve'),'review only posts resolution requests');assert.deepEqual(errors,[]);
+ assert.equal(requests.length,6);assert(posts.every(path=>path==='/api/mission-settings/resolve'),'review only posts resolution requests');assert.deepEqual(errors,[]);
  const stationPositions={ground_station:{latitude:43,longitude:-78.8,altitude_m:null,accuracy_m:null,source:'manual'},rrls:null};
  const previous=structuredClone(stationPositions);previous.ground_station.latitude=42;
  resolved=false;documents={'mission/saved_station_positions':{heads:[{clock:{gs:2,rrls:1},value:previous},{clock:{gs:1,rrls:2},value:stationPositions}]}};
@@ -125,7 +123,7 @@ try {
  }
  await page.getByRole('button',{name:'Use RRLS',exact:true}).click();
  await page.getByText('Choice saved. Settings apply when safe.').waitFor();
- assert.equal(requests.length,8);assert.equal(requests.at(-1).key,'mission/saved_station_positions');
+ assert.equal(requests.length,7);assert.equal(requests.at(-1).key,'mission/saved_station_positions');
  assert.deepEqual(requests.at(-1).value,stationPositions);
  assert.deepEqual(errors,[]);
  console.log('PASS real Wasm: four widths, 44px controls, details/Escape, exact causal CAS, stale rejection without retry, deferred apply, transient error recovery, read-only access, mission summaries and exact resolution requests, administrator-only station positions, split mission/calibration permissions');

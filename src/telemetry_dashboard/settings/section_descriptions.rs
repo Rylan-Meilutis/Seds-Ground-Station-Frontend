@@ -88,13 +88,7 @@ pub(super) const CLIENT: &[(&str, &[Item])] = &[
 
 /// Settings > Ground Station, by section key (station_settings.rs).
 pub(super) const STATION: &[(&str, &[Item])] = &[
-    (
-        "mission",
-        &[
-            item("Fill targets", "MissionSettings"),
-            item("flight profile", "MissionSettings"),
-        ],
-    ),
+    ("mission", &[item("Fill targets", "MissionSettings")]),
     (
         "loadcells",
         &[

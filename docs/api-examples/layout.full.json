@@ -102,7 +102,6 @@
   },
   "actions_tab": {
     "disable_actions_by_default": false,
-    "show_flight_setup": true,
     "show_fill_targets": true,
     "fill_targets_require_actions_enabled": true,
     "actions": [

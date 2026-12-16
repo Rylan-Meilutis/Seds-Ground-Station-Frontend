@@ -1,5 +1,4 @@
 use dioxus::prelude::*;
-use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::auth;
@@ -18,8 +17,8 @@ use supply::*;
 mod places;
 mod rows;
 pub(in crate::telemetry_dashboard) use rows::*;
-mod flight_setup;
-pub(in crate::telemetry_dashboard) use flight_setup::*;
+mod panel_controls;
+pub(in crate::telemetry_dashboard) use panel_controls::*;
 mod gates;
 pub(in crate::telemetry_dashboard) use gates::*;
 mod mission_settings;

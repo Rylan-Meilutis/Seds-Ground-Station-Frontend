@@ -13,7 +13,6 @@ impl LocalStation {
             // refused as read-only replay); demo mode has none to show.
             "/api/station/settings/access" => {
                 let settings: Vec<Value> = [
-                    ("flight_profile", "mission"),
                     ("fill_targets", "mission"),
                     ("auto_zero", "loadcells"),
                     ("kg50_input", "loadcells"),

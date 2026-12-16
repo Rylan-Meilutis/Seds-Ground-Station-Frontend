@@ -10,7 +10,7 @@ fixture=fixture.replace('let lists={',`const requests=[];let fixtureLayoutRevisi
 fixture=fixture.replace("  const pathname=new URL(req.url,'http://localhost').pathname;",`  const pathname=new URL(req.url,'http://localhost').pathname;requests.push({method:req.method,path:pathname});if(pathname==='/api/layout'){res.setHeader('X-Workspace-Fixture-Layout',String(fixtureLayoutRevision));res.setHeader('Cache-Control','no-store');}if(pathname==='/api/auth/session'){res.setHeader('X-Workspace-Fixture-Session',String(fixtureSessionRevision));res.setHeader('Cache-Control','no-store');}`);
 fixture+=`try {
  dashboardLayout.actions_tab.actions=dashboardLayout.actions_tab.actions.filter(action=>['Arm','Abort'].includes(action.cmd));
- dashboardLayout.actions_tab.show_flight_setup=false;dashboardLayout.actions_tab.show_fill_targets=false;
+ dashboardLayout.actions_tab.show_fill_targets=false;
  dashboardLayout.data_tab.tabs=[{id:'BATTERY_VOLTAGE',label:'Workspace voltage',channels:['Supply voltage'],chart:{enabled:true}}];
  const context=await browser.newContext({viewport:{width:1440,height:1000}});
  const errors=[],commands=[],blocked=[],sockets=new Set();let socketOpens=0,popups=0;

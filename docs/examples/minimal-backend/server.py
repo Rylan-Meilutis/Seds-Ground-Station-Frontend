@@ -35,7 +35,6 @@ LAYOUT = {
     "connection_tab": {"sections": [{"kind": "board_status", "title": "Boards"}]},
     "network_tab": {"enabled": False, "expected_boards": [SENDER]},
     "actions_tab": {
-        "show_flight_setup": False,
         "show_fill_targets": False,
         "actions": [
             {"label": "Abort", "cmd": "Abort",

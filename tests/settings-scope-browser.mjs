@@ -16,7 +16,6 @@ fixture=fixture.replace("  if(pathname==='/api/checklists'||",`  if(req.method==
     if(req.method==='POST'){assert.equal(req.headers.authorization,'Bearer ui-token');let raw='';for await(const c of req)raw+=c;calibration.kg50_input=JSON.parse(raw).input;holdCalibration=true;}\n    if(req.method==='GET'&&pathname==='/api/calibration'&&holdCalibration)await new Promise(resolve=>calibrationWaiters.push(resolve));
     res.setHeader('Content-Type','application/json');res.end(JSON.stringify(pathname==='/api/calibration_config'?example('calibration-config'):calibration));return;
   }
-  if(pathname==='/api/flight_setup'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify(example('flight-setup')));return;}
   if(pathname==='/api/fill_targets'){
     if(req.method==='POST'){assert.equal(req.headers.authorization,'Bearer ui-token');let raw='';for await(const c of req)raw+=c;fillTargets=JSON.parse(raw);}
     res.setHeader('Content-Type','application/json');const reply={...fillTargets};if(legacyFillSource)delete reply.fill_source;res.end(JSON.stringify(reply));return;

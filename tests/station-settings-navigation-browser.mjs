@@ -19,11 +19,10 @@ fixture=fixture.replace("  if(pathname==='/api/checklists'||",`  if(pathname==='
   if(pathname==='/api/station/pairing'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({role:'primary',paired:false,source:null,error:null,peers:[],fingerprint:null,restart_required:false,can_manage:true,radio_available:true,unpair_available:false,exchange:null,primary_link:null}));return;}
   if(pathname==='/api/station/parameters'){res.setHeader('Content-Type','application/json');res.end(fs.readFileSync('tests/fixtures/backend-contract/station-parameters/list-'+(session.permissions.send_commands?'operator':'viewer')+'.json','utf8'));return;}
   if(pathname==='/api/auto_zero'){res.setHeader('Content-Type','application/json');res.end('{"enabled":false,"before_launch":false}');return;}
-  if(pathname==='/api/flight_setup'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify(example('flight-setup')));return;}
   if(pathname==='/api/checklists'||`);
 fixture+=`try {
  const artifacts=process.env.GS_UI_ARTIFACTS;
- const categories=[['Fill & launch','Fill targets, flight profile'],['Loadcells','Zeroing, DAQ input, fill source, reference, calibration'],['Sequences & limits','GSE sequences and pressure limits'],['Flight','Apogee planner, signal loss'],['Weather','Simulator weather sources, manual entry'],['Network & clocks','Shared settings, clocks'],['Safety','Proximity lock, safety rules'],['Mode','Operating mode, simulation'],['Users and permissions','Accounts, roles, permissions, passwords'],['Station pairing','RRLS or primary, extra hardware'],['Station locations','Stations, pad, FC launch site, rocket'],['Sequence access','Who may run each sequence'],['Physical panel','Panel button assignments, press test'],['Station power','Reboot or power off the station']];
+ const categories=[['Fill & launch','Fill targets'],['Loadcells','Zeroing, DAQ input, fill source, reference, calibration'],['Sequences & limits','GSE sequences and pressure limits'],['Flight','Apogee planner, signal loss'],['Weather','Simulator weather sources, manual entry'],['Network & clocks','Shared settings, clocks'],['Safety','Proximity lock, safety rules'],['Mode','Operating mode, simulation'],['Users and permissions','Accounts, roles, permissions, passwords'],['Station pairing','RRLS or primary, extra hardware'],['Station locations','Stations, pad, FC launch site, rocket'],['Sequence access','Who may run each sequence'],['Physical panel','Panel button assignments, press test'],['Station power','Reboot or power off the station']];
  async function open(width,height){
   const context=await browser.newContext({viewport:{width,height}});
   await context.addInitScript(({session,origin})=>{localStorage.setItem('navigation-style','sidebar');localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'ui-token',session,remember_me:true}}]}));},{session,origin});
@@ -106,11 +105,9 @@ fixture+=`try {
   await list.getByRole('button',{name:'Fill & launch',exact:true}).click();
   await station(page).getByRole('heading',{name:'Fill targets',exact:true}).waitFor();
   assert.equal(await page.locator('[data-loadcell-zero]').count(),0,'no loadcell zero under Fill & launch');
-  await station(page).getByRole('button',{name:'Apply to flight computer',exact:true}).waitFor();
-  // Profile values is a disclosure row that opens.
-  const values=station(page).locator('.gs26-profile-values');
-  const summary=values.locator('summary');assert((await summary.boundingBox()).height>=44,'a full-height row');
-  await summary.click();assert.equal(await values.evaluate(e=>e.open),true);
+  // The flight and weather profile card is gone (weather comes from the Weather section).
+  assert.equal(await station(page).getByRole('button',{name:'Apply to flight computer',exact:true}).count(),0);
+  assert.equal(await station(page).getByRole('heading',{name:'Flight and weather profile',exact:true}).count(),0);
   // The station's parameter list renders inside the same page.
   await station(page).locator('[data-station-parameters-group="Fill system supply"]').waitFor();
   await back(page).click();
@@ -136,9 +133,6 @@ fixture+=`try {
   }
   if(tag==='desktop'){
    await list.getByRole('button',{name:'Fill & launch',exact:true}).click();
-   const apply=station(page).getByRole('button',{name:'Apply to flight computer',exact:true});
-   assert.equal(await apply.isDisabled(),true);
-   assert.equal(await station(page).locator('.gs-disabled-reason[data-control="apply-flight-setup"]').innerText(),'Apply unavailable: Actions Disabled is on (header toggle).');
    assert.equal(await station(page).locator('.gs-disabled-reason[data-control="save-fill-targets"]').innerText(),'Saving unavailable: Actions Disabled is on (header toggle).');
    if(artifacts)await page.screenshot({path:artifacts+'/station-settings-actions-disabled-desktop.png',fullPage:true});
    await back(page).click();

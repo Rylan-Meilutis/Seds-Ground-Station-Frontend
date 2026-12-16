@@ -147,9 +147,6 @@ Command uplink:
 | `GET` | `/api/messages` | Messages tab seed |
 | `GET` | `/api/notifications` | Persistent notifications |
 | `POST` | `/api/notifications/{id}/dismiss` | Mark notification dismissed |
-| `GET` | `/api/flight_setup` | Actions tab setup panel |
-| `POST` | `/api/flight_setup` | Save setup config |
-| `POST` | `/api/flight_setup/apply` | Apply selected setup |
 | `GET` | `/api/fill_targets` | Actions tab fill panel |
 | `POST` | `/api/fill_targets` | Save fill targets |
 | `GET` | `/api/calibration_config` | Calibration tab layout |
@@ -653,54 +650,6 @@ Response type:
 - `none`
 - `slow`
 - `fast`
-
-### `GET /api/flight_setup`
-
-Response type:
-
-```json
-{
-  "version": 1,
-  "selected_profile_id": "nominal",
-  "profiles": [
-    {
-      "id": "nominal",
-      "label": "Nominal",
-      "wind_level": 2,
-      "kalman": {
-        "process_position_variance": 1.0,
-        "process_velocity_variance": 1.0,
-        "accel_variance": 0.5,
-        "baro_altitude_variance": 2.0,
-        "gps_altitude_variance": 5.0,
-        "gps_velocity_variance": 1.5
-      }
-    }
-  ]
-}
-```
-
-### `POST /api/flight_setup`
-
-Request and response are the same shape as `GET /api/flight_setup`.
-
-### `POST /api/flight_setup/apply`
-
-Request:
-
-```json
-{}
-```
-
-Response:
-
-```json
-{
-  "selected_profile_id": "nominal",
-  "wind_level": 2,
-  "payload_bytes": 128
-}
-```
 
 ### `GET /api/fill_targets`
 

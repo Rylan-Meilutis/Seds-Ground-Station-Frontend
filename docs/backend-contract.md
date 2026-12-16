@@ -492,9 +492,6 @@ GroundStation26 detail: `docs/backend/station-positions.md`,
 | --- | --- | --- | --- | --- | --- |
 | GET | `/flightstate` | → `{state, ...detail}` ([detail](backend-api.md#get-flightstate)) | header, mission phase, connect test | view_data | K |
 | GET | `/api/launch_clock` | → `LaunchClockMsg` ([detail](backend-api.md#get-apilaunch_clock)) | seed | view_data | K |
-| GET | `/api/flight_setup` | → `FlightSetupConfig` ([detail](backend-api.md#get-apiflight_setup)) | Settings → Fill & launch | send_commands | M |
-| POST | `/api/flight_setup` | `FlightSetupConfig` → same ([detail](backend-api.md#post-apiflight_setup)) | same | send_commands | M |
-| POST | `/api/flight_setup/apply` | `{}` → `FlightSetupApplyResponse` ([detail](backend-api.md#post-apiflight_setupapply)) | same | send_commands | M |
 | GET | `/api/fill_targets` | → `FillTargetsConfig` ([detail](backend-api.md#get-apifill_targets), [example](api-examples/fill-targets.json)) | seed, Data tab, Loadcells settings | view_data | K |
 | POST | `/api/fill_targets` | `FillTargetsConfig` → same ([detail](backend-api.md#post-apifill_targets)) | Settings | send_commands | M |
 | GET | `/api/auto_zero` | → `{enabled?, before_launch?}` | Settings → Fill & launch | send_commands | option shown off |
@@ -1476,7 +1473,7 @@ for another vehicle should only need to supply different data on these routes.
 | Station modes and labels, simulation pairing; per-mode Actions sections, ground-test presentation and settings, HITL interlocks, switch notes | `/api/station-modes` (`modes[].profile`), `/api/station_mode` (`mode_profile`) |
 | Saved-data replay view names and tabs | `/api/recordings/{id}/replay/context` `view_profiles` |
 | About safety build name | `/api/safety/about` `build_label` |
-| Fill targets, flight setup, GSE sequence parameters | `/api/fill_targets`, `/api/flight_setup`, `/api/gse/config`, `/api/gse/status` |
+| Fill targets, GSE sequence parameters | `/api/fill_targets`, `/api/gse/config`, `/api/gse/status` |
 | Which Ground Station settings each account may change (each setting's required permission and the account's answer) | `/api/station/settings/access`; contract fixtures `settings-access/*` |
 | Equipment values set ahead of time (regulator set pressures, N2 bottle pressure): ids, labels, sections, cards, units, ranges, defaults (today N2 regulator 1000 psi, N2O regulator 750 psi, N2 bottle 2200 psi), help and who may edit; which set points are above their regulator and the warning text | `/api/station/parameters` (the UI has no list of its own: a parameter the station adds appears in Settings → Ground Station without a UI change); contract fixtures `station-parameters/*` |
 | Camera angles, broadcast stats, programme | `/api/live_streams` |
@@ -2625,9 +2622,6 @@ section 5. WebSocket upgrades are listed as `GET`.
 
 - `GET /flightstate`
 - `GET /api/launch_clock`
-- `GET /api/flight_setup`
-- `POST /api/flight_setup`
-- `POST /api/flight_setup/apply`
 - `GET /api/fill_targets`
 - `POST /api/fill_targets`
 - `GET /api/auto_zero`

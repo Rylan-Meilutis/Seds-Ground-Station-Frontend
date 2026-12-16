@@ -18,7 +18,7 @@ Client category descriptions, Layout buttons and app icon names wrap when you en
 Settings has two scopes. **Client** contains presentation, units, navigation,
 maps, local history and cache preferences; existing user-account synchronization
 is unchanged. **Ground Station** contains shared fill targets and cutoff source,
-automatic zeroing, flight/weather profiles, the DAQ loadcell input selector,
+automatic zeroing, simulator weather sources, the DAQ loadcell input selector,
 GSE limits, plumbing configuration, station clocks and paired-setting conflicts.
 Station editors retain backend permissions, interlocks and explicit save controls.
 The DAQ input selector is no longer duplicated in Data or Calibration. Loadcells
@@ -420,8 +420,6 @@ For a more complete dashboard, also implement:
 - `GET /api/notifications`
 - `POST /api/alerts/ack`
 - `POST /api/notifications/{id}/dismiss`
-- `GET/POST /api/flight_setup`
-- `POST /api/flight_setup/apply`
 - `GET/POST /api/fill_targets`
 - `GET /api/calibration_config`
 - `GET/POST /api/calibration`

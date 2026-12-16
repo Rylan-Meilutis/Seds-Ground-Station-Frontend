@@ -246,7 +246,7 @@ fn StationSettingsBody(
         // disabled or "needs permission" copies (settings_access).
         match section {
             StationSection::Mission=>rsx! {
-                if super::settings_access::can_any(&["flight_profile","fill_targets"]) {
+                if super::settings_access::can("fill_targets") {
                     super::actions_tab::MissionSettings {layout,action_policy,backend_fill_targets:fill_targets,abort_only_mode,theme:theme.clone()}
                 }
             },
