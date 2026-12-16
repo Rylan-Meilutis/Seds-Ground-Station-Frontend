@@ -179,7 +179,7 @@ pub(in crate::telemetry_dashboard) fn identity() -> String {
     )
 }
 
-pub(super) fn response_reason(body: &str) -> Option<String> {
+pub(in crate::telemetry_dashboard) fn response_reason(body: &str) -> Option<String> {
     let parsed = serde_json::from_str::<serde_json::Value>(body);
     let reason = match &parsed {
         Ok(value) => ["reason", "message", "error"]

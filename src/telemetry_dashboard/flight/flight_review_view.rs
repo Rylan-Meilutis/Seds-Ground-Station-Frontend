@@ -426,7 +426,7 @@ pub(crate) fn MotorSection(
                         } else {
                             p { role: "status", class: "gs-empty", "No measurements recorded." }
                         }
-                        if let Some(label) = m.report.as_ref().map(|r| r.measured_thrust_label.clone()).filter(|l| !l.is_empty()) {
+                        if let Some(label) = m.report.as_ref().and_then(super::burn_report_view::distinct_caption) {
                             p { "data-measured-label": "", style: "margin:0;font-weight:700;", "{label}" }
                         }
                         if thrust.iter().any(|line| !line.points.is_empty()) {
@@ -448,9 +448,9 @@ pub(crate) fn MotorSection(
                             }
                         }
                         if !flags.is_empty() {
-                            ul { "data-review-flags": "", style: "margin:0;display:grid;gap:4px;",
-                                for (i, f) in flags.iter().enumerate() {
-                                    li { key: "{i}", class: severity_class(&f.severity), "data-flag": "{f.code}", "{f.message}" }
+                            ul { "data-review-flags": "",
+                                for (flag_key, f) in crate::telemetry_dashboard::list_keys::keyed(flags, |f| f.code.clone()) {
+                                    li { key: "{flag_key}", class: severity_class(&f.severity), "data-flag": "{f.code}", "{f.message}" }
                                 }
                             }
                         }
@@ -706,7 +706,7 @@ pub(crate) fn RecordingReviewView(
             }
             match review {
                 None => rsx! { p { role: "status", "Computing the summary…" } },
-                Some(Err(e)) => rsx! { p { role: "status", class: "gs-notice gs-notice--warn", "Cannot review this recording: {super::igt::refusal(&e)}" } },
+                Some(Err(e)) => rsx! { p { role: "status", class: "gs-notice gs-notice--warn", "Cannot review this recording: {crate::telemetry_dashboard::review_details::read_problem(&e)}" } },
                 Some(Ok(r)) => {
                     let caption = recording_caption(&r);
                     let default_from = r.motor.as_ref().and_then(|m| m.window_from_ms);
@@ -764,7 +764,7 @@ pub(crate) fn LiveReviewView(
             h2 { style: "margin:0;", "Motor & flight" }
             match live {
                 None => rsx! { p { role: "status", "Reading the station…" } },
-                Some(Err(e)) => rsx! { p { role: "status", class: "gs-notice gs-notice--warn", "Cannot read the motor and flight summary: {super::igt::refusal(&e)}" } },
+                Some(Err(e)) => rsx! { p { role: "status", class: "gs-notice gs-notice--warn", "Cannot read the motor and flight summary: {crate::telemetry_dashboard::review_details::read_problem(&e)}" } },
                 Some(Ok(l)) => {
                     let mode = review_mode(&l.mode_label, Some(&l.mode));
                     rsx! {

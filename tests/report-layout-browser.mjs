@@ -212,7 +212,10 @@ async function mainViews(theme) {
         await run('burn reports',async(d,page)=>{
             for(const r of [accepted,rejected]){
                 const detail=await openReport(d,r);
-                await page.locator(detail).getByText(r.note,{exact:true}).first().waitFor();
+                const note=page.locator(detail).getByText(r.note,{exact:true});
+                await note.first().waitFor();
+                check(theme,r.reportId+' keeps the flag once',await note.count()===1
+                    && await page.locator(detail+' [data-flag]').filter({hasText:r.note}).count()===1);
             }
             await matrix(page,'[data-burn-report="rep-b"]','burn-report',theme);
             const report=page.locator('[data-burn-report="rep-b"]');
@@ -263,6 +266,11 @@ async function states(theme) {
             const panel=d.page.locator('[data-burn-reports]');
             await panel.getByRole('status').filter({hasText:status===200?/No burns|No reports/i:/cannot|unavailable|refus/i}).waitFor();
             assert.equal(await panel.locator('[data-burn-report]').count(),0);
+            if(status!==200){
+                const text=await panel.innerText();
+                check(theme,state+' uses the plain reason',text.includes('Example catalogue is unavailable.')
+                    && !/Export request failed|[{}]|"reason"/.test(text),text);
+            }
             await matrix(d.page,'[data-burn-reports]',state,theme,false);
         },{responses:override});
     }
@@ -315,8 +323,35 @@ async function states(theme) {
         check(theme,'source reason available separately',await reason.isVisible() && !(await badge.innerText()).includes(saved.reason));
     },{responses:{'/api/fire_archive':authored}});
     const editable=structuredClone(cases.settingsAccess);editable.settings[0].editable=true;
-    await collect(theme,'permissions',async d=>{await d.tab('data-export');await archiveChecks(d.page,theme+' reviewer',true);},
-        {responses:{'/api/station/settings/access':{status:200,body:editable}}});
+    const access='/api/station/settings/access';
+    for(const grant of ['refused','allowed']){
+        const response=grant==='allowed'?{status:200,body:editable}:{status:403,body:{reason:'Review unavailable.'}};
+        await collect(theme,'permissions '+grant,async d=>{
+            const release=d.hold(access);
+            await d.tab('data-export');
+            const archive=d.page.locator('[data-fire-archive]');
+            await archive.locator('[data-fire]').first().waitFor();
+            await waitPaint(d.page);
+            const decisions=archive.getByRole('button',{name:/^(?:Accept|Reject)$/});
+            check(theme,grant+' review controls hidden before grant',await decisions.count()===0);
+            const requested=d.log.reads[access]===1;
+            check(theme,grant+' reads the grant on direct entry',requested,d.log.reads[access]||0);
+            const reply=requested?d.page.waitForResponse(res=>new URL(res.url()).pathname===access):null;
+            release();
+            if(reply){
+                await (await reply).finished();
+                await archive.getByText('Checking review access…',{exact:true}).waitFor({state:'hidden'});
+            }
+            await waitPaint(d.page);
+            await archiveChecks(d.page,theme+' '+grant,grant==='allowed');
+            if(grant==='refused'){
+                check(theme,'no edit buttons on refused grant',await decisions.count()===0);
+                check(theme,'one refusal reason',await archive.getByText('Review access unavailable.',{exact:true}).count()===1);
+            }
+            await matrix(d.page,'[data-fire-archive]','review-'+grant,theme,false);
+            check(theme,grant+' no extra requests',d.log.reads[access]===1);
+        },{responses:{[access]:response}});
+    }
 }
 try{
     if(output)await fs.mkdir(output,{recursive:true});

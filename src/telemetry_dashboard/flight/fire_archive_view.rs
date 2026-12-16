@@ -309,13 +309,39 @@ pub(in crate::telemetry_dashboard) fn FireArchivePanel(
 ) -> Element {
     let factory = super::station_settings_request::use_factory();
     let mut archive = use_signal(|| None::<Result<Archive, String>>);
+    // The archive can be opened before Settings. Read its own grant under
+    // the same session as the records, without borrowing another view's cache.
+    let mut review_access = use_signal(|| None::<Result<bool, ()>>);
     let mut revision = use_signal(|| 0u64);
     let mut result = use_signal(|| None::<(bool, String)>);
     let mut busy = use_signal(|| false);
     use_effect(move || {
-        let _ = revision();
+        let generation = revision();
         let request = factory.get::<Archive>(PATH);
-        spawn(async move { archive.set(Some(request.await)) });
+        spawn(async move {
+            let reply = request.await;
+            if *revision.peek() != generation {
+                return;
+            }
+            if !factory.current() {
+                review_access.set(None);
+                archive.set(Some(Err("The station session changed.".into())));
+                return;
+            }
+            let check = reply.as_ref().is_ok_and(review_route);
+            review_access.set(None);
+            archive.set(Some(reply));
+            if check {
+                let access = factory
+                    .get::<super::settings_access::Access>(super::settings_access::PATH)
+                    .await;
+                if *revision.peek() == generation && factory.current() {
+                    review_access.set(Some(
+                        access.map(|a| a.editable("fire_review")).map_err(|_| ()),
+                    ));
+                }
+            }
+        });
     });
     let new_route = archive
         .read()
@@ -380,16 +406,25 @@ pub(in crate::telemetry_dashboard) fn FireArchivePanel(
             revision += 1;
         });
     };
-    let review_reason: &'static str = if new_route {
-        "Reviewing fires needs the fire review permission (an administrator)."
+    let (can_review, review_reason) = if new_route {
+        let reason = match review_access() {
+            None => "Checking review access…",
+            Some(Err(())) => "Review access unavailable.",
+            Some(Ok(_)) => "Fire review access required.",
+        };
+        (
+            matches!(review_access(), Some(Ok(true))) && factory.current(),
+            reason,
+        )
     } else {
-        "Reviewing fires needs command permission (operator or administrator)."
+        (
+            crate::auth::can_view_actions(),
+            "Command permission required to review.",
+        )
     };
     rsx! {
         FireArchiveView { theme, archive: archive(),
-            // Newer stations: the settings permission (fire_review). Older: command permission.
-            can_review: if new_route { super::settings_access::can("fire_review") } else { crate::auth::can_view_actions() },
-            review_reason,
+            can_review, review_reason,
             busy: busy(), result: result(),
             on_patch: move |(id, patch): (String, Patch)| send(id, patch) }
     }
@@ -414,12 +449,15 @@ pub(super) fn FireArchiveView(
                 info: "Each measured burn is kept here. Accepted fires that are real and not excluded feed the apogee planner's motor fit." }
             match archive {
                 None => rsx! { p { role: "status", "Reading the fire archive…" } },
-                Some(Err(e)) => rsx! { p { role: "status", class: "gs-notice gs-notice--warn", "Cannot read the fire archive: {super::igt::refusal(&e)}" } },
+                Some(Err(e)) => rsx! { p { role: "status", class: "gs-notice gs-notice--warn", "Cannot read the fire archive: {crate::telemetry_dashboard::review_details::read_problem(&e)}" } },
                 Some(Ok(fires)) if fires.is_empty() => rsx! { p { role: "status", "No fires archived yet." } },
                 Some(Ok(fires)) => rsx! {
+                    if !can_review {
+                        p { class: "gs-disabled-reason", role: "status", "{review_reason}" }
+                    }
                     div { class: "gs26-fire-grid", role: "list",
                         for (fire_key, fire) in crate::telemetry_dashboard::list_keys::keyed(fires, |f| f.id.clone()) {
-                            FireRow { key: "{fire_key}", theme: theme.clone(), fire, can_review, review_reason, busy, on_patch }
+                            FireRow { key: "{fire_key}", theme: theme.clone(), fire, can_review, busy, on_patch }
                         }
                     }
                 },
@@ -431,7 +469,8 @@ pub(super) fn FireArchiveView(
     }
 }
 
-const FIRE_ARCHIVE_CSS: &str = ".gs26-fire-grid{display:grid;min-width:0;gap:var(--gs-space-2);grid-template-columns:repeat(auto-fill,minmax(min(100%,18rem),1fr));align-items:stretch}
+const FIRE_ARCHIVE_CSS: &str = ".gs26-fire-archive{grid-template-columns:minmax(0,1fr)}
+.gs26-fire-grid{display:grid;min-width:0;gap:var(--gs-space-2);grid-template-columns:repeat(auto-fill,minmax(min(100%,18rem),1fr));align-items:stretch}
 .gs26-fire-grid>.gs26-fire-card{max-inline-size:26rem;width:100%;box-sizing:border-box;min-width:0;grid-template-columns:minmax(0,1fr);align-content:start;gap:var(--gs-space-2);border-style:solid;word-break:normal;overflow-wrap:normal}
 .gs26-fire-grid>.gs26-fire-card:has(>details[open]){grid-column:1/-1;max-inline-size:none}
 .gs26-fire-card>*{min-width:0}
@@ -467,7 +506,6 @@ fn FireRow(
     theme: super::layout::ThemeConfig,
     fire: Fire,
     can_review: bool,
-    review_reason: &'static str,
     busy: bool,
     on_patch: EventHandler<(String, Patch)>,
 ) -> Element {
@@ -560,7 +598,6 @@ fn FireRow(
         .map(crate::telemetry_dashboard::format_timestamp_ms_local_datetime)
         .unwrap_or_else(|| fire.date.clone());
     let (pill_class, pill_text) = state_pill(&fire);
-    let permission_reason = (!can_review).then_some(review_reason);
     let accept_reason = accept_blocked(&fire);
     let show_accept = can_review && fire.review.status != "accepted" && accept_reason.is_none();
     let show_reject = can_review && fire.review.status != "rejected";
@@ -593,9 +630,6 @@ fn FireRow(
             if let Some(reason) = accept_reason.filter(|_| can_review && fire.review.status != "accepted") {
                 p { class: "gs-disabled-reason", "data-fire-accept-blocked": "", "{reason}" }
             }
-            if let Some(reason) = permission_reason {
-                p { class: "gs-disabled-reason", "{reason}" }
-            }
             crate::telemetry_dashboard::RememberedDetails { section_id: "flight.fire_archive.fire.{fire.id}", on_open: load_curve, summary: rsx! { "Details" },
             {details::sections(&fire)}
             for (i, f) in fire.quality_flags.iter().enumerate() {
@@ -603,7 +637,7 @@ fn FireRow(
             }
             match curve() {
                 Some(Ok(c)) if !c.curve.is_empty() => rsx! { ThrustPlot { curve: c.curve, theme: theme.clone(), markers: markers.clone() } },
-                Some(Err(e)) => rsx! { p { class: "gs-notice gs-notice--warn", "Cannot read the thrust curve: {super::igt::refusal(&e)}" } },
+                Some(Err(e)) => rsx! { p { class: "gs-notice gs-notice--warn", "Cannot read the thrust curve: {crate::telemetry_dashboard::review_details::read_problem(&e)}" } },
                 _ => rsx! {},
             }
             div { class: "gs-btn-row",
@@ -937,9 +971,12 @@ mod tests {
             !viewer.contains("data-review-controls") && !viewer.contains("data-fire-reject-reason")
         );
         assert!(!viewer.contains("Exclude from fit") && !viewer.contains("Save metadata"));
-        assert!(
+        assert_eq!(
             viewer
-                .contains("Reviewing fires needs command permission (operator or administrator).")
+                .matches("Reviewing fires needs command permission (operator or administrator).")
+                .count(),
+            1,
+            "Show the shared permission reason once, above the grid"
         );
     }
 

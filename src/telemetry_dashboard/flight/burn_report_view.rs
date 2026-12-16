@@ -303,6 +303,17 @@ pub(crate) fn status_badge(status: &str) -> Option<&'static str> {
     }
 }
 
+/// Keep the flag and its severity when the source caption repeats it verbatim.
+pub(super) fn distinct_caption(report: &Report) -> Option<&str> {
+    let label = report.measured_thrust_label.trim();
+    (!label.is_empty()
+        && !report
+            .quality_flags
+            .iter()
+            .any(|flag| flag.message.trim() == label))
+    .then_some(label)
+}
+
 pub(crate) fn severity_class(severity: &str) -> &'static str {
     match severity {
         "bad" => "gs-notice gs-notice--danger",
@@ -430,7 +441,7 @@ pub(super) fn BurnReportsView(
             }
             match list {
                 None => rsx! { p { role: "status", "Reading burn reports…" } },
-                Some(Err(e)) => rsx! { p { role: "status", class: "gs-notice gs-notice--warn", "Cannot read burn reports: {super::igt::refusal(&e)}" } },
+                Some(Err(e)) => rsx! { p { role: "status", class: "gs-notice gs-notice--warn", "Cannot read burn reports: {crate::telemetry_dashboard::review_details::read_problem(&e)}" } },
                 Some(Ok(l)) if l.reports.is_empty() => rsx! { p { role: "status", "No burns measured yet." } },
                 Some(Ok(l)) => rsx! {
                     ul { class: "gs26-report-choices",
@@ -466,7 +477,7 @@ pub(super) fn BurnReportsView(
             if selected.is_some() {
                 match detail {
                     None => rsx! { p { role: "status", "Reading the report…" } },
-                    Some(Err(e)) => rsx! { p { role: "status", class: "gs-notice gs-notice--warn", "Cannot read the report: {super::igt::refusal(&e)}" } },
+                    Some(Err(e)) => rsx! { p { role: "status", class: "gs-notice gs-notice--warn", "Cannot read the report: {crate::telemetry_dashboard::review_details::read_problem(&e)}" } },
                     Some(Ok(report)) => rsx! { BurnReportDetail { theme: theme.clone(), report } },
                 }
             }
@@ -558,8 +569,8 @@ fn BurnReportDetail(theme: super::layout::ThemeConfig, report: Report) -> Elemen
             }
             {review_details::metrics(metrics)}
             {presentation::render_sections(sections)}
-            if !report.measured_thrust_label.trim().is_empty() {
-                p { "data-measured-label": "", style: "margin:0;max-width:80ch;", "{report.measured_thrust_label}" }
+            if let Some(label) = distinct_caption(&report) {
+                p { "data-measured-label": "", style: "margin:0;max-width:80ch;", "{label}" }
             }
             if !report.curve.is_empty() {
                 ThrustPlot { curve: report.curve.clone(), theme: theme.clone(), markers: phase_markers(report.phases.as_ref()) }
@@ -567,7 +578,7 @@ fn BurnReportDetail(theme: super::layout::ThemeConfig, report: Report) -> Elemen
             super::motor_prediction_view::ComparisonTable { rows: report.comparison.clone(), label: String::new(), theme: theme.clone() }
             {review_details::section("Review", Vec::new(), presentation::review_notes(&report))}
             if has_flags {
-                ul { "data-burn-flags": "", style: "margin:0;display:grid;grid-template-columns:minmax(0,1fr);gap:var(--gs-space-1);max-width:80ch;padding-inline-start:var(--gs-space-4);",
+                ul { "data-burn-flags": "",
                     for (flag_key, f) in crate::telemetry_dashboard::list_keys::keyed(report.quality_flags.iter().filter(|f| !f.message.trim().is_empty()), |f| f.code.clone()) {
                         li { key: "{flag_key}", class: severity_class(&f.severity), "data-flag": "{f.code}", "{f.message}" }
                     }
@@ -961,6 +972,20 @@ mod tests {
             Some(report),
         );
         assert!(page.contains("data-thrust-plot"));
+    }
+
+    #[test]
+    fn repeated_caption_keeps_one_flag_and_its_severity() {
+        let mut sample = report("final", false);
+        sample.measured_thrust_label = "  One saved note. ".into();
+        sample.quality_flags[0].message = "One saved note.".into();
+        let page = render(List::default(), Some(sample.clone()));
+        assert_eq!(page.matches("One saved note.").count(), 1);
+        assert!(page.contains("gs-notice--danger") && page.contains("data-flag="));
+        assert!(!page.contains("data-measured-label"));
+        sample.measured_thrust_label = "A different source.".into();
+        let page = render(List::default(), Some(sample));
+        assert!(page.contains("A different source.") && page.contains("One saved note."));
     }
 
     #[test]

@@ -63,7 +63,12 @@ and reason are display text. A false `burn_detected` removes the record from
 the fire grid. A separately opened report then says “No burn detected”.
 A missing flag leaves older records visible. Missing numbers do not imply
 zero or determine whether a burn occurred. Displaying saved values and chart
-captions requires no additional API requests.
+captions requires no additional API requests. When the archive carries a
+review flag, the archive reads its own `fire_review` permission from
+`GET /api/station/settings/access` on the same station session. The cards
+remain readable while this request is pending or refused. The archive does
+not depend on a prior visit to Settings. A legacy archive without that flag
+continues to use its original command permission.
 
 ## Shared checklist lists
 

@@ -10,7 +10,7 @@
   },
   "settingsAccess": {
     "version": 1,
-    "settings": [{"id": "fire_review", "section": "station", "editable": false}]
+    "settings": [{"id": "fire_review", "section": "flight", "editable": false}]
   },
   "recordOrder": ["rejected", "pending", "no-burn", "accepted", "legacy"],
   "records": [

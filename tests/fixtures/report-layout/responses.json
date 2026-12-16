@@ -1092,7 +1092,7 @@
       "settings": [
         {
           "id": "fire_review",
-          "section": "station",
+          "section": "flight",
           "editable": false
         }
       ]

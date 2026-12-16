@@ -386,6 +386,23 @@ pub(super) struct StoreView {
     pub fc_sd_collect: Option<FcCollect>,
 }
 
+fn rolling_status(always_on: bool, ring: &RingStatus, budget: u64) -> Element {
+    let span = match (ring.oldest_ms, ring.newest_ms) {
+        (Some(start), Some(end)) => duration_label(end.saturating_sub(start)),
+        _ => "No data yet".to_owned(),
+    };
+    rsx! {
+        p { class: "gs26-recording-always-on", role: "status",
+            if always_on { "● Always recording" } else { "Recording is off" }
+        }
+        {review_details::metrics(vec![
+            ("Recorded span".into(), span),
+            ("Storage used".into(), size_label(ring.bytes)),
+            ("Storage limit".into(), size_label(budget)),
+        ])}
+    }
+}
+
 /// The rolling store's details, shown behind the Recordings (i) so the
 /// page keeps one status line.
 fn rolling_store_info(ring: &RingStatus, budget_now: u64, reserve_free_mb: u64) -> String {
@@ -550,10 +567,6 @@ pub(super) fn RecordingStorePanel(
     } else {
         ring.budget_bytes
     };
-    let span = match (ring.oldest_ms, ring.newest_ms) {
-        (Some(a), Some(b)) => duration_label(b - a),
-        _ => "no data yet".to_owned(),
-    };
     let minutes_rule =
         crate::telemetry_dashboard::settings::numeric_draft::NumberRule::from_attributes(
             Some("1"),
@@ -596,10 +609,7 @@ pub(super) fn RecordingStorePanel(
                 title: "Recordings".to_string(),
                 info: rolling_store_info(&ring, budget_now, current.settings.reserve_free_mb),
             }
-            p { class: "gs26-recording-always-on", role: "status",
-                if current.always_on { "● Always recording" } else { "Recording is off on this station" }
-                " · {span} · {size_label(ring.bytes)} of {size_label(budget_now)}"
-            }
+            {rolling_status(current.always_on, &ring, budget_now)}
             if let Some(warning) = ring.warning.clone() {
                 p { role: "alert", style: "color:{theme.warning_text};background:{theme.warning_background};border:1px solid {theme.warning_border};padding:6px;border-radius:6px;", "{warning}" }
             }
@@ -984,6 +994,38 @@ mod tests {
             "board_sd_fetch": [{"capture": "recordings/events/launch/x", "launch_file": "DAQ_LAUNCH_0007.CSV", "from_ms": 1, "to_ms": 2,
                                 "source": "DAQ_1_000.CSV", "fetched": 2048, "phase": "fetching", "message": "2048 of about 6600000 bytes", "done": false}]
         })
+    }
+
+    #[test]
+    fn rolling_status_keeps_the_recording_state_and_each_storage_reading_separate() {
+        let mut dom = VirtualDom::new(|| rolling_status(false, &RingStatus::default(), 0));
+        dom.rebuild_in_place();
+        let html = dioxus::ssr::render(&dom);
+        assert!(html.contains("Recording is off"));
+        for text in [
+            "Recorded span",
+            "No data yet",
+            "Storage used",
+            "Storage limit",
+        ] {
+            assert!(html.contains(text), "{html}");
+        }
+        assert_eq!(html.matches("0 MB").count(), 2, "{html}");
+        assert!(!html.contains("0 MB of 0 MB"));
+        let mut dom = VirtualDom::new(|| {
+            let ring = RingStatus {
+                oldest_ms: Some(1000),
+                newest_ms: Some(61000),
+                bytes: 1048576,
+                ..Default::default()
+            };
+            rolling_status(true, &ring, 3 * 1048576)
+        });
+        dom.rebuild_in_place();
+        let html = dioxus::ssr::render(&dom);
+        for text in ["Always recording", "60 s", "1 MB", "3 MB"] {
+            assert!(html.contains(text), "{html}");
+        }
     }
 
     #[test]

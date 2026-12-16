@@ -102,8 +102,8 @@ fn replay_format_choices(mut standalone: Signal<bool>) -> Element {
                 }
             }
             p { class: "gs-lead",
-                if current { "Open all saved channels in a browser without the app or a server." }
-                else { "Import the file into Replay with all saved channels." }
+                if current { "Open offline in a browser." }
+                else { "Import the file into Replay." }
             }
         }
     }

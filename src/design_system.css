@@ -165,8 +165,11 @@ button.gs26-info-button.gs26-info-button{display:inline-flex;align-items:center;
 :is([data-recording-review], [data-flight-review], [data-review-section], [data-review-export]) {
   min-width: 0; grid-template-columns: minmax(0, 1fr);
 }
-[data-review-export] .gs26-info-heading .gs26-info-button.gs26-info-button {
+:is([data-review-export], [data-fire-archive], [data-burn-reports]) .gs26-info-heading .gs26-info-button.gs26-info-button {
   width: max(28px, 1.8em) !important; height: max(28px, 1.8em) !important;
+}
+:is([data-fire-archive], [data-burn-reports], [data-recording-review], [data-flight-review]) p.gs-notice {
+  max-width: 80ch; word-break: normal; overflow-wrap: normal;
 }
 [data-review-export] :is(p, label) { min-width: 0; max-width: 80ch; }
 [data-review-export] input { min-width: 0; max-width: 100%; box-sizing: border-box; }
@@ -180,6 +183,33 @@ button.gs26-info-button.gs26-info-button{display:inline-flex;align-items:center;
 [data-review-export] button[data-export-kind] {
   min-width: 0; max-width: 100%; height: auto !important; white-space: normal;
   line-height: 1.4 !important; padding-block: var(--gs-space-2);
+}
+[data-burn-flags], [data-review-flags] {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gs-space-1);
+  list-style: none; padding: 0; margin: 0; max-width: 80ch; min-width: 0;
+}
+:is([data-burn-flags], [data-review-flags]) > li {
+  min-width: 0; max-width: 100%; overflow-wrap: normal; word-break: normal;
+}
+/* Keep the screen gutter. Nested report frames and list indents otherwise
+   use much of the space a note needs on phones with enlarged text. */
+@media (max-width: 27rem) {
+  .gs26-export-scroll > section, .gs26-fire-grid > .gs26-fire-card,
+  .gs26-burn-reports .gs26-saved-report, [data-recording-review], [data-review-section],
+  :is([data-burn-flags], [data-review-flags]) > li.gs-notice {
+    padding-inline: var(--gs-space-1) !important;
+  }
+  .gs26-fire-card > [data-review-reason],
+  :is([data-burn-flags], [data-review-flags]) > li.gs-notice {
+    font-size: var(--gs-text-xs);
+  }
+}
+@media (max-width: 22rem) {
+  .gs26-export-scroll > section, .gs26-burn-reports .gs26-saved-report,
+  [data-recording-review], [data-review-section] { padding-inline: 0 !important; }
+  :is([data-burn-flags], [data-review-flags]) > li.gs-notice {
+    padding-inline: calc(var(--gs-space-1) / 2) !important;
+  }
 }
 [data-review-markers] {
   display: flex; flex-wrap: wrap; gap: var(--gs-space-1) var(--gs-space-4);

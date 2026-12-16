@@ -349,7 +349,7 @@ pub(super) fn review_notes(r: &Report) -> Vec<String> {
         notes.push("Simulated data: excluded from the motor fit by default.".into());
     }
     if r.archive_id.as_ref().is_some_and(|id| !id.is_empty()) {
-        notes.push("The related fire record is under Recordings → Fire archive.".into());
+        notes.push("See the fire in Fire archive.".into());
     }
     notes
 }

@@ -765,7 +765,12 @@ derived from DAQ channels (load-cell weight and fill percent, chamber pressure,
   saved. Records explicitly marked as having no burn stay out of the archive.
   Details opens the full readings, chart and replay. Stations with a review
   route grant review access through `fire_review`. Older stations use command
-  permission. The card offers the decisions still available to that account.
+  permission. The archive checks review access on entry. Opening Settings
+  first is unnecessary. If access cannot be read, the records remain visible
+  and the review controls stay hidden.
+- Recording storage shows the current state, duration and disk use separately.
+  In the recording preview, the file format menu shows short names. Open
+  the information button for the differences between formats.
 - Burn reports, Motor & flight and recording previews put the main readings
   above the details. On a narrow screen each value sits below its label.
   Missing readings stay out of the report. A saved zero remains visible.

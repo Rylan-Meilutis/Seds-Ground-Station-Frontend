@@ -47,7 +47,7 @@ BEFORE = {
     "telemetry_dashboard/flight/apogee_planner.rs": 12,
     "telemetry_dashboard/flight/fire_archive_view.rs": 2,
     "telemetry_dashboard/flight/flight_plans_view.rs": 2,
-    "telemetry_dashboard/flight/flight_review_view.rs": 5,
+    "telemetry_dashboard/flight/flight_review_view.rs": 4,
     "telemetry_dashboard/flight/igt_view.rs": 5,
     "telemetry_dashboard/flight/motor_prediction_view.rs": 6,
     "telemetry_dashboard/flight/prediction_accuracy_view.rs": 4,

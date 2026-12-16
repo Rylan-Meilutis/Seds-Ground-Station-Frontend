@@ -7,6 +7,23 @@ pub(super) mod markers;
 
 type Rows = Vec<(String, String)>;
 
+/// The saved-data transport prefixes remote errors with an HTTP status.
+/// Desktop errors can consist only of the response. Keep unparseable server
+/// markup and partial JSON out of both views.
+pub(super) fn read_problem(error: &str) -> String {
+    let error = error.trim();
+    let body = if error.starts_with("Export request failed (") || error.starts_with("HTTP ") {
+        error.split_once(": ").map_or("", |(_, text)| text)
+    } else {
+        error
+    };
+    super::settings_access::response_reason(body)
+        .filter(|text| !text.trim_start().starts_with(['<', '{', '[']))
+        .map(|text| text.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|text| !text.is_empty())
+        .unwrap_or_else(|| "The station gave no reason.".into())
+}
+
 fn present(value: &str) -> bool {
     !matches!(value.trim(), "" | "-" | "–" | "—")
 }
@@ -77,6 +94,25 @@ mod tests {
         let mut dom = VirtualDom::new(sample);
         dom.rebuild_in_place();
         dioxus::ssr::render(&dom)
+    }
+
+    #[test]
+    fn local_and_remote_refusals_show_the_reason_without_the_transport_body() {
+        for error in [
+            r#"Export request failed (403): {"reason":"Review unavailable.","extra":"omit"}"#,
+            r#"HTTP 503: {"message":"Review unavailable."}"#,
+            r#"{"error":"Review unavailable."}"#,
+            "Review unavailable.",
+        ] {
+            assert_eq!(read_problem(error), "Review unavailable.");
+        }
+        for malformed in [
+            r#"{"reason":"incomplete"#,
+            "<html>Gateway</html>",
+            r#"HTTP 403: {"unexpected":"omit"}"#,
+        ] {
+            assert_eq!(read_problem(malformed), "The station gave no reason.");
+        }
     }
 
     #[test]
