@@ -20,13 +20,22 @@ fn named_events_precede_newer_rolling_and_unknown_dates_sort_last() {
     );
     let captures = &groups[&Section::Captures];
     let (first, first_kinds) = captures.first_key_value().unwrap();
-    assert_eq!(first.0.unwrap().to_string(), "1970-01-01");
+    let local = super::timestamps::local_timestamp(0).unwrap();
+    assert_eq!(first.0, Some(local.date()));
     let row = &first_kinds[&Kind::TestFire][0];
     assert_eq!(row.title, "Notebook");
-    assert_eq!(row.time_line(), "00:00:00 UTC · 15 s");
+    assert_eq!(
+        row.time_line(true),
+        format!(
+            "{:02}:{:02}:{:02} (network time) · 15 s",
+            local.hour(),
+            local.minute(),
+            local.second()
+        )
+    );
     assert_eq!(row.result.as_deref(), Some("No burn detected"));
     let unknown = &captures.last_key_value().unwrap().1[&Kind::Other][0];
-    assert_eq!(unknown.time_line(), "Time unknown · Duration unknown");
+    assert_eq!(unknown.time_line(true), "Time unknown · Duration unknown");
     assert_eq!(unknown.result, None);
     assert!(folders(&records, &Flights::default(), Some(&store), "Hidden", false).is_empty());
 }
@@ -93,6 +102,63 @@ fn an_older_partial_store_does_not_hide_a_station_listed_run() {
     let groups = folders(&recordings, &Flights::default(), Some(&store), "", true);
     let selected = &groups[&Section::Captures].first_key_value().unwrap().1[&Kind::Other][0];
     assert_eq!(selected.id, "notebook");
-    assert_eq!(selected.time_line(), "Time unknown · Duration unknown");
+    assert_eq!(selected.time_line(true), "Time unknown · Duration unknown");
     assert!(selected.mode.is_empty() && selected.result.is_none());
+}
+
+#[test]
+fn exact_legacy_file_dates_fill_only_missing_metadata() {
+    let records: Vec<Recording> = serde_json::from_value(json!([
+        {"id":"groundstation_recording_2024-02-29_23-55-01_017.db","bytes":12,"active":false},
+        {"id":"groundstation_recording_2024-02-30_23-55-01_017.db","bytes":12,"active":false},
+        {"id":"groundstation_recording_2024-02-29_24-55-01_017.db","bytes":12,"active":false},
+        {"id":"groundstation_recording_2024-02-29_23-55-01_017.db-wal","bytes":12,"active":false},
+        {"id":"groundstation_recording_2024-02-29_23-55-01_000.db","bytes":12,"active":false,"start_ms":1}
+    ])).unwrap();
+    let groups = folders(&records, &Flights::default(), None, "", false);
+    let days = &groups[&Section::Other];
+    assert_eq!(
+        days.len(),
+        3,
+        "dated file, metadata date and unrecognised names"
+    );
+    let rows: Vec<_> = days.values().flat_map(|k| &k[&Kind::Other]).collect();
+    assert_eq!(rows.iter().filter(|r| r.time.is_none()).count(), 3);
+    assert_eq!(
+        rows[0].time.unwrap().unix_timestamp_nanos(),
+        1_709_250_901_017_000_000
+    );
+    assert!(rows[0].time_line(true).contains("from file name"));
+    assert!(!rows[1].time_line(true).contains("from file name"));
+}
+
+#[test]
+fn explicit_saved_provenance_distinguishes_hardware_and_simulated_hitl_titles() {
+    let entries = [
+        ("one", "HITL run", "hardware", false),
+        ("two", "HITL run", "firmware_sim", true),
+        ("three", "Notebook", "hardware", false),
+    ];
+    let records: Vec<Recording> = entries
+        .iter()
+        .map(|(id, label, _, _)| Recording {
+            id: id.to_string(),
+            label: Some(label.to_string()),
+            kind: Some("capture".into()),
+            event_type: Some("hitl".into()),
+            ..Default::default()
+        })
+        .collect();
+    let captures: Vec<_> = entries.iter().map(|(id,label,provenance,simulated)| json!({
+        "id":id, "label":label, "event_type":"hitl", "manifest":{"station_mode":"hitl", "simulated":simulated, "provenance":provenance}
+    })).collect();
+    let store: Store = serde_json::from_value(json!({"groups":[{"captures":captures}]})).unwrap();
+    let all = folders(&records, &Flights::default(), Some(&store), "", false);
+    let kinds = all[&Section::Captures].first_key_value().unwrap().1;
+    let physical: Vec<_> = kinds[&Kind::TestFire]
+        .iter()
+        .map(|r| r.title.as_str())
+        .collect();
+    assert_eq!(physical, ["Notebook", "Test fire"]);
+    assert_ne!(kinds[&Kind::Hitl][0].title, "Test fire");
 }

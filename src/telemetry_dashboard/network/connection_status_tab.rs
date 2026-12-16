@@ -177,7 +177,7 @@ pub fn ConnectionStatusTab(
                             button {
                                 style: "padding:6px 12px; border-radius:999px; border:1px solid {theme.info_accent}; background:{theme.info_background}; color:{theme.info_text}; font-size:0.85rem; cursor:pointer;",
                                 onclick: toggle_board_fullscreen,
-                                "{translate_text(\"Fullscreen\")}"
+                                "{translate_text(\"Full screen\")}"
                             }
                         }
                     }
@@ -208,7 +208,7 @@ pub fn ConnectionStatusTab(
                             button {
                                 style: "padding:6px 12px; border-radius:999px; border:1px solid {theme.info_accent}; background:{theme.info_background}; color:{theme.info_text}; font-size:0.85rem; cursor:pointer;",
                                 onclick: toggle_latency_fullscreen,
-                                "{translate_text(\"Fullscreen\")}"
+                                "{translate_text(\"Full screen\")}"
                             }
                         }
                     }
@@ -276,7 +276,7 @@ pub fn ConnectionStatusTab(
                     button {
                         style: "padding:6px 12px; border-radius:999px; border:1px solid {theme.info_accent}; background:{theme.info_background}; color:{theme.info_text}; font-size:0.85rem; cursor:pointer;",
                         onclick: toggle_board_fullscreen,
-                        "{translate_text(\"Exit Fullscreen\")}"
+                        "{translate_text(\"Exit full screen\")}"
                     }
                 }
                 {render_board_table(&merged_boards, board_age_now_ms, ws_connected, &theme)}
@@ -290,7 +290,7 @@ pub fn ConnectionStatusTab(
                     button {
                         style: "padding:6px 12px; border-radius:999px; border:1px solid {theme.info_accent}; background:{theme.info_background}; color:{theme.info_text}; font-size:0.85rem; cursor:pointer;",
                         onclick: toggle_latency_fullscreen,
-                        "{translate_text(\"Exit Fullscreen\")}"
+                        "{translate_text(\"Exit full screen\")}"
                     }
                 }
                 div { style: latency_list_style(),

@@ -9,6 +9,7 @@ use dioxus::prelude::*;
 mod catalogue;
 #[cfg(test)]
 mod tests;
+mod timestamps;
 
 const CSS: &str = include_str!("recording_picker/picker.css");
 
@@ -36,6 +37,7 @@ pub(in crate::telemetry_dashboard) fn RecordingPicker(
     #[props(default = "gs-btn")] class: &'static str,
 ) -> Element {
     let mut open = use_signal(|| false);
+    let mut chosen_title = use_signal(|| None::<(String, String)>);
     let title = if runs_only {
         "Choose run".into()
     } else if live_selected {
@@ -43,24 +45,43 @@ pub(in crate::telemetry_dashboard) fn RecordingPicker(
     } else if selected.is_empty() {
         "Choose a recording".into()
     } else {
-        flights
+        let reported = flights
             .flights
             .iter()
             .find_map(|f| {
-                f.sources()
-                    .iter()
-                    .any(|s| s.replay_id == selected)
-                    .then(|| f.label.clone())
-                    .filter(|s| !s.trim().is_empty())
+                (f.sources().iter().any(|s| s.replay_id == selected) && !f.label.trim().is_empty())
+                    .then(|| (f.label.clone(), f.event_type.as_str(), f.simulated))
             })
             .or_else(|| {
-                recordings
-                    .iter()
-                    .find(|r| r.id == selected)
-                    .and_then(|r| r.label.clone())
-                    .filter(|s| !s.trim().is_empty())
-            })
-            .unwrap_or_else(|| selected.clone())
+                recordings.iter().find(|r| r.id == selected).and_then(|r| {
+                    r.label
+                        .as_ref()
+                        .filter(|s| !s.trim().is_empty())
+                        .map(|name| (name.clone(), r.event_type.as_deref().unwrap_or(""), None))
+                })
+            });
+        let cached = chosen_title.read();
+        let cached = cached
+            .as_ref()
+            .filter(|(id, _)| id == &selected)
+            .map(|(_, title)| title);
+        match reported {
+            Some((label, event, simulated)) => {
+                let title = match event {
+                    "hitl" => catalogue::hitl_title(&label, simulated),
+                    "test_fire" => catalogue::hitl_title(&label, Some(false)),
+                    _ => label.clone(),
+                };
+                // The open chooser can resolve the station's old generic title
+                // from its saved manifest. Keep an explicit station name first.
+                if title != label {
+                    cached.cloned().unwrap_or(title)
+                } else {
+                    label
+                }
+            }
+            None => cached.cloned().unwrap_or_else(|| selected.clone()),
+        }
     };
     let close = use_callback(move |_: ()| {
         open.set(false);
@@ -76,7 +97,11 @@ pub(in crate::telemetry_dashboard) fn RecordingPicker(
             "data-recording-picked":"{selected}", onclick:move |_|open.set(true), "{title}" }
         if open() && !disabled {
             PickerDialog { id, recordings, flights, selected:selected.clone(), clearable, runs_only, loading, unavailable, offer_live, live_selected,
-                onclose:close, onchoice:move |choice|{
+                onclose:close, onchoice:move |(choice, title)|{
+                    chosen_title.set(match &choice {
+                        Choice::Recording(id) if !id.is_empty() => Some((id.clone(), title)),
+                        _ => None,
+                    });
                     onchoice.call(choice);
                     close.call(());
                 } }
@@ -97,7 +122,7 @@ fn PickerDialog(
     offer_live: bool,
     live_selected: bool,
     onclose: EventHandler<()>,
-    onchoice: EventHandler<Choice>,
+    onchoice: EventHandler<(Choice, String)>,
 ) -> Element {
     let authority = neutral_request_owner::use_factory();
     // Optional store metadata never grants additional choices. Old stations still
@@ -134,11 +159,11 @@ fn PickerDialog(
             div { class:"gs26-picker-results",
                 if offer_live && !searching {
                     button { class:"gs-btn gs26-picker-row", r#type:"button", aria_pressed:live_selected,
-                        onclick:move |_|onchoice.call(Choice::Live), "Live flight" }
+                        onclick:move |_|onchoice.call((Choice::Live, String::new())), "Live flight" }
                 }
                 if clearable && !selected.is_empty() && !searching {
                     button { class:"gs-btn gs-btn--ghost", r#type:"button",
-                        onclick:move |_|onchoice.call(Choice::Recording(String::new())), "Clear selection" }
+                        onclick:move |_|onchoice.call((Choice::Recording(String::new()), String::new())), "Clear selection" }
                 }
                 if unavailable { p { role:"status", "The station’s recording list is unavailable." } }
                 if loading { p { role:"status", "Loading recordings…" } }
@@ -149,7 +174,7 @@ fn PickerDialog(
                     section { key:"{section_key}", aria_label:section.title(),
                         h3 { "{section.title()}" }
                         for (day_key, (date, kinds)) in list_keys::keyed(days, |(date,_)|format!("{:?}",date.0)) {
-                            {let day = date.0.map(|d|format!("{d} UTC")).unwrap_or_else(||"Date unknown".into());
+                            {let day = date.0.map(|d|d.to_string()).unwrap_or_else(||"Date unknown".into());
                             rsx! { PickerFolder { key:"{day_key}", folder:format!("{id}.{section_key}.{day_key}"),
                                 title:day, searching, default_open:section != Section::Rolling,
                                 for (kind_key, (kind, rows)) in list_keys::keyed(kinds, |(kind,_)|kind.title().to_owned()) {
@@ -192,8 +217,9 @@ fn PickerFolder(
 }
 
 #[component]
-fn PickerRow(row: Row, selected: bool, onchoice: EventHandler<Choice>) -> Element {
-    let time = row.time_line();
+fn PickerRow(row: Row, selected: bool, onchoice: EventHandler<(Choice, String)>) -> Element {
+    let time = row.time_line(*crate::telemetry_dashboard::PREFERRED_CLOCK_24H.read());
+    let choice = (Choice::Recording(row.id.clone()), row.title.clone());
     let mode = crate::telemetry_dashboard::station_mode_observer::OBSERVED
         .read()
         .as_ref()
@@ -208,7 +234,7 @@ fn PickerRow(row: Row, selected: bool, onchoice: EventHandler<Choice>) -> Elemen
         });
     rsx! {
         button { class:"gs-btn gs26-picker-row", r#type:"button", aria_pressed:selected,
-            "data-recording-id":"{row.id}", onclick:move |_|onchoice.call(Choice::Recording(row.id.clone())),
+            "data-recording-id":"{row.id}", onclick:move |_|onchoice.call(choice.clone()),
             strong { "{row.title}" }
             span { "{time}" if !row.detail.is_empty() { " · {row.detail}" } }
             if !mode.is_empty() { span { "Mode · {mode}" } }

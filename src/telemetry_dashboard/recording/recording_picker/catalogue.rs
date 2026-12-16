@@ -1,4 +1,6 @@
 //! Classify only station-listed recordings. Store metadata enriches matching IDs.
+use super::timestamps::{legacy_timestamp, local_timestamp};
+use crate::telemetry_dashboard::dashboard_messages::format_clock_time;
 use crate::telemetry_dashboard::replay::vehicle_replay::{Flights, Recording};
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -32,6 +34,8 @@ struct Attachment {
 #[serde(default)]
 struct Manifest {
     station_mode: String,
+    simulated: Option<bool>,
+    provenance: Option<String>,
     event_start_ms: Option<i64>,
     window_start_ms: Option<i64>,
     window_end_ms: Option<i64>,
@@ -94,6 +98,8 @@ pub(super) struct Row {
     pub section: Section,
     pub kind: Kind,
     pub time: Option<OffsetDateTime>,
+    from_name: bool,
+    simulated: Option<bool>,
     pub duration: Option<i64>,
     pub detail: String,
     pub mode: String,
@@ -119,7 +125,9 @@ impl Row {
                 _ => Section::Other,
             },
             kind: Kind::from_metadata(record.event_type.as_deref().unwrap_or(""), ""),
-            time: record.start_ms.and_then(utc_timestamp),
+            time: record.start_ms.and_then(local_timestamp),
+            from_name: false,
+            simulated: None,
             duration: duration(record.start_ms, record.end_ms),
             detail,
             mode: String::new(),
@@ -128,10 +136,17 @@ impl Row {
             result: None,
         }
     }
-    pub(super) fn time_line(&self) -> String {
+    pub(super) fn time_line(&self, clock_24h: bool) -> String {
         let time = self
             .time
-            .map(|v| format!("{} UTC", clock_label(v)))
+            .map(|v| {
+                let source = if self.from_name {
+                    "from file name"
+                } else {
+                    "network time"
+                };
+                format!("{} ({source})", clock_label(v, clock_24h))
+            })
             .unwrap_or_else(|| "Time unknown".into());
         let duration = self
             .duration
@@ -150,22 +165,40 @@ impl Row {
                 .result
                 .as_deref()
                 .is_some_and(|s| s.to_lowercase().contains(query))
-            || self
-                .time
-                .is_some_and(|t| format!("{} {}", t.date(), clock_label(t)).contains(query))
+            || self.time.is_some_and(|t| {
+                [true, false].into_iter().any(|pref| {
+                    format!("{} {}", t.date(), clock_label(t, pref))
+                        .to_lowercase()
+                        .contains(query)
+                })
+            })
     }
 }
-fn utc_timestamp(ms: i64) -> Option<OffsetDateTime> {
-    OffsetDateTime::from_unix_timestamp_nanos(i128::from(ms) * 1_000_000).ok()
+
+fn clock_label(value: OffsetDateTime, clock_24h: bool) -> String {
+    format_clock_time(
+        value.hour().into(),
+        value.minute().into(),
+        value.second().into(),
+        clock_24h,
+    )
 }
 
-fn clock_label(value: OffsetDateTime) -> String {
-    format!(
-        "{:02}:{:02}:{:02}",
-        value.hour(),
-        value.minute(),
-        value.second()
-    )
+/// Keep chosen station names. Older stations used the same stock title for
+/// physical and simulated HITL captures, including their listed attachments.
+pub(super) fn hitl_title(label: &str, simulated: Option<bool>) -> String {
+    let (name, suffix) = label
+        .strip_suffix(" (attachment)")
+        .map_or((label, ""), |name| (name, " (attachment)"));
+    if name != "HITL run" {
+        return label.to_owned();
+    }
+    let name = match simulated {
+        Some(false) => "Test fire",
+        Some(true) => "Simulated run",
+        None => "HITL recording",
+    };
+    format!("{name}{suffix}")
 }
 
 fn run_kind(event: &str) -> bool {
@@ -205,11 +238,15 @@ pub(super) fn folders(
             }
             row.kind = Kind::from_metadata(&flight.event_type, &flight.station_mode);
             row.mode.clone_from(&flight.station_mode);
+            row.simulated = flight.simulated;
             row.run |= row.id == flight.capture_id && run_kind(&flight.event_type);
-            row.time = flight.window_start_ms.and_then(utc_timestamp).or(row.time);
+            row.time = flight
+                .window_start_ms
+                .and_then(local_timestamp)
+                .or(row.time);
             row.duration = duration(flight.window_start_ms, flight.window_end_ms).or(row.duration);
             row.detail = source.data_source.label;
-            if flight.simulated {
+            if flight.simulated == Some(true) {
                 if !row.detail.is_empty() {
                     row.detail.push_str(" · ");
                 }
@@ -236,13 +273,18 @@ pub(super) fn folders(
             if !manifest.station_mode.is_empty() {
                 row.mode.clone_from(&manifest.station_mode);
             }
+            row.simulated = match manifest.provenance.as_deref() {
+                Some("firmware_sim" | "internal_flight_sim") => Some(true),
+                Some("hardware") => Some(manifest.simulated.unwrap_or(false)),
+                _ => manifest.simulated.or(row.simulated),
+            };
             if id == &capture.id && !capture.label.trim().is_empty() {
                 row.title.clone_from(&capture.label);
             }
             row.time = manifest
                 .event_start_ms
-                .or(manifest.window_start_ms)
-                .and_then(utc_timestamp)
+                .and_then(local_timestamp)
+                .or_else(|| manifest.window_start_ms.and_then(local_timestamp))
                 .or(row.time);
             row.duration =
                 duration(manifest.window_start_ms, manifest.window_end_ms).or(row.duration);
@@ -253,7 +295,20 @@ pub(super) fn folders(
         rows.retain(|_, row| row.run);
     }
     let mut names = BTreeMap::<String, usize>::new();
-    for row in rows.values() {
+    for row in rows.values_mut() {
+        if row.time.is_none() {
+            row.time = legacy_timestamp(&row.id);
+            row.from_name = row.time.is_some();
+        }
+        if row.kind == Kind::Hitl {
+            if row.simulated == Some(false) || (row.simulated.is_none() && row.title == "Test fire")
+            {
+                row.kind = Kind::TestFire;
+            }
+            row.title = hitl_title(&row.title, row.simulated);
+        } else if row.kind == Kind::TestFire {
+            row.title = hitl_title(&row.title, Some(false));
+        }
         *names.entry(row.title.clone()).or_default() += 1;
     }
     let needle = search.trim().to_lowercase();

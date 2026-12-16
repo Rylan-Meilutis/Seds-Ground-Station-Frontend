@@ -347,7 +347,7 @@ pub fn NetworkTopologyTab(
                         button {
                             style: "padding:6px 12px; border-radius:999px; border:1px solid {theme.info_accent}; background:{theme.info_background}; color:{theme.info_text}; font-size:0.85rem; cursor:pointer;",
                             onclick: on_toggle_fullscreen,
-                            "{translate_text(\"Exit Fullscreen\")}"
+                            "{translate_text(\"Exit full screen\")}"
                         }
                     }
                 }
@@ -406,7 +406,7 @@ pub fn NetworkTopologyTab(
                     button {
                         style: "padding:6px 10px; border-radius:10px; border:1px solid {theme.info_accent}; background:{theme.info_background}; color:{theme.info_text}; font-size:0.82rem; cursor:pointer;",
                         onclick: on_toggle_fullscreen,
-                        "{translate_text(\"Fullscreen\")}"
+                        "{translate_text(\"Full screen\")}"
                     }
                 }
 

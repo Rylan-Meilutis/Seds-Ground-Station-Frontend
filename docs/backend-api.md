@@ -49,6 +49,14 @@ by free disk above `reserve_free_mb`). `board_sd_fetch` reports the background D
 fetches (phase, bytes fetched, message) shown in the Recordings panel. The
 `recording_status` message adds `always_on` and `captures` (in progress).
 
+The picker uses saved event or window start timestamps for grouping and displays
+them in local network time. A legacy ID such as
+`groundstation_recording_2025-01-15_04-15-06_123.db` carries the UTC start time
+in its name. The picker uses it only if metadata has no usable start time and
+labels the source “from file name”. A saved HITL capture with `provenance` set to
+`hardware` and `simulated` set to `false` displays the generic name “Test fire”.
+Explicit saved names are preserved.
+
 ## Shared checklist lists
 
 When a checklist is open, File details reads `GET /api/station/motor-prediction` using the current station’s viewer session. The display uses `setup.grain`, `setup.grain_source`, `setup.motor.name` and `setup.motor.sha256`. Station program and worker API versions describe software separately. Both checklist views share one read, with another on explicit Refresh. A missing endpoint, old HTML shell or response without a setup field indicates an older interface. If the station returns broken JSON or a setup of the wrong type, File details reports that the data could not be read. A station-supplied setup refusal appears beside the available file fields when the grain is missing.
