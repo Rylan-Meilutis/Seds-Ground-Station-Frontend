@@ -47,6 +47,10 @@ try {
   await shell.getByRole('button',{name:/^Warnings:/}).waitFor();
   await shell.getByRole('button',{name:'Clear warnings',exact:true}).waitFor();
   await page.locator('.gs26-launch-clock-value').getByText('00:10',{exact:true}).waitFor({timeout:15000});
+  // The station's warning history read can replace the first event; Clear warnings
+  // is offered only for a visible warning newer than the last clear, so send it again.
+  broadcast({ty:'Warning',data:{timestamp_ms:Date.now(),message:'Fill system battery voltage low'}});
+  await shell.getByRole('button',{name:'Clear warnings',exact:true}).waitFor();
   await page.waitForTimeout(400);
   const m=await page.evaluate(()=>{
    const shell=document.querySelector('.gs26-status-shell');
