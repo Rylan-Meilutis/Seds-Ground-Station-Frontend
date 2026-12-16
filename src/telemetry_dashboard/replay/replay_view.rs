@@ -1,4 +1,4 @@
-//! The 3D replay page: the Map page's map (2D/3D, its layers, markers, stations and floating
+//! The Replay page: the Map page's map (2D/3D, its layers, markers, stations and floating
 //! controls; `MapTab` itself) with a replay clock, a timeline and compact readouts
 //! (docs/recorded-vehicle-replay.md).
 //!
@@ -463,7 +463,7 @@ pub(in crate::telemetry_dashboard) fn ReplayView(
 }
 
 /// A picked replay file (`.gsreplay` or `.seds-replay.json`) opens in the app's replay view
-/// (a local station; its 3D replay page is this one), as a file opened from another app does.
+/// (a local station; its Replay page is this one), as a file opened from another app does.
 fn open_replay_file(file: dioxus::html::FileData) {
     spawn(async move {
         if file.size() as usize > crate::opened_file::MAX_BYTES {

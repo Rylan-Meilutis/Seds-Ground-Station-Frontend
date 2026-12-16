@@ -24,7 +24,7 @@ function setup(platform,{editable=false,dialog=false,fullscreen=false}={}){
  Function('document','window','dioxus','PLATFORM',script)(doc,win,bridge,platform);
  function key(value,modifiers={}){let prevented=false;handlers.get('keydown')?.({key:value,target:focus,defaultPrevented:false,isComposing:false,repeat:false,
    ...modifiers,preventDefault(){prevented=true},stopPropagation(){}});return prevented}
- return {calls,key,menu:name=>win.gs26DesktopMenu?.(name)};
+ return {calls,key,pages,replayNumber:()=>win.gs26ReplayShortcut(),menu:name=>win.gs26DesktopMenu?.(name)};
 }
 test('question mark opens shortcut help only outside text input',()=>{
  const a=setup('mac');assert.equal(a.key('?',{shiftKey:true}),true);assert.deepEqual(a.calls,['help']);
@@ -75,4 +75,19 @@ test('native menu routing and settings targeting do not call station or command 
  assert.match(menu,/"kde"\s*=>\s*Some\(\(cmd\s*\|\s*Modifiers::SHIFT,\s*Code::Comma/);
  const settings=readFileSync(new URL('../src/telemetry_dashboard/settings/layout_settings_tab.rs',import.meta.url),'utf8');
  assert.match(settings,/"keyboard", "Keyboard"/);
+});
+
+test('help names the current Replay number only in positions one through nine',()=>{
+ const a=setup('mac');
+ for(const page of a.pages)page.getAttribute=()=>"#";
+ assert.equal(a.replayNumber(),0);
+ const replay={getAttribute:name=>name==='href'?'/dashboard?tab=replay':null};
+ a.pages.splice(2,0,replay);
+ assert.equal(a.replayNumber(),3);
+ a.pages.splice(2,1);
+ a.pages.push(replay);
+ assert.equal(a.replayNumber(),0);
+ a.pages.shift();
+ assert.equal(a.replayNumber(),9);
+ assert.deepEqual(a.calls,[],'Reading the shortcut must not select a page');
 });

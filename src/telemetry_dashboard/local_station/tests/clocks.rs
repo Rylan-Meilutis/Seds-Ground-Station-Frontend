@@ -203,7 +203,7 @@ pub(super) fn bundle_with_stations(route: bool) -> Vec<u8> {
 fn a_bundles_station_positions_place_the_station_markers() {
     for route in [true, false] {
         let session = bundle::open("flight.gsreplay", &bundle_with_stations(route)).unwrap();
-        // The 3D replay player: the document's extras.
+        // Replay player: the document's extras.
         let extras = &session.replay_document.as_ref().unwrap()["replay_extras"];
         assert_eq!(extras["stations"]["ground_station"]["latitude"], 31.7535);
         let station = LocalStation::new(session, EPOCH);

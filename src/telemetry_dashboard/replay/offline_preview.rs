@@ -134,7 +134,7 @@ struct Selected(RefCell<Option<station_link::LocalSelection>>);
 pub fn OfflinePreview(
     on_exit: EventHandler<()>,
     theme: ThemeConfig,
-    /// Dashboard tab to open on (a main tab id such as "vehicle").
+    /// Dashboard tab to open on (a main tab id such as "replay").
     #[props(default)]
     page: Option<String>,
     /// A replay file to open instead of the demo: (file name, contents).

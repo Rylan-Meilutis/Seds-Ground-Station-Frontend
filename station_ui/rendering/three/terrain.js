@@ -1,4 +1,4 @@
-// Terrain for the 3D map and the 3D replay (flight-predict CONTRACT.md, "Terrain module").
+// Terrain for the 3D map and Replay (flight-predict CONTRACT.md, "Terrain module").
 //
 // loadTerrain(T, origin, opts) builds the ground around the scene origin (the pad) from the
 // station's offline-cached DEM (GET /api/terrain/heightmap, a decoded Terrarium grid) and drapes
@@ -269,7 +269,7 @@ export class TileCache {
   clear() {this.map.clear(); this.bytes = 0; this.inflight.clear();}
   stats() {return {entries: this.map.size, bytes: this.bytes, maxBytes: this.maxBytes, hits: this.hits, misses: this.misses};}
 }
-/** The one cache the 3D map and the 3D replay share in a page. */
+/** The one cache the 3D map and Replay share in a page. */
 export const tileCache = new TileCache();
 
 async function decodeTileBytes(bytes) {
@@ -1265,7 +1265,7 @@ export async function loadTerrain(T, origin, opts = {}) {
       const nearExtent = hm.extent_m * nearCells / (n - 1);
       // With a clipmap the finer DEM may be any block (the one under the camera: map-3d.js
       // wantedNearCentre) and the clipmap gives the detail; without, the centre block and the
-      // near texture, as the 3D replay's bundle has them.
+      // near texture, as Replay's bundle has them.
       const clip = imageryWanted ? opts.clipmap || null : null;
       let fine = clip ? nearBlockGrid(pad, opts.bundle?.nearHeightmap, hm, grid, nearCells) : nearGrid(pad, opts.bundle?.nearHeightmap, hm, nearExtent, (n - 1 - nearCells) % 2 === 0, grid);
       if (fine && !fine.block) fine.block = {r0: lo, c0: lo};

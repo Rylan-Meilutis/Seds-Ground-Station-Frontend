@@ -1,4 +1,4 @@
-// The 3D replay page's player (replay_view.rs): the Map page's map with a replay clock, the
+// The Replay page's player (replay_view.rs): the Map page's map with a replay clock, the
 // timeline and the readouts. Classic script (installed once, window.GS26ReplayMap).
 //
 // Everything shown comes from the station's track document (GET /api/recordings/{id}/replay/

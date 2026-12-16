@@ -99,7 +99,14 @@ const onKey = e => {
 const popEntry = () => {
   if (!ours()) return;
   window.__gs26NavBack = new Promise(resolve => {
-    const finish = () => { removeEventListener('popstate', finish); clearTimeout(timer); window.__gs26NavBack = null; resolve(); };
+    const finish = event => {
+      removeEventListener('popstate', finish);
+      clearTimeout(timer);
+      window.__gs26NavBack = null;
+      // Apply any new tab to the dashboard's own history entry.
+      if (event && !ours()) window.dispatchEvent(new Event('gs26NavRestored'));
+      resolve();
+    };
     const timer = setTimeout(finish, 800);
     addEventListener('popstate', finish);
   });
@@ -160,7 +167,7 @@ pub(in crate::telemetry_dashboard) const GROUPS: [&str; 5] = [
 ];
 pub(in crate::telemetry_dashboard) fn group(id: &str) -> &'static str {
     match id {
-        "state" | "actions" | "mission" | "map" | "vehicle" | "checklists" | "simulator"
+        "state" | "actions" | "mission" | "map" | "replay" | "checklists" | "simulator"
         | "flightforge" => "Mission",
         "data" | "connection-status" | "detailed" | "network-topology" | "sequence-history" => {
             "Telemetry"
@@ -228,7 +235,7 @@ pub(super) fn icon(id: &str) -> &'static str {
         "firmware-update" => "M8 3h8v5h5v8h-5v5H8v-5H3V8h5z M12 16V8 M9 11l3-3 3 3",
         "data-export" => "M4 3h10l6 6v12H4z M14 3v6h6 M12 11v7 M9 15l3 3 3-3",
         "sequence-history" => "M3 12a9 9 0 1 0 3-6.7 M3 4v5h5 M12 7v5l3 3",
-        "vehicle" => "M9 16l-4 3 1-6 M15 16l4 3-1-6 M9 16h6V8l-3-6-3 6z M10 20v2 M14 20v2",
+        "replay" => "M9 16l-4 3 1-6 M15 16l4 3-1-6 M9 16h6V8l-3-6-3 6z M10 20v2 M14 20v2",
         "live-diagrams" => "M4 3h6v9H4z M7 12v6h6 M13 14l4 4-4 4z M21 14l-4 4 4 4z",
         "raw-streams" => "M4 4h16v16H4z M7 8l3 3-3 3 M12 15h5",
         "flight-review" => "M3 20C7 4 16 4 21 18 M3 20h18 M12 8v5 M10 11l2 2 2-2",
@@ -331,7 +338,7 @@ fn NavigationLink(
         .then_some(error_review_description)
         .flatten();
     rsx! {
-        a {href:"#","data-desktop-page":"",title:review.clone().unwrap_or_else(||item.label.clone()),"aria-description":review.clone(),"aria-label":item.label.clone(),"data-alert":if item.id=="warnings" && warning_alert {"warning"}else if item.id=="errors" && error_alert {"error"}else{"none"},"aria-current":if active==id {"page"}else{"false"},onclick:move |e|{e.prevent_default();on_navigate.call(id.clone());},
+        a {href:if item.id=="replay" {"/dashboard?tab=replay"}else{"#"},"data-desktop-page":"",title:review.clone().unwrap_or_else(||item.label.clone()),"aria-description":review.clone(),"aria-label":item.label.clone(),"data-alert":if item.id=="warnings" && warning_alert {"warning"}else if item.id=="errors" && error_alert {"error"}else{"none"},"aria-current":if active==id {"page"}else{"false"},onclick:move |e|{e.prevent_default();on_navigate.call(id.clone());},
          svg {view_box:"0 0 24 24", role:review.as_ref().map(|_|"img"),"aria-hidden":review.is_none().then_some("true"),"aria-label":review.clone(),"data-error-attention-icon":(item.id=="errors").then_some("true"),path {d:entry_icon(&item.id, &item.label)}}
          if item.id=="errors" {super::errors_tab::OutageReviewCount {count:pending_outage_reviews}}
          span {"{item.label}"}
@@ -372,6 +379,7 @@ mod tests {
         for needle in [
             "history.pushState({ [MARK]: true }, '', location.href)",
             "addEventListener('popstate', onPop)",
+            "window.dispatchEvent(new Event('gs26NavRestored'))",
             "history.back();",
             "e.key === 'Escape'",
             "if (reason === 'dismiss') veil()?.click();",

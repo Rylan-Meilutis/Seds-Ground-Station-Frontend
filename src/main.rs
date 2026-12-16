@@ -272,8 +272,8 @@ fn init_android_platform_tls_verifier() {
 fn main() {
     init_panic_hook();
 
-    // Web launch (wasm)
-    // You can add assets config here if you want; default is fine.
+    // The router canonicalizes its path before the dashboard sees the browser URL.
+    telemetry_dashboard::remember_replay_link();
     launch(app::App);
 }
 

@@ -471,7 +471,7 @@ schema. Where the path is built at run time, the variable segment is shown as
 | GET | `/terrain/{z}/{x}/{y}.png` | cached Terrarium DEM tile, 404 when not cached ([section 12](#12-terrain-and-the-3d-map)) | tools; the UI reads the decoded grid below | none (like `/tiles`) | — |
 | GET | `/api/terrain/heightmap` | query `lat`, `lon`, `extent_m` (200–60,000, default 12,000), `size` (2–257, default 129) → `gs26.heightmap` grid or `{available:false, reason}` ([section 12](#12-terrain-and-the-3d-map)) | Map tab 3D view | view_data | flat ground at pad altitude, then the plain reference ground |
 | GET | `/api/terrain/status` | query `lat`, `lon`, `radius_m` (default: launch site, 6 km) → `{dem, imagery, check, buildings?, download_hint?}` coverage | Map tab 3D view (the fallback centre when there is no track); the map's "No map tiles from the station" notice (`imagery.available` false, or every `check.imagery[].present` 0: "... around the launch site"; polled every 60 s while the map is open) | view_data | coverage unavailable |
-| GET | `/api/flight_phases` | → `{source, window_start_ms, current_phase, phases, events, source_sender_id, points, sampled}` ([section 12](#12-terrain-and-the-3d-map)) | Map tab: the rocket track coloured by phase (2D and 3D), polled every 2 s; 3D replay: *Live flight* (offered while it has a fix) | view_data | no track |
+| GET | `/api/flight_phases` | → `{source, window_start_ms, current_phase, phases, events, source_sender_id, points, sampled}` ([section 12](#12-terrain-and-the-3d-map)) | Map polls the flight track every 2 s and colours it by phase in 2D and 3D. Replay offers *Live flight* while the station has a fix. | view_data | no track |
 | GET | `/api/station_positions` | → `{revision, ground_station, rrls, pad, rocket, rocket_mode, updated_at_ms, updated_by, launch_site?, launch_site_supported?}` document; `rocket_mode` is `auto` (GPS, else the manual rocket position), `manual` or `gps`; `launch_site` is the configured FC launch site `Site` (null: the FC's compiled default), `launch_site_supported` is false on the RRLS (no Launch site row) | Admin → Station locations (GroundStation, RRLS, Pad, Launch site, Rocket rows; each with "Use this device’s location") | admin | M |
 | POST | `/api/station_positions` | `Update` = `{expected_revision, ground_station, rrls, pad, rocket, rocket_mode, launch_site?}` (every row; an omitted row clears; a (0, 0) row or launch site is refused with 400; `launch_site` only when the Launch site row changed: a `Site`, or `null` to reset to the compiled default, sent after a confirmation that names the source and accuracy) → document | Admin → Station locations | admin (a launch site change: admin on the primary station; 403/400 before anything is saved) | M |
 | GET | `/api/antenna/status` | → `{rocket?: StationFix, ground_station?: StationFix, rrls?: StationFix, pad?: StationFix, ...rssi}` (`rocket` follows `rocket_mode`: `manual: true` when it is the manual position; `pad` is the saved pad, always `manual`); `StationFix` = `{latitude, longitude, altitude_m?, altitude_reference?, accuracy_m?, age_ms, stale, source, manual}`; a role without a real position (no fix, (0, 0), not a number) is absent/null, never `0, 0` (see [No fix is no position](#34-no-fix-is-no-position)) | Map markers (2D and 3D, incl. the pad), Data tab "Positions" card (rocket, pad, GS and RRLS coordinates with provenance, on the layout's GPS category or the first one), antenna aiming, system overview, custom dashboard, watch, flight replay ground-station camera | view_data | K |
@@ -692,8 +692,8 @@ and GroundStation26 `docs/backend/paired-calibration.md` and
 | GET | `/api/recordings/{id}/replay/overlays` | → overlays | saved replay | view_data | K |
 | GET | `/api/recordings/{id}/replay/alerts` | → alerts | saved replay | view_data | K |
 | GET | `/api/recordings/{id}/replay/layout` | query `view` (`normal`, `test_fire`, `testing`, `hitl`, `integrated_ground_test`) → `LayoutConfig` | saved replay | view_data | M |
-| GET | `/api/recordings/{id}/replay/trajectory` | query `upper_id` → trajectory, with `phases`, `events` and a `phase` per point ([section 12](#12-terrain-and-the-3d-map)) | 3D replay page (the map's path, rocket, timeline and readouts), programme scene | view_data | M |
-| GET | `/api/recordings/{id}/replay/export` | → portable replay file ([section 10](#10-offline-replay-files)) | portable replay export (3D replay → ⋯) | view_data | M |
+| GET | `/api/recordings/{id}/replay/trajectory` | query `upper_id` → trajectory, with `phases`, `events` and a `phase` per point ([section 12](#12-terrain-and-the-3d-map)) | Replay page (the map's path, rocket, timeline and readouts), programme scene | view_data | M |
+| GET | `/api/recordings/{id}/replay/export` | → portable replay file ([section 10](#10-offline-replay-files)) | portable replay export (Replay → ⋯) | view_data | M |
 | GET | `/api/recordings/{id}/bundle` | query (all optional; flags take `1`/`true`): `tiles` (bool), `tiles_max_mb` (≤32), `terrain` (bool, default = `tiles`), `records` (bool, default true: checklists and recovery history), `sd_files` (bool), `sd_files_max_mb` (≤64; original SD files of an SD-resolved recording), `review` (bool, default true: the review inputs), `video` (bool), `video_max_mb` (≤64), `voice` (bool), `voice_max_mb` (≤16), `reports` (bool: standard Excel/PDF reports), `reports_max_mb` (≤64) → `.gsreplay` ZIP ([replay-bundle.md](replay-bundle.md), [recorded media](replay-bundle.md#recorded-media)). The UI sends only `video`/`video_max_mb`, `voice`/`voice_max_mb` and `reports=true`, from the checkboxes beside the button (`recording_store_view.rs`, `bundle_media_options.rs`) | Recordings panel → Download replay bundle | view_data | M |
 | POST | `/api/recordings/import` | `.gsreplay` bytes (≤256 MiB) → 201 `{id, label, rows, alerts, start_ms, end_ms, source, csv_sha256}`; 409 `{error, id}` duplicate; 400/413/422 ([replay-bundle.md](replay-bundle.md#import-into-a-station)) | not yet in the UI | admin | M |
 | GET | `/api/vehicle/geometry` | → vehicle geometry (GroundStation26 `docs/vehicle-geometry.md`) | attached to portable replay files as `vehicle_geometry` | view_data | K (file falls back to the generic rocket) |
@@ -786,7 +786,7 @@ burn's charts with the station's `label`, whatever their `kind`. A flight or bur
 | DELETE | `/api/apogee_planner/ork` | none → `Status` | same | send_commands | M |
 | GET | `/api/flight_plans` | → `{plans: [PlanSummary], defaults: PlanRequest, limits: {max_samples, max_plans}}` ([5.8.1](#581-flight-plans-loss-of-signal-prediction-and-map-overlays)) | Simulator → Flight simulation | view_data | M |
 | POST | `/api/flight_plans/run` | `PlanRequest` → plan document (any station mode; read-only computation) | same | send_commands | M (station's refusal shown) |
-| GET | `/api/flight_plans/{id}` | → plan document | same; Map tab "Show on map"; 3D replay comparison | view_data | M |
+| GET | `/api/flight_plans/{id}` | → plan document | same; Map tab "Show on map"; comparison on the Replay map | view_data | M |
 | DELETE | `/api/flight_plans/{id}` | none → `{deleted: id}` | same | send_commands | M |
 | GET | `/api/flight_plans/{id}/csv` | `text/csv` attachment `<id>.csv` | same → Export CSV | view_data | M |
 | GET | `/api/flight_plans/{id}/json` | plan document as attachment `<id>.json` | same → Export JSON | view_data | M |
@@ -802,7 +802,7 @@ burn's charts with the station's `label`, whatever their `kind`. A flight or bur
 | POST, DELETE | `/api/sim/presets`, `/api/sim/presets/{id}` | POST `{name, request}` → 201 `{id, name, builtin:false, request}`; DELETE a saved one (the station's own: 404) | Simulator page: Save preset | send_commands | K |
 | GET | `/api/los_prediction` | → `LosState` ([5.8.1](#581-flight-plans-loss-of-signal-prediction-and-map-overlays)), polled every 2 s on the Map tab | Map tab card and overlay; phone watch relay | view_data | K (no card; 404 polls every 30 s) |
 | PUT | `/api/los_prediction/settings` | `{enabled, timeout_s}` (2–60 s) → any | Settings → Flight → Loss-of-signal prediction | admin | M |
-| POST | `/api/los_prediction/simulate` | `{last_fix: {t_ms, lat_deg, lon_deg, alt_msl_m, ve_mps?, vn_mps?, vu_mps?}, phase, elapsed_s, site?}` → `LosState` with `state: "predicting"` | 3D replay → Simulate signal loss here (disabled offline) | view_data | M |
+| POST | `/api/los_prediction/simulate` | `{last_fix: {t_ms, lat_deg, lon_deg, alt_msl_m, ve_mps?, vn_mps?, vu_mps?}, phase, elapsed_s, site?}` → `LosState` with `state: "predicting"` | Replay → Simulate signal loss here (disabled offline) | view_data | M |
 
 See [recorded-vehicle-replay.md](recorded-vehicle-replay.md) and GroundStation26
 `docs/backend/data-capture.md`, `docs/backend/rolling-recording.md`.
@@ -836,7 +836,7 @@ panels one of the pair keeps 3:1 (`tests/map-3d.test.mjs`). Search coverage: cov
 uncovered `#ef4444` 25 %, searcher tracks `#0ea5e9 #eab308 #ec4899 #14b8a6
 #f97316 #8b5cf6`.
 
-`MapOverlay` (drawn on the 2D map, the 3D map and the 3D replay):
+`MapOverlay` (drawn on the 2D map, the 3D map and the Replay map):
 
     {"id": "flight_plan:fp-1767225600000-1a2b3c4d", "kind": "flight_plan", "label": "Predicted: SWEET V6 8.5 kg", "predicted": true,
      "tracks": [{"id": "boost", "phase": "boost", "label": "Powered ascent", "style": "predicted", "points": [[31.758, -102.046, 890.0]]}],
@@ -860,7 +860,7 @@ uncovered `#ef4444` 25 %, searcher tracks `#0ea5e9 #eab308 #ec4899 #14b8a6
   (`static/ground_map/12_overlays.js`; providers `flight_plan`, `los`, `los_replay`,
   `search`, `searched_area`; `[]` clears one). The merged list is
   `window.__gs26_map_overlays`, announced by the `gs26-map-overlays` window
-  event. The 3D replay element takes the same array in `data-overlays`.
+  event. The Replay map element takes the same array in `data-overlays`.
 - On the 2D map, labels never cover each other or the station, rocket and
   overlay points: each takes the first free spot beside its point (right,
   left, diagonals, one row up or down; areas above or below their top
@@ -1703,7 +1703,7 @@ either, or opening it from another app goes straight to its replay at
 **Explore offline** opens demo mode, whose bar also has **Open replay file**.
 The live dashboard then runs against a local station
 serving the file (section 11): its Dashboard (the file's layout
-`state_tab`), Data, System overview, Map, 3D replay, Connection Status and Data
+`state_tab`), Data, System overview, Map, Replay, Connection Status and Data
 Export tabs read the file's rows, played from the first row; commands answer
 that a replay is read-only.
 
@@ -1741,10 +1741,10 @@ are never fetched offline. Files are capped at 64 MiB (as the export).
 GroundStation26's contract fixture `replay-export/flight.json` is the actual
 export of a recorded `nominal_10k` flight plus the attached configuration.
 
-The 3D replay page asks `GET /api/recordings/{id}/replay` and the snapshot's
+The Replay page asks `GET /api/recordings/{id}/replay` and the snapshot's
 `/replay/trajectory` (and `GET /api/flight_phases` for *Live flight*); the map under
 it asks what the Map page asks (station positions, terrain, buildings, plan overlays).
-See [recorded-vehicle-replay.md](recorded-vehicle-replay.md#the-3d-replay-page).
+See [the Replay page guide](recorded-vehicle-replay.md#the-replay-page).
 
 A station-made bundle (`GET /api/recordings/{id}/bundle`) completes
 `replay.json` with `boards`, `vehicle_geometry`, `layout`, `view_config`,
@@ -1831,7 +1831,7 @@ properties a new style string leaves out (`tests/map-fullscreen-browser.mjs`).
 The distance (and, when enabled, altitudes) is a chip at the top left.
 The 3D view (`station_ui/rendering/three/map-3d.js`, served at
 `/assets/three/map-3d.js`) drapes the map imagery over the station's terrain with
-`station_ui/rendering/three/terrain.js` (the terrain module the 3D replay also
+`station_ui/rendering/three/terrain.js` (the terrain module the Replay map also
 uses) and draws the rocket track coloured by flight phase, overlays, stations,
 the pad, the rocket and the viewer. Both maps draw the track's path with the
 shared flight path module (`/assets/three/trajectory-path.js`, `PhasedTrack`;
@@ -1889,7 +1889,7 @@ projection of every tile and marker, which images and a CSS transform cannot
 keep exact (the ground under a finger would slide) and which is what WebGL is
 for; two fingers sliding up or down together do nothing there.
 
-**The 3D replays.** The flight replay (`mountFlightScene` in
+**3D playback controls.** The flight replay (`mountFlightScene` in
 `replay-scene.js`, the offline and live flight replay and the standalone file)
 and the vehicle replay (`<gs-vehicle-viewer>`) take the 3D map's gestures from
 the same code (`attachMapGestures`, with the gesture helpers above, which
@@ -2176,7 +2176,7 @@ reload of the page or a restart of the app):
   bytes: 16 MiB on phones, 32 MiB on desktops and the Pi (about 1,000 and 2,000
   tiles). A tile the station does not have is remembered too; a request that
   failed is not; one request per tile at a time. The 3D map, its camera levels
-  and the 3D replay share it. Behind it, the 2D map's own store (through
+  and the Replay map share it. Behind it, the 2D map's own store (through
   `gs26FetchMapTileBytes`, which reads it also in the startup window when the
   2D map asks the network first), which the 2D map's tiles use the same way:
   its memory cache (8 MiB, least recently used out) on every platform, then
@@ -2432,7 +2432,7 @@ that time, `latitude`, `longitude`, `altitude_m`.
 
 - `GET /api/recordings/{id}/replay/trajectory` adds `phases`, `events` and a
   `phase` on each point (absent before the first known state).
-- Optional, both documents (the 3D replay page shows them when sent): an event's
+- Optional, both documents (the Replay page shows them when sent): an event's
   `label` (its name on the timeline; else the kind in words) and `detail` (the
   station's message), events of other kinds than the six above (drawn as marks, an
   abort in red). GroundStation26 sends `abort` ("Abort"), `igniter_attempt`
@@ -2453,7 +2453,7 @@ that time, `latitude`, `longitude`, `altitude_m`.
   event). An offline replay bundle serves the same document from its
   `derived/trajectory.json` up to the replay position.
 
-Palette (both views, the legend and the 3D replay): pad `#94a3b8`, boost
+Palette (both views, the legend and the Replay map): pad `#94a3b8`, boost
 `#f97316`, coast `#facc15`, apogee marker `#ffffff` with a dark outline,
 drogue `#38bdf8`, main `#22c55e`, landed `#a78bfa`, unknown `#64748b`.
 Predicted plan tracks use the same colours dashed at 55 %; loss-of-signal

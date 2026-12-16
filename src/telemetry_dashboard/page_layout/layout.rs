@@ -150,7 +150,7 @@ fn default_main_tabs() -> Vec<String> {
         "crew-voice".to_string(),
         "stream-manager".to_string(),
         "media".to_string(),
-        "vehicle".to_string(),
+        "replay".to_string(),
         "notifications".to_string(),
         "warnings".to_string(),
         "errors".to_string(),
@@ -182,6 +182,8 @@ impl LayoutConfig {
                     | "my-dashboard"
                     | "media"
                     | "live-stream"
+                    | "replay"
+                    | "3d-replay"
                     | "vehicle"
                     | "messages"
                     | "notifications"

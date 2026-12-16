@@ -58,7 +58,7 @@ const BUILDINGS_MAX_LOW_POWER: u32 = 15_000;
 
 static MAP_VIEW_3D: GlobalSignal<bool> = Signal::global(load_view_mode);
 static MAP_BUILDINGS: GlobalSignal<bool> = Signal::global(load_buildings_enabled);
-/// The 3D replay page's track (a recording's, or the live flight it replays): while set, the
+/// The Replay page's track (a recording's, or the live flight it replays): while set, the
 /// map draws it instead of polling the live one, and fetches the ground around it
 /// (replay/replay_view.rs; the cursor itself goes to the views in JS, 17_replay_cursor.js).
 pub(crate) static REPLAY_TRACK: GlobalSignal<Option<FlightTrack>> = Signal::global(|| None);

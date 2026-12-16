@@ -273,7 +273,7 @@ pub(super) fn default_main_tab_accents() -> HashMap<String, String> {
         ("firmware-update".to_string(), "#22d3ee".to_string()),
         ("calibration".to_string(), "#40d4c4".to_string()),
         ("mission".to_string(), "#ef4444".to_string()),
-        ("vehicle".to_string(), "#38bdf8".to_string()),
+        ("replay".to_string(), "#38bdf8".to_string()),
         ("notifications".to_string(), "#63a4ff".to_string()),
         ("warnings".to_string(), "#f3c969".to_string()),
         ("errors".to_string(), "#ff8ca1".to_string()),

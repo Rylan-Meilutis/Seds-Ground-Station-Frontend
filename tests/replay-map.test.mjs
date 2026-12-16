@@ -1,4 +1,4 @@
-// The 3D replay page's player (src/telemetry_dashboard/replay/replay_map.js) without a browser:
+// The Replay page's player (src/telemetry_dashboard/replay/replay_map.js) without a browser:
 // the station's recorded track (tests/fixtures/backend-contract/replay-trajectory/flight.json)
 // as the page reads it at a scrub time (the rocket, T-clock, flight state, readouts), the
 // timeline's events, and the clock (play, pause, speed 0.25x-16x, steps).

@@ -18,7 +18,7 @@ const POLL_MS: u64 = 2_000;
 const ABSENT_POLL_MS: u64 = 30_000;
 pub(crate) const MIN_TIMEOUT_S: f64 = 2.0;
 pub(crate) const MAX_TIMEOUT_S: f64 = 60.0;
-/// Overlay provider of a simulated cut in the 3D replay (kept apart from the
+/// Overlay provider of a simulated cut in Replay (kept apart from the
 /// live prediction so the live poller never clears it).
 pub(crate) const PROVIDER_REPLAY_LOS: &str = "los_replay";
 
@@ -425,7 +425,7 @@ pub(crate) fn simulate_body(
     Ok(serde_json::json!({"last_fix": fix, "phase": phase, "elapsed_s": elapsed_s, "site": site}))
 }
 
-/// JS that sets the 3D replay's `data-overlays` (contract: a JSON array of
+/// JS that sets Replay's `data-overlays` (contract: a JSON array of
 /// MapOverlay drawn on the ground of the replay scene).
 pub(crate) fn viewer_overlays_js(element_id: &str, overlays: &[MapOverlay]) -> String {
     let id = serde_json::to_string(element_id).unwrap_or_default();
@@ -638,7 +638,7 @@ pub(in crate::telemetry_dashboard) fn LosSettingsPanel(theme: ThemeConfig) -> El
     }
 }
 
-/// 3D replay tools on a connected station: compare the recording with a
+/// Replay tools on a connected station: compare the recording with a
 /// stored flight plan and simulate a signal loss at the replay position.
 #[component]
 pub(in crate::telemetry_dashboard) fn ReplayPredictionTools(
@@ -729,7 +729,7 @@ pub(in crate::telemetry_dashboard) fn ReplayPredictionTools(
                 match reply {
                     Ok(s) => {
                         map_overlays::set(PROVIDER_REPLAY_LOS, s.overlay.as_slice());
-                        message.set(Some((true, "Simulated signal loss: the prediction is drawn on the 3D replay and the Map tab.".into())));
+                        message.set(Some((true, "Simulated signal loss: the prediction is drawn on the Replay and Map tabs.".into())));
                         simulated.set(Some(s));
                     }
                     Err(e) => message.set(Some((
@@ -779,7 +779,7 @@ pub(in crate::telemetry_dashboard) fn ReplayPredictionTools(
             }
             if let Some(r) = reason.as_ref() { small { class: "gs-disabled-reason", "{r}" } }
             if plan.read().is_some() {
-                small { style: "color:#a78bfa;", "╌ The plan's predicted track and landing area are drawn dashed on the 3D replay and the Map tab." }
+                small { style: "color:#a78bfa;", "╌ The plan's predicted track and landing area are drawn as dashed lines on the Replay and Map tabs." }
             }
             if let Some(s) = simulated() { {card(&theme, &s, None, true)} }
             if let Some((ok, text)) = message() {

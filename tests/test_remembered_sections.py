@@ -20,7 +20,7 @@ RAW_DETAILS_ALLOWED = {
     # The header's Tools drop-down menu: it closes after each action and must
     # never reopen by itself after a relaunch.
     ("telemetry_dashboard/dashboard_component.rs", 'class:"gs26-utility-menu"'),
-    # The 3D replay's chips and bar: the camera and events menus close after each
+    # Replay's chips and bar: the camera and events menus close after each
     # choice; the readouts open as a card on a wide screen and as a chip on a phone
     # (the player decides by width), so none is a remembered section.
     ("telemetry_dashboard/replay/replay_view.rs", 'class: "gs26-replay-readouts"'),

@@ -72,3 +72,41 @@ fn every_page_starts_on_and_old_layout_fields_are_ignored() {
     };
     assert!(!odd.is_hidden(MainTab::State));
 }
+
+#[test]
+fn replay_renames_the_page_and_preserves_old_layouts() {
+    // Page titles read the current language from a Dioxus global signal.
+    VirtualDom::new(|| rsx! {}).in_runtime(check_replay_labels);
+}
+
+fn check_replay_labels() {
+    let mut layout: LayoutConfig = serde_json::from_str(include_str!(
+        "../../../docs/api-examples/layout.minimal.json"
+    ))
+    .unwrap();
+    let tab = MainTab::Vehicle;
+    let expected = default_main_tab_label(tab);
+    assert!(["Replay", "Repetición", "Relecture"].contains(&expected.as_str()));
+    assert_eq!(main_tab_to_str(tab), "replay");
+    for id in ["vehicle", "3d-replay", "replay"] {
+        assert!(main_tab_from_str(id) == tab);
+        layout.main_tabs = vec!["state".into(), id.into()];
+        layout
+            .branding
+            .tab_labels
+            .insert(id.into(), "Old title".into());
+        layout.validate().unwrap();
+        assert_eq!(main_tab_label(&layout, tab), expected);
+        assert!(layout_main_tab_enabled(&layout, tab));
+        let mut personal = DashboardCustomization {
+            hidden: vec![id.into(), "custom".into()],
+            ..Default::default()
+        };
+        assert!(personal.is_hidden(tab));
+        personal.show(tab);
+        assert_eq!(personal.hidden, ["custom"]);
+    }
+    layout.main_tabs = vec!["vehicle".into(), "replay".into()];
+    let tabs = available_main_tabs(&layout, false, None);
+    assert_eq!(tabs.iter().filter(|&&item| item == tab).count(), 1);
+}

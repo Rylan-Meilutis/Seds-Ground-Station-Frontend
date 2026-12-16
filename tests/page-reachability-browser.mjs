@@ -1,6 +1,6 @@
 // Every enabled page is listed directly in the sidebar and in the tab menu (no
 // More section). The pages the More menu had switched off by default (System
-// overview, 3D replay, Motor & flight, Data Export, Sequence history, Raw
+// overview, Replay, Motor & flight, Data Export, Sequence history, Raw
 // streams, Detailed Info, Network Topology) are on again, open from the
 // sidebar and the phone tab menu, and are in Settings → Layout's page list.
 // Data Export runs from the tab menu up to the CSV download (replay bundle). A layout saved
@@ -16,7 +16,7 @@ const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');
 const {openLayoutEditor,layoutEditor,closeLayoutEditor,closeSettings}=await import(pathToFileURL(path.resolve('tests/layout-editor-helpers.mjs')).href);
 const fixture=name=>fileURLToPath(new URL(`./fixtures/backend-contract/${name}`,import.meta.url));
 const base=(process.env.GS_PREVIEW_URL||'http://127.0.0.1:19096').replace(/\/$/,'');
-const pages={'System overview':'live-diagrams','3D replay':'vehicle','Motor & flight':'flight-review','Data Export':'data-export','Sequence history':'sequence-history','Raw streams':'raw-streams','Detailed Info':'detailed','Network Topology':'network-topology'};
+const pages={'System overview':'live-diagrams','Replay':'replay','Motor & flight':'flight-review','Data Export':'data-export','Sequence history':'sequence-history','Raw streams':'raw-streams','Detailed Info':'detailed','Network Topology':'network-topology'};
 const shown=(page,id)=>page.locator(`[data-workspace-pane="primary"][data-workspace-tab="${id}"]`).waitFor({timeout:30000});
 const pagesKey='gs26_dashboard_customization_v1_local_station___this_device';
 const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_BINARY});
@@ -80,5 +80,5 @@ try {
  assert(fs.readFileSync(await download.path()).equals(fs.readFileSync(fixture('replay-bundle/flight.csv'))),'the recording CSV downloads');
  await phone.close();
  assert.deepEqual(errors,[]);
- console.log('PASS pages listed directly in the sidebar and tab menu; System overview, 3D replay, Motor & flight, Data Export, Sequence history, Raw streams, Detailed Info and Network Topology open from both and are in Settings → Layout; Data Export downloads a replay bundle CSV from the tab menu');
+ console.log('PASS pages listed directly in the sidebar and tab menu; System overview, Replay, Motor & flight, Data Export, Sequence history, Raw streams, Detailed Info and Network Topology open from both and are in Settings → Layout; Data Export downloads a replay bundle CSV from the tab menu');
 } finally {await browser.close();}

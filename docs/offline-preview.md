@@ -153,7 +153,7 @@ file on either, or opening it from another app loads a replay bundle (`*.gsrepla
 `*.seds-replay.json`. The replay plays from its first row. Every route the
 bundle snapshots is served from it, the exports are produced from it byte for
 byte as the station produces them ([replay-bundle.md](replay-bundle.md)),
-and the 3D replay, Motor & flight, Data Export and Report Studio work on the
+and Replay, Motor & flight, Data Export and Report Studio work on the
 bundle's recording. Commands answer "Replay is read-only: “Abort” was not
 sent."
 
@@ -193,12 +193,12 @@ sweep; "owned elsewhere" routes are handled by other work.
 | `/api/station-modes` | Settings → Ground Station, mode change | "Mode observation: Not available offline … (HTTP 404 …)" | computed: recorded mode only, `change_supported: false` with the reason "…changing mode needs a Ground Station." |
 | `/api/flight_review/live` | Motor & flight | "Cannot read the motor and flight summary: Export request failed (404)…" | computed from the bundle's `/api/flight_review/recording/{id}`; demo: empty flight section |
 | `/api/i18n/catalog` | every page | silent 404 | bundle `config/station/i18n_catalog_en.json` (English); otherwise an empty catalog (the UI's own wording) |
-| `/api/vehicle_visualization` | 3D replay | silent 404 (demo) | bundle entry; else the replay document's `view_config` |
+| `/api/vehicle_visualization` | Replay | silent 404 (demo) | bundle entry; else the replay document's `view_config` |
 | `/api/map_config` | Map | silent 404 (demo) | demo map around its launch site; bundle entry |
 | `/api/fill_targets`, `/api/auto_zero`, `/api/calibration/kg50_input`, `/api/gse/config`, `/api/fc/launch-site`, `/api/safety/about`, `/api/station/parameters` | Settings → Ground Station (Fill & launch, Loadcells, Sequences & limits, Safety) | "… unavailable: Export request failed (404): Not available offline…" | bundle `config/station/*` (station settings at export, read-only); demo: "Demo mode has no station settings; connect to a Ground Station to see them." |
 | `/api/station/settings/access` | Settings → Ground Station (which categories and settings are listed) | — | answered on the device: the settings a replay snapshots (Fill & launch, Loadcells, Sequences & limits, Flight), shown read-only by the replay itself |
 | `/api/apogee_planner` | Settings → Flight | 404 error (demo) | bundle entry; demo: the settings sentence |
-| `/api/calibration_config`, `/api/diagrams`, `/api/vehicle/geometry` | Dashboard, System overview, 3D replay | silent 404 (demo) | bundle entries; demo: built-in defaults (diagrams from the layout, generic rocket) |
+| `/api/calibration_config`, `/api/diagrams`, `/api/vehicle/geometry` | Dashboard, System overview, Replay | silent 404 (demo) | bundle entries; demo: built-in defaults (diagrams from the layout, generic rocket) |
 | `/api/live_streams`, `/api/media-assets/*`, `/api/video/*` | Mission Live, media | "Camera service unavailable: Export request failed (404)…" | live only: "Live cameras need a Ground Station." (recorded camera/voice playback: owned elsewhere) |
 | `/api/stream/raw/catalog` | Raw streams | "Raw stream catalog unavailable: Export request failed (404)…" | live only: "The raw packet feed is live only; it needs a Ground Station." |
 | `/api/gse/status` | Dashboard (GSE sequences) | silent 404 | live only: "GSE sequences run on a Ground Station." |
@@ -210,7 +210,7 @@ sweep; "owned elsewhere" routes are handled by other work.
 | `/api/recovery` | Dashboard | silent 404 | live only |
 | `/api/radio/reject-test`, `/api/radio/modem` | Dashboard, Connection Status | silent 404 | live only |
 | `/api/board-recovery/status` | Connection Status | silent 404 | live only |
-| `/api/antenna/status` | Map, 3D map, 3D replay, Settings | silent 404 | bundle `derived/stations.json`: the ground station and RRLS positions at export place the map, 3D map and 3D replay markers; the export moment's rocket fix and signal are left out (tracking is live only); without the entry (demo, older bundles, `records=false`): live only |
+| `/api/antenna/status` | Map, 3D map, Replay, Settings | silent 404 | bundle `derived/stations.json`: the ground station and RRLS positions at export place the map, 3D map and Replay markers; the export moment's rocket fix and signal are left out (tracking is live only); without the entry (demo, older bundles, `records=false`): live only |
 | `/api/rrls/status` | Actions | silent 404 | live only |
 | `/api/checklists/sync` | Checklists | silent 404 | live only (checklists come from `/api/checklists`) |
 | report, motor/flight custom windows, SD-resolved exports, checklist and recovery exports | Data Export, Report Studio, Motor & flight | — | owned elsewhere |
@@ -243,12 +243,12 @@ node scripts/serve-static.mjs target/dx/groundstation_frontend/release/web/publi
 node tests/offline-preview-browser.mjs
 ```
 
-On a local station the maps and the 3D replay load their modules from the page's own
+On a local station the maps and Replay load their modules from the page's own
 `/assets/three/` (a station serves them next to the bundle; the native apps carry them),
 so the preview server is given `station_ui/rendering` for those paths.
 
 The browser test drives the live tabs (Dashboard, Data, System overview,
-Connection Status, Checklists, Data Export, 3D replay, Map, Actions) in demo
+Connection Status, Checklists, Data Export, Replay, Map, Actions) in demo
 mode, from a bundle and from a portable replay file; checks that the clock
 runs, that commands are acknowledged locally, that the bundle's CSV export
 equals the station's, two widths without overflow, zero network requests, no

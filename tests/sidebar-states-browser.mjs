@@ -3,7 +3,7 @@
 // itself) and the wide-screen column (saved, changed only by its own toggles).
 // At 430x932 with touch:
 // - choosing a page closes the pop-out when the web view answers a script with
-//   an error, never, or after 5 s, also for heavy pages (Map, 3D replay, Mission
+//   an error, never, or after 5 s, also for heavy pages (Map, Replay, Mission
 //   Live), the page that is already active, and Settings;
 // - the frame that shows the new page no longer shows the pop-out;
 // - 100 fast open/pick cycles leave it closed and the history no longer;
@@ -98,7 +98,7 @@ async function phone() {
     assert.equal(await page.locator('.gs26-navigation-backdrop').count(), 0, what + ': no veil left');
   };
   for (const fault of ['error', 'never', 'after 5 s'])
-    for (const name of ['Actions', 'Recovery Map', '3D replay', 'Mission Live', 'the active page', 'Settings'])
+    for (const name of ['Actions', 'Recovery Map', 'Replay', 'Mission Live', 'the active page', 'Settings'])
       await step(`phone, script answer: ${fault}; ${name}`, async () => {
         await ensureClosed();
         await show();
@@ -115,7 +115,7 @@ async function phone() {
         if (name === 'Settings') { await page.evaluate(() => { window.__fault = null; }); await closeSettings(page); }
       });
   await step('phone: the frame that shows the new page has no pop-out', async () => {
-    for (const name of ['Recovery Map', 'Actions', '3D replay', 'Actions']) {
+    for (const name of ['Recovery Map', 'Actions', 'Replay', 'Actions']) {
       await ensureClosed();
       await show();
       // Page script and rendering share one thread: a check after every change
@@ -226,7 +226,7 @@ async function column(width, expanded) {
     await unchanged('start');
     for (const fault of [null, 'error', 'never', 'after 5 s']) {
       await page.evaluate(fault => { window.__fault = fault; }, fault);
-      for (const name of ['Actions', 'Recovery Map', '3D replay', '3D replay']) { await link(name).click(); await ui.title(name); await unchanged(`${name}, script answer: ${fault}`); }
+      for (const name of ['Actions', 'Recovery Map', 'Replay', 'Replay']) { await link(name).click(); await ui.title(name); await unchanged(`${name}, script answer: ${fault}`); }
     }
     await page.evaluate(() => { window.__fault = null; });
     await page.keyboard.press('Escape');

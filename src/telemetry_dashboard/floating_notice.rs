@@ -20,7 +20,7 @@ pub(crate) struct MapOverlay {
 
 pub(crate) static MAP_OVERLAY: GlobalSignal<MapOverlay> = Signal::global(MapOverlay::default);
 
-/// The 3D replay page shows its bar at the bottom: the dock floats above it
+/// The Replay page shows its bar at the bottom: the dock floats above it
 /// (`--gs26-replay-bar-h`, set by the replay player), never over the timeline.
 pub(crate) static REPLAY_BAR: GlobalSignal<bool> = Signal::global(|| false);
 

@@ -12,6 +12,12 @@ if (window.top === window && !window.gs26DesktopMenu) {
         ? item.checkVisibility() : item.getClientRects().length > 0;
     const search = () => Array.from(document.querySelectorAll('input[type="search"], [role="searchbox"]'))
         .find(field => !field.disabled && visible(field));
+    // Help follows the same visible and reordered links as the number keys.
+    const sidebarPages = () => document.querySelectorAll('#gs26-sidebar-navigation a[data-desktop-page]');
+    window.gs26ReplayShortcut = () => {
+        const pages = Array.from(sidebarPages()).slice(0, 9);
+        return pages.findIndex(page => page.getAttribute('href') === '/dashboard?tab=replay') + 1;
+    };
     const dispatch = action => {
         if (editing(document.activeElement) || busy()) return false;
         if (action === 'help') return openHelp();
@@ -32,7 +38,7 @@ if (window.top === window && !window.gs26DesktopMenu) {
             return true;
         }
         if (/^tab-[1-9]$/.test(action)) {
-            const pages = document.querySelectorAll('#gs26-sidebar-navigation a[data-desktop-page]');
+            const pages = sidebarPages();
             const item = pages[Number(action.slice(4)) - 1];
             if (!item) return false;
             item.click();

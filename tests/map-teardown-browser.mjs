@@ -1,4 +1,4 @@
-// Leaving the Map (2D or 3D) or the 3D replay stops all of their work. The real
+// Leaving the Map (2D or 3D) or Replay stops all of their work. The real
 // web bundle, the real 3D modules (station_ui/rendering/three) and the real 2D
 // map runtime (MapLibre + static/ground_map/) against a synthetic station at
 // 430x932: synthetic imagery tiles, heightmaps and buildings, the nominal 10k
@@ -7,7 +7,7 @@
 // Every frame is instrumented before it loads: requestAnimationFrame, timers
 // (with the stack that scheduled them), observers, fetch/XHR, sockets, every
 // WebGL call, Worker messages, image decodes and canvas read-backs. The Map
-// opens in 3D (terrain, imagery, buildings, the flight track); the 3D replay
+// opens in 3D (terrain, imagery, buildings, the flight track); Replay
 // page (the same map with the replay cursor) plays a recording in 3D. After
 // each, navigating to Actions, a 5 s window must show no animation frames or
 // timers from map/3D code, no WebGL call, no tile/terrain/buildings request, no
@@ -16,7 +16,7 @@
 // on the Map does no work either and draws again when shown, and going back to
 // the Map builds the 3D view again from the app's caches. A WebKit WebView
 // pegged by leftover 3D work was the iPhone audit's hours-long backlog after
-// the 3D replay step (docs/hidden-page.md, "Leaving the map").
+// Replay step (docs/hidden-page.md, "Leaving the map").
 //
 //   GS_UI_BUNDLE=target/dx/groundstation_frontend/release/web/public node tests/map-teardown-browser.mjs
 //   MAP_TEARDOWN_BROWSER=webkit runs it in Playwright's WebKit instead (WEBKIT_BINARY: its executable).
@@ -199,10 +199,10 @@ try{
  assert(shown.gl>0,'shown again, the map draws '+JSON.stringify({pacer,shown}));
  const mapLeft=await leave('map',mapRun);
 
- // 3. The 3D replay (the map with the replay cursor): the saved recording plays in 3D and is
+ // 3. Replay (the map with the replay cursor): the saved recording plays in 3D and is
  // left while its ground is still loading.
  await phase('replay');from=await mark();station.tileDelayMs=600;
- await openPage('3D replay');
+ await openPage('Replay');
  const source=page.locator('.gs26-replay-source');await source.waitFor();await chooseRecording(page,source,'flight.db');
  await page.waitForFunction(()=>window.__gs26Replay?.key==='rec:flight.db',null,{timeout:60000});
  const to3dReplay=page.locator('[data-map-view="3d"]');if(await to3dReplay.count())await to3dReplay.click();
@@ -210,7 +210,7 @@ try{
  await page.locator('[data-replay-action="toggle"]').click();
  await page.waitForTimeout(4000);
  const replayRun=await activity(from);
- assert(replayRun.gl>0,'the 3D replay drew: '+JSON.stringify(replayRun));
+ assert(replayRun.gl>0,'Replay drew: '+JSON.stringify(replayRun));
  assert.equal(replayRun.bigReads,0,'no texture canvas read back while the flight replay loads '+JSON.stringify(replayRun));
  const replayLeft=await leave('replay',replayRun);
  station.tileDelayMs=40;
@@ -228,7 +228,7 @@ try{
  await context.close();
  const legs=[loadingLeft,mapLeft,replayLeft,mapAgain],ms=t=>Math.round(t[17]),timers=a=>(a.all.timeout||0)+(a.all.interval||0);
  if(failed.length){console.log(failed.length+' checks failed');process.exitCode=1;}
- console.log(`${failed.length?'DONE':'PASS'} ${webkit?'WebKit':'Chromium'} 430x932: after the 3D map (loading and loaded) and the 3D replay nothing of theirs runs (frames, timers, WebGL, tiles, workers, listeners); hidden map idle and draws when shown; `
+ console.log(`${failed.length?'DONE':'PASS'} ${webkit?'WebKit':'Chromium'} 430x932: after the 3D map (loading and loaded) and Replay nothing of theirs runs (frames, timers, WebGL, tiles, workers, listeners); hidden map idle and draws when shown; `
   +`back on the Map the 3D view returns (${refetched} tiles fetched again). In the 5 s after each leave: WebGL calls ${legs.map(l=>l.after.gl).join('/')}, `
   +`pre-cache tiles ${legs.map(l=>l.precache).join('/')}; while on the map/replay: long tasks ${mapRun.longMs}/${replayRun.longMs} ms, texture read-backs ${mapRun.bigReads}/${replayRun.bigReads}; timers ${timers(baseline)} before vs ${legs.map(l=>timers(l.after)).join('/')}, evaluate p90 ${legs.map(l=>ms(l.times)).join('/')} ms`);
 }finally{clearInterval(pump);await browser.close();await station.close();}

@@ -96,3 +96,13 @@ fn choosing_the_second_view_as_first_swaps_instead_of_dropping_the_first() {
         "map"
     );
 }
+
+#[test]
+fn a_late_wide_layout_keeps_the_requested_replay() {
+    let available = [MainTab::State, MainTab::Data, MainTab::Vehicle];
+    assert!(restore_primary(MainTab::Vehicle, "data", &available).is_none());
+    assert!(restore_primary(MainTab::State, "vehicle", &available) == Some(MainTab::Vehicle));
+    assert!(restore_primary(MainTab::Data, "replay", &available) == Some(MainTab::Vehicle));
+    assert!(restore_primary(MainTab::State, "data", &available) == Some(MainTab::Data));
+    assert!(restore_primary(MainTab::Data, "replay", &available[..2]).is_none());
+}

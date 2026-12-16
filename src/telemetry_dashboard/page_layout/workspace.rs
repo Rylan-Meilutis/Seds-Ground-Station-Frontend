@@ -28,7 +28,7 @@ impl Default for Preference {
 }
 
 fn secondary_allowed(tab: MainTab, primary: MainTab) -> bool {
-    // The 3D replay is the Map page's map: the one map can show only one of them.
+    // Replay uses the map from the Map page: the one map can show only one of them.
     if matches!(
         (tab, primary),
         (MainTab::Map, MainTab::Vehicle) | (MainTab::Vehicle, MainTab::Map)
@@ -102,7 +102,7 @@ fn resolve(primary: MainTab, secondary: &str, available: &[MainTab], split: bool
             .filter(|tab| *tab != primary && secondary_allowed(*tab, primary));
         let selected = candidates
             .clone()
-            .find(|tab| main_tab_to_str(*tab) == secondary)
+            .find(|tab| main_tab_to_str(*tab) == canonical_page_id(secondary))
             .or_else(|| candidates.clone().find(|tab| *tab == MainTab::Data))
             .or_else(|| candidates.clone().find(|tab| *tab == MainTab::Actions))
             .or_else(|| candidates.next());
@@ -156,6 +156,12 @@ impl Workspace {
         next.enabled = !next.enabled;
         preference.set(next);
     }
+}
+
+// A saved split can arrive after the browser has opened a Replay link.
+fn restore_primary(current: MainTab, saved: &str, available: &[MainTab]) -> Option<MainTab> {
+    let selected = main_tab_from_str(saved);
+    (current != MainTab::Vehicle && available.contains(&selected)).then_some(selected)
 }
 
 fn split_primary(primary: MainTab) -> bool {
@@ -214,8 +220,9 @@ pub(in crate::telemetry_dashboard) fn use_workspace(
             && *loaded_key.read() == key
             && applied_key.read().as_ref() != Some(&key)
         {
-            let selected = main_tab_from_str(&preference.peek().primary);
-            if available.contains(&selected) {
+            let current = *primary.peek();
+            if let Some(selected) = restore_primary(current, &preference.peek().primary, &available)
+            {
                 primary.set(selected);
             }
             applied_key.set(Some(key));
@@ -229,7 +236,7 @@ pub(in crate::telemetry_dashboard) fn use_workspace(
             next.primary = main_tab_to_str(selected).into();
             if let Some(previous) = last_primary.replace(Some(selected))
                 && previous != selected
-                && next.secondary == main_tab_to_str(selected)
+                && canonical_page_id(&next.secondary) == main_tab_to_str(selected)
             {
                 next.secondary = main_tab_to_str(previous).into();
             }

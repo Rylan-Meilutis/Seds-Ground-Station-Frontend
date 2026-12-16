@@ -1,4 +1,4 @@
-// The 3D replay page in a real browser: the real web bundle, the real 2D map runtime (MapLibre +
+// The Replay page in a real browser: the real web bundle, the real 2D map runtime (MapLibre +
 // static/ground_map/) and 3D modules (station_ui/rendering/three) against a synthetic station with
 // the nominal 10k flight's recording (tests/lib/map-station.mjs). Loopback only, no commands.
 //
@@ -45,7 +45,7 @@ async function run(width, height) {
       await rail.locator(`a[aria-label="${name}"]`).first().click();
       if (phone) await rail.waitFor({state: 'hidden'}).catch(() => {});
     };
-    await openPage('3D replay');
+    await openPage('Replay');
     // The live flight is offered (the station has one) and opens first; then the recording.
     const source = page.locator('.gs26-replay-source');await source.waitFor();
     await page.waitForFunction(() => window.__gs26Replay?.ready === true && window.__gs26Replay.key === 'live', null, {timeout: 60000});

@@ -1,6 +1,11 @@
 //! Dashboard tab selection, backend URL configuration, reconnect and reset state.
 use super::*;
 
+#[cfg(target_arch = "wasm32")]
+pub(super) mod replay_link;
+#[cfg(target_arch = "wasm32")]
+pub(crate) use replay_link::remember_replay_link;
+
 // tab <-> string
 /// Converts a dashboard tab enum into its persisted string id.
 pub(super) fn main_tab_to_str(tab: MainTab) -> &'static str {
@@ -18,7 +23,7 @@ pub(super) fn main_tab_to_str(tab: MainTab) -> &'static str {
         MainTab::VoiceChat => "crew-voice",
         MainTab::StreamManager => "stream-manager",
         MainTab::Media => "media",
-        MainTab::Vehicle => "vehicle",
+        MainTab::Vehicle => "replay",
         MainTab::Messages => "messages",
         MainTab::Notifications => "notifications",
         MainTab::Warnings => "warnings",
@@ -98,7 +103,7 @@ pub(super) fn default_main_tab_label(tab: MainTab) -> String {
                 )
             }
         }
-        MainTab::Vehicle => localized_copy(&lang, "3D replay", "Repetición 3D", "Relecture 3D"),
+        MainTab::Vehicle => localized_copy(&lang, "Replay", "Repetición", "Relecture"),
         MainTab::Messages => localized_copy(&lang, "Messages", "Mensajes", "Messages"),
         MainTab::Notifications => {
             localized_copy(&lang, "Notifications", "Notificaciones", "Notifications")
@@ -140,7 +145,7 @@ pub(super) fn main_tab_label(layout: &LayoutConfig, tab: MainTab) -> String {
         return flight::simulator_provider::entry_label()
             .unwrap_or_else(|| default_main_tab_label(tab));
     }
-    if tab == MainTab::FlightForge {
+    if matches!(tab, MainTab::FlightForge | MainTab::Vehicle) {
         return default_main_tab_label(tab);
     }
     layout
@@ -149,6 +154,14 @@ pub(super) fn main_tab_label(layout: &LayoutConfig, tab: MainTab) -> String {
         .get(main_tab_to_str(tab))
         .map(|label| translate_text(label))
         .unwrap_or_else(|| default_main_tab_label(tab))
+}
+
+/// Preserve unknown station IDs. Only old names of the Replay page are aliases.
+pub(super) fn canonical_page_id(id: &str) -> &str {
+    match id {
+        "vehicle" | "3d-replay" => "replay",
+        other => other,
+    }
 }
 
 /// Converts a persisted tab id back into the corresponding enum.
@@ -168,7 +181,7 @@ pub(super) fn main_tab_from_str(s: &str) -> MainTab {
         "stream-manager" => MainTab::StreamManager,
         "my-dashboard" => MainTab::State,
         "media" => MainTab::Media,
-        "vehicle" => MainTab::Vehicle,
+        "replay" | "vehicle" | "3d-replay" => MainTab::Vehicle,
         "messages" => MainTab::Messages,
         "notifications" => MainTab::Notifications,
         "warnings" => MainTab::Warnings,
@@ -221,13 +234,17 @@ pub(super) struct DashboardCustomization {
 
 impl DashboardCustomization {
     pub(super) fn is_hidden(&self, tab: MainTab) -> bool {
-        tab != MainTab::State && self.hidden.iter().any(|h| h == main_tab_to_str(tab))
+        tab != MainTab::State
+            && self
+                .hidden
+                .iter()
+                .any(|h| canonical_page_id(h) == main_tab_to_str(tab))
     }
 
     /// Turn a page on.
     pub(super) fn show(&mut self, tab: MainTab) {
         let id = main_tab_to_str(tab);
-        self.hidden.retain(|h| h != id);
+        self.hidden.retain(|h| canonical_page_id(h) != id);
     }
 }
 
@@ -387,7 +404,7 @@ pub(super) fn _ordered_available_main_tabs(
             customization
                 .order
                 .iter()
-                .position(|id| id == main_tab_to_str(*tab))
+                .position(|id| canonical_page_id(id) == main_tab_to_str(*tab))
                 .unwrap_or(usize::MAX),
         )
     });

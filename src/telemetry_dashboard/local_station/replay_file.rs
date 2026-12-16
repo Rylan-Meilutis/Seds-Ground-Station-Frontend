@@ -78,7 +78,7 @@ pub(crate) fn open(file_name: &str, text: &str) -> Result<Session, String> {
     let file: Value =
         serde_json::from_str(text).map_err(|e| format!("Not a JSON replay file: {e}"))?;
     if file["format"] != "seds-replay" {
-        return Err("Not a SEDS replay file (expected \"format\": \"seds-replay\"). Export one from Data → Recordings or 3D replay.".into());
+        return Err("Not a SEDS replay file (expected \"format\": \"seds-replay\"). Export one from Data → Recordings or Replay.".into());
     }
     let version = file["version"].as_u64().unwrap_or(1);
     if version > 1 {

@@ -224,7 +224,7 @@ impl LocalStation {
     /// `GET /api/antenna/status` from the station positions a replay carries
     /// (a bundle's `derived/stations.json`, the route's body at export): the
     /// ground station and RRLS fixes as the station reported them, so the map,
-    /// the 3D map and the 3D replay place their markers. The rocket fix and
+    /// the 3D map and Replay place their markers. The rocket fix and
     /// signal strength of that moment are left out: tracking is live only.
     pub(super) fn recorded_stations(&self) -> Option<Value> {
         let stations = &self.session.replay_document.as_ref()?["replay_extras"]["stations"];

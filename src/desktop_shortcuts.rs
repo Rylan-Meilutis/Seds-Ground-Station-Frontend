@@ -89,6 +89,14 @@ pub(crate) fn DesktopKeys() -> Element {
 
 #[component]
 pub(crate) fn ShortcutList() -> Element {
+    // Page numbers follow the visible rail, including personal ordering.
+    let mut replay_position = use_signal(|| None::<u8>);
+    use_future(move || async move {
+        let mut script = document::eval("dioxus.send(window.gs26ReplayShortcut?.() ?? 0);");
+        if let Ok(index @ 1..=9) = script.recv::<u8>().await {
+            replay_position.set(Some(index));
+        }
+    });
     let os = menu::platform();
     let primary = if os == "mac" { "⌘" } else { "Ctrl+" };
     let settings = match os {
@@ -111,6 +119,9 @@ pub(crate) fn ShortcutList() -> Element {
         dt{if os=="windows"{"Close active window"}else{"Quit"}} dd{style:"margin:0","{quit}"}
         dt{"Find on this page"} dd{style:"margin:0","{primary}F"}
         dt{"Sidebar pages"} dd{style:"margin:0","{primary}1–9"}
+        if let Some(index) = replay_position() {
+            dt{"Replay"} dd{style:"margin:0","{primary}{index}"}
+        }
         dt{"Full screen"} dd{style:"margin:0","{fullscreen}"}
         dt{"Close dialog or graph"} dd{style:"margin:0","Esc"}
         dt{"Shortcut help"} dd{style:"margin:0","?"}

@@ -884,7 +884,7 @@ fn Preview() -> Element {
     rsx! {
         telemetry_dashboard::offline_preview::OfflinePreview {
             theme: shell_theme(),
-            page: from_dashboard.then(|| "vehicle".to_string()),
+            page: from_dashboard.then(|| "replay".to_string()),
             bundle: pending,
             exit_label: if from_dashboard { "Exit".to_string() } else { replay_exit_label().to_string() },
             on_exit: move |_| {

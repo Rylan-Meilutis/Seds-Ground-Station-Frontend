@@ -11,7 +11,7 @@
 //   view.setBuildings(doc), view.setBuildingsEnabled(on)   GET /api/buildings (buildings.js)
 //   window.__gs26_map_overlays + 'gs26-map-overlays' event   MapOverlay[] (CONTRACT.md)
 //   window.__gs26_pending_stations + 'gs26-map-stations' event   [{role, lat, lon, live}] (gs, rrls, pad)
-//   window.__gs26_flight_track + 'gs26-flight-track' event   the same doc as setTrack; with the 3D replay's window.__gs26_replay_cursor
+//   window.__gs26_flight_track + 'gs26-flight-track' event   the same doc as setTrack; with Replay's window.__gs26_replay_cursor
 //     ('gs26-replay-cursor', {at_ms, lat, lon, alt}, static/ground_map/17_replay_cursor.js): the track to at_ms, the rocket at its fix
 //   window.__gs26_user_lat/lon, __gs26_rocket_lat/lon + 'gs26-map-markers' event   the viewer's and the rocket's position
 //   window.__gs26_user_heading_deg + 'gs26-user-heading' event   the device heading (compass), degrees from north

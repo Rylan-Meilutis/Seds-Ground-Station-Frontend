@@ -286,6 +286,8 @@ pub(super) fn TelemetryDashboardInner() -> Element {
             })
             .unwrap_or_default()
     });
+    #[cfg(target_arch = "wasm32")]
+    dashboard_connection::replay_link::use_link(active_main_tab, visible_tabs);
     let workspace_available = visible_tabs();
     let workspace = workspace::use_workspace(
         active_main_tab,
@@ -2595,6 +2597,11 @@ pub(super) fn TelemetryDashboardInner() -> Element {
         theme
             .main_tab_accents
             .get(tab_id)
+            .or_else(|| {
+                (tab_id == "replay")
+                    .then(|| theme.main_tab_accents.get("vehicle"))
+                    .flatten()
+            })
             .cloned()
             .unwrap_or_else(|| fallback.to_string())
     };
@@ -3841,9 +3848,10 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                 if *navigation_rail::SIDEBAR_NAVIGATION.read() {
                                     navigation_rail::SidebarHeaderButtons {sidebar,on_show:move |_|{let mut tools=header_actions_expanded;tools.set(false);}}
                                 }
-                                span {class:"gs26-desktop-tab-title", {navigation_rail::tab_caption(&layout, *active_main_tab.read())}}
+                                span {class:"gs26-desktop-tab-title", "data-page":main_tab_to_str(*active_main_tab.read()), {navigation_rail::tab_caption(&layout, *active_main_tab.read())}}
                                 button {
                                     class: "gs26-title-tab-toggle gs26-mobile-tab-picker",
+                                    "data-page":main_tab_to_str(*active_main_tab.read()),
                                     "aria-expanded": tabs_expanded.read().to_string(),
                                     "aria-controls": "dashboard-tab-picker-panel",
                                     "aria-label": if *tabs_expanded.read() { "Close tab picker".to_string() } else { format!("Choose tab · {}", main_tab_label(&layout, *active_main_tab.read())) },

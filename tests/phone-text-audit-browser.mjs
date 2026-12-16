@@ -18,7 +18,7 @@ const {chromium} = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const {auditText} = await import(pathToFileURL(path.resolve('tests/lib/text-audit.mjs')).href);
 const base = (process.env.GS_PREVIEW_URL || 'http://127.0.0.1:19096').replace(/\/$/, '');
 const shots = process.env.GS_UI_ARTIFACTS;
-const pages = ['Dashboard', '3D replay', 'Actions', 'Checklists', 'Data', 'Data Export', 'Connection Status',
+const pages = ['Dashboard', 'Replay', 'Actions', 'Checklists', 'Data', 'Data Export', 'Connection Status',
   'Detailed Info', 'Network Topology', 'Raw streams', 'Firmware Update', 'Calibration', 'Errors'];
 
 // The station pages, as the station serves them, with an empty station behind.

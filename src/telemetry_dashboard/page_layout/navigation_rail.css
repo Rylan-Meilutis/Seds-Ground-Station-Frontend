@@ -129,3 +129,9 @@
   gap:var(--gs-space-1);
   padding-inline:var(--gs-space-1);
 }
+
+/* Leave room for the full typeface above and below the current page name. */
+.gs26-dashboard-shell .gs26-desktop-tab-title[data-page="replay"],
+.gs26-dashboard-shell .gs26-title-tab-toggle[data-page="replay"] span:first-child {
+    line-height: 1.5;
+}

@@ -45,7 +45,7 @@ pub(in crate::telemetry_dashboard) fn percent_component(value: &str) -> String {
     }
     out
 }
-/// The 3D replay page: the Map page's map with a replay clock and timeline (replay_view.rs).
+/// The Replay page: the Map page's map with a replay clock and timeline (replay_view.rs).
 #[component]
 pub(crate) fn VehicleTab(
     theme: ThemeConfig,

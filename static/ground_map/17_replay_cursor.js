@@ -1,4 +1,4 @@
-// The replay cursor (the 3D replay page, src/telemetry_dashboard/replay/replay_map.js): the
+// The replay cursor (the Replay page, src/telemetry_dashboard/replay/replay_map.js): the
 // track is drawn up to the cursor's time and the rocket stands at the cursor's position, on
 // this map and (through the 'gs26-replay-cursor' event) the 3D view. Without a cursor (null,
 // the Map page) both draw the live flight as before.

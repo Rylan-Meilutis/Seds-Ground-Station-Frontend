@@ -1,4 +1,4 @@
-/* The 3D replay page (replay_view.rs): the Map page's card with the replay bar at its bottom
+/* The Replay page (replay_view.rs): the Map page's card with the replay bar at its bottom
    and the replay's chips in the map's top-left chip column. Colours are the map chrome's
    (map_tab/header.rs MAP_CHROME_CSS); phone width first. */
 .gs26-replay-page{height:100%;width:100%;min-height:0;display:flex;flex-direction:column;box-sizing:border-box}

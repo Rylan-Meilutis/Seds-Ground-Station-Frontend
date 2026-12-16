@@ -64,7 +64,7 @@ try {
  await open('Connection Status',['Healthy']);
  await open('Checklists',['Pad checks (demo)']);
  await open('Data Export',['Demo flight (this scenario)']);
- await open('3D replay');
+ await open('Replay');
  await open('Map');
  // Firmware: read-only, the recorded builds and health; flashing needs a station.
  await open('Firmware Update',['Flashing needs a station','Build demo-1.0','76 health reports']);
@@ -94,7 +94,7 @@ try {
  // That popup's auto-dismiss ends with the replaced dashboard.
  assert(Date.now()-popupShownAt<5000,'the demo popup is still pending when the replay replaces the dashboard');
  await page.waitForTimeout(6000);assert.deepEqual(errors,[],'a replaced dashboard leaves no task behind');
- await open('Dashboard');await open('Data');await open('System overview');await open('Map');await open('3D replay');
+ await open('Dashboard');await open('Data');await open('System overview');await open('Map');await open('Replay');
  await open('Firmware Update',['Board firmware does not report its build','Flight Computer (FC)']);
  await open('Motor & flight');
  assert(!/Export request failed|Not available offline/.test(await page.locator('.gs26-local-dashboard').innerText()),'the recorded review, not an error');
@@ -110,7 +110,7 @@ try {
  const [download]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Download full recording CSV'}).click()]);
  assert(fs.readFileSync(await download.path()).equals(fs.readFileSync(fixture('replay-bundle/flight.csv'))),'bundle CSV export equals the station CSV');
  // A bundle with the station positions at export: the map, the 3D map and the
- // 3D replay place the ground station and RRLS from it.
+ // Replay place the ground station and RRLS from it.
  await page.getByLabel('Open replay file').setInputFiles({name:'stations.gsreplay',mimeType:'application/octet-stream',buffer:bundleWithStations()});
  await page.getByText('Replay: stations.gsreplay',{exact:true}).waitFor();
  await open('Map');
@@ -125,7 +125,7 @@ try {
  assert.match(positions,/RRLS\s+31\.75520, -102\.04180 · saved, manual entry/);
  // A replay answers without the export moment's rocket fix (LocalStation::recorded_stations).
  assert.doesNotMatch(positions,/Rocket/);
- await open('3D replay');
+ await open('Replay');
  const stationsRecording=JSON.parse(fs.readFileSync(fixture('replay-bundle/flight.manifest.json'),'utf8')).source.recording;
  await chooseRecording(page,page.locator('.gs26-replay-source'),stationsRecording);
  await page.waitForFunction(r=>window.__gs26Replay?.key==='rec:'+r&&window.__gs26_flight_track?.points?.length>1,stationsRecording,{timeout:60000});
@@ -140,5 +140,5 @@ try {
  assert.equal(await page.evaluate(()=>JSON.stringify({...localStorage})),stored,'demo and replays do not change stored preferences');
  assert.deepEqual(requests,[],'no network requests');assert.deepEqual(ws.filter(u=>new URL(u).pathname!=='/_dioxus'),[],'no WebSocket');
  assert.deepEqual(errors,[]);
- console.log('PASS: demo and replay files run the live dashboard tabs on a local station (dashboard, data, diagrams, connection, checklists, exports, 3D replay, map, actions, firmware, motor & flight), the clock runs, commands are acknowledged locally, the bundle CSV export equals the station CSV, two widths, zero network, unchanged storage');
+ console.log('PASS: demo and replay files run the live dashboard tabs on a local station (dashboard, data, diagrams, connection, checklists, exports, Replay, map, actions, firmware, motor & flight), the clock runs, commands are acknowledged locally, the bundle CSV export equals the station CSV, two widths, zero network, unchanged storage');
 } catch(e) {if(shots)await (await browser.contexts()[0].pages())[0].screenshot({path:`${shots}/failure.png`}).catch(()=>{});throw e;} finally {await browser.close();}

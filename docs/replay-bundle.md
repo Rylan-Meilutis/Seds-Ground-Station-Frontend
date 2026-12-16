@@ -89,7 +89,7 @@ keys sorted (`serde_json` order), not necessarily the route's bytes;
 | `config/layout/{view}.json` | no | `GET /api/recordings/{id}/replay/layout?view={view}` for each replay view other than the default (`normal`, `test_fire`, `testing`, `hitl`, `integrated_ground_test`) | replay view switcher |
 | `config/station_layout.json` | no | `GET /api/layout` (when `config/layout.json` is not already it) | 3D player, export fill-ins |
 | `config/vehicle_visualization.json` | no | `GET /api/vehicle_visualization` | 3D player view configuration (also in `replay.json` `view_config`) |
-| `derived/snapshot.json` | no | `GET /api/recordings/{id}/replay` | `upper_id` and time range for diagnostics and the 3D replay |
+| `derived/snapshot.json` | no | `GET /api/recordings/{id}/replay` | `upper_id` and time range for diagnostics and the Replay map |
 | `derived/flight_snapshot.json` | no | `GET /api/recordings/{id}/replay/flight` | recorded broadcast programme range |
 | `derived/overlays.json` | no | `GET /api/recordings/{id}/replay/overlays` | thrust overlay |
 | `derived/sd_sources.json` | no | `GET /api/recordings/{id}/sd/sources` (first page) | SD import list |

@@ -63,6 +63,8 @@ web-sys = { version = "0.3.107", features = [
     "Blob",
     "BlobPropertyBag",
     "Url",
+    "UrlSearchParams",
+    "History",
     "Response",
     "Document",
     "HtmlAnchorElement",

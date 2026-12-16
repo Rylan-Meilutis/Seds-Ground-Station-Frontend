@@ -1,11 +1,19 @@
 # Recorded vehicle replay
 
-## The 3D replay page
+<a id="the-3d-replay-page"></a>
 
-**3D replay** is the Map page's map with a replay clock: the same full-height 2D/3D map
-(imagery, terrain, buildings, the stations' markers and the flight path coloured by
-phase) and the same floating controls (layers, recovery search, 2D/3D, full screen, zoom,
-recenter, compass). The replay adds only:
+## The Replay page
+
+Open **Replay** in the sidebar or bookmark `/dashboard?tab=replay` on your
+station. The dashboard opens saved links ending in `?tab=vehicle`,
+`?tab=3d-replay`, `#vehicle` or `#3d-replay` and updates the address to
+`?tab=replay`. A station layout or saved tab selection that uses `vehicle`
+also opens Replay.
+
+**Replay** uses the same full-height map as Map, with a playback clock below it.
+Both pages show imagery, terrain, buildings, station markers and the flight path
+coloured by phase. They share the controls for layers, recovery search, 2D and
+3D views, full screen, zoom, recentering and the compass.
 
 - **Chips** in the map's top-left column, never over its controls: the recording to replay
   (and *Live flight* while the station has one), the readouts and the camera.
@@ -50,17 +58,17 @@ scrub or a button, none while the page is hidden. Each frame hands the cursor to
 a short segment joins its last fix to the rocket, and the rocket glyph stands at the
 position interpolated between the fixes. The track itself reaches the map through
 `map_3d::REPLAY_TRACK` (the map then fetches the ground and buildings around it); leaving
-the page clears both and the Map page shows the live flight again. The Map page and the
-3D replay share one map, so split view never pairs them.
+the page clears both and the Map page shows the live flight again. Map and Replay
+share one map, so split view never pairs them.
 
 **Phones.** The map takes the height; the bar sits under it with 44 px controls (wrapping
 on a narrow screen); the floating notices stay above the bar (`--gs26-replay-bar-h`) and
 the header's ABORT is untouched.
 
-**Tools (⋯).** Reload recordings; *Open a replay file* (a `.gsreplay` bundle or a portable
-`.seds-replay.json` opens in the app's replay view on a local station, whose 3D replay page
-is this one); for a recording, *Export portable replay* and the signal-loss prediction tools
-at the replay time; the page's explanation behind (i).
+**Tools (⋯).** Reload the recording list or choose *Open a replay file* to open
+a `.gsreplay` bundle or `.seds-replay.json` file in Replay on a local station.
+For a recording, the menu also offers *Export portable replay* and signal-loss
+prediction at the selected time. The info button explains the page.
 
 `node tests/replay-map.test.mjs` checks the player's model (scrub time to rocket, T-clock,
 state and readouts; events; the clock) and `node tests/replay-map-browser.mjs` (after
@@ -133,10 +141,10 @@ otherwise the fixture reports the renderer actually selected by the browser.
 
 The standalone flight replay plays a flight as flight states rather than positions
 over time, with no app or station: the exported offline HTML file and the
-offline workspace (Replay & summary → Load 3D replay). It is `GSOfflineReplay.mount`
+offline workspace’s Replay & summary section. It is `GSOfflineReplay.mount`
 in `station_ui/rendering/three/offline-replay.js` with `mountFlightScene` in
-`replay-scene.js`. In the app the 3D replay page (above) replays recordings and the live
-flight on the map instead. Nothing here sends a command.
+`replay-scene.js`. In the app, the Replay tab shows recordings and the live
+flight on the map. Nothing here sends a command.
 
 **Flight state.** Phases come from the recorded `FLIGHT_STATE` rows (the `phase`
 name, else the number in `values[0]`), with the shared flight-plan vocabulary and
@@ -335,7 +343,7 @@ larger reply is left out whole) go in beside it. The GroundStation does not prod
 file, so it is not one of the exports a replay bundle reproduces byte for
 byte; exported from a replay bundle offline, it takes the bundle's heightmap and
 tiles. Choose portable JSON to import through
-**3D replay → ⋯ → Open a replay file** (the app's replay view) or into the standalone HTML player.
+**Replay → ⋯ → Open a replay file** (the app's replay view) or into the standalone HTML player.
 The file carries saved receive/source timestamps, decoded values, schema,
 export-time vehicle configuration, layout/units and explicit valve mappings.
 It does not replace historical values with live data or recalibration.

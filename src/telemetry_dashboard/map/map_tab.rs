@@ -64,7 +64,7 @@ pub fn MapTab(
     #[props(default = false)] distance_units_metric: bool,
     #[props(default)] theme: Option<ThemeConfig>,
     #[props(default)] title: Option<String>,
-    /// The 3D replay page (replay/replay_view.rs): the live flight's own feeds (the IGT track, the
+    /// The Replay page (replay/replay_view.rs): the live flight's own feeds (the IGT track, the
     /// signal-loss card) stay off; the track comes from the replay (map_3d::REPLAY_TRACK).
     #[props(default = false)]
     replay: bool,

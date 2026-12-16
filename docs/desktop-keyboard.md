@@ -11,6 +11,9 @@
 | Full screen | Control+⌘F | F11 | F11 |
 | Keyboard shortcuts | Help menu, or ? | Help menu, or ? | Help menu, or ? |
 
+The first nine pages in your sidebar have number shortcuts in sidebar order.
+If Replay is one of them, shortcut help also shows its name and current number.
+
 Esc exits a document-fullscreen graph or closes the shortcut list. Other
 dialogs retain their own close and cancellation handlers. While typing in
 an editable field, page shortcuts leave the field’s keystrokes untouched.
