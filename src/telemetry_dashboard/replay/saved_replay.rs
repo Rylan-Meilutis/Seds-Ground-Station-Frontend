@@ -102,10 +102,12 @@ pub(super) struct ReplayContext {
     /// The data this replay reads and the station's label for it.
     pub data_source: super::vehicle_replay::DataSource,
     pub live_station_mode: String,
+    pub diagram_catalog: Option<super::diagrams::Catalog>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 pub(super) struct Sample {
+    #[serde(default)]
     pub id: i64,
     pub timestamp_ms: i64,
     pub sender_id: String,
@@ -115,6 +117,12 @@ pub(super) struct Sample {
     pub decoded: Option<Value>,
     #[serde(default)]
     pub valid_until_ms: Option<i64>,
+    #[serde(default)]
+    pub diagnostic: Option<Value>,
+    #[serde(default)]
+    pub over_range: u32,
+    #[serde(default)]
+    pub over_range_low: u32,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -194,22 +202,19 @@ pub(super) struct Banner {
     pub text: String,
 }
 
-/// What the replay announces, first to last. The REPLAY banner is always
-/// first: nothing in this view is live.
+fn mode_evidence(source: &str) -> &'static str {
+    match source {
+        "recording_rows" => "recorded station mode",
+        "manifest" => "capture manifest",
+        "inferred" => "inferred from the contents",
+        _ => "source unknown",
+    }
+}
+
+/// Mode and provenance notices specific to this view. The player shell owns the replay banner.
 pub(super) fn banners(ctx: &ReplayContext, view: &str) -> Vec<Banner> {
     let recorded = ctx.view_label(&ctx.recorded_mode);
-    let mut out = vec![Banner {
-        kind: "replay",
-        text: format!(
-            "REPLAY — saved data, not live. Recorded in {recorded} mode ({}). Read only: no command can be sent from a replay.",
-            match ctx.mode_source.as_str() {
-                "recording_rows" => "from the recording's station-mode rows",
-                "manifest" => "from the capture manifest",
-                "inferred" => "inferred from its contents; recorded before the mode was saved",
-                _ => "mode unknown",
-            }
-        ),
-    }];
+    let mut out = Vec::new();
     if ctx.igt || ctx.splits_bodies(view) {
         out.push(Banner { kind: "igt", text: "INTEGRATED GROUND TEST — SIMULATED FLIGHT DATA (replayed). Stand (real) and Rocket flight (replayed) are shown separately.".into() });
     }
@@ -407,7 +412,17 @@ pub(super) fn tab_series(ctx: &ReplayContext, tab: &str) -> Vec<(String, String)
 
 /// Data types to fetch for `tab`, in window-API sized groups.
 pub(super) fn fetch_groups(ctx: &ReplayContext, tab: &str) -> Vec<Vec<String>> {
-    let mut types: Vec<String> = tab_series(ctx, tab).into_iter().map(|(t, _)| t).collect();
+    let mut types: Vec<String> = if tab == "system-overview" {
+        let catalog = super::diagrams::saved_catalog(ctx);
+        let wanted = catalog.sample_types();
+        ctx.series
+            .iter()
+            .filter(|s| wanted.contains(s.data_type.as_str()))
+            .map(|s| s.data_type.clone())
+            .collect()
+    } else {
+        tab_series(ctx, tab).into_iter().map(|(t, _)| t).collect()
+    };
     types.sort();
     types.dedup();
     types
@@ -438,6 +453,7 @@ pub(super) fn layout_labels(layout: &LayoutConfig) -> BTreeMap<String, (String, 
 pub(super) struct Frame {
     pub at_ms: i64,
     pub latest: BTreeMap<(String, String), Sample>,
+    pub ambiguous_types: std::collections::BTreeSet<String>,
 }
 pub(super) fn frame_at(seeds: &[Sample], rows: &[Sample], at_ms: i64) -> Frame {
     let mut latest: BTreeMap<(String, String), Sample> = BTreeMap::new();
@@ -454,7 +470,11 @@ pub(super) fn frame_at(seeds: &[Sample], rows: &[Sample], at_ms: i64) -> Frame {
             latest.insert(key, s.clone());
         }
     }
-    Frame { at_ms, latest }
+    Frame {
+        at_ms,
+        latest,
+        ..Default::default()
+    }
 }
 
 fn value_text(v: &Option<f32>) -> String {
@@ -544,8 +564,7 @@ pub(super) fn ReplayStage(props: StageProps) -> Element {
     rsx! {
         div { "data-replay-stage": "{view}", "data-recorded-mode": "{ctx.recorded_mode}",
             for b in banners.iter() {
-                div { key: "{b.kind}", "data-replay-banner": "{b.kind}", role: "status",
-                    style: if b.kind == "replay" { "background:repeating-linear-gradient(135deg,#78350f 0 12px,#92400e 12px 24px);color:#fffbeb;font-weight:800;padding:8px 10px;border-radius:6px;letter-spacing:.04em;" } else { "background:#3b0764;color:#f5d0fe;font-weight:700;padding:6px 10px;border-radius:6px;" },
+                div { key: "{b.kind}", class: "gs-notice gs-notice--warn", "data-replay-context": "{b.kind}", role: "status",
                     "{b.text}"
                 }
             }
@@ -555,10 +574,13 @@ pub(super) fn ReplayStage(props: StageProps) -> Element {
                         style: "padding:4px 8px;border:1px solid {theme.border};border-radius:6px;", "{label}" }
                 }
             }
+            if tab == "system-overview" {
+                super::diagrams::SavedDiagram { context: ctx.clone(), frame: frame.clone(), theme: theme.clone() }
+            }
             if tab == "overview" {
                 dl { "data-replay-overview": "true",
                     dt { "Recording" } dd { "{ctx.recording} ({ctx.source_kind})" }
-                    dt { "Recorded mode" } dd { "{ctx.view_label(&ctx.recorded_mode)}" }
+                    dt { "Recorded mode" } dd { "{ctx.view_label(&ctx.recorded_mode)} · {mode_evidence(&ctx.mode_source)}" }
                     dt { "Data source" } dd { "{provenance_label(&ctx.provenance)}" }
                     if !ctx.data_source.label.is_empty() { dt { "Replayed from" } dd { "data-replay-source": "{ctx.data_source.kind}", "{ctx.data_source.label}" } }
                     if let (Some(a), Some(b)) = (ctx.start_ms, ctx.end_ms) { dt { "Span" } dd { "{utc_label(a)} · {duration_label(b - a)}" } }
@@ -595,7 +617,7 @@ pub(super) fn ReplayStage(props: StageProps) -> Element {
                             "RECORDED ({a[\"severity\"].as_str().unwrap_or(\"\")}, {utc_label(a[\"timestamp_ms\"].as_i64().unwrap_or(0))}): {a[\"message\"].as_str().unwrap_or(\"\")}" }
                     }
                 }
-            } else {
+            } else if tab != "system-overview" {
                 table { "data-replay-series": "{tab}", style: "width:100%;border-collapse:collapse;",
                     for (title_key, (title, origin, value, ty)) in crate::telemetry_dashboard::list_keys::keyed(lines.iter(), |(title, _, _, _)| title.clone()) {
                         tr { key: "{title_key}", "data-series-type": "{ty}", "data-origin": "{origin}",
@@ -700,6 +722,23 @@ async fn load_window(
     Ok((rows, seeds))
 }
 
+/// The file player's header continues to identify the replay when a saved recording
+/// is selected inside its dashboard. Demo and live dashboards do not own a replay banner.
+#[component]
+fn SavedReplayHeader(recording: String, inside_file: bool, on_close: EventHandler<()>) -> Element {
+    rsx! {
+        header { class:"gs-section-header", "data-replay-header":"",
+            "data-replay-banner":(!inside_file).then_some("replay"),
+            style:"position:sticky;top:0;z-index:1;flex-wrap:wrap;background:var(--gs-surface);",
+            div { style:"min-width:0;overflow-wrap:anywhere;",
+                if !inside_file { strong { class:"gs-section-label","Replay · Read-only" } }
+                h3 {style:"margin:0;","{recording}"}
+            }
+            button {r#type:"button",class:"gs-btn gs-btn--ghost",onclick:move |_|on_close.call(()),"Close replay"}
+        }
+    }
+}
+
 /// The replay player: loads the recorded context, offers the view picker,
 /// plays, pauses, seeks and changes speed. Never mounts live data.
 #[component]
@@ -719,6 +758,7 @@ pub(in crate::telemetry_dashboard) fn SavedReplayView(
     let mut speed = use_signal(|| 1.0f64);
     let mut buffer = use_signal(|| None::<Buffer>);
     let mut loading = use_signal(|| false);
+    let mut failed_window = use_signal(|| None::<(String, String, i64)>);
     let mut message = use_signal(String::new);
     let mut show_review = use_signal(|| false);
     let id = use_signal(|| recording.clone());
@@ -750,6 +790,15 @@ pub(in crate::telemetry_dashboard) fn SavedReplayView(
             )
             .await;
             if !owner.is_current() {
+                return;
+            }
+            if result
+                .as_ref()
+                .is_ok_and(|c| c.recording != rec || !c.replay || !c.read_only)
+            {
+                ctx.set(Some(Err(
+                    "Station returned a different recording or replay context.".into(),
+                )));
                 return;
             }
             if let Ok(c) = &result {
@@ -839,22 +888,30 @@ pub(in crate::telemetry_dashboard) fn SavedReplayView(
         let (Some(start), Some(end)) = (c.start_ms, c.end_ms) else {
             return;
         };
-        let at = start + pos;
+        let at = start.saturating_add(pos);
         let covered = buffer
-            .peek()
+            .read()
             .as_ref()
             .is_some_and(|b| b.tab == shown && at >= b.from_ms && at <= b.to_ms);
-        if covered || *loading.peek() || shown == "alerts" {
+        if covered
+            || loading()
+            || shown == "alerts"
+            || failed_window.read().as_ref() == Some(&(id(), shown.clone(), at))
+        {
             return;
         }
-        let from = (at - 2_000).max(start);
-        let to = (from + WINDOW_MS).min(end);
+        let from = at.saturating_sub(2_000).max(start);
+        let to = from.saturating_add(WINDOW_MS).min(end);
         let groups = fetch_groups(&c, &shown);
         let rec = id.peek().clone();
         let tab_now = shown.clone();
-        let Ok(owner) =
-            ExportOwner::capture_selected(move || tab.try_peek().is_ok_and(|t| *t == tab_now))
-        else {
+        let Ok(owner) = ExportOwner::capture_selected({
+            let requested = rec.clone();
+            move || {
+                tab.try_peek().is_ok_and(|t| *t == tab_now)
+                    && id.try_peek().is_ok_and(|r| *r == requested)
+            }
+        }) else {
             return;
         };
         loading.set(true);
@@ -874,13 +931,14 @@ pub(in crate::telemetry_dashboard) fn SavedReplayView(
                 })),
                 Err(e) => {
                     playing.set(false);
+                    failed_window.set(Some((id.peek().clone(), shown, at)));
                     message.set(format!("Replay samples unavailable: {e}"));
                 }
             }
         });
     });
 
-    let close = move |_| on_close.call(());
+    let inside_file = super::station_link::local().is_some_and(|s| !s.session.is_demo());
     let state = ctx.read().clone();
     let content = match state {
         None => rsx! { p { role: "status", "Loading the recorded context…" } },
@@ -891,14 +949,20 @@ pub(in crate::telemetry_dashboard) fn SavedReplayView(
                 _ => 0,
             };
             let at = c.start_ms.unwrap_or(0) + position();
-            let frame = buffer
+            let mut frame = buffer
                 .read()
                 .as_ref()
+                .filter(|b| b.tab == tab() && (b.from_ms..=b.to_ms).contains(&at))
                 .map(|b| frame_at(&b.seeds, &b.rows, at))
                 .unwrap_or(Frame {
                     at_ms: at,
-                    latest: BTreeMap::new(),
+                    ..Frame::default()
                 });
+            if tab() == "system-overview" {
+                frame.ambiguous_types = super::diagrams::ambiguous_senders(
+                    c.series.iter().map(|s| (&s.data_type, &s.sender_id)),
+                );
+            }
             let current_view = view();
             let options: Vec<String> = c.view_ids();
             let offered = options.clone();
@@ -923,7 +987,8 @@ pub(in crate::telemetry_dashboard) fn SavedReplayView(
                 input { r#type: "range", "aria-label": "Replay position", min: "0", max: "{span}", step: "100", value: "{position()}", style: "width:100%;",
                     oninput: move |e| if let Ok(v) = e.value().parse::<f64>() { position.set((v as i64).clamp(0, span)); } }
                 nav { style: "display:flex;gap:6px;flex-wrap:wrap;margin:6px 0;",
-                    for (key, label) in c.tabs_for(&current_view) {
+                    button { r#type:"button", class:if tab()=="system-overview" {"gs-btn gs-btn--primary"}else{"gs-btn gs-btn--ghost"}, "aria-pressed": if tab() == "system-overview" { "true" } else { "false" }, onclick: move |_| tab.set("system-overview".into()), "System overview" }
+                    for (key, label) in c.tabs_for(&current_view).into_iter().filter(|(k, _)| k != "system-overview") {
                         button { key: "{key}", "aria-pressed": if tab() == key { "true" } else { "false" }, onclick: { let key = key.clone(); move |_| { tab.set(key.clone()); } }, "{label}" }
                     }
                 }
@@ -934,10 +999,7 @@ pub(in crate::telemetry_dashboard) fn SavedReplayView(
     rsx! {
         section { class: "gs26-saved-replay", "data-replay": "true", "aria-label": "Saved-data replay (not live)",
             style: "border:3px dashed #f59e0b;border-radius:10px;padding:10px;margin:8px 0;background:{theme.panel_background};color:{theme.text_primary};",
-            div { style: "display:flex;justify-content:space-between;gap:8px;align-items:center;",
-                h3 { style: "margin:0;", "Replay · {recording}" }
-                button { onclick: close, "Close replay" }
-            }
+            SavedReplayHeader {recording:recording.clone(),inside_file,on_close}
             {content}
             if !message.read().is_empty() { p { role: "status", "{message}" } }
             // The recording's computed motor values and flight summary (any

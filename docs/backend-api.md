@@ -1763,3 +1763,10 @@ The report list and detail use the same station and account as the mounted
 page. HTTP failures show the station’s refusal reason if present. A malformed
 success response shows “Cannot read the saved report data.” The response
 body stays out of the message.
+
+### Recorded system diagrams
+
+The saved-recording player reads the selected recording's existing replay context and windows.
+A `diagram_catalog` in the context supplies the System overview drawings. Their recorded
+observations follow the same cursor as the other replay tabs.
+See [the recorded system diagram contract](backend-contract.md#recorded-system-diagrams).

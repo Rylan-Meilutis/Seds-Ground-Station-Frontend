@@ -2946,6 +2946,19 @@ Acknowledge (active or State unknown) and Dismiss (resolved) on a station condit
 
 The [synthetic outage snapshot](../tests/fixtures/valve-board-outage.json) shows both records from the station status publisher. The error appears in `active_display_occurrence_ids`, and its acknowledgement target identifies the offline warning. Both occurrences remain in `records`.
 
+### Recorded system diagrams
+
+`GET /api/recordings/{id}/replay/context` may include a `diagram_catalog` with
+`diagrams` in the existing System overview schema and an `origin` of `capture`,
+`export`, or `mode_template`. For example, `{"diagram_catalog":{"origin":"capture","diagrams":[]}}`
+declares an empty catalog. A legacy capture with a recognized explicit mode can use
+the matching app template. An inferred or unsupported mode leaves the diagram unavailable.
+
+The player uses the recording's paginated replay windows and frozen upper ID.
+Each observation must belong to the requested recording and be dated at or before
+the cursor. Fields with ambiguous senders, missing observations, or expired values
+are reported as unavailable. Returning to an earlier time also rewinds the diagram.
+
 ## Settings and the Actions interlock; settings confirmation
 
 Settings are not behind Actions. A setting needs only the account's

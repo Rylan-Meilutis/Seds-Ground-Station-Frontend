@@ -26,6 +26,15 @@ const WARNING: &str = "#fab219";
 const CRITICAL: &str = "#d03b3b";
 
 pub(crate) const CSS: &str = r#"
+/* The same read-only drawing in a recorded session. */
+.gs26-recorded-diagram { min-width:0; max-width:100%; overflow-wrap:anywhere; padding:var(--gs-space-2); }
+.gs26-recorded-diagram p { margin:var(--gs-space-1) 0 var(--gs-space-2); }
+.gs26-recorded-art { max-width:100%; overflow:auto; }
+.gs26-recorded-art svg.gs26-pid { display:block; width:100%; height:auto; }
+.gs26-recorded-values { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr)); gap:var(--gs-space-2) var(--gs-space-4); margin:var(--gs-space-2) 0 0; }
+.gs26-recorded-values dd { margin:0; font-variant-numeric:tabular-nums; font-weight:600; }
+.gs26-recorded-values dt { font-size:var(--gs-text-sm); }
+
 .gs26-pid { width:100%; height:auto; max-height:100%; display:block; font-family:inherit; user-select:none; }
 .gs26-pid text { fill:var(--pid-text); }
 .gs26-pid .pid-frame { fill:none; stroke:var(--pid-border); stroke-dasharray:6 6; }
