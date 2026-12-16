@@ -369,6 +369,9 @@ async function warningHistory(engine,theme) {
         for(const send of peer.subscriptions)send('AlertAckState',state);
         return {json:state};
     };
+    // Clear warnings acknowledges for every viewer: only the account with the
+    // Actions permission is offered it; the reader sees the same history.
+    peer.permissionsOf=viewer=>({view_data:true,send_commands:viewer===actor});
     const admin=await openArchive(engine,peer,theme,actor);
     let observer;
     try{
@@ -379,8 +382,10 @@ async function warningHistory(engine,theme) {
         for(const client of clients)await client.tab('Warnings');
         await waitFor(()=>viewers.size===2,'each actual client read the initial warning history');
         for(const client of clients){
-            await action(client).waitFor();
-            await waitFor(()=>action(client).isDisabled(),'represented warning disables Clear on the Warnings page');
+            if(client===admin){
+                await action(client).waitFor();
+                await waitFor(()=>action(client).isDisabled(),'represented warning disables Clear on the Warnings page');
+            }else assert.equal(await action(client).count(),0,'no Clear warnings without the Actions permission');
             await counter(client,'Warnings','0','none');
             assert.equal(await client.page.getByText(event.message,{exact:true}).count(),0);
         }
@@ -388,12 +393,13 @@ async function warningHistory(engine,theme) {
         for(const client of clients)client.broadcast('Warning',visible);
         for(const client of clients){
             await client.page.getByText(visible.message,{exact:true}).waitFor();
-            await waitFor(()=>action(client).isEnabled(),'independent warning is actionable');
+            if(client===admin)await waitFor(()=>action(client).isEnabled(),'independent warning is actionable');
+            else assert.equal(await action(client).count(),0);
             await counter(client,'Warnings','1','warning');
         }
         await action(admin).click();
         for(const client of clients){
-            await waitFor(()=>action(client).isDisabled(),'fresh receipt leaves no actionable warning');
+            if(client===admin)await waitFor(()=>action(client).isDisabled(),'fresh receipt leaves no actionable warning');
             await counter(client,'Warnings','0','none');
             await client.tab('Errors');
             await client.page.getByText(peer.condition.message,{exact:true}).waitFor();
