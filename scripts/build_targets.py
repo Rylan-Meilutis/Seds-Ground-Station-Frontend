@@ -495,12 +495,34 @@ def parse_args(argv):
     p.add_argument("--no-sign", action="store_true", help="Skip Apple signing; iOS produces an unsigned app bundle.")
     p.add_argument("--max-size", action="store_true", help="Use maximum-size optimization from the existing builder.")
     p.add_argument("--package-type", choices=("apk", "aab"), default="apk", help="Android package format (default: apk).")
+    p.add_argument("--linux", metavar="LIST", help="Linux packaging steps, comma-separated from appimage, deb, rpm, arch, flatpak; all (default) or none (binary only). Same as build.py linux=LIST; overrides GS26_LINUX_PACKAGES.")
     p.add_argument("--dry-run", action="store_true", help="Print build plans without modifying files or starting containers.")
     args = p.parse_args(argv)
     if args.final and (args.debug or args.no_sign): p.error("--final cannot be combined with --debug or --no-sign")
     if args.debug and args.release: p.error("choose --debug or --release")
     if args.docker_image and not args.docker: p.error("--docker-image requires --docker")
+    if args.linux is not None:
+        try: _linux_packages().parse(args.linux, "--linux")
+        except ValueError as error: p.error(str(error))
     return args
+
+def _linux_packages():
+    root = str(Path(__file__).resolve().parents[1])
+    if root not in sys.path: sys.path.insert(0, root)
+    from scripts import linux_packages
+    return linux_packages
+
+def linux_selection(args, environ=None):
+    """The Linux packaging steps for this run: --linux, else GS26_LINUX_PACKAGES, else all."""
+    try: return _linux_packages().resolve(args.linux, environ, "--linux")
+    except ValueError as error: raise SystemExit(f"Error: {error}") from error
+
+def linux_forward_args(args, environ=None):
+    """Arguments carrying the Linux packaging choice into a builder container (which does not inherit the environment)."""
+    if args.linux is not None: return ["--linux", args.linux]
+    environ = os.environ if environ is None else environ
+    raw = (environ.get(_linux_packages().ENV) or "").strip()
+    return ["--env", f"{_linux_packages().ENV}={raw}"] if raw else []
 
 def docker_commands(root, name, args):
     target = TARGETS[name]
@@ -510,7 +532,11 @@ def docker_commands(root, name, args):
     commands = []
     if not args.docker_image:
         commands.append(["docker", "buildx", "build", "--load", "--platform", f"linux/{arch}", "--target", target.docker, "-f", str(root / "Dockerfile.builder"), "-t", image, str(root)])
+    linux = linux_forward_args(args) if target.platform == "linux" else []
+    env_forward = linux if linux[:1] == ["--env"] else []
+    linux_arg = linux if linux[:1] == ["--linux"] else []
     commands.append(["docker", "run", "--rm", "--platform", f"linux/{arch}",
+        *env_forward,
         "--user", f"{getattr(os, 'getuid', lambda: 1000)()}:{getattr(os, 'getgid', lambda: 1000)()}",
         "--mount", f"type=bind,source={root},target=/work", "--workdir", "/work",
         "--env", "HOME=/tmp/ui-home", "--env", "CARGO_HOME=/opt/cargo",
@@ -518,7 +544,7 @@ def docker_commands(root, name, args):
         "--env", "GRADLE_USER_HOME=/work/target/docker/gradle",
         image, "python3", "build.py", "--target", name,
         "--debug" if args.debug else "--release", "--no-sign", "--package-type", args.package_type,
-        *(["--max-size"] if args.max_size else [])])
+        *(["--max-size"] if args.max_size else []), *linux_arg])
     return commands
 
 def native_requirement(target):
@@ -575,6 +601,9 @@ def handle_target_args(argv, root, build_frontend, package_ios, finalize_release
         return True
     try: names = expand_targets(args.target)
     except ValueError as error: raise SystemExit(str(error)) from error
+    linux = linux_selection(args) if any(TARGETS[n].platform == "linux" for n in names) else None
+    if args.linux is not None and linux is None:
+        raise SystemExit("Error: --linux applies only to the linux and linux-arm64 targets")
     # Explicit names remain mandatory, even when also selected through all/sims.
     explicit = {name.strip() for name in args.target.split(",") if name.strip() in TARGETS}
     failures = []
@@ -608,14 +637,16 @@ def handle_target_args(argv, root, build_frontend, package_ios, finalize_release
                     if not args.dry_run: subprocess.run(command, cwd=root, check=True)
             elif args.dry_run:
                 if target.triple:
-                    print(f"build_frontend(platform={target.platform}, target={target.triple}, release={not args.debug}, sign={not args.no_sign})")
+                    extra = f", linux_packages={','.join(linux.steps) or 'none'}" if target.platform == "linux" else ""
+                    print(f"build_frontend(platform={target.platform}, target={target.triple}, release={not args.debug}, sign={not args.no_sign}{extra})")
                 if target.watch: build_watch(root, name, args)
             else:
                 if target.triple:
                     subprocess.run(["rustup", "target", "add", target.triple], cwd=root, check=True)
+                    linux_kwargs = {"linux_packaging": linux} if target.platform == "linux" else {}
                     build_frontend(root, platform_name=target.platform, rust_target=target.triple,
                         debug_mode=args.debug, max_size=args.max_size, android_package_type=args.package_type,
-                        sign_macos=not args.no_sign)
+                        sign_macos=not args.no_sign, **linux_kwargs)
                 if target.watch:
                     build_watch(root, name, args, package_ios=package_ios)
                 elif target.platform == "ios" and not target.simulator and not args.no_sign:

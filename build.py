@@ -29,6 +29,10 @@ from pathlib import Path
 from subprocess import DEVNULL
 from typing import Optional, Literal, BinaryIO, cast, Callable
 
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+from scripts import linux_packages  # noqa: E402
+
 APP_NAME = "UBSEDS GS"
 WINDOWS_APP_NAME = "UBSEDS GroundStation"
 ANDROID_APP_NAME = "SEDS GS"
@@ -1891,126 +1895,148 @@ def build_manual_windows_installer(
     return installer_path
 
 
-def build_manual_linux_packages(
+def _linux_tool_missing(message: str, required: bool) -> bool:
+    """A packager's tool is missing: fail when the step was chosen by name, else warn and skip."""
+    if required:
+        raise RuntimeError(f"{message}; it was chosen with linux= / {linux_packages.ENV}. "
+                           "Install it or leave this step out of the list.")
+    print(f"Warning: {message}; skipping.", file=sys.stderr)
+    return False
+
+
+def build_manual_deb_package(
         frontend_dir: Path,
         rust_target: Optional[str],
         debug_mode: bool,
-) -> None:
+        required: bool = False,
+) -> bool:
     dpkg_deb = _which_in_path("dpkg-deb", os.environ.get("PATH", ""))
-    rpmbuild = _which_in_path("rpmbuild", os.environ.get("PATH", ""))
-    if dpkg_deb is None and rpmbuild is None:
-        print(
-            "Warning: neither dpkg-deb nor rpmbuild was found; skipping manual .deb/.rpm packaging.",
-            file=sys.stderr,
-        )
-        return
+    if dpkg_deb is None:
+        return _linux_tool_missing("dpkg-deb not found for the .deb package", required)
 
-    # Stale packages were removed before bundling. Preserve the AppImage just
-    # created by the preceding packaging stage while adding Debian/RPM output.
+    # Stale packages were removed before bundling. Preserve the packages just
+    # created by the preceding packaging steps while adding this one.
+    temp_dir, base_pkg_root = _stage_linux_app_payload(frontend_dir, rust_target, debug_mode)
+    try:
+        version = _read_frontend_version(frontend_dir)
+        description = _read_workspace_description(_workspace_root(frontend_dir))
+        deb_arch, _rpm_arch = _linux_architecture(rust_target)
+        dist = dist_dir(frontend_dir)
+        dist.mkdir(parents=True, exist_ok=True)
+
+        deb_pkg_root = Path(temp_dir.name) / "deb-root"
+        _clone_tree(base_pkg_root, deb_pkg_root)
+        control = "\n".join([
+            f"Package: {LINUX_PACKAGE_NAME}",
+            f"Version: {version}",
+            "Section: utils",
+            "Priority: optional",
+            f"Architecture: {deb_arch}",
+            "Maintainer: UBSEDS",
+            "Depends: libwebkit2gtk-4.1-0, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad, gstreamer1.0-libav",
+            f"Description: {description}",
+            "",
+        ])
+        debian_dir = deb_pkg_root / "DEBIAN"
+        debian_dir.mkdir(parents=True, exist_ok=True)
+        (debian_dir / "control").write_text(control, encoding="utf-8")
+        deb_path = dist / f"{APP_NAME}_{deb_arch}.deb"
+        run([str(dpkg_deb), "--build", "--root-owner-group", str(deb_pkg_root), str(deb_path)], cwd=frontend_dir)
+        print(f"✅ Linux deb created: {deb_path}")
+    finally:
+        temp_dir.cleanup()
+    return True
+
+
+def build_manual_rpm_package(
+        frontend_dir: Path,
+        rust_target: Optional[str],
+        debug_mode: bool,
+        required: bool = False,
+) -> bool:
+    rpmbuild = _which_in_path("rpmbuild", os.environ.get("PATH", ""))
+    if rpmbuild is None:
+        return _linux_tool_missing("rpmbuild not found for the .rpm package", required)
+
     temp_dir, base_pkg_root = _stage_linux_app_payload(frontend_dir, rust_target, debug_mode)
     try:
         version = _read_frontend_version(frontend_dir)
         description = _read_workspace_description(_workspace_root(frontend_dir))
         repo_url = "https://github.com/University-at-Buffalo-SEDS/GroundStation26"
-        deb_arch, rpm_arch = _linux_architecture(rust_target)
+        _deb_arch, rpm_arch = _linux_architecture(rust_target)
         dist = dist_dir(frontend_dir)
         dist.mkdir(parents=True, exist_ok=True)
 
-        if dpkg_deb is not None:
-            deb_pkg_root = Path(temp_dir.name) / "deb-root"
-            _clone_tree(base_pkg_root, deb_pkg_root)
-            control = "\n".join([
-                f"Package: {LINUX_PACKAGE_NAME}",
+        rpm_pkg_root = Path(temp_dir.name) / "rpm-root"
+        _clone_tree(base_pkg_root, rpm_pkg_root)
+        rpm_root = Path(temp_dir.name) / "rpmbuild"
+        for dirname in ["BUILD", "BUILDROOT", "RPMS", "SOURCES", "SPECS", "SRPMS"]:
+            (rpm_root / dirname).mkdir(parents=True, exist_ok=True)
+
+        spec_path = rpm_root / "SPECS" / f"{LINUX_PACKAGE_NAME}.spec"
+        spec_path.write_text(
+            "\n".join([
+                f"Name: {LINUX_PACKAGE_NAME}",
                 f"Version: {version}",
-                "Section: utils",
-                "Priority: optional",
-                f"Architecture: {deb_arch}",
-                "Maintainer: UBSEDS",
-                "Depends: libwebkit2gtk-4.1-0, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad, gstreamer1.0-libav",
-                f"Description: {description}",
+                "Release: 1%{?dist}",
+                f"Summary: {WINDOWS_APP_NAME}",
+                "License: LicenseRef-UBSEDS",
+                f"URL: {repo_url}",
+                f"BuildArch: {rpm_arch}",
+                "AutoReqProv: no",
                 "",
-            ])
-            debian_dir = deb_pkg_root / "DEBIAN"
-            debian_dir.mkdir(parents=True, exist_ok=True)
-            (debian_dir / "control").write_text(control, encoding="utf-8")
-            deb_path = dist / f"{APP_NAME}_{deb_arch}.deb"
-            run([str(dpkg_deb), "--build", "--root-owner-group", str(deb_pkg_root), str(deb_path)], cwd=frontend_dir)
-            print(f"✅ Linux deb created: {deb_path}")
-        else:
-            print("Warning: dpkg-deb not found; skipping manual .deb packaging.", file=sys.stderr)
-
-        if rpmbuild is not None:
-            rpm_pkg_root = Path(temp_dir.name) / "rpm-root"
-            _clone_tree(base_pkg_root, rpm_pkg_root)
-            rpm_root = Path(temp_dir.name) / "rpmbuild"
-            for dirname in ["BUILD", "BUILDROOT", "RPMS", "SOURCES", "SPECS", "SRPMS"]:
-                (rpm_root / dirname).mkdir(parents=True, exist_ok=True)
-
-            spec_path = rpm_root / "SPECS" / f"{LINUX_PACKAGE_NAME}.spec"
-            spec_path.write_text(
-                "\n".join([
-                    f"Name: {LINUX_PACKAGE_NAME}",
-                    f"Version: {version}",
-                    "Release: 1%{?dist}",
-                    f"Summary: {WINDOWS_APP_NAME}",
-                    "License: LicenseRef-UBSEDS",
-                    f"URL: {repo_url}",
-                    f"BuildArch: {rpm_arch}",
-                    "AutoReqProv: no",
-                    "",
-                    "%description",
-                    description,
-                    "",
-                    "%install",
-                    "rm -rf %{buildroot}",
-                    "mkdir -p %{buildroot}",
-                    f"cp -a \"{rpm_pkg_root}\"/. %{{buildroot}}/",
-                    "",
-                    "%files",
-                    f"/usr/bin/{LINUX_PACKAGE_NAME}",
-                    f"/opt/{LINUX_PACKAGE_NAME}",
-                    f"/usr/share/applications/{LINUX_PACKAGE_NAME}.desktop",
-                    f"/usr/share/pixmaps/{LINUX_PACKAGE_NAME}.png",
-                    f"/usr/share/icons/hicolor/256x256/apps/{LINUX_PACKAGE_NAME}.png",
-                    f"/usr/share/metainfo/{_linux_appstream_id(frontend_dir)}.appdata.xml",
-                    f"/usr/share/mime/packages/{LINUX_PACKAGE_NAME}.xml",
-                    "",
-                ]),
-                encoding="utf-8",
-            )
-            run(
-                [
-                    str(rpmbuild),
-                    "-bb",
-                    str(spec_path),
-                    "--define",
-                    f"_topdir {rpm_root}",
-                    "--define",
-                    "_build_id_links none",
-                ],
-                cwd=frontend_dir,
-            )
-            built_rpms = sorted((rpm_root / "RPMS" / rpm_arch).glob("*.rpm"))
-            if not built_rpms:
-                raise FileNotFoundError(f"Manual Linux rpm was not created under {(rpm_root / 'RPMS' / rpm_arch)}")
-            rpm_path = dist / f"{APP_NAME}_{rpm_arch}.rpm"
-            shutil.copy2(built_rpms[-1], rpm_path)
-            print(f"✅ Linux rpm created: {rpm_path}")
-        else:
-            print("Warning: rpmbuild not found; skipping manual .rpm packaging.", file=sys.stderr)
+                "%description",
+                description,
+                "",
+                "%install",
+                "rm -rf %{buildroot}",
+                "mkdir -p %{buildroot}",
+                f"cp -a \"{rpm_pkg_root}\"/. %{{buildroot}}/",
+                "",
+                "%files",
+                f"/usr/bin/{LINUX_PACKAGE_NAME}",
+                f"/opt/{LINUX_PACKAGE_NAME}",
+                f"/usr/share/applications/{LINUX_PACKAGE_NAME}.desktop",
+                f"/usr/share/pixmaps/{LINUX_PACKAGE_NAME}.png",
+                f"/usr/share/icons/hicolor/256x256/apps/{LINUX_PACKAGE_NAME}.png",
+                f"/usr/share/metainfo/{_linux_appstream_id(frontend_dir)}.appdata.xml",
+                f"/usr/share/mime/packages/{LINUX_PACKAGE_NAME}.xml",
+                "",
+            ]),
+            encoding="utf-8",
+        )
+        run(
+            [
+                str(rpmbuild),
+                "-bb",
+                str(spec_path),
+                "--define",
+                f"_topdir {rpm_root}",
+                "--define",
+                "_build_id_links none",
+            ],
+            cwd=frontend_dir,
+        )
+        built_rpms = sorted((rpm_root / "RPMS" / rpm_arch).glob("*.rpm"))
+        if not built_rpms:
+            raise FileNotFoundError(f"Manual Linux rpm was not created under {(rpm_root / 'RPMS' / rpm_arch)}")
+        rpm_path = dist / f"{APP_NAME}_{rpm_arch}.rpm"
+        shutil.copy2(built_rpms[-1], rpm_path)
+        print(f"✅ Linux rpm created: {rpm_path}")
     finally:
         temp_dir.cleanup()
+    return True
 
 
 def build_manual_appimage(
         frontend_dir: Path,
         rust_target: Optional[str],
         debug_mode: bool,
-) -> None:
+        required: bool = False,
+) -> bool:
     linuxdeploy = _resolve_linuxdeploy()
     if linuxdeploy is None:
-        print("Warning: linuxdeploy not found; skipping AppImage packaging.", file=sys.stderr)
-        return
+        return _linux_tool_missing("linuxdeploy not found for the AppImage", required)
 
     temp_dir, base_pkg_root = _stage_linux_app_payload(
         frontend_dir,
@@ -2063,6 +2089,7 @@ def build_manual_appimage(
         print(f"✅ Linux AppImage created: {appimage_path}")
     finally:
         temp_dir.cleanup()
+    return True
 
 
 def _arch_payload_recipe(version: str, description: str, arch: str, pkg_root: Path) -> str:
@@ -2126,13 +2153,13 @@ def build_manual_arch_package(
         frontend_dir: Path,
         rust_target: Optional[str],
         debug_mode: bool,
-) -> None:
+        required: bool = False,
+) -> bool:
     tools = {name: _which_in_path(name, os.environ.get("PATH", ""))
              for name in ["makepkg", "fakeroot", "pacman"]}
     if any(path is None for path in tools.values()):
         missing = ", ".join(name for name, path in tools.items() if path is None)
-        print(f"Warning: Arch packaging tools unavailable ({missing}); skipping Arch package.", file=sys.stderr)
-        return
+        return _linux_tool_missing(f"Arch packaging tools unavailable ({missing})", required)
     makepkg = str(tools["makepkg"])
     if not re.search(r"^makepkg \(pacman\) 6\.0\.2$", run_capture([makepkg, "--version"], frontend_dir), re.MULTILINE):
         raise RuntimeError("Prebuilt Arch packaging supports qualified makepkg 6.0.2 only; internal -F requires review on other versions")
@@ -2181,17 +2208,18 @@ def build_manual_arch_package(
         print(f"✅ Linux Arch package created: {pkg_path}")
     finally:
         temp_dir.cleanup()
+    return True
 
 
 def build_manual_flatpak_package(
         frontend_dir: Path,
         rust_target: Optional[str],
         debug_mode: bool,
-) -> None:
+        required: bool = False,
+) -> bool:
     flatpak = _which_in_path("flatpak", os.environ.get("PATH", ""))
     if flatpak is None:
-        print("Warning: flatpak not found; skipping Flatpak packaging.", file=sys.stderr)
-        return
+        return _linux_tool_missing("flatpak not found for the Flatpak bundle", required)
 
     temp_dir, base_pkg_root = _stage_linux_app_payload(frontend_dir, rust_target, debug_mode)
     try:
@@ -2289,6 +2317,48 @@ def build_manual_flatpak_package(
         print(f"✅ Linux Flatpak created: {flatpak_path} (version {version})")
     finally:
         temp_dir.cleanup()
+    return True
+
+
+LINUX_PACKAGERS = {
+    "appimage": "build_manual_appimage",
+    "deb": "build_manual_deb_package",
+    "rpm": "build_manual_rpm_package",
+    "arch": "build_manual_arch_package",
+    "flatpak": "build_manual_flatpak_package",
+}
+
+
+def package_linux_bundle(
+        frontend_dir: Path,
+        rust_target: Optional[str],
+        debug_mode: bool,
+        selection: linux_packages.LinuxPackaging,
+) -> list[str]:
+    """Run the chosen Linux packaging steps; return the ones that built.
+
+    Every Linux package in dist/ is removed first, so a step that was left out
+    (or skipped for a missing tool) never leaves an older package behind that
+    looks like part of this build.
+    """
+    print(linux_packages.describe(selection))
+    cleanup_linux_package_artifacts(frontend_dir)
+    # Looked up at call time so tests can stub a packager on the module.
+    packagers = {
+        step: (lambda required, name=name: globals()[name](frontend_dir, rust_target, debug_mode, required))
+        for step, name in LINUX_PACKAGERS.items()
+    }
+    built = linux_packages.run(selection, packagers)
+    if built:
+        print(f"Linux packages built: {', '.join(built)}")
+    else:
+        print("Linux packages built: none")
+    if not selection.steps:
+        try:
+            print(f"Linux binary (no packages requested): {_find_linux_app_binary(frontend_dir, rust_target, debug_mode)}")
+        except FileNotFoundError as error:
+            print(f"Warning: {error}", file=sys.stderr)
+    return built
 
 
 def rename_android_artifacts(frontend_dir: Path) -> None:
@@ -6619,7 +6689,16 @@ def build_frontend(
         android_package_type: Optional[str] = None,
         macos_include_dmg: bool = True,
         sign_macos: bool = True,
+        linux_packaging: "linux_packages.LinuxPackaging | str | None" = None,
 ) -> None:
+    # Linux packaging steps: a resolved selection, a `linux=` LIST, or None for
+    # GS26_LINUX_PACKAGES / every step. Checked before anything is built.
+    linux_selection = linux_packages.DEFAULT
+    if platform_name == "linux":
+        if isinstance(linux_packaging, linux_packages.LinuxPackaging):
+            linux_selection = linux_packaging
+        else:
+            linux_selection = linux_packages.resolve(linux_packaging)
     try:
         linux_bundle_partial = False
         public_dir = frontend_dir / "dist" / "public"
@@ -6830,10 +6909,7 @@ def build_frontend(
                 cleanup_linux_generated_package_artifacts(frontend_dir)
                 if not linux_bundle_partial:
                     patch_linux_bundle_metadata(frontend_dir)
-                build_manual_appimage(frontend_dir, rust_target, debug_mode)
-                build_manual_linux_packages(frontend_dir, rust_target, debug_mode)
-                build_manual_arch_package(frontend_dir, rust_target, debug_mode)
-                build_manual_flatpak_package(frontend_dir, rust_target, debug_mode)
+                package_linux_bundle(frontend_dir, rust_target, debug_mode, linux_selection)
                 cleanup_linux_generated_package_artifacts(frontend_dir)
                 cleanup_linux_loose_binary_artifacts(frontend_dir)
         elif platform_name == "android":
@@ -6908,6 +6984,8 @@ def print_usage(exit_code: int = 1) -> None:
     print(f"  {build_script} --target watchos|watchos_sim|watchos_sim_intel|wearos|wearos_sim [--debug] [--no-sign] [--dry-run]")
     print(f"  {build_script} ios|ios_sim|macos|windows|android|candroid|linux [debug] [existing] [no_sign] [log=<path>]")
     print(f"  {build_script} android [apk|aab] [debug] [existing] [no_sign] [log=<path>]")
+    print(f"  {build_script} linux [debug] [linux=appimage,deb,rpm,arch,flatpak|all|none] [log=<path>]")
+    print(f"  {build_script} --target linux|linux-arm64 [--docker] [--linux LIST]")
     print("")
     print("Frontend packaging and deploy actions:")
     print(f"  {build_script} ios_deploy [debug] [existing]   # dev-sign/install on connected iPhone/iPad")
@@ -6965,6 +7043,9 @@ def print_usage(exit_code: int = 1) -> None:
     print("  watch=<name|udid|identifier|skip> # Apple Watch for watchos_deploy (skip, with_ios only: install via the iPhone)")
     print("  phone=<udid>                      # iPhone for watchos_deploy with_ios (default: ios-deploy selection)")
     print("  serial=<adb serial>               # Wear OS device/emulator for wearos_deploy/wearos_sim_deploy")
+    print("  linux=<list>                      # linux: packaging steps, comma-separated from appimage, deb, rpm,")
+    print("                                    #   arch, flatpak; all (default; missing tools skipped) or none")
+    print("                                    #   (binary only). A named step whose tool is missing fails.")
     print("")
     print("Environment:")
     print("  CERT_REGEX=...                    # override cert regex for signer script")
@@ -6988,6 +7069,7 @@ def print_usage(exit_code: int = 1) -> None:
     print("  GS_WASM_BINDGEN_CLI_VERSION=...   # force wasm-bindgen-cli version")
     print("  GS26_WINDOWS_TARGET=...           # override windows Rust target")
     print("  GS26_MACOS_TARGET=...             # override macOS Rust target")
+    print(f"  {linux_packages.ENV}=<list>        # same as linux=<list> (and --target ... --linux); the argument wins")
     print("  ANDROID_KEYSTORE_PATH=...         # defaults to ~/keys/groundstation-upload.jks")
     print("  ANDROID_KEY_ALIAS=...             # defaults to upload")
     print("  ANDROID_KEYSTORE_PASSWORD=...     # defaults from macOS Keychain service gs26-android-keystore-pass")
@@ -7032,6 +7114,7 @@ def main() -> None:
     phone_arg: Optional[str] = None
     with_ios_mode = False
     serial_arg: Optional[str] = None
+    linux_arg: Optional[str] = None
     frontend_only_platform: Optional[str] = None
     frontend_rust_target: Optional[str] = None
     action: Optional[str] = None
@@ -7121,6 +7204,8 @@ def main() -> None:
                 print("Error: android_window= requires WIDTHxHEIGHT.", file=sys.stderr)
                 print_usage()
             android_window_arg = value
+        elif arg.startswith("linux="):
+            linux_arg = raw_arg.split("=", 1)[1].strip()
         elif arg.startswith(("watch=", "phone=", "serial=")):
             key, value = raw_arg.split("=", 1)
             value = value.strip()
@@ -7147,6 +7232,23 @@ def main() -> None:
             print(f"Error: Invalid argument '{arg}'.", file=sys.stderr)
             print_usage()
 
+    linux_selection: Optional[linux_packages.LinuxPackaging] = None
+    if linux_arg is not None and frontend_only_platform != "linux":
+        print("Error: linux= applies only to the linux build (or --target linux/linux-arm64 --linux LIST).",
+              file=sys.stderr)
+        print_usage()
+    if frontend_only_platform == "linux":
+        try:
+            linux_selection = linux_packages.resolve(linux_arg)
+        except ValueError as error:
+            print(f"Error: {error}", file=sys.stderr)
+            print_usage()
+        if use_existing and linux_selection.source != "default":
+            # `existing` builds and packages nothing; it must not look like the
+            # requested packages were produced from the existing build.
+            print(f"Error: existing does not run Linux packaging; drop existing to build the packages chosen by "
+                  f"{linux_selection.source}.", file=sys.stderr)
+            print_usage()
     frontend_dir = _resolve_frontend_dir()
     repo_root = _workspace_root(frontend_dir)
     _configure_log_file(repo_root, log_file_arg)
@@ -7403,6 +7505,7 @@ def main() -> None:
         max_size=max_size_mode,
         android_package_type=android_package_type,
         sign_macos=not no_sign_mode,
+        linux_packaging=linux_selection,
     )
 
     if frontend_only_platform == "ios":

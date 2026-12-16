@@ -926,6 +926,32 @@ and troubleshooting: `docs/watch-companion.md`, "Deploy to a watch for testing".
 
 Docker provides reproducible web, Linux x86-64/ARM64 and Android builders using `Dockerfile.builder`. Web builds use the host architecture because their Wasm output is architecture independent. Docker Buildx and cross-architecture emulation are required when the builder architecture differs from the host. Native macOS/iOS targets require macOS and Xcode; Windows requires a Windows worker with MSVC/WebView2 tooling. Those targets use the native worker even with `--docker`; unsupported host targets fail explicitly, so `all` across every OS requires the corresponding workers. `--no-sign` leaves iOS as an unsigned app bundle. `--docker-image` selects an existing compatible Linux/Android builder. Signing credentials are not copied into images.
 
+### Choosing the Linux packages
+
+A Linux build makes every package by default: AppImage, `.deb`, `.rpm`, Arch
+(`.pkg.tar.*`) and Flatpak, each skipped with a warning when its tool
+(`linuxdeploy`, `dpkg-deb`, `rpmbuild`, `makepkg`/`fakeroot`/`pacman`, `flatpak`)
+is missing. `linux=LIST` chooses the steps:
+
+```sh
+python3 build.py linux linux=appimage,deb,rpm,arch   # e.g. the native build on the Raspberry Pi: no Flatpak
+python3 build.py linux linux=deb                     # only the .deb
+python3 build.py linux linux=none                    # binary only, no packages (its path is printed)
+python3 build.py linux linux=all                     # the default
+python3 build.py --target linux-arm64 --docker --linux deb,rpm
+GS26_LINUX_PACKAGES=appimage,deb python3 build.py linux   # for wrapper scripts; linux= / --linux wins
+```
+
+Steps are `appimage`, `deb`, `rpm`, `arch` and `flatpak`, comma-separated, in any
+order (they always run in that order); `all` and `none` stand alone. An unknown
+name stops the build before anything is compiled and lists the valid ones. A
+step named in the list is required: if its tool is missing the build fails
+instead of skipping it. `--docker` passes the choice into the builder container.
+Every Linux package in `dist/` is deleted before the build, so `dist/` holds only
+the packages this run produced, never an older package left by an earlier run.
+`existing` builds and packages nothing, so it is refused together with `linux=` or
+`GS26_LINUX_PACKAGES`.
+
 ### Final signed releases
 
 ```bash

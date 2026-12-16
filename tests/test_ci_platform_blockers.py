@@ -135,7 +135,7 @@ class HostedPlatformBlockers(unittest.TestCase):
                  patch.object(builder, "_linux_architecture", return_value=("amd64", "x86_64")), \
                  patch.object(builder, "dist_dir", return_value=root / "dist"), \
                  patch.object(builder, "run", side_effect=run):
-                builder.build_manual_linux_packages(root, None, False)
+                builder.build_manual_rpm_package(root, None, False)
             self.assertIn("/usr/share/metainfo/com.ubseds.gs26.appdata.xml", observed)
             self.assertIn("/usr/share/mime/packages/ubseds-groundstation.xml", observed)
             self.assertTrue((root / "dist" / f"{builder.APP_NAME}_x86_64.rpm").is_file())

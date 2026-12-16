@@ -497,7 +497,7 @@ class RuntimeResourcesAndPackaging(unittest.TestCase):
             appimage.write_bytes(b"completed AppImage")
             with patch.object(builder, "dist_dir", return_value=root), patch.object(builder, "_which_in_path", return_value="/tools/dpkg-deb"), patch.object(builder, "_stage_linux_app_payload", side_effect=RuntimeError("staging sentinel")):
                 with self.assertRaisesRegex(RuntimeError, "staging sentinel"):
-                    builder.build_manual_linux_packages(root, None, False)
+                    builder.build_manual_deb_package(root, None, False)
             self.assertEqual(appimage.read_bytes(), b"completed AppImage")
 
     def test_arch_internal_phase_refuses_unqualified_makepkg_before_staging(self):
