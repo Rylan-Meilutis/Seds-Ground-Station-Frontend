@@ -3,6 +3,7 @@ mod catalog;
 pub(super) mod frame;
 use super::saved_replay::{Frame, ReplayContext};
 use crate::telemetry_dashboard::{
+    js_eval,
     layout::ThemeConfig,
     live_diagrams::{
         render::{self, DiagramSvg},
@@ -17,7 +18,10 @@ use frame::{Observations, presentation};
 use std::{
     collections::{BTreeMap, BTreeSet},
     rc::Rc,
+    sync::atomic::{AtomicUsize, Ordering},
 };
+
+static NEXT_DRAWING: AtomicUsize = AtomicUsize::new(1);
 
 pub(super) fn ambiguous_senders<'a>(
     series: impl Iterator<Item = (&'a String, &'a String)>,
@@ -143,7 +147,7 @@ pub(super) fn Panel(
                 }
                 p { "{catalog.origin}" }
                 for (art_key, art) in crate::telemetry_dashboard::list_keys::keyed(std::iter::once(view), |v| v.id.clone()) {
-                    Artwork{key:"{art_key}",view:art.clone(),geometry:catalog.geometry.clone(),theme:theme.clone(),frame:frame.clone(),igt}
+                    Artwork{key:"{art_key}",view:art.clone(),geometry:catalog.geometry.clone(),theme:theme.clone(),frame:frame.clone(),igt,pane:true}
                 }
             }else{p{class:"gs-empty",role:"status","Diagram unavailable for this recording."}}
         }
@@ -157,8 +161,15 @@ fn Artwork(
     theme: ThemeConfig,
     frame: Frame,
     igt: bool,
+    #[props(default)] pane: bool,
 ) -> Element {
     let (shown, lines) = presentation(&view, &Observations { frame: &frame, igt });
+    let id = use_hook(|| NEXT_DRAWING.fetch_add(1, Ordering::Relaxed));
+    use_drop(move || {
+        if pane {
+            js_eval(&format!("window.gs26RecordedLabels?.dispose({id});"));
+        }
+    });
     let store = use_hook(|| LiveStore::new(shown.clone(), String::new()));
     if store.differs(&shown, "") {
         store.apply(shown, String::new());
@@ -175,10 +186,16 @@ fn Artwork(
         }
     }
     rsx! {
-        div {class:"gs26-recorded-art",style:"{vars}",DiagramSvg{topology:view,store,vertical_padding,vehicle:geometry.as_deref().cloned()}}
+        div {id:"recorded-art-{id}",class:"gs26-recorded-art",style:"{vars}",onmounted:move |_| {
+            if pane {
+                let labels = include_str!("reading_layout.js");
+                js_eval(&format!("{labels}\nwindow.gs26RecordedLabels.mount({id});"));
+            }
+        },DiagramSvg{topology:view,store:store.clone(),vertical_padding,vehicle:geometry.as_deref().cloned()}}
         dl {class:"gs26-recorded-values",
             for (row_key, row) in crate::telemetry_dashboard::list_keys::keyed(lines, |row| row.id.clone()) {
                 div {key:"{row_key}","data-recorded-id":"{row.id}","data-recorded-state":"{row.state}",
+                    "data-drawing-value":if pane { store.reading(&row.id).and_then(|s| s.peek().as_ref().map(|r|r.value.clone())) } else { None },
                     dt{"{row.label}"} dd{"{row.value}"}
                 }
             }

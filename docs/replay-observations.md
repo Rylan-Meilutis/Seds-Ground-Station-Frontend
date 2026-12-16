@@ -6,7 +6,7 @@ In Replay, choose **Sensors**, **Valves**, **System overview**, or **Report grap
 
 **Valves** shows the saved diagram’s labels and recorded position feedback as text. “Sampled” gives the time of an observation. A position transition can have occurred before that sample. A gap or an expired validity interval removes the position. A stale but retained observation is identified as stale. The source of the drawing appears above the rows, including when the archive reader uses a named mode template.
 
-**System overview** uses the existing historical diagram. It shows its layout source, a drawing and accessible reading labels. A supported HITL profile selects a drawing while retaining the recorded samples and mode timeline. A recording with no usable drawing shows an unavailable state.
+**System overview** uses the existing historical diagram. It shows its layout source, a drawing and accessible reading labels. When text grows, the drawing makes room for each full recorded reading and its unit. A short desktop pane scrolls through the drawing at its readable scale. A supported HITL profile selects a drawing while retaining the recorded samples and mode timeline. A recording with no usable drawing shows an unavailable state.
 
 **Report graphs** shows saved, time-aligned series with their labels, units and any saved simulation marker. The dashed line follows the shared cursor across the recording interval. The value beside each series appears only for a sample at the selected time. Between observations the chart says “Between recorded samples.” A missing value breaks the line. Blank areas before or after available data remain blank. Coincident conflicting values, reversed timestamps and missing time bounds have explicit unavailable states.
 

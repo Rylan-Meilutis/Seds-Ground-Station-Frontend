@@ -132,8 +132,8 @@ async function replayStates(chrome,theme){
     const loading={path:pathFor(winter,'context'),...gate()};
     for(const [id,options,pattern] of [
         ['loading',{hold:loading},/^Opening recording…$/],
-        ['denied',{contextCode:403},/^You do not have permission to read this recording\.$/],
-        ['wrong-source',{wrongIdentity:true},/^The reply does not identify this read-only recording\.$/]
+        ['denied',{contextCode:403},/^Recording access denied\.$/],
+        ['wrong-source',{wrongIdentity:true},/^Recording mismatch\.$/]
     ]){
         const app=await openApp(chrome,peer(options),theme);
         try{
@@ -144,7 +144,18 @@ async function replayStates(chrome,theme){
             assert.equal(await player.locator('[data-replay-banner]').count(),1);
             assert.equal(await player.getByRole('slider').count(),0);
             assert.equal(await player.locator('[data-replay-pane]').count(),0);
-            assert.equal(await player.getAttribute('data-recording'),winter.id);
+            const banner=player.locator('[data-replay-banner]');
+            if(id==='loading'){
+                assert.equal(await player.getAttribute('data-recording'),winter.id);
+                await banner.getByText(winter.label,{exact:true}).waitFor();
+            }else{
+                // Refusals and identity mismatches retire every old title and ID.
+                assert.equal(await player.getAttribute('data-recording'),'');
+                await banner.getByText('Saved recording',{exact:true}).waitFor();
+                assert.equal(await player.getByText(winter.label,{exact:true}).count(),0);
+                assert(!(await player.innerText()).includes(winter.id));
+                await player.getByRole('button',{name:'Try again',exact:true}).waitFor();
+            }
             await capture(app.page,replaySelector,'replay-'+id,theme);
             if(id==='loading'){
                 loading.release();

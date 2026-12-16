@@ -160,8 +160,10 @@ pub(super) fn Panes(
             &mut bars,
         );
     }
+    // A reused pane can cross the desktop breakpoint without remounting.
+    // Clear every dimension set by the previous split, even during a resize.
     let canvas = if stack {
-        String::new()
+        "height:auto".to_owned()
     } else {
         format!("height:{height}em")
     };
@@ -177,7 +179,7 @@ pub(super) fn Panes(
             .iter()
             .find(|(pane, _)| *pane == id)
             .map(|(_, rect)| rect.css(w, height))
-            .unwrap_or_default();
+            .unwrap_or_else(|| "left:auto;top:auto;width:100%;height:auto".to_owned());
         let label = model::caption(view, &choices);
         let reason = match choices.iter().find(|choice| choice.view == *view) {
             Some(choice) => choice.unavailable.clone(),

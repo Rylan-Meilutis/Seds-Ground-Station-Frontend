@@ -42,7 +42,23 @@ async function count(page,n){
     await waitFor(async()=>await page.locator(panes).count()===n,'Expected '+n+' mounted panes');
 }
 async function matched(page,name,selector){
-    await capture(page,selector,name,receipt,out);
+    const stacked=name==='stack'||name==='swipe';
+    await capture(page,selector,name,receipt,out,stacked ? async factor=>{
+        const boxes=await page.locator('[data-replay-stacked="true"]').evaluate(canvas=>{
+            const parent=canvas.getBoundingClientRect();
+            const panes=[...canvas.querySelectorAll(':scope > [data-replay-pane]')];
+            return panes.map(pane=>{
+                const r=pane.getBoundingClientRect();
+                return {left:r.left-parent.left,right:parent.right-r.right,top:r.top,bottom:r.bottom,
+                    overflow:pane.scrollHeight-pane.clientHeight,beyond:r.bottom-parent.bottom};
+            });
+        });
+        assert.equal(boxes.length,name==='stack'?3:1);
+        assert.ok(boxes.every((b,i)=>Math.abs(b.left)<=1 && Math.abs(b.right)<=1 &&
+            (!i||boxes[i-1].bottom<=b.top) && b.overflow<=2 && b.beyond<=1),
+            name+' at '+receipt.width+' and '+factor+'× must fit after resizing: '+JSON.stringify(boxes));
+        receipt.checks.push(name+' fits its column after rotation at '+receipt.width+', '+factor+'×');
+    } : undefined);
 }
 async function dragStart(target,axis,delta){
     // A bounding box can be partly scrolled away or painted under the transport.
@@ -106,9 +122,10 @@ async function cameraMenu() {
     const deskRow=dlg.locator('[data-replay-camera-choice="camera:Desk"]');
     const mixRow=dlg.locator('[data-replay-camera-choice="program:Mix"]');
     const range=deskRow.locator('[data-replay-camera-range]');
-    const times=text=>Array.from(text.matchAll(/\d{1,2}:\d{2}:(\d{2})/g),m=>m[1]);
-    assert.deepEqual(times(await range.innerText()),['02','05'],'Desk range uses its own recorded start and end');
-    assert.deepEqual(times(await mixRow.locator('[data-replay-camera-range]').innerText()),['04','08']);
+    // The end of a clip is exclusive. The picker shows the last playable millisecond.
+    const times=text=>Array.from(text.matchAll(/\d{1,2}:\d{2}:(\d{2}\.\d{3})/g),m=>m[1]);
+    assert.deepEqual(times(await range.innerText()),['02.000','04.999'],'Desk range uses its own recorded start and end');
+    assert.deepEqual(times(await mixRow.locator('[data-replay-camera-range]').innerText()),['04.000','07.999']);
     check(await dlg.locator('[data-replay-camera-choice]').count()===2,'Camera manager lists available saved roles');
     await button(deskRow,'Show Desk').press('Enter');await count(p,2);
     await button(deskRow,'Hide Desk').waitFor();
@@ -173,6 +190,9 @@ try{
     await button(dlg,'Top / bottom').click();
     await p.keyboard.press('Escape');await dlg.waitFor({state:'hidden'});
     await count(p,1);
+    // PaneDialog waits for its DOM removal before returning focus.
+    await waitFor(()=>button(p,'Edit layout').evaluate(el=>el===document.activeElement),
+        'Cancel restores editor trigger focus');
     check(await button(p,'Edit layout').evaluate(el=>el===document.activeElement),'Cancel restores editor trigger focus');
     dlg=await dialog(p,'Edit layout','Edit layout');
     await button(dlg,'Left / right').click();

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {desk} from './fixtures/replay-workspace/peer.mjs';
 import {first} from './fixtures/replay-workspace/archive.mjs';
 import {heights,waitFor} from './fixtures/replay-workspace/screens.mjs';
+import {large} from './lib/phone-width.mjs';
 
 const width=Number(process.env.GS_REPLAY_WIDTH || 430);
 const theme=process.env.GS_REPLAY_THEME || 'light';
@@ -54,6 +55,29 @@ try {
     const overview=await choose('System overview','overview');
     await overview.locator('[data-recorded-id="depth"]').getByText('17 cm',{exact:true}).waitFor();
     assert.equal(await overview.getByText('Layout saved with the recording',{exact:true}).count(),1);
+    const art='[data-replay-observations="overview"] .gs26-recorded-art';
+    const field=overview.locator('[data-reading="depth"]');
+    const label=field.locator('.pid-reading-label'), value=field.locator('.pid-reading-value');
+    await value.filter({hasText:/^17 cm$/}).waitFor();
+    const font=()=>label.evaluate(el=>parseFloat(getComputedStyle(el).fontSize));
+    const standard=await font();
+    for(const scale of [1,2]){
+        try{
+            if(scale===2)await large(page,art,true,2);
+            assert.ok(Math.abs(await font()/standard-scale)<.015,'Recorded SVG label uses the requested font size');
+            for(const [key,wanted] of [['End','27 cm'],['Home','17 cm']]){
+                await cursor.press(key);
+                await waitFor(async()=>await field.evaluate((group,expected)=>{
+                    const label=group.querySelector('.pid-reading-label'),value=group.querySelector('.pid-reading-value');
+                    if(label.textContent!=='Shelf depth'||value.textContent!==expected)return false;
+                    const bounds=el=>{const r=document.createRange();r.selectNodeContents(el);return r.getBoundingClientRect();};
+                    const a=bounds(label),b=bounds(value),svg=group.ownerSVGElement.getBoundingClientRect();
+                    return a.width>0 && b.width>0 && a.bottom<=b.top+1 &&
+                        [a,b].every(r=>r.left>=svg.left-1 && r.right<=svg.right+1 && r.top>=svg.top-1 && r.bottom<=svg.bottom+1);
+                },wanted),'Complete on-art label and value after '+key+' at '+scale+'×');
+            }
+        }finally{if(scale===2)await large(page,art,false);}
+    }
     console.log('Saved sensor expiry, graph gaps, rewind, cursor, axes and diagram values passed at '+width+' px in '+theme+'.');
 }finally{
     try {await peer?.close();}

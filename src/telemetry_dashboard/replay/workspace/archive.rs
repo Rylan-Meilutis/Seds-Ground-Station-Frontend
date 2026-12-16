@@ -79,7 +79,7 @@ impl Archive {
 
 fn interval(id: &str, ctx: &ReplayContext) -> Result<(i64, i64), String> {
     if ctx.recording != id || !ctx.read_only || !ctx.replay {
-        return Err("The reply does not identify this read-only recording.".into());
+        return Err("Recording mismatch.".into());
     }
     match (ctx.start_ms, ctx.end_ms) {
         (Some(a), Some(b)) if b >= a && b.checked_sub(a).is_some() => Ok((a, b)),
@@ -90,7 +90,7 @@ fn interval(id: &str, ctx: &ReplayContext) -> Result<(i64, i64), String> {
 fn read_reason(status: u16, _: &str) -> String {
     match status {
         401 => "Sign in to read this recording.".into(),
-        403 => "You do not have permission to read this recording.".into(),
+        403 => "Recording access denied.".into(),
         404 | 410 => "This recording is no longer available.".into(),
         _ => format!("The station could not open this recording (HTTP {status})."),
     }
