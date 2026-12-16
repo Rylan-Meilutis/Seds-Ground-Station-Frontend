@@ -54,6 +54,76 @@ pub(crate) struct Fire {
     pub phases: Option<Phases>,
     /// Served: the conditions at the fire.
     pub environment: Environment,
+    /// When the fire happened, in network time (ms since the Unix epoch).
+    /// Newer stations send it; older ones only have it inside `label`.
+    #[serde(alias = "fired_at_ms", alias = "time_ms")]
+    pub fired_ms: Option<i64>,
+    /// A plain name without the time. Newer stations send it.
+    #[serde(alias = "plain_label")]
+    pub display_label: Option<String>,
+}
+
+/// A `YYYY-MM-DD HH:MM:SS UTC` or `YYYY-MM-DD HHMMSS UTC` time in an older label.
+fn utc_in_label(label: &str) -> Option<(usize, usize, i64)> {
+    let end = label.find(" UTC")?;
+    let head = &label[..end];
+    let digits = |t: &str| t.chars().all(|c| c.is_ascii_digit());
+    let (before, clock) = head.rsplit_once(' ')?;
+    let (lead, date) = before.rsplit_once(' ').unwrap_or(("", before));
+    let clock = clock.replace(':', "");
+    if clock.len() != 6 || !digits(&clock) {
+        return None;
+    }
+    let mut ymd = date.split('-').map(|n| n.parse::<i64>().ok());
+    let (y, m, d) = (ymd.next()??, ymd.next()??, ymd.next()??);
+    if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+        return None;
+    }
+    let (hh, mm, ss) = (
+        clock[0..2].parse::<i64>().ok()?,
+        clock[2..4].parse::<i64>().ok()?,
+        clock[4..6].parse::<i64>().ok()?,
+    );
+    // Days from the civil date (proleptic Gregorian).
+    let (yy, mm_) = if m <= 2 { (y - 1, m + 9) } else { (y, m - 3) };
+    let era = yy.div_euclid(400);
+    let yoe = yy - era * 400;
+    let doy = (153 * mm_ + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    let ms = ((days * 86_400) + hh * 3_600 + mm * 60 + ss) * 1_000;
+    let start = if lead.is_empty() { 0 } else { lead.len() + 1 };
+    Some((start, end + 4, ms))
+}
+
+/// The fire's name for people: the station's plain label, else the older
+/// label without its UTC time. A hardware-in-the-loop capture is a test fire.
+pub(crate) fn display_name(fire: &Fire) -> String {
+    let raw = fire
+        .display_label
+        .clone()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| match utc_in_label(&fire.label) {
+            Some((start, end, _)) => {
+                let mut name = format!("{}{}", &fire.label[..start], &fire.label[end..]);
+                name = name.replace("( ", "(").replace(" )", ")");
+                for empty in ["()", "(GS recording)"] {
+                    name = name.replace(empty, "");
+                }
+                name.trim().trim_end_matches(',').trim().to_owned()
+            }
+            None => fire.label.clone(),
+        });
+    match raw.strip_prefix("HITL run") {
+        Some(rest) => format!("Test fire{rest}"),
+        None => raw,
+    }
+}
+
+/// When the fire happened, if the station said.
+pub(crate) fn fired_ms(fire: &Fire) -> Option<i64> {
+    fire.fired_ms
+        .or_else(|| utc_in_label(&fire.label).map(|(_, _, ms)| ms))
 }
 
 /// The fire's computed motor data rows: pressures, phases and environment.
@@ -177,7 +247,7 @@ pub(crate) fn metadata_patch(
 }
 
 #[component]
-pub(in crate::telemetry_dashboard) fn FireArchiveSettings(
+pub(in crate::telemetry_dashboard) fn FireArchivePanel(
     theme: super::layout::ThemeConfig,
 ) -> Element {
     let factory = super::station_settings_request::use_factory();
@@ -229,16 +299,19 @@ pub(super) fn FireArchiveView(
     on_patch: EventHandler<(String, Patch)>,
 ) -> Element {
     rsx! {
-        crate::telemetry_dashboard::RememberedDetails { section_id: "flight.fire_archive", class: "gs26-fire-archive", "data-fire-archive": "", style: "min-width:0;", summary_style: "font-weight:700;", summary: rsx! { "Fire archive" },
-            p { style: "margin:4px 0;color:{theme.text_muted};",
-                "Each measured burn is kept here. Accepted, non-simulated fires that are not excluded feed the apogee planner's motor fit." }
+        section { class: "gs26-fire-archive", "data-fire-archive": "", style: "display:grid;gap:8px;min-width:0;margin-top:12px;",
+            style { {FIRE_ARCHIVE_CSS} }
+            super::info_modal::InfoHeading { title: "Fire archive",
+                info: "Each measured burn is kept here. Accepted fires that are real and not excluded feed the apogee planner's motor fit." }
             match archive {
                 None => rsx! { p { role: "status", "Reading the fire archive…" } },
                 Some(Err(e)) => rsx! { p { role: "status", class: "gs-notice gs-notice--warn", "Cannot read the fire archive: {super::igt::refusal(&e)}" } },
                 Some(Ok(a)) if a.fires.is_empty() => rsx! { p { role: "status", "No fires archived yet." } },
                 Some(Ok(a)) => rsx! {
-                    for fire in a.fires.iter().cloned() {
-                        FireRow { key: "{fire.id}", theme: theme.clone(), fire, can_review, busy, on_patch }
+                    div { class: "gs26-fire-grid", role: "list",
+                        for fire in a.fires.iter().cloned() {
+                            FireRow { key: "{fire.id}", theme: theme.clone(), fire, can_review, busy, on_patch }
+                        }
                     }
                 },
             }
@@ -246,6 +319,47 @@ pub(super) fn FireArchiveView(
                 p { role: if ok { "status" } else { "alert" }, class: if ok { "gs-notice" } else { "gs-notice gs-notice--danger" }, style: "margin:0;", "{text}" }
             }
         }
+    }
+}
+
+const FIRE_ARCHIVE_CSS: &str = ".gs26-fire-grid{display:grid;gap:var(--gs-space-2,8px);grid-template-columns:repeat(auto-fill,minmax(min(100%,18rem),1fr));align-items:start}
+.gs26-fire-grid>.gs26-fire-card{max-inline-size:26rem;width:100%;box-sizing:border-box;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:6px;border-style:solid;overflow-wrap:anywhere}
+.gs26-fire-card>*{min-width:0}
+.gs26-fire-card .gs-badge{white-space:normal;max-width:100%;box-sizing:border-box;line-height:1.3}
+.gs26-fire-card h3{margin:0;font-size:15px}
+.gs26-fire-card .gs26-fire-figures{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 12px;margin:0}
+.gs26-fire-card .gs26-fire-figures dd{margin:0;font-variant-numeric:tabular-nums}
+.gs26-fire-card .gs-btn{height:auto;white-space:normal;line-height:1.3}";
+
+/// The review state in a few words, for the card's pill.
+pub(crate) fn state_pill(fire: &Fire) -> (&'static str, String) {
+    match fire.review.status.as_str() {
+        "accepted" if fire.in_fit => (
+            "gs-badge gs-badge--ok",
+            "Accepted · used by the motor fit".into(),
+        ),
+        "accepted" => (
+            "gs-badge gs-badge--info",
+            if fire.simulated {
+                "Accepted · simulated, not in the fit".into()
+            } else if fire.review.exclude_from_fit {
+                "Accepted · excluded from the fit".into()
+            } else {
+                "Accepted · not in the fit".into()
+            },
+        ),
+        "rejected" => {
+            let reason = fire.review.notes.trim();
+            (
+                "gs-badge gs-badge--danger",
+                if reason.is_empty() {
+                    "Rejected".into()
+                } else {
+                    format!("Rejected · {}", reason.lines().next().unwrap_or(reason))
+                },
+            )
+        }
+        _ => ("gs-badge gs-badge--warn", "Pending review".into()),
     }
 }
 
@@ -277,13 +391,6 @@ fn FireRow(
     let mut replaying = use_signal(|| false);
     let mut reviewing = use_signal(|| false);
     let id = fire.id.clone();
-    let summary_line = format!(
-        "{} {} — {} , fill {}",
-        fire.date,
-        fire.label,
-        num(fire.impulse_ns, "N·s", 0),
-        num(fire.fill_kg, "kg", 2)
-    );
     let state = review_label(&fire);
     let derived = derived_rows(&fire);
     let markers = phase_markers(fire.phases.as_ref());
@@ -345,8 +452,30 @@ fn FireRow(
         }
     };
     let input_style = "font:inherit;min-height:32px;width:11ch;padding:2px 6px;";
+    let name = display_name(&fire);
+    let when = fired_ms(&fire)
+        .map(crate::telemetry_dashboard::format_timestamp_ms_local_datetime)
+        .unwrap_or_else(|| fire.date.clone());
+    let (pill_class, pill_text) = state_pill(&fire);
+    let review_reason = (!can_review)
+        .then_some("Reviewing fires needs command permission (operator or administrator).");
     rsx! {
-        crate::telemetry_dashboard::RememberedDetails { section_id: "flight.fire_archive.fire.{fire.id}", "data-fire": "{fire.id}", style: "border:1px solid {theme.border_soft};border-radius:8px;padding:6px 10px;margin:4px 0;", on_open: load_curve, summary: rsx! { "{summary_line}" span { "data-review-state": "{fire.review.status}", style: "color:{theme.text_muted};", " ({state})" } },
+        article { class: "gs-card gs26-fire-card", role: "listitem", "data-fire": "{fire.id}",
+            h3 { "{name}" }
+            span { class: "{pill_class}", "data-review-state": "{fire.review.status}", style: "justify-self:start;", "{pill_text}" }
+            dl { class: "gs26-fire-figures",
+                dt { "Time" } dd { time { "{when}" } }
+                dt { "Impulse" } dd { "{num(fire.impulse_ns, \"N·s\", 0)}" }
+                dt { "Fill" } dd { "{num(fire.fill_kg, \"kg\", 2)}" }
+            }
+            div { class: "gs-btn-row", "data-review-controls": "", style: "display:flex;flex-wrap:wrap;gap:6px;",
+                button { r#type: "button", class: "gs-btn", "data-fire-accept": "{fire.id}", disabled: disabled || fire.review.status == "accepted", title: review_reason, onclick: set_status("accepted"), "Accept" }
+                button { r#type: "button", class: "gs-btn", "data-fire-reject": "{fire.id}", disabled: disabled || fire.review.status == "rejected", title: review_reason, onclick: set_status("rejected"), "Reject" }
+            }
+            if let Some(reason) = review_reason {
+                p { class: "gs-disabled-reason", style: "margin:0;", "{reason}" }
+            }
+            crate::telemetry_dashboard::RememberedDetails { section_id: "flight.fire_archive.fire.{fire.id}", on_open: load_curve, summary: rsx! { "Details" },
             dl { style: "display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 12px;margin:6px 0;",
                 dt { "Source" } dd { style: "margin:0;", "{fire.source}" }
                 dt { "Fill before / at ignition / after" } dd { style: "margin:0;", "{num(fire.fill_before_kg, \"kg\", 2)} / {num(fire.fill_kg, \"kg\", 2)} / {num(fire.fill_after_kg, \"kg\", 2)}" }
@@ -355,6 +484,7 @@ fn FireRow(
                 dt { "Impulse" } dd { style: "margin:0;", "{num(fire.impulse_ns, \"N·s\", 0)} ± {num(fire.impulse_sigma_ns, \"N·s\", 0)}, burn {num(fire.burn_time_s, \"s\", 2)}, peak {num(fire.peak_thrust_n, \"N\", 0)}" }
                 dt { "Chamber PT" } dd { style: "margin:0;", if fire.chamber_valid { "valid" } else { "not valid" } }
                 dt { "Result" } dd { style: "margin:0;", "{result_text}" }
+                dt { "Review" } dd { style: "margin:0;", "{state}" }
                 for (k, v) in derived {
                     div { key: "{k}", style: "display:contents;", "data-fire-derived": "{k}",
                         dt { "{k}" } dd { style: "margin:0;overflow-wrap:anywhere;", "{v}" }
@@ -370,10 +500,16 @@ fn FireRow(
                 Some(Err(e)) => rsx! { p { class: "gs-notice gs-notice--warn", "Cannot read the thrust curve: {super::igt::refusal(&e)}" } },
                 _ => rsx! {},
             }
-            button { r#type: "button", class: "gs-btn", "data-fire-replay": "{fire.id}", onclick: move |_| replaying.set(!replaying()),
-                if replaying() { "Close replay" } else { "Replay this fire" } }
-            button { r#type: "button", class: "gs-btn", "data-fire-review": "{fire.id}", onclick: move |_| reviewing.set(!reviewing()),
-                if reviewing() { "Close motor data" } else { "Motor data / export" } }
+            div { class: "gs-btn-row", style: "display:flex;flex-wrap:wrap;gap:6px;",
+                button { r#type: "button", class: "gs-btn", "data-fire-replay": "{fire.id}", onclick: move |_| replaying.set(!replaying()),
+                    if replaying() { "Close replay" } else { "Replay this fire" } }
+                button { r#type: "button", class: "gs-btn", "data-fire-review": "{fire.id}", onclick: move |_| reviewing.set(!reviewing()),
+                    if reviewing() { "Close motor data" } else { "Motor data / export" } }
+                if can_review {
+                    button { r#type: "button", class: "gs-btn", disabled, onclick: toggle_exclude,
+                        if fire.review.exclude_from_fit { "Include in fit" } else { "Exclude from fit" } }
+                }
+            }
             if replaying() {
                 super::saved_replay::SavedReplayView { recording: super::saved_replay::fire_id(&fire.id), theme: theme.clone(), on_close: move |_| replaying.set(false) }
             }
@@ -381,19 +517,13 @@ fn FireRow(
                 super::flight_review_view::RecordingReviewPanel { recording: super::saved_replay::fire_id(&fire.id), theme: theme.clone(), on_close: move |_| reviewing.set(false) }
             }
             if can_review {
-                div { "data-review-controls": "", style: "display:flex;flex-wrap:wrap;gap:6px;margin:6px 0;",
-                    button { r#type: "button", class: "gs-btn", disabled: disabled || fire.review.status == "accepted", onclick: set_status("accepted"), "Accept" }
-                    button { r#type: "button", class: "gs-btn", disabled: disabled || fire.review.status == "rejected", onclick: set_status("rejected"), "Reject" }
-                    button { r#type: "button", class: "gs-btn", disabled, onclick: toggle_exclude,
-                        if fire.review.exclude_from_fit { "Include in fit" } else { "Exclude from fit" } }
-                }
                 div { style: "display:flex;flex-wrap:wrap;gap:6px;align-items:end;",
                     for (name, signal) in [("Label", label), ("Fill at ignition (kg)", fill), ("Ambient (°C)", ambient), ("Tank (psi)", tank), ("Supercharge (psi)", supercharge)] {
                         label { key: "{name}", style: "display:grid;gap:2px;font-weight:700;", "{name}"
                             input { r#type: "text", value: "{signal}", style: input_style, disabled, oninput: move |e| { let mut s = signal; s.set(e.value()); } }
                         }
                     }
-                    label { style: "display:grid;gap:2px;font-weight:700;flex:1 1 220px;", "Notes"
+                    label { style: "display:grid;gap:2px;font-weight:700;flex:1 1 220px;", "Notes (a rejection reason goes here)"
                         textarea { value: "{notes}", disabled, rows: "2", oninput: move |e| notes.set(e.value()) }
                     }
                     button { r#type: "button", class: "gs-btn gs-btn--primary", disabled, onclick: save_meta, "Save metadata" }
@@ -401,11 +531,10 @@ fn FireRow(
                 if let Some(p) = problem() {
                     p { role: "alert", class: "gs-notice gs-notice--warn", style: "margin:0;", "{p}" }
                 }
-            } else {
-                p { style: "margin:0;color:{theme.text_muted};", "Command permission is required to review fires." }
             }
             if let Some(by) = fire.review.reviewed_by.clone() {
                 p { style: "margin:0;color:{theme.text_muted};font-size:12px;", "Reviewed by {by}." }
+            }
             }
         }
     }
@@ -470,6 +599,45 @@ mod tests {
             json!({"status": "rejected"})
         );
         assert_eq!(thrust_path("a b"), "/api/fire_archive/a%20b/thrust");
+    }
+
+    #[test]
+    fn older_labels_give_a_plain_name_and_a_local_time() {
+        let mut f = fire("pending");
+        f.label = "HITL run 2026-12-13 212233 UTC".into();
+        assert_eq!(display_name(&f), "Test fire");
+        assert_eq!(fired_ms(&f), Some(1_797_196_953_000));
+        f.label = "Static fire 2026-11-16 (GS recording 2026-11-17 00:59:46 UTC)".into();
+        assert_eq!(display_name(&f), "Static fire 2026-11-16");
+        assert_eq!(fired_ms(&f), Some(1_794_877_186_000));
+        f.label = "Bench burn".into();
+        assert_eq!(
+            (display_name(&f).as_str(), fired_ms(&f)),
+            ("Bench burn", None)
+        );
+        // Newer stations send both; they win.
+        let newer: Fire = serde_json::from_value(json!({"label": "HITL run 2026-12-13 212233 UTC",
+            "display_label": "Test fire 3", "fired_ms": 5}))
+        .unwrap();
+        assert_eq!(
+            (display_name(&newer).as_str(), fired_ms(&newer)),
+            ("Test fire 3", Some(5))
+        );
+    }
+
+    #[test]
+    fn the_pill_says_what_the_review_means() {
+        assert_eq!(
+            state_pill(&fire("accepted")).1,
+            "Accepted · used by the motor fit"
+        );
+        assert_eq!(state_pill(&fire("pending")).1, "Pending review");
+        let mut rejected = fire("rejected");
+        rejected.review.notes = "KG1000 did not take load\nmore".into();
+        assert_eq!(
+            state_pill(&rejected).1,
+            "Rejected · KG1000 did not take load"
+        );
     }
 
     /// The station's seeded archive with its derived data: both recorded
@@ -551,7 +719,12 @@ mod tests {
         );
         assert!(page.contains("Pending review") && page.contains("KG50 slope unverified"));
         let viewer = render(false);
-        assert!(!viewer.contains("data-review-controls"));
-        assert!(viewer.contains("Command permission is required to review fires."));
+        // A viewer sees Accept and Reject disabled with the reason, and no editing controls.
+        assert!(viewer.contains("data-review-controls") && viewer.matches("disabled").count() >= 2);
+        assert!(!viewer.contains("Exclude from fit") && !viewer.contains("Save metadata"));
+        assert!(
+            viewer
+                .contains("Reviewing fires needs command permission (operator or administrator).")
+        );
     }
 }

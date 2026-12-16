@@ -483,6 +483,7 @@ pub(in crate::telemetry_dashboard) fn SimulatorTab(theme: ThemeConfig) -> Elemen
         div {class:"gs26-simulator-page gs-fit","data-simulator-page":"",style:"display:grid;gap:var(--gs-space-3);padding:var(--gs-space-3);max-width:1100px;margin:0 auto;min-width:0;box-sizing:border-box;color:{theme.text_primary};",
             {page_header(&theme)}
             super::sim_run_view::SimRuns { theme: theme.clone() }
+            section { class: "gs-card", "data-flight-plans": "", style: "min-width:0;", super::flight_plans_view::FlightSimPanel { theme: theme.clone() } }
             p {role:"status","Reading the station's predictor…"} } };
     };
     let targets = &s["targets"];
@@ -536,6 +537,7 @@ pub(in crate::telemetry_dashboard) fn SimulatorTab(theme: ThemeConfig) -> Elemen
         div {class:"gs26-simulator-page gs-fit","data-simulator-page":"",style:"display:grid;gap:var(--gs-space-3);padding:var(--gs-space-3);max-width:1100px;margin:0 auto;min-width:0;box-sizing:border-box;color:{theme.text_primary};overflow-wrap:anywhere;",
             {page_header(&theme)}
             super::sim_run_view::SimRuns { theme: theme.clone() }
+            section { class: "gs-card", "data-flight-plans": "", style: "min-width:0;", super::flight_plans_view::FlightSimPanel { theme: theme.clone() } }
             header {"data-sim-predictor":"",style:"display:grid;gap:4px;",
                 h2 {style:"margin:0;font-size:20px;","Station predictor (live)"}
                 p {style:"margin:0;color:var(--gs-text-muted);",

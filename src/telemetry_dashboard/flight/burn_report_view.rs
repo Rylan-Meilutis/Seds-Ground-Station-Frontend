@@ -735,7 +735,7 @@ fn BurnReportDetail(theme: super::layout::ThemeConfig, report: Report) -> Elemen
                 }
             }
             if let Some(id) = report.archive_id.clone() {
-                p { style: "margin:0;color:{theme.text_muted};", "Fire archive record: {id} (review it in Settings → Mission → Fire archive)." }
+                p { style: "margin:0;color:{theme.text_muted};", "Fire archive record: {id} (review it under Recordings → Fire archive)." }
             }
         }
     }

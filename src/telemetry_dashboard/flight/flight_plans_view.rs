@@ -48,7 +48,9 @@ pub(crate) fn command_reason(can_send: bool) -> Option<&'static str> {
 }
 
 #[component]
-pub(in crate::telemetry_dashboard) fn FlightSimSettings(theme: ThemeConfig) -> Element {
+/// On the Simulator page: running a simulation is not a setting. It reads the
+/// stored plans when shown; only the Run button starts one.
+pub(in crate::telemetry_dashboard) fn FlightSimPanel(theme: ThemeConfig) -> Element {
     rsx! { FlightSimView { theme, can_send: crate::auth::can_view_actions(), initial: None } }
 }
 

@@ -254,9 +254,7 @@ fn StationSettingsBody(
                 if super::settings_access::can_any(&["apogee_planner_settings","apogee_planner_run"]) {
                     div {class:"gs-card gs26-station-card",super::apogee_planner::ApogeePlannerSettings {theme:theme.clone(),fill_targets_editable:!abort_only_mode&&crate::auth::can_view_actions()&&(!layout.fill_targets_require_actions_enabled||action_policy.read().software_buttons_enabled)}}
                 }
-                if can("flight_sim") {div {class:"gs-card gs26-station-card",super::flight_plans_view::FlightSimSettings {theme:theme.clone()}}}
                 if can("los_prediction") {div {class:"gs-card gs26-station-card",super::los_prediction::LosSettingsPanel {theme:theme.clone()}}}
-                if can("fire_review") {div {class:"gs-card gs26-station-card",super::fire_archive_view::FireArchiveSettings {theme:theme.clone()}}}
             },
             StationSection::Weather=>rsx! {
                 if super::settings_access::can_any(&["simulator_weather_sources","simulator_manual_weather"]) {
