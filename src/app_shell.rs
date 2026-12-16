@@ -137,6 +137,7 @@ fn shell_input_style(theme: &ThemeConfig, margin_bottom: bool) -> String {
     )
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn shell_notice_style(theme: &ThemeConfig) -> String {
     format!(
         "margin-top:14px; padding:12px; border-radius:12px; border:1px solid {}; background:{}; color:{}; white-space:pre-wrap; overflow-wrap:anywhere; word-break:break-word; line-height:1.4; max-width:72ch; align-self:flex-start;",

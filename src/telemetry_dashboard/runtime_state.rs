@@ -108,6 +108,7 @@ pub(super) fn dashboard_alive() -> Arc<AtomicBool> {
     DASHBOARD_LIFE.read().alive.clone()
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 #[inline]
 /// Replaces the dashboard lifetime flag and bumps the mount generation.
 pub(super) fn set_dashboard_alive(alive: bool) {

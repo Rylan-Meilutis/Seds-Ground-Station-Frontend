@@ -131,6 +131,7 @@ pub(crate) use watch_companion::{
     use_status_publisher as use_watch_status_publisher,
 };
 
+#[cfg(not(target_arch = "wasm32"))]
 use crate::app::Route;
 use crate::auth;
 use crate::debug_log;

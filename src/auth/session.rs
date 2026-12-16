@@ -101,6 +101,7 @@ fn install_session(
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub fn set_current_session(session: StoredAuthSession) {
     if let Ok(mut slot) = CURRENT_SESSION.lock() {
         install_session(&mut slot, session, false);

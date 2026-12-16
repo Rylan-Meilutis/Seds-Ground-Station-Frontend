@@ -967,6 +967,9 @@ cargo test
 
 The current suite covers layout parsing/validation, sender-aware chart series, launch-clock monotonic behavior, and state/data chart regressions, including current loadcell display behavior.
 
+Run `tests/check-web-build.sh` from the repository root to compile the app for
+`wasm32-unknown-unknown` with the web feature and treat app warnings as errors.
+
 Run the browser suite (real Wasm against synthetic stations; no hardware):
 
 ```bash
