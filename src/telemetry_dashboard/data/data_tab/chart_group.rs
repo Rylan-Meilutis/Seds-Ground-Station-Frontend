@@ -245,9 +245,9 @@ pub(super) fn render_chart_group(
                 }
             }
             if !legend_rows.is_empty() {
-                div { style: "display:flex; flex-wrap:wrap; gap:8px; padding:6px 10px; background:rgba(2,6,23,0.75); border:1px solid {theme.border_soft}; border-radius:10px;",
+                div { style: "display:flex; flex-wrap:wrap; gap:8px; padding:6px 10px; background:var(--gs-surface-2); border:1px solid {theme.border_soft}; border-radius:10px;",
                     for (i, label) in legend_rows.iter() {
-                        div { style: "display:flex; align-items:center; gap:6px; font-size:12px; color:{theme.text_secondary};",
+                        div { style: "display:flex; align-items:center; gap:6px; font-size:12px; color:var(--gs-text);",
                             SeriesSwatch { index: *i }
                             "{translate_text(label)}"
                         }
