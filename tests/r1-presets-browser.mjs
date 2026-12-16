@@ -189,6 +189,30 @@ function readingArtwork(svg,expected) {
     const vb=svg.viewBox.baseVal, matrix=svg.getScreenCTM();
     const a=new DOMPoint(vb.x,vb.y).matrixTransform(matrix);
     const b=new DOMPoint(vb.x+vb.width,vb.y+vb.height).matrixTransform(matrix);
+    const limits=[];
+    for(const [id,caption] of [['west-gauge','West gauge'],['east-gauge','East gauge']]){
+        const node=svg.querySelector('[data-node="'+id+'"]');
+        const shape=node?.querySelector('.pid-shape');
+        const label=node?.querySelector('.pid-node-label[data-inside]');
+        if(!shape||label?.textContent.trim()!==caption){
+            issues.push('Missing recorded caption '+caption);continue;
+        }
+        const range=document.createRange();range.selectNodeContents(label);
+        const text=range.getBoundingClientRect(),rect=shape.getBoundingClientRect();
+        if(text.width<1||text.height<1||text.left<rect.left-1||text.right>rect.right+1||
+            text.top<rect.top-1||text.bottom>rect.bottom+1||getComputedStyle(label).visibility!=='visible'){
+            issues.push(caption+' escapes its own box '+JSON.stringify({text,rect}));
+        }
+        limits.push(rect);
+    }
+    const edge=svg.querySelector('[data-edge="walk"] .pid-link');
+    const line=edge?.getBoundingClientRect();
+    if(!line||limits.length!==2||limits[1].left-limits[0].right<=2||
+        limits.some(r=>line.top>=r.bottom||line.bottom<=r.top)||
+        line.left>limits[0].right+1||line.right<limits[1].left-1||
+        getComputedStyle(edge).visibility!=='visible'||getComputedStyle(edge).stroke==='none'){
+        issues.push('The recorded connection between the two gauges must remain visible');
+    }
     for(const {id,label,value} of expected){
         const group=svg.querySelector('[data-reading="'+id+'"]');
         for(const [cls,wanted] of [['pid-reading-label',label],['pid-reading-value',value]]){
@@ -377,6 +401,7 @@ async function photograph(page,width,layout,label,subject) {
         const artworkIssues=await svg.count()?await svg.evaluate(readingArtwork,sensors.map(s=>({
             id:s.id,label:s.label,value:atAnchor(s),
         }))):[];
+        assert.deepEqual(artworkIssues,[],'The drawing keeps its labels inside their own shapes');
         const splitSensorWords=await sensorList.count()?await sensorList.evaluate(brokenWords):[];
         measured.push({...result,controls,artworkIssues,splitSensorWords,subject:subject||'[data-replay-banner]',viewportSubject:view,map,
             banner:await workspace.locator('[data-replay-banner]').evaluate(visiblePart),

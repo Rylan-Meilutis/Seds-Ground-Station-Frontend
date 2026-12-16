@@ -15,6 +15,63 @@
         if (text?.nodeType === Node.TEXT_NODE && text.data !== content) text.data = content;
     }
 
+    function contains(outer, inner) {
+        return outer.left <= inner.left && outer.right >= inner.right &&
+            outer.top <= inner.top && outer.bottom >= inner.bottom;
+    }
+
+    function touches(a, b) {
+        return a.left <= b.right + gap && a.right >= b.left - gap &&
+            a.top <= b.bottom + gap && a.bottom >= b.top - gap;
+    }
+
+    // An archived link ends at the original box. Its line is painted behind the
+    // box, so the box can grow into clear space without moving either endpoint.
+    function fitNodeBoxes(svg, occupied, viewport) {
+        let magnification = 1;
+        const frames = Array.from(svg.querySelectorAll('rect.pid-frame'), measure);
+        const links = Array.from(svg.querySelectorAll('[data-edge] > polyline:first-of-type'), measure);
+        for (const box of svg.querySelectorAll('.pid-node > rect.pid-shape')) {
+            const node = box.parentElement;
+            const labels = Array.from(node.querySelectorAll('text[data-inside]'));
+            if (!labels.length) continue;
+            const body = occupied.get(box);
+            const halfWidth = (body.right - body.left) / 2;
+            const halfHeight = (body.bottom - body.top) / 2;
+            if (!(halfWidth > 0 && halfHeight > 0)) continue;
+            const cx = body.left + halfWidth, cy = body.top + halfHeight;
+            let neededWidth = halfWidth, neededHeight = halfHeight;
+            for (const label of labels) {
+                const bounds = occupied.get(label);
+                neededWidth = Math.max(neededWidth, cx - bounds.left + gap, bounds.right - cx + gap);
+                neededHeight = Math.max(neededHeight, cy - bounds.top + gap, bounds.bottom - cy + gap);
+                label.removeAttribute('transform');
+            }
+            box.removeAttribute('transform');
+            if (neededWidth === halfWidth && neededHeight === halfHeight) continue;
+            const wanted = {left:cx-neededWidth, right:cx+neededWidth, top:cy-neededHeight, bottom:cy+neededHeight};
+            const clear = contains(viewport, wanted) &&
+                !frames.some(frame => contains(frame, body) && !contains(frame, wanted)) &&
+                !links.some(link => touches(link, wanted) && !touches(link, body)) &&
+                !node.matches('.kind-bottle,.kind-tank') &&
+                !node.querySelector('.pid-level,.pid-decor') &&
+                !Array.from(occupied).some(([mark, bounds]) => !node.contains(mark) && touches(bounds, wanted));
+            if (clear) {
+                box.setAttribute('transform', `translate(${cx} ${cy}) scale(${neededWidth/halfWidth} ${neededHeight/halfHeight}) translate(${-cx} ${-cy})`);
+                occupied.set(box, wanted);
+            } else {
+                // Preserve the clearance between neighbouring symbols. Give the SVG
+                // enough screen space that fitting the text here preserves glyph size.
+                const factor = Math.max(neededWidth/halfWidth, neededHeight/halfHeight);
+                for (const label of labels) {
+                    label.setAttribute('transform', `translate(${cx} ${cy}) scale(${1/factor}) translate(${-cx} ${-cy})`);
+                }
+                magnification = Math.max(magnification, factor);
+            }
+        }
+        return magnification;
+    }
+
     function mount(id) {
         active.get(id)?.();
         const art = document.getElementById('recorded-art-' + id);
@@ -35,8 +92,7 @@
             for (const row of art.nextElementSibling?.querySelectorAll('[data-drawing-value]') || [])
                 if (!values.has(row.dataset.recordedId)) values.set(row.dataset.recordedId, row);
             const groups = Array.from(svg.querySelectorAll('[data-reading]'));
-            if (!groups.length && !fitted) return;
-
+            if (!groups.length && !fitted && !svg.querySelector('.pid-node > rect.pid-shape ~ text[data-inside]')) return;
             changes.disconnect(); // Ignore our own text, transforms and viewport adjustment.
             try {
                 const blocks = [];
@@ -54,8 +110,10 @@
                 // Positions in the archived drawing determine order. Move a readout down only where its full text
                 // would cover another readout or a node. Its original column remains the horizontal anchor.
                 blocks.sort((a,b) => a.top - b.top || a.left - b.left);
-                const occupied = Array.from(svg.querySelectorAll('text,.pid-shape,.pid-body'))
-                    .filter(el => !el.closest('[data-reading]')).map(measure).sort((a,b) => a.top-b.top);
+                const markings = new Map(Array.from(svg.querySelectorAll('text,.pid-shape,.pid-body'))
+                    .filter(el => !el.closest('[data-reading]')).map(el => [el, measure(el)]));
+                const magnification = fitNodeBoxes(svg, markings, {left, top, right:left+width, bottom:top+height});
+                const occupied = Array.from(markings.values()).sort((a,b) => a.top-b.top);
                 let right = left + width, bottom = top + height;
                 for (const block of blocks) {
                     const dx = Math.max(left+gap-block.left, Math.min(0, left+width-gap-block.right));
@@ -79,9 +137,17 @@
                 svg.setAttribute('viewBox', fitted);
                 // One extra-wide name can be panned inside its drawing without reducing every other font.
                 svg.style.minWidth = newWidth > width ? (100*newWidth/width) + '%' : '';
+                svg.style.minHeight = '';
                 const readableHeight = parseFloat(svg.style.getPropertyValue('--pid-readable-h'));
                 if (Number.isFinite(readableHeight))
                     svg.style.setProperty('--recorded-readable-height', (readableHeight*newHeight/height) + 'px');
+                if (magnification > 1) {
+                    const scale = svg.getCTM()?.a;
+                    if (scale > 0) {
+                        svg.style.minWidth = (scale*newWidth*magnification) + 'px';
+                        svg.style.minHeight = (scale*newHeight*magnification) + 'px';
+                    }
+                }
             } finally {
                 observe();
             }
@@ -92,7 +158,7 @@
         const changes = new MutationObserver(schedule);
         function observe() {
             changes.observe(target, {childList:true, subtree:true, characterData:true, attributes:true,
-                attributeFilter:['style','class','viewBox','x','y','data-drawing-value']});
+                attributeFilter:['style','class','viewBox','x','y','width','height','data-drawing-value']});
         }
         const resize = new ResizeObserver(schedule);
         resize.observe(art);

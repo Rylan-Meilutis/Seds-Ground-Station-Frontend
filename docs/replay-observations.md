@@ -14,6 +14,8 @@ When the station asks you to sign in or denies access while fetching another blo
 
 Small diagrams stay near their original scale on wide screens. If a split is too short for the drawing and its readings, scroll the pane to see the full list. On a smaller screen with enlarged type, scroll down past the replay banner to reach the drawing and the timeline.
 
+At larger text sizes, a recorded rectangular label can use open space around it. Where adjacent markings leave no room, the drawing provides more space to pan. The recorded links keep their original positions.
+
 ## Inputs to the pane
 
 The pane receives the selected recording context, historical display profile, channel labels, the frame at the shared cursor and its saved overlays. It performs no network requests. The established saved report field is `thrust.points`, with pairs of absolute network milliseconds and newtons. The workspace can also supply `series` entries with a label, optional unit, source and simulation flag, and ordered `[network_ms,value]` pairs. A null value represents a gap. An importer with offsets needs an explicit recorded network-time origin before supplying a series. Units and timestamps are used as supplied. Graph scaling changes the drawing coordinates only.
