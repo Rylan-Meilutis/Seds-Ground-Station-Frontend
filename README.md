@@ -182,15 +182,17 @@ software fallback) and pauses when the view is hidden.
 
 ## Data capture downloads
 
-Data Export shows the station’s reason under the affected archive or report heading
-when a list cannot be read. At larger text sizes the recording chooser and
-export buttons wrap their captions.
+If a list cannot be read, the fire archive in **Data Export** and the saved
+reports in **Motor & flight** show the station’s reason under the affected
+heading. At larger text sizes the recording chooser and export buttons wrap
+their captions.
 
 **Data Export** opens with the recording picker. Download the full recording CSV
 beside the picker, or load the recording’s graphs, choose channels, a time
 window and a file format, then select **Export selected data**. Portable replay
-files and the selected recording’s SD files and diagnostics follow. Recordings,
-burn reports and the fire archive retain their own sections. **Other exports**
+files and the selected recording’s SD files and diagnostics follow. Recordings
+and the fire archive retain their own sections. Under **Burn reports**, choose
+**Open reports** to browse the saved reports in **Motor & flight**. **Other exports**
 contains recovery history, checklists and the date-range CSV. Preview graphs use
 fewer samples. Downloads include the selected recorded data. Excel contains
 charts and data sheets. PDF contains graphs and full selected data tables.
@@ -766,6 +768,9 @@ derived from DAQ channels (load-cell weight and fill percent, chamber pressure,
   the plot. Over-range samples never move the autoscale.
 - A live capture on the Calibration page stops with an error if the channel goes
   over range; the calibration is not changed.
+- The saved recording player has one replay banner. If the station refuses a recording, the player shows its reason. Its System overview follows the recording cursor and shows available historical observations.
+- On Motor & flight, **Choose run** opens the recording picker. Choosing a recording replaces the live summary with its read-only player. Choose another recording to switch, or use **Close replay** to return.
+- Motor & flight groups saved report cards by UTC date. The cards display the station’s recorded peak values in their supplied units and a small recorded curve when the index includes its samples. “No burn detected” cards omit performance values. Select a card to open the full report. Its title includes the mode when the station supplies one. On narrow displays or with larger text, readings appear below their labels. The Data reading lists each source and its row count separately.
 - Burn reports and the Motor & flight tab show the total impulse as a lower bound
   ("≥ …") when a thrust load cell was over range above full scale, and an
   "ADC over range" row with the unbridged over-range time.

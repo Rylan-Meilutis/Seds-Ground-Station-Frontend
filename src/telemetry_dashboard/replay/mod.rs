@@ -4,6 +4,7 @@
 use super::*;
 
 pub(super) mod bundle_media_options;
+pub(super) mod diagrams;
 pub(crate) mod offline_preview;
 pub(super) mod recorded_media_view;
 pub(super) mod recorded_replay_controls;

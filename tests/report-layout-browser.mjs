@@ -11,6 +11,8 @@ const bundle=path.resolve(process.env.GS_UI_BUNDLE||'target/dx/groundstation_fro
 const output=process.env.GS_UI_ARTIFACTS;
 const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_BINARY});
 const rows=[],checks=[],errors=[],network=[];
+const reportGrid='[data-saved-report-grid]';
+const reportPane='[data-workspace-pane="primary"][data-workspace-tab="flight-review"]';
 const widths=[[320,800],[375,812],[430,932],[768,1024],[1280,800]];
 const accepted=cases.records.find(r=>r.case==='accepted'),rejected=cases.records.find(r=>r.case==='rejected');
 const empty=cases.records.find(r=>r.case==='no-burn');
@@ -26,7 +28,7 @@ async function selfTest() {
         assert.deepEqual((await page.locator('main').evaluate(reportLayout)).issues,[]);
     }finally{await page.close();}
 }
-async function frame(page,scope,view,theme,width,height,scale){
+async function frame(page,scope,view,theme,width,height,scale,screen='data-export'){
     await page.setViewportSize({width,height});
     const region=page.locator(scope);
     await region.waitFor();
@@ -70,7 +72,7 @@ async function frame(page,scope,view,theme,width,height,scale){
         assert(!(await region.innerText()).includes('synthetic-archive-reader'),'Fixture credential in visible output');
         assert.equal(context.preferredTheme,theme);
         assert.equal(context.pane,'primary');
-        assert.equal(context.screen,view==='motor-flight'?'flight-review':'data-export');
+        assert.equal(context.screen,screen);
         assert.deepEqual(context.viewport,[width,height]);
         const file=[view,theme,width,scale*100].join('-')+'.png';
         if(output)await page.screenshot({path:path.join(output,file),animations:'disabled'});
@@ -79,8 +81,8 @@ async function frame(page,scope,view,theme,width,height,scale){
         console.log(view,theme,width,scale,'geometry='+r.issues.length,'overlap='+text.overlaps.length,'walls='+text.walls.length);
     }finally{if(scale===2)await large(page,scope,false);await nodes.dispose();}
 }
-async function matrix(page,scope,view,theme,full=true){
-    for(const [w,h] of full?widths:[widths[2],widths[4]])for(const scale of full?[1,2]:[1])await frame(page,scope,view,theme,w,h,scale);
+async function matrix(page,scope,view,theme,full=true,screen='data-export'){
+    for(const [w,h] of full?widths:[widths[2],widths[4]])for(const scale of full?[1,2]:[1])await frame(page,scope,view,theme,w,h,scale,screen);
 }
 async function captureError(label,fn){try{await fn();}catch(e){errors.push({state:label,error:String(e),stack:e.stack});console.error(label,String(e));}}
 async function collect(theme,scenario,fn,options={}){
@@ -88,20 +90,25 @@ async function collect(theme,scenario,fn,options={}){
     console.log('Opened',theme,scenario);
     try{await fn(desk);}finally{await desk.close();network.push({theme,scenario,...desk.log});}
 }
+const reportCard=(page,id)=>page.locator(reportGrid+' [data-archive-report-id="'+id+'"]');
+async function backToReports(page){
+    const pane=page.locator(reportPane);
+    const back=pane.locator('[data-archive-back]');
+    assert.equal(await back.getAttribute('type'),'button');
+    assert.equal((await back.innerText()).trim(),'All reports');
+    await back.click();
+    await pane.locator(reportGrid).waitFor();
+    assert.equal(await pane.locator('[data-burn-report]').count(),0);
+}
 async function openReport(d,record){
     const {page}=d;
-    // Data identity is verified by the actual GET and the rendered detail. The baseline
-    // uses list buttons without IDs; fixture list order disambiguates duplicate names.
-    const panel=page.locator('[data-burn-reports]');
-    const idRow=panel.locator('[data-burn-report-choice="'+record.reportId+'"],[data-report-select="'+record.reportId+'"],[data-burn-select="'+record.reportId+'"]');
-    if(await idRow.count())await idRow.click();
-    else{
-        const buttons=panel.getByRole('button').filter({hasText:record.label});
-        await buttons.first().waitFor();
-        const matches=responses['/api/burn_reports'].body.reports.filter(r=>r.capture_label===record.label);
-        assert.equal(await buttons.count(),matches.length,record.label+' chooser entries');
-        await buttons.nth(matches.findIndex(r=>r.id===record.reportId)).click();
-    }
+    const card=reportCard(page,record.reportId);
+    await card.waitFor();
+    const matches=responses['/api/burn_reports'].body.reports.filter(r=>r.capture_label===record.label);
+    const titles=page.locator(reportGrid+' [data-archive-report-id]').getByText(record.label,{exact:true});
+    assert.equal(await titles.count(),matches.length,record.label+' chooser entries');
+    assert.equal((await card.locator('[data-burn-choice-title]').innerText()).trim(),record.label);
+    await card.click();
     const target='[data-burn-report="'+record.reportId+'"]';
     await page.locator(target).waitFor();
     assert(d.log.reads['/api/burn_reports/'+record.reportId]>0,'Expected detail GET');
@@ -180,11 +187,11 @@ async function replayFormatChecks(page,studio,theme){
 }
 async function mainViews(theme) {
     // Each independently mounted view owns its saved selection and transport session.
-    const run=(name,fn)=>captureError(theme+' '+name,()=>collect(theme,name,async d=>{
-        const exp=await d.tab(name==='motor and flight'?'flight-review':'data-export');
+    const run=(name,screen,fn)=>captureError(theme+' '+name,()=>collect(theme,name,async d=>{
+        const exp=await d.tab(screen);
         await fn(d,d.page,exp);
     }));
-        await run('data export',async(d,page,exp)=>{
+        await run('data export','data-export',async(d,page,exp)=>{
             const captures=page.locator('.gs26-capture');await captures.first().waitFor();
             await matrix(page,exp+' .gs26-recording-store','data-export',theme);
             const download=page.getByRole('button',{name:'Download full recording CSV',exact:true});
@@ -197,11 +204,11 @@ async function mainViews(theme) {
             await captures.nth(1).evaluate(el=>el.setAttribute('data-layout-probe','saved-capture'));
             await matrix(page,'[data-layout-probe="saved-capture"]','capture-details',theme);
         });
-        await run('archive cards',async(d,page,exp)=>{
+        await run('archive cards','data-export',async(d,page,exp)=>{
             await archiveChecks(page,theme);
             await matrix(page,exp+' [data-fire-archive]','archive-cards',theme);
         });
-        await run('archive details',async(d,page)=>{
+        await run('archive details','data-export',async(d,page)=>{
             const card=page.locator('[data-fire="fire-b"]');
             const toggle=card.locator('details[data-section-id="flight.fire_archive.fire.fire-b"] > summary').or(card.getByRole('button',{name:'Details',exact:true})).first();
             await toggle.click();
@@ -211,29 +218,39 @@ async function mainViews(theme) {
             await matrix(page,scope,'archive-details',theme);
             if(await modal.count())await page.keyboard.press('Escape');else await toggle.click();
         });
-        await run('burn chooser',async(d,page)=>{
-            const first=page.locator('[data-burn-reports] li button').first();
-            await first.waitFor();
-            const choices=first.locator('xpath=ancestor::ul[1]');
-            await choices.evaluate(el=>el.setAttribute('data-layout-probe','report-choices'));
-            await frame(page,'[data-layout-probe="report-choices"]','burn-choices',theme,320,800,2);
+        await run('burn chooser','data-export',async(d,page,exp)=>{
+            const source=page.locator(exp);
+            const link=source.getByRole('region',{name:'Burn reports',exact:true}).getByRole('button',{name:'Open reports',exact:true});
+            await link.waitFor();
+            assert.equal(await source.locator('[data-burn-reports]').count(),0);
+            assert.equal(d.log.reads['/api/burn_reports']||0,0,'Data Export opens no report index');
+            await link.click();
+            const pane=page.locator(reportPane);
+            await pane.getByRole('heading',{name:'Motor & flight',exact:true}).waitFor();
+            await pane.locator(reportGrid).waitFor();
+            assert.equal(await pane.locator('[data-burn-reports]').count(),1);
+            assert.equal(await pane.locator('[data-fire-archive]').count(),0);
+            await reportCard(page,accepted.reportId).waitFor();
+            await frame(page,reportGrid,'burn-choices',theme,320,800,2,'flight-review');
         });
-        await run('burn reports',async(d,page)=>{
+        await run('burn reports','flight-review',async(d,page)=>{
             for(const r of [accepted,rejected]){
+                if(r===rejected)await backToReports(page);
                 const detail=await openReport(d,r);
                 const note=page.locator(detail).getByText(r.note,{exact:true});
                 await note.first().waitFor();
                 check(theme,r.reportId+' keeps the flag once',await note.count()===1
                     && await page.locator(detail+' [data-flag]').filter({hasText:r.note}).count()===1);
             }
-            await matrix(page,'[data-burn-report="rep-b"]','burn-report',theme);
+            await matrix(page,'[data-burn-report="rep-b"]','burn-report',theme,true,'flight-review');
             const report=page.locator('[data-burn-report="rep-b"]');
             check(theme,'summary tiles precede details',await report.evaluate(root=>{const m=root.querySelector('[data-review-metrics]'),d=root.querySelector('[data-review-details]');return !!(m&&d&&(m.compareDocumentPosition(d)&Node.DOCUMENT_POSITION_FOLLOWING));}));
+            await backToReports(page);
             const none=await openReport(d,empty),note=page.locator(none);
             check(theme,'no-burn explanation only',/^no burn detected[.!]?$/i.test((await note.innerText()).trim()) && !(await note.locator('dl,svg,[data-review-metrics]').count()));
-            await matrix(page,none,'no-burn',theme,false);
+            await matrix(page,none,'no-burn',theme,false,'flight-review');
         });
-        await run('recording preview',async(d,page,exp)=>{
+        await run('recording preview','data-export',async(d,page,exp)=>{
             await page.getByRole('button',{name:'Recording to download',exact:true}).click();
             const dialog=page.getByRole('dialog',{name:'Choose a recording'});
             await dialog.getByRole('searchbox').fill(accepted.label);
@@ -258,11 +275,11 @@ async function mainViews(theme) {
             await matrix(page,target,'recording-preview',theme);
             await replayFormatChecks(page,studio,theme);
         });
-        await run('motor and flight',async(d,page)=>{
+        await run('motor and flight','flight-review',async(d,page)=>{
             await page.getByRole('button',{name:'Review and export it',exact:true}).click();
             await page.locator('[data-recording-review] [data-review-section="motor"]').waitFor();
             assert(d.log.reads['/api/flight_review/recording/cap-b']);
-            await matrix(page,'[data-recording-review]','motor-flight',theme);
+            await matrix(page,'[data-recording-review]','motor-flight',theme,true,'flight-review');
         });
 }
 async function retainedArchive(theme) {
@@ -334,36 +351,41 @@ async function states(theme) {
         for(const [name,key] of [['/api/burn_reports','reports'],['/api/fire_archive','fires']])
             override[name]={status,body:status===200?{[key]:[]}:{reason:'Example catalogue is unavailable.'}};
         await collect(theme,state,async d=>{
-            await d.tab('data-export');
+            await d.tab('flight-review');
             const panel=d.page.locator('[data-burn-reports]');
-            await panel.getByRole('status').filter({hasText:status===200?/No burns|No reports/i:/cannot|unavailable|refus/i}).waitFor();
+            const statusText=panel.getByRole('status');
+            if(status===200)await statusText.filter({hasText:/^No saved reports yet\.$/}).waitFor();
+            else await statusText.filter({hasText:'Example catalogue is unavailable.'}).waitFor();
             assert.equal(await panel.locator('[data-burn-report]').count(),0);
             if(status!==200){
                 const text=await panel.innerText();
                 check(theme,state+' uses the plain reason',text.includes('Example catalogue is unavailable.')
                     && !/Export request failed|[{}]|"reason"/.test(text),text);
             }
+            await matrix(d.page,'[data-burn-reports]',state,theme,false,'flight-review');
             if(status!==200){
-                for(const [label,scope] of [['report','[data-burn-reports]'],['archive','[data-fire-archive]']]){
+                for(const [label,scope,screen] of [['report','[data-burn-reports]','flight-review'],['archive','[data-fire-archive]','data-export']]){
+                    if(label==='archive')await d.tab(screen);
                     const warning=d.page.locator(scope).getByRole('status').filter({hasText:'Example catalogue is unavailable.'});
                     await warning.waitFor();
-                    check(theme,state+' '+label+' retains the complete reason once',(await warning.innerText()).trim()==='Example catalogue is unavailable.');
-                    await frame(d.page,scope,label+'-'+state+'-warning',theme,320,800,2);
+                    check(theme,state+' '+label+' retains the complete reason once',await warning.count()===1
+                        && (await warning.innerText()).trim()==='Example catalogue is unavailable.');
+                    await frame(d.page,scope,label+'-'+state+'-warning',theme,320,800,2,screen);
                 }
             }
-            await matrix(d.page,'[data-burn-reports]',state,theme,false);
         },{responses:override});
     }
     await collect(theme,'loading and stale selection',async d=>{
-        const release=d.hold('/api/burn_reports');await d.tab('data-export');
-        await d.page.locator('[data-burn-reports]').getByText(/Reading burn reports|Loading/i).waitFor();
-        await matrix(d.page,'[data-burn-reports]','loading',theme,false);release();
-        const buttons=d.page.locator('[data-burn-reports]').getByRole('button').filter({hasText:accepted.label});
-        await buttons.first().waitFor();
-        const ordered=responses['/api/burn_reports'].body.reports.filter(r=>r.capture_label===accepted.label);
+        const release=d.hold('/api/burn_reports');await d.tab('flight-review');
+        await d.page.locator('[data-burn-reports]').getByText('Reading saved reports…',{exact:true}).waitFor();
+        await matrix(d.page,'[data-burn-reports]','loading',theme,false,'flight-review');release();
+        const choice=reportCard(d.page,accepted.reportId);
+        await choice.waitFor();
         const finish=d.hold('/api/burn_reports/rep-a');
         const prior=d.page.waitForRequest(req=>new URL(req.url()).pathname==='/api/burn_reports/rep-a');
-        await buttons.nth(ordered.findIndex(r=>r.id===accepted.reportId)).click();await prior;
+        await choice.click();await prior;
+        await d.page.locator('[data-burn-reports]').getByText('Reading the report…',{exact:true}).waitFor();
+        await backToReports(d.page);
         await openReport(d,rejected);
         const settled=d.page.waitForResponse(res=>new URL(res.url()).pathname==='/api/burn_reports/rep-a');
         finish();await (await settled).finished();await waitPaint(d.page);
@@ -376,11 +398,10 @@ async function states(theme) {
     sparse.body.capture_label=longTitle;
     sparse.body.comparison=[{id:'catalogue-count',label:'Catalogue count',unit:'items',measured:0}];
     await collect(theme,'sparse recorded fields',async d=>{
-        await d.tab('data-export');
-        const choice=d.page.locator('[data-burn-reports]').getByRole('button').filter({hasText:longTitle});
-        const choices=choice.locator('xpath=ancestor::ul[1]');
-        await choices.evaluate(el=>el.setAttribute('data-layout-probe','report-choices'));
-        await frame(d.page,'[data-layout-probe="report-choices"]','long-choices',theme,320,800,2);
+        await d.tab('flight-review');
+        const choice=reportCard(d.page,'rep-c');
+        await choice.getByText(longTitle,{exact:true}).waitFor();
+        await frame(d.page,reportGrid,'long-choices',theme,320,800,2,'flight-review');
         await choice.click();const scope='[data-burn-report="rep-c"]';
         await d.page.locator(scope).waitFor();assert(d.log.reads['/api/burn_reports/rep-c']);
         const row=d.page.locator(scope+' [data-comparison-row="catalogue-count"]');
@@ -388,7 +409,7 @@ async function states(theme) {
         const content=await row.innerText();
         check(theme,'present zero and written unit retained',/0(?:\.0+)? items/.test(content),content);
         check(theme,'absent catalogue values omitted',!content.includes('—'),content);
-        await frame(d.page,scope+' [data-motor-comparison]','sparse-fields',theme,320,800,2);
+        await frame(d.page,scope+' [data-motor-comparison]','sparse-fields',theme,320,800,2,'flight-review');
     },{responses:{'/api/burn_reports':list,'/api/burn_reports/rep-c':sparse}});
     const authored=structuredClone(responses['/api/fire_archive']);
     const saved=authored.body.fires.find(f=>f.id==='fire-b');

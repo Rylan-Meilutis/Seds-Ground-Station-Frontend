@@ -1,0 +1,50 @@
+.gs26-report-grid,
+.gs26-report-grid > section { display: grid; gap: .65rem; min-width: 0; }
+.gs26-report-grid h4 { margin: 0; }
+.gs26-report-grid ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+  gap: .65rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.gs26-report-grid li { min-width: 0; }
+.gs26-report-grid.gs26-report-grid button.gs-btn {
+  display: grid;
+  width: 100%;
+  min-height: 44px !important;
+  height:auto!important;
+  align-content: start;
+  justify-content: stretch;
+  justify-items: start;
+  gap: var(--gs-space-1);
+  white-space:normal;
+  font-size:inherit!important;
+  line-height:1.4!important;
+  text-align: left;
+  overflow-wrap: anywhere;
+  padding: .7rem .85rem;
+  border: 1px solid currentColor;
+}
+.gs26-report-grid [data-burn-choice-group] {
+  display:flex;
+  gap:var(--gs-space-1) var(--gs-space-3);
+  flex-wrap:wrap;
+  align-items:baseline;
+  max-width:100%;
+}
+
+.gs26-report-preview {
+  display: block;
+  width: 100%;
+  height: var(--gs-space-6);
+}
+
+.gs26-burn-reports [data-archive-back] {
+  max-width: 100%;
+  height:auto!important;
+  font-size:inherit!important;
+  line-height:1.4!important;
+  white-space:normal;
+}

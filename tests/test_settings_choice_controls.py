@@ -52,7 +52,8 @@ SIMULATOR_SOURCES = [
     "src/telemetry_dashboard/flight/sim_run_view.rs",
     "src/telemetry_dashboard/flight/flight_plans_view.rs",
 ]
-SETTINGS_SOURCES = CLIENT_SETTINGS + STATION_SETTINGS + FLIGHTFORGE_SOURCES + CHECKLIST_SOURCES
+REPLAY_DIAGRAM_SOURCES = ["src/telemetry_dashboard/replay/diagrams/mod.rs"]
+SETTINGS_SOURCES = REPLAY_DIAGRAM_SOURCES + CLIENT_SETTINGS + STATION_SETTINGS + FLIGHTFORGE_SOURCES + CHECKLIST_SOURCES
 # Literal iterables known to have at most three entries.
 SHORT_CONSTANTS = {"Mode::ALL": 3}
 

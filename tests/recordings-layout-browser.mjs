@@ -86,10 +86,16 @@ try {
             assert(await page.getByRole('button', {name: 'Replay selected recording', exact: true}).isDisabled());
             assert.equal(await studio.count(), 0);
             assert.equal(await full.locator('xpath=..').locator('#recording-picker-export').count(), 1);
-            for (const section of ['[data-burn-reports]', '[data-fire-archive]', '.gs26-recording-store']) {
+            const reports = baseline ? '[data-burn-reports]' : '[data-saved-reports-link]';
+            for (const section of [reports, '[data-fire-archive]', '.gs26-recording-store']) {
                 const list = page.locator(pane + ' ' + section);
                 assert.equal(await list.count(), 1);
                 if (!baseline) await before(picker, list);
+            }
+            if (!baseline) {
+                assert.equal(await page.locator(pane + ' [data-burn-reports]').count(), 0);
+                assert.equal(await page.getByRole('region', {name:'Burn reports'}).getByRole('button', {name:'Open reports'}).count(), 1);
+                assert.equal(desk.log.reads['/api/burn_reports'] || 0, 0);
             }
             const other = baseline ? page.locator(pane) : page.getByRole('region', {name: 'Other exports', exact: true});
             for (const label of ['Recovery history', 'Checklists']) {

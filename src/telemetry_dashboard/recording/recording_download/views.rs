@@ -256,10 +256,18 @@ const RECORDING_LAYOUT_CSS: &str = "
     grid-template-columns: minmax(0, 1fr);
 }
 [data-recording-downloads] .gs26-recording-export-buttons ~ p { margin: 0; }
+[data-saved-reports-link] > button {
+    justify-self: start;
+    width: auto;
+    max-width: 100%;
+    height: auto !important;
+    line-height: 1.4 !important;
+    white-space: normal;
+}
 ";
 
 #[component]
-pub fn RecordingDownloads(theme: ThemeConfig) -> Element {
+pub fn RecordingDownloads(theme: ThemeConfig, on_open_reports: EventHandler<()>) -> Element {
     let mut recordings = use_signal(Vec::<Recording>::new);
     let mut list_unavailable = use_signal(|| false);
     let mut selected = use_signal(String::new);
@@ -405,7 +413,13 @@ pub fn RecordingDownloads(theme: ThemeConfig) -> Element {
                 if id != selected() { downloading.set(false); selection_epoch.set(selection_epoch().saturating_add(1)); selected.set(id); }
                 refresh += 1;
             }, on_replay: move |id: String| replaying.set(Some(id)), on_review: move |id: String| reviewing.set(Some(id)) }
-            super::super::burn_report_view::BurnReportsPanel { theme: theme.clone() }
+            if crate::auth::can_view_data() {
+                section { class:"gs-card", aria_label:"Burn reports", "data-saved-reports-link":"",
+                    header { class:"gs-section-header", h3 { "Burn reports" } }
+                    p { class:"gs-lead", "Find saved reports by date in Motor & flight." }
+                    button { r#type:"button", class:"gs-btn gs-btn--ghost", onclick:move |_|on_open_reports.call(()), "Open reports" }
+                }
+            }
             super::super::fire_archive_view::FireArchivePanel { theme: theme.clone() }
             section { class: "gs-card", aria_label: "Other exports",
                 header { class: "gs-section-header", h3 { "Other exports" } }
