@@ -243,8 +243,11 @@ async function eachSwitch(page, ids, drawn, who) {
   const all = await until(() => drawn(page), d => ids.every(id => d.includes(id)), `${who}: every layer is drawn to start with`, 30000);
   for (const id of ids) {
     await setLayer(page, id, false);
-    const off = await until(() => drawn(page), d => !d.includes(id), `${who}: hiding ${id} stops drawing it`);
-    for (const other of all) if (other !== id) assert(off.includes(other), `${who}: hiding ${id} keeps ${other} (${off})`);
+    // A toggle updates the style and GeoJSON sources on different frames. Observe
+    // the requested layer and every unaffected layer in the same settled snapshot.
+    const others = all.filter(other => other !== id);
+    await until(() => drawn(page), d => !d.includes(id) && others.every(other => d.includes(other)),
+      `${who}: hiding ${id} stops drawing it and keeps ${others}`);
     await setLayer(page, id, true);
     await until(() => drawn(page), d => d.includes(id), `${who}: showing ${id} draws it again`);
   }

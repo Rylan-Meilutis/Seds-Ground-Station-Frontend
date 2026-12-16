@@ -541,6 +541,14 @@ mod tests {
 
     #[test]
     fn a_choice_is_stored_under_its_key_and_survives_a_cold_cache() {
+        #[cfg(not(target_arch = "wasm32"))]
+        if !crate::telemetry_dashboard::command_owner::isolated_test_child(
+            module_path!(),
+            "a_choice_is_stored_under_its_key_and_survives_a_cold_cache",
+        ) {
+            return;
+        }
+        assert!(signed_in_user().is_none(), "start with device preferences");
         store("landing_area", false);
         assert_eq!(
             persist::get_string("gs26_map_layer_v1.landing_area").as_deref(),
@@ -563,6 +571,13 @@ mod tests {
 
     #[test]
     fn preview_choices_follow_the_account_and_distance_labels_stay_off_the_main_map() {
+        #[cfg(not(target_arch = "wasm32"))]
+        if !crate::telemetry_dashboard::command_owner::isolated_test_child(
+            module_path!(),
+            "preview_choices_follow_the_account_and_distance_labels_stay_off_the_main_map",
+        ) {
+            return;
+        }
         let first = Some("sample.reader");
         let second = Some("sample");
         store_for(first, LANDING_SPOT, false);
