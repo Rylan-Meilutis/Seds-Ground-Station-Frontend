@@ -1343,26 +1343,28 @@ pub(in crate::telemetry_dashboard) fn SimRuns(theme: ThemeConfig) -> Element {
                 p { style: "margin:0;font-size:13px;", "No run matches." }
             }
             ul { "data-sim-run-list": "", style: "list-style:none;margin:0;padding:0;display:grid;gap:6px;",
-                for row in shown.iter() {
-                    {
-                        let id = row["id"].as_str().unwrap_or("").to_string();
-                        let pinned = row["pinned"] == true;
-                        let status = row["status"].as_str().unwrap_or("").to_string();
-                        let is_picked = picked().contains(&id);
-                        let editing_this = editing().filter(|e| e.0 == id);
-                        let mut row_meta = when(row["created_ms"].as_i64().unwrap_or(0));
-                        if let Some(by) = row["created_by"].as_str() {
-                            row_meta.push_str(&format!(" · {by}"));
-                        }
-                        match status.as_str() {
-                            "running" => row_meta.push_str(&format!(" · running {:.0} %", f(&row["progress"]).unwrap_or(0.0) * 100.0)),
-                            "failed" => row_meta.push_str(&format!(" · failed: {}", row["error"].as_str().unwrap_or(""))),
-                            "stopped" => row_meta.push_str(" · stopped"),
-                            _ => {}
-                        }
-                        rsx! {
-                            li { key: "{id}", class: "gs26-sim-row", "data-sim-row": "{id}", "data-sim-row-status": "{status}",
-                                style: "display:grid;gap:4px;border:1px solid {theme.border_soft};border-radius:10px;padding:8px;min-width:0;",
+                for (row_key, row) in crate::telemetry_dashboard::list_keys::keyed(shown.iter(), |row| row["id"].as_str().unwrap_or_default().to_owned()) {
+                    li { key: "{row_key}", class: "gs26-sim-row",
+                        "data-sim-row": row["id"].as_str().unwrap_or_default().to_owned(),
+                        "data-sim-row-status": row["status"].as_str().unwrap_or_default().to_owned(),
+                        style: "display:grid;gap:4px;border:1px solid {theme.border_soft};border-radius:10px;padding:8px;min-width:0;",
+                        {
+                            let id = row["id"].as_str().unwrap_or("").to_string();
+                            let pinned = row["pinned"] == true;
+                            let status = row["status"].as_str().unwrap_or("").to_string();
+                            let is_picked = picked().contains(&id);
+                            let editing_this = editing().filter(|e| e.0 == id);
+                            let mut row_meta = when(row["created_ms"].as_i64().unwrap_or(0));
+                            if let Some(by) = row["created_by"].as_str() {
+                                row_meta.push_str(&format!(" · {by}"));
+                            }
+                            match status.as_str() {
+                                "running" => row_meta.push_str(&format!(" · running {:.0} %", f(&row["progress"]).unwrap_or(0.0) * 100.0)),
+                                "failed" => row_meta.push_str(&format!(" · failed: {}", row["error"].as_str().unwrap_or(""))),
+                                "stopped" => row_meta.push_str(" · stopped"),
+                                _ => {}
+                            }
+                            rsx! {
                                 div { style: "display:flex;gap:6px;align-items:center;flex-wrap:wrap;",
                                     input { r#type: "checkbox", "data-sim-pick": "{id}", "aria-label": "Select {row[\"name\"].as_str().unwrap_or(\"\")}", checked: is_picked,disabled:removal.busy(),
                                         onchange: { let id = id.clone(); move |e: Event<FormData>| {

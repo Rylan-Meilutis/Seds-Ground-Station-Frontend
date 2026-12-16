@@ -200,8 +200,9 @@ fails or the station refuses access during a review, all open panels withdraw
 deletion controls. If an individual item becomes unavailable at the final check,
 the review shows the station’s reason and stops before deleting any item.
 **Check permission again** reads access without reopening a review or
-submitting a deletion. Clear the
-selection if another device removed a selected run.
+submitting a deletion. If another device removes a selected run, clear the
+selection before trying again. When a different run disappears above the
+focused checkbox, keyboard focus and the check mark stay on the same run.
 
 When you close the results, focus returns to the collection heading. If the
 station confirms it deleted a linked report, the app closes that report in
