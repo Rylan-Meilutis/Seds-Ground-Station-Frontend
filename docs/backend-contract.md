@@ -1250,6 +1250,9 @@ GroundStation26 `docs/frontend/api.md` ("Firmware OTA endpoints") and
 | POST | `/api/video/streams/{id}/stop` | no body → `CameraRunning {id, running: false}` ([fixture](../tests/fixtures/backend-contract/cameras/stop.json)); disconnects the camera | same | `can_manage_stream` | card shows the error |
 | GET | `/api/studio` | → `StudioView`: `revision`, `program_url`, `program_scene_id`, `on_air`, `transition {kind: cut\|fade, duration_ms}`, `take_seq`, `layouts[]`, `scenes[]`, `sources[]`, `presets[]`, `limits` ([fixture](../tests/fixtures/backend-contract/studio/view.json), section 5.12.1) | Stream manager (`stream_switcher.rs`), polled every 2 s | `can_manage_stream` | H (status line) |
 | POST | `/api/studio/layouts` | `{revision, layouts}` → `StudioView`; 409 on a stale revision, 400 when a scene still fills a removed layout/slot | Stream manager layout editor | `can_manage_stream` | M (draft kept) |
+| GET | `/api/studio/main-stream` | Current `live`, `revision`, `instance_id` and optional `last_change` | Main stream publication status | `can_manage_stream` | H |
+| POST | `/api/studio/main-stream` | `{live,expected_instance,expected_revision}` → updated status, or 409 on a stale request | Explicit manager confirmation | `can_manage_stream` | M |
+| GET | `/api/studio/main-stream/history` | Newest first, up to 100 entries with `revision`, `live`, `by` and `at_ms`. Optional `before` revision for the next page | Stream history | `can_manage_stream` | H |
 | POST | `/api/studio/scenes` | `{revision, scenes}` → `StudioView`; 409 stale, 400 invalid (unknown source, two diagrams, deleting the Program scene) | Stream manager scene editor | `can_manage_stream` | M (draft kept) |
 | POST | `/api/studio/take` | `{scene_id, transition}` → `StudioView` ([request](../tests/fixtures/backend-contract/studio/take.request.json)); no revision, always applies; sets `broadcast.layout = "studio"` | Cut / Fade, hotkeys | `can_manage_stream` | M |
 | GET | `/api/dashboard_status` | → the programme telemetry snapshot (`stats`, `t_clock`, ...) | Stream manager live thumbnails | view_data | thumbnails show no value |
@@ -2898,6 +2901,9 @@ A selected checklist marked `required_before_launch` shows a short summary. **Vi
 - `POST /api/video/streams/{id}/stop`
 - `GET /api/studio`
 - `POST /api/studio/layouts`
+- `GET /api/studio/main-stream`
+- `POST /api/studio/main-stream`
+- `GET /api/studio/main-stream/history`
 - `POST /api/studio/scenes`
 - `POST /api/studio/take`
 - `GET /api/dashboard_status`

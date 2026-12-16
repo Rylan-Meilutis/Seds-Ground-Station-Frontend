@@ -117,6 +117,12 @@ async function exercise(theme) {
         assert.match(rows[0],/Stopped by Desk producer/);
         assert.match(rows[1],/Started by Desk producer/);
         await capture('history');
+        await page.reload();
+        if (!(await header.isVisible())) {
+            await page.getByRole('button',{name:/Choose tab/}).click();
+            await page.getByRole('button',{name:'Stream Manager',exact:true}).click();
+        }
+        await log.getByText(/Started by Desk producer/).waitFor();
         await button('Hide stream history').click();
         refuse=true;
         await button('Start main stream').click();

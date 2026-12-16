@@ -1,6 +1,6 @@
 //! Publication of the station's main audience feed is an explicit manager action.
 use super::neutral_request_owner;
-use crate::telemetry_dashboard::list_keys;
+use crate::telemetry_dashboard::{list_keys, remembered_details};
 use dioxus::prelude::*;
 use serde::Deserialize;
 
@@ -132,12 +132,13 @@ pub(super) fn MainStreamControl() -> Element {
 
 #[component]
 fn StreamHistory(revision: u64) -> Element {
-    let mut open = use_signal(|| false);
+    const SECTION: &str = "stream-manager.main-stream-history";
+    let open = remembered_details::is_open(SECTION, false);
     rsx! {
-        button { class:"gs-btn gs-btn--ghost", aria_expanded:open().to_string(), onclick:move |_| open.toggle(),
-            if open() { "Hide stream history" } else { "Stream history" }
+        button { class:"gs-btn gs-btn--ghost", aria_expanded:open.to_string(), onclick:move |_| remembered_details::save(SECTION, !open),
+            if open { "Hide stream history" } else { "Stream history" }
         }
-        if open() {
+        if open {
             // A new journal revision returns the open history to its latest page.
             for (history_key, _) in list_keys::keyed([revision], u64::to_string) {
                 HistoryPage { key:"{history_key}" }
