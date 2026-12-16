@@ -1,8 +1,8 @@
 //! The transport owns one monotonic clock. Panes only receive its current position.
 use super::{
     super::{
-        diagrams, recorded_media_view,
-        saved_replay::{Frame, RecordedDetails},
+        recorded_media_view,
+        saved_replay::{Frame, RecordedDetails, ReplayContext},
     },
     Choice, View,
     archive::{self, Archive, Loaded},
@@ -130,6 +130,27 @@ fn Banner(
     }
 }
 
+fn has_simulated_data(ctx: &ReplayContext, overlay: &serde_json::Value) -> bool {
+    let simulated_source = |source: &str| {
+        matches!(
+            source,
+            "simulated" | "firmware_sim" | "internal_flight_sim" | "predicted"
+        )
+    };
+    ctx.simulated
+        || ctx.firmware_sim
+        || ctx.hitl_replay
+        || ctx.sim_sample_rows > 0
+        || simulated_source(&ctx.provenance)
+        || ctx.mode_timeline.iter().any(|span| {
+            span.hitl_replay || span.provenance.as_deref().is_some_and(simulated_source)
+        })
+        || overlay["thrust"]["simulated"] == true
+        || overlay["series"]
+            .as_array()
+            .is_some_and(|series| series.iter().any(|s| s["simulated"] == true))
+}
+
 fn views(data: &Archive) -> Vec<Choice> {
     let c = &data.context;
     let mut choices = Vec::new();
@@ -153,7 +174,7 @@ fn views(data: &Archive) -> Vec<Choice> {
         || data.overlay["series"]
             .as_array()
             .is_some_and(|v| !v.is_empty());
-    let diagram = diagrams::saved_catalog(c);
+    let has_diagram = observations::has_drawings(c);
     if !has_track && has_report {
         choices.extend(cameras.iter().cloned());
     }
@@ -167,7 +188,7 @@ fn views(data: &Archive) -> Vec<Choice> {
         available(
             View::Overview,
             "System overview",
-            !diagram.views.is_empty(),
+            has_diagram || observations::supports_alternate_drawing(c),
             "No system drawing is available for this recording.",
         ),
         available(
@@ -179,7 +200,7 @@ fn views(data: &Archive) -> Vec<Choice> {
         available(
             View::Valves,
             "Valves",
-            !diagram.views.is_empty() && !c.series.is_empty(),
+            has_diagram && !c.series.is_empty(),
             "No valve observations were saved.",
         ),
         available(
@@ -288,7 +309,8 @@ pub(super) fn Player(
         playing: false,
         changed: monotonic_now_ms(),
     });
-    let mut profile = use_signal(|| doc.context.default_view.clone());
+    // Only an explicit choice pins a drawing across recorded mode changes.
+    let mut profile = use_signal(String::new);
     let show_metadata =
         crate::telemetry_dashboard::remembered_details::is_open("replay.recorded_details", false);
     let availability = data.clone();
@@ -337,10 +359,13 @@ pub(super) fn Player(
     let playing = clock().playing;
     let speed = clock().speed;
     let (frame, status) = samples::use_samples(data.clone(), position);
-    let profile_id = profile();
+    let selected_drawing = profile();
+    let profile_id = observations::drawing_choice(&doc.context, at, &selected_drawing)
+        .unwrap_or_default()
+        .to_owned();
     let cursor = Cursor {
         data: data.clone(),
-        profile: profile_id.clone(),
+        profile: selected_drawing,
         frame: frame.clone(),
         playing,
         speed,
@@ -355,10 +380,7 @@ pub(super) fn Player(
         "station"
     };
     let views = ctx.view_ids();
-    let simulated = ctx.simulated
-        || ctx.firmware_sim
-        || ctx.sim_sample_rows > 0
-        || doc.overlay["thrust"]["simulated"] == true;
+    let simulated = has_simulated_data(ctx, &doc.overlay);
     rsx! {
         section {class:"gs26-r1-workspace", "data-replay-workspace":"", "data-recording":ctx.recording.clone(),
             "data-replay-source":source,"data-at-ms":"{at}","data-playing":"{playing}",
@@ -397,7 +419,7 @@ pub(super) fn Player(
                 crate::telemetry_dashboard::RememberedDetails {
                     section_id:"replay.recorded_details", class:"gs-card gs26-r1-details", summary:rsx!{"Recorded details"},
                     if show_metadata {
-                        RecordedDetails {ctx:ctx.clone(),view:profile_id,frame:(*frame).clone(),labels:doc.labels.clone(),overlay:doc.overlay.as_ref().clone(),
+                        RecordedDetails {ctx:ctx.clone(),view:observations::recorded_mode_at(ctx,at).0.unwrap_or_default().to_owned(),frame:(*frame).clone(),labels:doc.labels.clone(),overlay:doc.overlay.as_ref().clone(),
                         alerts:doc.events.iter().filter(|e|matches!(e.kind.as_str(),"alert"|"warning"|"error"))
                            .map(|e|serde_json::json!({"timestamp_ms":e.timestamp_ms,"message":e.label,"severity":e.kind})).collect::<Vec<_>>()}
                     }
@@ -433,6 +455,35 @@ pub(super) fn Player(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn banner_recognizes_archive_provenance_without_other_simulation_flags() {
+        use serde_json::json;
+        let mut ctx = ReplayContext::default();
+        for source in [
+            "simulated",
+            "internal_flight_sim",
+            "firmware_sim",
+            "predicted",
+        ] {
+            ctx.provenance = source.into();
+            assert!(has_simulated_data(&ctx, &json!({})));
+        }
+        for source in ["", "unknown", "hardware", "unrecognized"] {
+            ctx.provenance = source.into();
+            assert!(!has_simulated_data(
+                &ctx,
+                &json!({"series":[{"simulated":false}]})
+            ));
+        }
+        assert!(has_simulated_data(
+            &ctx,
+            &json!({"series":[{},{"simulated":true}]})
+        ));
+        ctx.mode_timeline =
+            serde_json::from_value(json!([{"from_ms":20,"provenance":"simulated"}])).unwrap();
+        assert!(has_simulated_data(&ctx, &json!({})));
+    }
+
     #[test]
     fn elapsed_time_is_monotonic_rate_scaled_and_clamped() {
         let mut clock = Clock {

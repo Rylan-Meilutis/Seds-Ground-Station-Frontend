@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {desk} from './fixtures/replay-workspace/peer.mjs';
 import {first} from './fixtures/replay-workspace/archive.mjs';
-import {capture,heights,waitFor} from './fixtures/replay-workspace/screens.mjs';
+import {capture,failurePage,heights,waitFor} from './fixtures/replay-workspace/screens.mjs';
 
 const pin=process.env.GS_UI_REVISION, theme=process.env.GS_REPLAY_THEME;
 const out=process.env.GS_UI_ARTIFACTS;
@@ -26,7 +26,7 @@ async function openDesk(){
     opened.push(peer);
     await peer.open(first.id);
     await peer.page.locator(panes).first().waitFor();
-    return peer.page;
+    return peer;
 }
 async function dialog(page,trigger,name){
     await button(page,trigger).click();
@@ -128,11 +128,26 @@ async function cameraMenu() {
 }
 
 try{
-    const p=await openDesk();
+    const primary=await openDesk(), p=primary.page;
     await choose(p,'Single view');await count(p,1);
     let dlg=await dialog(p,'Choose view for pane 1','Choose view');
     await option(dlg,'View','Sensors');await button(dlg,'Use view').click();
-    await p.locator('[data-r1-scrubber]').press('End');
+    await dlg.waitFor({state:'detached'});
+    await p.evaluate(()=>new Promise(done=>requestAnimationFrame(done)));
+    await waitFor(()=>button(p,'Choose view for pane 1').evaluate(el=>el===document.activeElement),
+        'Closing the view picker restores focus before seeking');
+    const scrubber=p.locator('[data-r1-scrubber]');
+    await scrubber.focus();
+    const keyTarget=await p.evaluateHandle(()=>{
+        const witness={scrubber:false};
+        document.addEventListener('keydown',ev=>{
+            witness.scrubber=ev.isTrusted&&ev.key==='End'&&ev.target.matches('[data-r1-scrubber]');
+        },{once:true,capture:true});
+        return witness;
+    });
+    await scrubber.press('End');
+    check(await keyTarget.evaluate(witness=>witness.scrubber),'End was delivered to the shared scrubber');
+    await keyTarget.dispose();
     const identity=p.locator('[data-replay-workspace]');
     await waitFor(async()=>Number(await identity.getAttribute('data-at-ms'))===first.end_ms,'Shared cursor at end');
     const cursorWitness=await identity.evaluateHandle((workspace,end)=>{
@@ -246,14 +261,21 @@ try{
     receipt.checks.push('No transient cursor change across pane edits, gestures and orientation');
     const layoutBeforeReload=await read(p);
     check(layoutBeforeReload.layout.selected===Number(original[2]),'Last visible pane ID persisted before reload');
-    await p.reload();await p.locator(panes).first().waitFor();
+    await p.reload();await p.locator('#gs26-sidebar-navigation').waitFor({state:'attached'});
+    await primary.tab('Replay');
+    const picker=p.locator('[data-replay-picker]');
+    await picker.waitFor();
+    check(await p.locator(panes).count()===0,'Reload keeps recording identity out of device preferences');
+    await picker.locator('[data-replay-pick="'+first.id+'"]').click();
+    await p.locator('[data-replay-workspace][data-recording="'+first.id+'"]').locator(panes).first().waitFor();
+    check(Number(await identity.getAttribute('data-at-ms'))===first.start_ms,'Reopening the recording starts at its recorded beginning');
     await p.getByText('Pane 3 of 3',{exact:true}).waitFor();
     check((await p.locator(panes).first().getAttribute('data-replay-pane'))===original[2],'Last pane restored after reload');
     await p.setViewportSize({width:1280,height:800});receipt.width=1280;
     await count(p,3);
     check(JSON.stringify((await read(p)).layout)===JSON.stringify(layoutBeforeReload.layout),'Desktop restores saved split fractions after rotation');
 
-    const other=await openDesk();
+    const other=(await openDesk()).page;
     const otherDialog=await dialog(other,'Choose layout','Choose layout');
     check(await otherDialog.getByRole('option',{name:title,exact:true}).count()===0,'Independent device does not inherit the saved layout');
     check((await read(other))===null,'First use makes no preference write');
@@ -265,6 +287,10 @@ try{
     check(await other.getByRole('button',{name:/^Cameras \(\d+\)$/}).count()===0,'A recording with no available camera has no camera menu');
     await cameraMenu();
     assert.ok(receipt.frames.every(frame=>frame.ok),'Every captured state passes both measured text scales and geometry checks');
+} catch(error) {
+    const peer=opened.at(-1);
+    if(peer)receipt.failure={page:await failurePage(peer.page).catch(()=>null),contextReads:peer.contextReads,socketEvents:peer.socketEvents};
+    throw error;
 } finally {
     try {for(const peer of opened)await peer.close();}
     finally {await browser.close();await fs.writeFile(path.join(out,'layout-checks.json'),JSON.stringify(receipt,null,2));}

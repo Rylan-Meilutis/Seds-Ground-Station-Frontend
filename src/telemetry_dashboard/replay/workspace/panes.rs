@@ -176,7 +176,7 @@ pub(super) fn Panes(
         let area = leaves
             .iter()
             .find(|(pane, _)| *pane == id)
-            .map(|(_, rect)| rect.css())
+            .map(|(_, rect)| rect.css(w, height))
             .unwrap_or_default();
         let label = model::caption(view, &choices);
         let reason = match choices.iter().find(|choice| choice.view == *view) {
@@ -203,7 +203,7 @@ pub(super) fn Panes(
     }
     let mut handles = Vec::new();
     for (divider_key, bar) in list_keys::keyed(bars, |bar| format!("divider-{}", bar.id)) {
-        handles.push(divider(divider_key, bar, &root, apply));
+        handles.push(divider(divider_key, bar, &root, w, height, apply));
     }
     let camera_count = choices
         .iter()
@@ -288,7 +288,14 @@ fn RecordedPane(
     render.call((id, view))
 }
 
-fn divider(divider_key: String, bar: Divider, root: &str, apply: Callback<Action>) -> Element {
+fn divider(
+    divider_key: String,
+    bar: Divider,
+    root: &str,
+    width: f64,
+    height: f64,
+    apply: Callback<Action>,
+) -> Element {
     let Divider {
         first_pane,
         id,
@@ -306,7 +313,7 @@ fn divider(divider_key: String, bar: Divider, root: &str, apply: Callback<Action
     };
     rsx! {
         div { key:"{divider_key}", class:"gs26-replay-divider", role:"separator", tabindex:"0",
-            style:"{rect.css()}", aria_label:name, aria_controls:"{root}-pane-{first_pane}", aria_orientation:orient, aria_valuemin:"{min}",
+            style:"{rect.css(width, height)}", aria_label:name, aria_controls:"{root}-pane-{first_pane}", aria_orientation:orient, aria_valuemin:"{min}",
             aria_valuemax:"{max}", aria_valuenow:"{percent}", aria_valuetext:"{percent} percent",
             "data-replay-divider":"{id}", "data-start":"{start}", "data-span":"{span}",
             onkeydown:move |ev| {

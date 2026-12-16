@@ -20,7 +20,7 @@ export async function capture(page,selector,label,receipt,out,beforeScreenshot){
             const audit=await page.evaluate(auditText,{root:selector});
             // The shared text audit excludes dialogs. Check their rendered line boxes as well.
             const geometry=await region.evaluate(el=>{
-                const root=el.getBoundingClientRect(), outside=[];
+                const root=el.getBoundingClientRect(), outside=[], crowded=[];
                 for(const node of el.querySelectorAll('button,h1,h2,h3,label,p,dd,dt,summary')){
                     if(!node.checkVisibility() || node.closest('[aria-hidden=true],svg'))continue;
                     const box=node.getBoundingClientRect();
@@ -29,18 +29,23 @@ export async function capture(page,selector,label,receipt,out,beforeScreenshot){
                     for(let t=walker.nextNode();t;t=walker.nextNode()){
                         if(!t.textContent.trim()||t.parentElement.closest('svg,option'))continue;
                         const range=document.createRange();range.selectNodeContents(t);
+                        if (node.matches('button.gs-btn') && range.getClientRects().length>1) {
+                            const css=getComputedStyle(node);
+                            if (parseFloat(css.lineHeight)<parseFloat(css.fontSize) || node.scrollHeight>node.clientHeight+2)
+                                crowded.push(t.textContent.trim().slice(0,60));
+                        }
                         if([...range.getClientRects()].some(r=>r.width>1&&(r.left < -2 || r.right > innerWidth+2))) {
                             outside.push(node.tagName);break;
                         }
                     }
                 }
                 return {documentOverflow:document.documentElement.scrollWidth-innerWidth,
-                    horizontal:root.left < -2 || root.right > innerWidth+2,outside};
+                    horizontal:root.left < -2 || root.right > innerWidth+2,outside,crowded};
             });
             const file=[label,receipt.theme,receipt.width,factor+'x'].join('-')+'.png';
             await page.screenshot({path:path.join(out,file),animations:'disabled'});
             const ok=Math.abs(scale-factor)<.015 && !audit.error && !audit.walls.length && !audit.overlaps.length &&
-                geometry.documentOverflow<=1 && !geometry.horizontal && !geometry.outside.length;
+                geometry.documentOverflow<=1 && !geometry.horizontal && !geometry.outside.length && !geometry.crowded.length;
             receipt.frames.push({file,label,factor,actualScale:scale,geometry,
                 textAudit:{walls:audit.walls.length,overlaps:audit.overlaps.length,error:!!audit.error,
                     wallExamples:audit.walls.slice(0,12),overlapExamples:audit.overlaps.slice(0,12)},ok});

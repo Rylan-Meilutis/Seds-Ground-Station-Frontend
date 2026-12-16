@@ -84,6 +84,9 @@ impl PortableReplay {
                 geometry.source.rocket = "Recorded vehicle".into();
             }
             let mut catalog = diagrams::saved_catalog(&context);
+            if context.diagram_catalog.is_none() {
+                catalog.origin = diagrams::Catalog::APP_TEMPLATE;
+            }
             catalog.geometry = Some(Rc::new(geometry));
             context.diagram_catalog = Some(catalog);
         }

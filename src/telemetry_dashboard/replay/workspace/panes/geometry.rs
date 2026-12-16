@@ -13,10 +13,17 @@ pub(super) struct Rect {
 }
 
 impl Rect {
-    pub(super) fn css(self) -> String {
+    /// The measured rectangle belongs to the canvas. An individual pane can
+    /// have a different text size without moving its neighbours or dividers.
+    pub(super) fn css(self, width: f64, height: f64) -> String {
+        let horizontal = 100. / width;
+        let vertical = 100. / height;
         format!(
-            "left:{}em;top:{}em;width:{}em;height:{}em",
-            self.x, self.y, self.w, self.h
+            "left:{}%;top:{}%;width:{}%;height:{}%",
+            self.x * horizontal,
+            self.y * vertical,
+            self.w * horizontal,
+            self.h * vertical
         )
     }
 }

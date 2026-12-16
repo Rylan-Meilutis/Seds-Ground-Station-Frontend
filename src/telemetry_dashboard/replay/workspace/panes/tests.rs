@@ -13,6 +13,27 @@ fn choice(view: View, reason: Option<&str>) -> Choice {
 }
 
 #[test]
+fn the_canvas_controls_pane_and_divider_dimensions_even_with_mixed_text_sizes() {
+    let rect = Rect {
+        x: 12.,
+        y: 8.,
+        w: 36.,
+        h: 24.,
+    };
+    assert_eq!(rect.css(48., 32.), "left:25%;top:25%;width:75%;height:75%");
+    let bar = Rect {
+        x: 31.,
+        y: 0.,
+        w: 1.,
+        h: 20.,
+    };
+    assert_eq!(
+        bar.css(64., 20.),
+        "left:48.4375%;top:0%;width:1.5625%;height:100%"
+    );
+}
+
+#[test]
 fn first_use_respects_available_views_and_recording_priority() {
     let unavailable = choice(View::Flight, Some("No recorded track."));
     let camera = choice(View::Camera("camera:desk".into()), None);

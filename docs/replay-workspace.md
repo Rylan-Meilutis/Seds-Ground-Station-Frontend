@@ -25,6 +25,11 @@ Closing the picker leaves the current recording open. **Close replay** returns t
 the opening page or the saved list. A replaced recording loses its samples,
 event list and video readers. The player exposes no station controls.
 
+In an archived HITL session, **Recorded diagram** changes the drawing.
+The source of a reading, the recorded mode and the time stay the same.
+A saved empty drawing list stays empty. If a file carries only the vehicle
+outline, the drawing follows the explicit mode at the cursor when available.
+
 Use the [timeline](replay-timeline.md) to play, pause, change speed or jump to
 an event. The arrow keys step one second. Home and End go to the limits.
 Events use recorded network timestamps. Two events at one instant stay separate.

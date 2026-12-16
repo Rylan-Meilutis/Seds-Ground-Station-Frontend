@@ -33,12 +33,23 @@ fn draw(
     overlay: Value,
     labels: Labels,
 ) -> String {
+    draw_profile(view, frame, context, overlay, labels, "desk")
+}
+
+fn draw_profile(
+    view: View,
+    frame: Frame,
+    context: ReplayContext,
+    overlay: Value,
+    labels: Labels,
+    profile: &str,
+) -> String {
     let mut dom = VirtualDom::new_with_props(
         Observations,
         ObservationsProps {
             view,
             context,
-            profile: "desk".into(),
+            profile: profile.into(),
             frame,
             labels,
             overlay,
@@ -148,13 +159,144 @@ fn graphs_draw_separate_samples_and_move_the_cursor_on_the_recorded_axis() {
 }
 
 #[test]
-fn recorded_mode_is_used_unless_an_archived_hitl_profile_is_available() {
-    let mut context:ReplayContext=serde_json::from_value(json!({"recorded_mode":"desk","view_options":["bench"],
-        "mode_timeline":[{"from_ms":500,"mode":"studio","igt_active":true},{"from_ms":1500,"mode":"desk"}]})).unwrap();
-    assert_eq!(drawing(&context, "bench", 700), ("studio".into(), true));
-    context.hitl = true;
-    assert_eq!(drawing(&context, "bench", 700), ("bench".into(), true));
-    assert_eq!(drawing(&context, "absent", 1600), ("desk".into(), false));
+fn hitl_choice_changes_only_overview_and_sample_origin_follows_the_sample_time() {
+    let drawing = |id: &str, label: &str| {
+        json!({
+            "schema":1,"id":id,"title":id,"view_box":[0,0,100,100],"stale_ms":3000,
+            "readings":[{"id":"level","label":label,"x":4,"y":7,
+                "value":{"telemetry":"DESK_LIGHT","sender":"Desk"}}],
+            "valves":[{"id":"tap","label":format!("{label} tap"),"kind":"solenoid","x":30,"y":30,
+                "state":{"telemetry":"DESK_DIAL","sender":"Desk"}}]
+        })
+    };
+    let mut context: ReplayContext = serde_json::from_value(json!({
+        "hitl":true,"recorded_mode":"desk","view_options":["desk","bench"],
+        "view_profiles":[{"id":"desk"},{"id":"bench","split_bodies":true}],
+        "mode_timeline":[{"from_ms":500,"mode":"desk"},{"from_ms":1000,"mode":"bench","igt_active":true}],
+        "diagram_catalog":{"origin":"capture","diagrams":[drawing("desk","Desk meter"),drawing("bench","Bench meter")]}
+    })).unwrap();
+    let render = |context: &ReplayContext, view, profile, at, stamp| {
+        let samples = [
+            observation("DESK_LIGHT", "Desk", stamp, Some(2.)),
+            observation("DESK_DIAL", "Desk", stamp, Some(1.)),
+        ];
+        draw_profile(
+            view,
+            frame_at(&[], &samples, at),
+            context.clone(),
+            Value::Null,
+            Labels::new(),
+            profile,
+        )
+    };
+    let overview = render(&context, View::Overview, "bench", 700, 650);
+    assert!(overview.contains("<dt>Bench meter</dt>") && !overview.contains("<dt>Desk meter</dt>"));
+    assert!(render(&context, View::Overview, "absent", 700, 650).contains("<dt>Desk meter</dt>"));
+    context.default_view = "desk".into();
+    assert!(render(&context, View::Overview, "", 1200, 1100).contains("<dt>Bench meter</dt>"));
+    for (view, desk, bench) in [
+        (View::Sensors, "Desk meter", "Bench meter"),
+        (View::Valves, "Desk meter tap", "Bench meter tap"),
+    ] {
+        for profile in ["bench", "desk"] {
+            let early = render(&context, view.clone(), profile, 700, 650);
+            assert!(
+                early.contains(desk) && !early.contains(bench) && !early.contains("Stand (real)")
+            );
+            let held = render(&context, view.clone(), profile, 1200, 650);
+            assert!(held.contains(bench) && !held.contains(desk) && !held.contains("Stand (real)"));
+            let later = render(&context, view.clone(), profile, 1200, 1100);
+            assert!(later.contains(bench) && later.contains("Stand (real)"));
+        }
+    }
+    context.hitl = false;
+    assert!(render(&context, View::Overview, "bench", 700, 650).contains("<dt>Desk meter</dt>"));
+}
+
+#[test]
+fn timeline_templates_require_a_recorded_mode_at_the_cursor() {
+    let mut context: ReplayContext = serde_json::from_value(json!({
+        "recorded_mode":"normal","mode_source":"inferred","start_ms":500,"end_ms":1500,
+        "mode_timeline":[{"from_ms":1000,"mode":"normal"},{"from_ms":1000,"mode":"desk"},
+            {"from_ms":2100,"mode":"flight"},{"from_ms":1300,"mode":" "}]
+    }))
+    .unwrap();
+    assert_eq!(recorded_mode_at(&context, 999), (None, false));
+    assert_eq!(recorded_mode_at(&context, 1200), (Some("desk"), false));
+    assert_eq!(recorded_mode_at(&context, 1450), (None, false));
+    assert!(!has_drawings(&context));
+    context.end_ms = Some(2200);
+    assert!(has_drawings(&context));
+    let at = |t| catalog_at(&context, recorded_mode_at(&context, t).0);
+    assert!(at(2100).views.iter().any(|v| v.id == "flight"));
+    assert!(at(999).views.is_empty());
+    context.mode_timeline.clear();
+    assert_eq!(recorded_mode_at(&context, 2200), (None, false));
+    assert!(!has_drawings(&context));
+}
+
+#[test]
+fn unmatched_archived_drawings_do_not_supply_arbitrary_reading_bindings() {
+    let mut context = ctx();
+    context.recorded_mode = "unknown".into();
+    let mut catalog = context.diagram_catalog.take().unwrap();
+    let mut other = catalog.views[0].clone();
+    other.id = "other".into();
+    std::rc::Rc::make_mut(&mut catalog.views).push(other);
+    context.diagram_catalog = Some(catalog);
+    let markup = draw(
+        View::Sensors,
+        frame_at(
+            &[],
+            &[observation("DESK_LIGHT", "Desk", 1000, Some(7.))],
+            1000,
+        ),
+        context,
+        Value::Null,
+        Labels::from([(
+            "DESK_LIGHT".into(),
+            ("Notebook".into(), vec!["Shelf meter".into()]),
+        )]),
+    );
+    assert!(
+        markup.contains("Shelf meter")
+            && markup.contains(">7</span>")
+            && !markup.contains("Desk brightness")
+    );
+}
+
+#[test]
+fn a_supported_hitl_drawing_can_be_browsed_when_the_recorded_mode_is_only_inferred() {
+    let mut ctx: ReplayContext =
+        serde_json::from_value(json!({"hitl":true,"recorded_mode":"normal",
+        "mode_source":"inferred","view_options":["flight"]}))
+        .unwrap();
+    assert!(supports_alternate_drawing(&ctx));
+    assert!(!has_drawings(&ctx));
+    let view = |ctx: &ReplayContext, kind, selected| {
+        draw_profile(
+            kind,
+            frame_at(&[], &[], 10),
+            ctx.clone(),
+            Value::Null,
+            Labels::new(),
+            selected,
+        )
+    };
+    assert!(view(&ctx, View::Overview, "flight").contains("App mode template"));
+    assert!(view(&ctx, View::Overview, "unlisted").contains("Diagram unavailable"));
+    ctx.default_view = "flight".into();
+    assert!(view(&ctx, View::Overview, "").contains("App mode template"));
+    ctx.recorded_mode = "hitl".into();
+    ctx.mode_source = "manifest".into();
+    assert_eq!(recorded_mode_at(&ctx, 10).0, Some("hitl"));
+    assert_eq!(drawing_choice(&ctx, 10, ""), Some("flight"));
+    ctx.view_options.push("hitl".into());
+    assert_eq!(drawing_choice(&ctx, 10, ""), Some("hitl"));
+    assert!(view(&ctx, View::Valves, "flight").contains("No recorded valve labels"));
+    ctx.diagram_catalog = Some(diagrams::Catalog::default());
+    assert!(!supports_alternate_drawing(&ctx));
+    assert!(view(&ctx, View::Overview, "flight").contains("Diagram unavailable"));
 }
 
 #[test]

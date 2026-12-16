@@ -52,6 +52,40 @@ async function raster(page) {
     return tiles;
 }
 
+// Runs in the closed station page, using the same stores and readers as the app.
+async function seedStationCache({terrain,buildings,tiles}) {
+    const owner=location.origin,version='synthetic-shelf';
+    const lat=terrain.lat_deg.toFixed(6),lon=terrain.lon_deg.toFixed(6);
+    const centre='lat='+lat+'&lon='+lon;
+    const path='/api/terrain/heightmap?'+centre+'&extent_m=12000&size=129';
+    const cache=window.gs26TerrainReplyCache;
+    const entries=[
+        ['index',owner+'||replay-ground-coverage-v1',[{lat:Number(lat),lon:Number(lon),version,path}]],
+        ['heightmap',owner+'|'+version+'|'+path,terrain],
+        ['buildings',owner+'|'+version+'|/api/buildings?'+centre+'&radius_m=6000&max_buildings=40000&encoding=gs26-bldg-v2',buildings],
+    ];
+    for(const [label,key,value] of entries){
+        const text=JSON.stringify(value);
+        if(!await cache.put(key,text) || await cache.get(key)!==text)throw Error('C13 fixture readback failed for '+label);
+    }
+    const provider=owner+'/tiles/{z}/{x}/{y}.jpg',minZoom=effectiveMinZoom();
+    const saved=[],belowMinimum=[];
+    for(const [key,encoded] of Object.entries(tiles)){
+        const tile=key.split('/').map(Number),zoom=tile[0],target=cachedTileTarget(...tile,provider);
+        if(zoom<minZoom){
+            if(target!==null)throw Error('C13 accepted a fixture tile below its minimum zoom at '+key);
+            belowMinimum.push(zoom);
+            continue;
+        }
+        if(!target)throw Error('C13 rejected supported fixture tile '+key+' (minimum zoom '+minZoom+')');
+        writeTileMemoryCache(target.cacheName,target.url,Uint8Array.from(atob(encoded),c=>c.charCodeAt(0)).buffer);
+        const [image]=await window.GS26.cachedTileDataUrls([tile],provider);
+        if(image!=='data:image/png;base64,'+encoded)throw Error('C13 fixture raster readback failed at '+key);
+        saved.push(zoom);
+    }
+    return {minZoom,saved,belowMinimum};
+}
+
 async function chooseMap(page,pane=1) {
     const button=page.getByRole('button',{name:'Choose view for pane '+pane,exact:true});
     await button.click();
@@ -207,40 +241,38 @@ try {
     assert.equal(peer.state.cacheMisses,missedTiles,'The local file never requested raster tiles');
     assert.ok(!peer.state.reads.slice(start).some(p=>/^\/api\/(?:terrain|buildings|recordings\/[^/]+\/replay)/.test(p)),
         'A local file never reads terrain, buildings or recordings from a station');
+    const peerOrigin=new URL(page.url()).origin;
     await peer.close();
     peer=await desk(browser,{width,height:heights[width],theme});
     const station=peer.page;
-    // Seed the real C13 stores while the one saved trajectory reply is held.
-    const savedRoute='/api/recordings/'+first.id+'/replay/trajectory';
-    await station.route(u=>u.hostname==='127.0.0.1' && u.pathname===savedRoute,async route=>{
-        assert.equal(route.request().method(),'GET');
-        const ok=await station.evaluate(async({terrain,buildings,tiles})=>{
-            const owner=location.origin, version='synthetic-shelf';
-            const lat=terrain.lat_deg.toFixed(6),lon=terrain.lon_deg.toFixed(6);
-            const centre='lat='+lat+'&lon='+lon;
-            const path='/api/terrain/heightmap?'+centre+'&extent_m=12000&size=129';
-            const keys=[
-                [owner+'||replay-ground-coverage-v1',[{lat:Number(lat),lon:Number(lon),version,path}]],
-                [owner+'|'+version+'|'+path,terrain],
-                [owner+'|'+version+'|/api/buildings?'+centre+'&radius_m=6000&max_buildings=40000&encoding=gs26-bldg-v2',buildings],
-            ];
-            for(const [key,value] of keys){
-                if(!await window.gs26TerrainReplyCache.put(key,JSON.stringify(value)))return false;
-            }
-            const provider=owner+'/tiles/{z}/{x}/{y}.jpg';
-            for(const [key,encoded] of Object.entries(tiles)){
-                const tile=key.split('/').map(Number),target=cachedTileTarget(...tile,provider);
-                writeTileMemoryCache(target.cacheName,target.url,Uint8Array.from(atob(encoded),c=>c.charCodeAt(0)).buffer);
-            }
-            return true;
-        },{terrain,buildings,tiles});
-        assert.equal(ok,true,'The actual C13 cache accepted the synthetic fixture');
-        await route.fulfill({json:{recording:first.id,...trajectory}});
+    // Keep cache setup in the test flow. Release the saved context only after its real stores can be read back.
+    const replayRoute='/api/recordings/'+first.id+'/replay';
+    const held=peer.hold(replayRoute+'/context');
+    await station.route(u=>u.origin===peerOrigin && u.pathname===replayRoute+'/trajectory',route=>{
+        if(route.request().method()!=='GET'){
+            peer.state.violations.push('Unexpected saved trajectory request method');
+            return route.abort('blockedbyclient');
+        }
+        return route.fulfill({json:{recording:first.id,...trajectory}});
     });
     await peer.open(first.id);
+    await station.waitForFunction(()=>window.gs26TerrainReplyCache?.get && window.GS26?.cachedTileDataUrls && typeof effectiveMinZoom==='function');
+    const seeded=await station.evaluate(seedStationCache,{terrain,buildings,tiles});
+    const levels=Object.keys(tiles).map(key=>Number(key.split('/')[0]));
+    assert.deepEqual(seeded.belowMinimum,levels.filter(level=>level<seeded.minZoom));
+    assert.deepEqual(seeded.saved,levels.filter(level=>level>=seeded.minZoom));
+    assert.ok(seeded.saved.length>0 && seeded.belowMinimum.length>0,'Fixture exercised supported and below-minimum zooms');
+    console.log('C13 cache verified index, heightmap, buildings and '+seeded.saved.length+' raster levels at or above zoom '+seeded.minZoom+'. Levels without a cache key: '+seeded.belowMinimum.length+'.');
+    held.release();
     await station.locator('[data-r1-scrubber]').waitFor();
     const ready=await chooseMap(station);
-    await waitFor(async()=>await ready.getAttribute('data-scenery-state')==='ready','Station-owned persistent DEM and cached raster reached the renderer',20000);
+    try{
+        await waitFor(async()=>await ready.getAttribute('data-scenery-state')==='ready','Station-owned persistent DEM and cached raster reached the renderer',20000);
+    }catch(error){
+        const state=await ready.evaluate(el=>({mode:el.dataset.terrainMode,scenery:el.dataset.sceneryState,hasFix:!!el.dataset.recordedFix}));
+        console.error('C13 renderer state after verified cache seed',state,'tile requests',peer.state.cacheMisses);
+        throw error;
+    }
     assert.equal(await ready.getAttribute('data-map-recording'),first.id);
     await ready.getByText('Altitude 10 ft',{exact:true}).waitFor();
     await ready.getByText('Speed 0 ft/s',{exact:true}).waitFor();

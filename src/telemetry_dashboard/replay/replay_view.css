@@ -20,7 +20,16 @@
 }
 .gs26-r1-workspace > *, .gs26-r1-picker-shell > * { min-width: 0; }
 /* Give the transport its own row so it cannot obscure any pane. */
+/* The shell's fixed control height cannot fit a wrapped label at 200%. */
+.gs26-r1-page button.gs-btn, .gs26-r1-page .gs26-r1-file {
+    height: auto !important;
+    line-height: 1.25 !important;
+    white-space: normal;
+    min-height: 44px;
+    max-inline-size: 100%;
+}
 .gs26-r1-workspace[data-at-ms] {
+    container: replay-player / inline-size;
     display: flex;
     flex-direction: column;
     align-items: stretch;
@@ -33,6 +42,15 @@
     min-height: 13em;
     width: 100%;
     overflow: auto;
+}
+/* A large type size on a narrow screen leaves no useful independent
+   scrolling area. Let the page scroll from the banner to the controls. */
+@container replay-player (max-width: 23em) {
+    .gs26-r1-workspace[data-at-ms] > .gs26-r1-content {
+        flex: none;
+        min-height: 0;
+        overflow: visible;
+    }
 }
 .gs26-r1-content > :not(style) + :not(style) { margin-block-start: var(--gs-space-2); }
 .gs26-r1-content > .gs-lead { display: block; line-height: 1.35; }

@@ -254,7 +254,10 @@ try{
             await diagrams.getByRole('button',{name:'Journal sheet',exact:true,pressed:true}).waitFor();
             await view.getByRole('button',{name:'Shelf',exact:true}).click();
             await diagrams.getByRole('button',{name:'Shelf sheet',exact:true,pressed:true}).waitFor();
-            await player.locator('[data-replay-details][data-replay-stage="test_fire"][data-recorded-mode="hitl"]').waitFor();
+            await view.getByRole('button',{name:'Shelf',exact:true,pressed:true}).waitFor();
+            // Drawing changes affect the sheet only. Details keep their recorded profile.
+            await player.locator('[data-replay-details][data-replay-stage="hitl"][data-recorded-mode="hitl"]').waitFor();
+            assert.equal(await player.locator('[data-replay-context="view"]').count(),0);
             await cursor(player,summer.end_ms);
             await reading(app.page,28);
             const beforeCancel=app.reads.length;
@@ -265,7 +268,7 @@ try{
             await replacement.waitFor({state:'detached'});
             await selected(app.page,summer);
             await cursor(player,summer.end_ms);
-            assert.equal(await view.inputValue(),'test_fire');
+            await view.getByRole('button',{name:'Shelf',exact:true,pressed:true}).waitFor();
             await reading(app.page,28);
             assert.ok(!app.reads.slice(beforeCancel).some(path=>path.endsWith('/replay/context')),
                 'Cancel leaves the current recording open without a context reload');

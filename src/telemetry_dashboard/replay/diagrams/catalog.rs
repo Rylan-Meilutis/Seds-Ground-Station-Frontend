@@ -26,6 +26,9 @@ impl<'de> Deserialize<'de> for Catalog {
 }
 
 impl Catalog {
+    /// Locally supplied drawing. A file may carry geometry without a drawing.
+    pub const APP_TEMPLATE: &'static str = "App mode template";
+
     pub fn read(value: &Value, origin: &str) -> Self {
         let origin = match origin {
             "capture" => "Layout saved with the recording",
@@ -70,7 +73,7 @@ impl Catalog {
                 .cloned()
                 .collect()
         });
-        Self::new(views, "App mode template")
+        Self::new(views, Self::APP_TEMPLATE)
     }
 
     fn new(mut views: Vec<Topology>, origin: &'static str) -> Self {

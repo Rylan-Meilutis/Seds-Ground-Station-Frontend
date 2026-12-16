@@ -257,7 +257,7 @@ pub(super) fn banners(ctx: &ReplayContext, view: &str) -> Vec<Banner> {
         "simulated" => out.push(Banner { kind: "simulated", text: "SIMULATED — this fire archive entry is marked simulated.".into() }),
         _ => {}
     }
-    if view != ctx.recorded_mode && ctx.recorded_mode != "unknown" {
+    if !view.is_empty() && view != ctx.recorded_mode && ctx.recorded_mode != "unknown" {
         out.push(Banner {
             kind: "view",
             text: format!(
@@ -583,7 +583,14 @@ pub(super) fn RecordedDetails(
     alerts: Vec<Value>,
 ) -> Element {
     let mut seen = BTreeSet::new();
-    let mut tabs = ctx.tabs_for(&view);
+    // A recorder can offer drawing profiles without one named for the
+    // actual mode. Keep its default section list without relabelling samples.
+    let sections = if ctx.view(&view).is_some() {
+        &view
+    } else {
+        &ctx.default_view
+    };
+    let mut tabs = ctx.tabs_for(sections);
     tabs.retain(|(id, _)| !id.trim().is_empty() && seen.insert(id.clone()));
     // Both test-stand sections can describe the same report.
     let graph_tab = if tabs.iter().any(|(id, _)| id == "thrust") {

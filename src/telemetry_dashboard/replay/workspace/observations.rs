@@ -12,35 +12,120 @@ use std::collections::BTreeMap;
 
 type Labels = BTreeMap<String, (String, Vec<String>)>;
 
-/// A different HITL view selects a drawing. The archived samples and mode remain the same.
-fn drawing(ctx: &ReplayContext, profile: &str, at: i64) -> (String, bool) {
-    let span = ctx
-        .mode_timeline
+fn known_mode(mode: &str) -> Option<&str> {
+    let mode = mode.trim();
+    (!mode.is_empty() && mode != "unknown").then_some(mode)
+}
+
+pub(super) fn recorded_mode_at(ctx: &ReplayContext, at: i64) -> (Option<&str>, bool) {
+    if ctx.mode_timeline.is_empty() {
+        if ctx.mode_source == "inferred" {
+            return (None, false);
+        }
+        let mode = known_mode(&ctx.recorded_mode);
+        return (mode, mode == Some("integrated_ground_test"));
+    }
+    ctx.mode_timeline
         .iter()
         .enumerate()
         .filter(|(_, span)| span.from_ms <= at)
         .max_by_key(|(i, span)| (span.from_ms, *i))
-        .map(|(_, span)| span);
-    let recorded = span
-        .filter(|s| !s.mode.trim().is_empty())
-        .map_or(ctx.recorded_mode.as_str(), |s| s.mode.as_str());
-    let mode = if ctx.hitl && ctx.view_ids().iter().any(|p| p == profile) {
-        profile
-    } else {
-        recorded
-    };
-    let preferred = match mode {
+        .map_or((None, false), |(_, span)| {
+            (known_mode(&span.mode), span.igt_active)
+        })
+}
+
+fn drawing_id(mode: &str) -> &str {
+    match mode {
         "normal" | "flight" => "flight",
         "integrated_ground_test" => "ground_test",
         other => other,
-    };
-    let igt = span.map_or(
-        ctx.mode_timeline.is_empty()
-            && ctx.mode_source != "inferred"
-            && ctx.recorded_mode == "integrated_ground_test",
-        |s| s.igt_active,
-    );
-    (preferred.to_string(), igt)
+    }
+}
+
+fn saved_drawings(ctx: &ReplayContext) -> Option<&diagrams::Catalog> {
+    // A portable file can attach its saved outline to an app template. Its
+    // outline stays with the file, but the template follows the recorded mode.
+    ctx.diagram_catalog
+        .as_ref()
+        .filter(|c| c.origin != diagrams::Catalog::APP_TEMPLATE)
+}
+
+fn catalog_at(ctx: &ReplayContext, mode: Option<&str>) -> diagrams::Catalog {
+    if let Some(catalog) = saved_drawings(ctx) {
+        return catalog.clone();
+    }
+    if let Some(cached) = ctx.diagram_catalog.as_ref()
+        && !cached.views.is_empty()
+        && mode == Some(ctx.recorded_mode.as_str())
+    {
+        return cached.clone();
+    }
+    let mut template = mode
+        .map(diagrams::Catalog::app_template)
+        .unwrap_or_default();
+    template.geometry = ctx
+        .diagram_catalog
+        .as_ref()
+        .and_then(|c| c.geometry.clone());
+    template
+}
+
+pub(super) fn has_drawings(ctx: &ReplayContext) -> bool {
+    if let Some(catalog) = saved_drawings(ctx) {
+        return !catalog.views.is_empty();
+    }
+    let start = ctx.start_ms.unwrap_or(i64::MIN);
+    let end = ctx.end_ms.unwrap_or(i64::MAX);
+    if !catalog_at(ctx, recorded_mode_at(ctx, start).0)
+        .views
+        .is_empty()
+    {
+        return true;
+    }
+    // Only modes active within the recording can supply a template. Equal
+    // timestamps resolve to the last archived span, as they do during a seek.
+    let modes: BTreeMap<_, _> = ctx
+        .mode_timeline
+        .iter()
+        .filter(|span| start < span.from_ms && span.from_ms <= end)
+        .map(|span| (span.from_ms, known_mode(&span.mode)))
+        .collect();
+    modes
+        .values()
+        .any(|&mode| !catalog_at(ctx, mode).views.is_empty())
+}
+
+pub(super) fn supports_alternate_drawing(ctx: &ReplayContext) -> bool {
+    ctx.hitl
+        && saved_drawings(ctx).is_none()
+        && ctx
+            .view_ids()
+            .iter()
+            .any(|id| !diagrams::Catalog::app_template(id).views.is_empty())
+}
+
+/// Resolve the Overview drawing independently from the origin of any sample.
+pub(super) fn drawing_choice<'a>(
+    ctx: &'a ReplayContext,
+    at: i64,
+    explicit: &'a str,
+) -> Option<&'a str> {
+    let recorded = recorded_mode_at(ctx, at).0;
+    if !ctx.hitl {
+        return recorded;
+    }
+    let choices = ctx.view_ids();
+    let offered = |id: &str| !id.is_empty() && choices.iter().any(|v| v == id);
+    if offered(explicit) {
+        Some(explicit)
+    } else if (recorded.is_none() || (recorded == Some("hitl") && !offered("hitl")))
+        && offered(&ctx.default_view)
+    {
+        Some(ctx.default_view.as_str())
+    } else {
+        recorded
+    }
 }
 
 #[component]
@@ -52,10 +137,12 @@ pub(super) fn Observations(
     labels: BTreeMap<String, (String, Vec<String>)>,
     overlay: Value,
 ) -> Element {
-    let (preferred, igt) = drawing(&context, &profile, frame.at_ms);
+    let (recorded, igt) = recorded_mode_at(&context, frame.at_ms);
     let body = match view {
         super::View::Overview => {
-            let catalog = diagrams::saved_catalog(&context);
+            let chosen = drawing_choice(&context, frame.at_ms, &profile);
+            let preferred = drawing_id(chosen.unwrap_or_default()).to_owned();
+            let catalog = catalog_at(&context, chosen);
             rsx! {
                 for (diagram_key, _) in crate::telemetry_dashboard::list_keys::keyed([&preferred], |id|format!("{}-{id}",context.recording)) {
                     diagrams::Panel {key:"{diagram_key}",catalog:catalog.clone(),frame:frame.clone(),theme:app_shell_theme(),igt,preferred:preferred.clone()}
@@ -64,9 +151,15 @@ pub(super) fn Observations(
         }
         super::View::Sensors | super::View::Valves => {
             let valves = matches!(view, super::View::Valves);
-            let catalog = diagrams::saved_catalog(&context);
+            let catalog = catalog_at(&context, recorded);
             let rows = readings::rows(
-                &context, &profile, &frame, &labels, &catalog, &preferred, igt, valves,
+                &context,
+                &frame,
+                &labels,
+                &catalog,
+                drawing_id(recorded.unwrap_or_default()),
+                igt,
+                valves,
             );
             rsx! {
                 if rows.is_empty() {

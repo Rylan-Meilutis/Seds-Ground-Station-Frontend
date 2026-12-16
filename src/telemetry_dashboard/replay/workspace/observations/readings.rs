@@ -48,10 +48,16 @@ fn sample<'a>(
     Ok(row)
 }
 
-fn description(ctx: &ReplayContext, profile: &str, frame: &Frame, row: &Sample) -> String {
+fn description(ctx: &ReplayContext, frame: &Frame, row: &Sample) -> String {
+    let (mode, _) = super::recorded_mode_at(ctx, row.timestamp_ms);
     let mut pieces = vec![
         row.sender_id.clone(),
-        origin_label(ctx, profile, &row.sender_id, &row.data_type),
+        origin_label(
+            ctx,
+            mode.unwrap_or_default(),
+            &row.sender_id,
+            &row.data_type,
+        ),
     ];
     if row.timestamp_ms <= frame.at_ms {
         pieces.push(format!(
@@ -65,7 +71,6 @@ fn description(ctx: &ReplayContext, profile: &str, frame: &Frame, row: &Sample) 
 
 pub(super) fn rows(
     ctx: &ReplayContext,
-    profile: &str,
     frame: &Frame,
     labels: &Labels,
     catalog: &diagrams::Catalog,
@@ -78,7 +83,10 @@ pub(super) fn rows(
         .views
         .iter()
         .find(|v| v.id == preferred)
-        .or_else(|| catalog.views.first());
+        .or_else(|| match catalog.views.as_slice() {
+            [only] => Some(only),
+            _ => None,
+        });
     let mut result = Vec::new();
     let mut drawn = BTreeSet::new();
     if let Some(view) = view {
@@ -101,7 +109,7 @@ pub(super) fn rows(
                 }
                 match sample(frame, b) {
                     Ok(Some(s)) => {
-                        row.detail = description(ctx, profile, frame, s);
+                        row.detail = description(ctx, frame, s);
                         if row.quality == "over-range" {
                             row.over_range =
                                 OverRange::from_bits(s.over_range, s.over_range_low, b.index);
@@ -222,10 +230,8 @@ pub(super) fn rows(
                 over_range: recorded
                     .and_then(|s| OverRange::from_bits(s.over_range, s.over_range_low, index))
                     .filter(|_| quality == "over-range"),
-                detail: recorded.map_or_else(
-                    || series.sender_id.clone(),
-                    |s| description(ctx, profile, frame, s),
-                ),
+                detail: recorded
+                    .map_or_else(|| series.sender_id.clone(), |s| description(ctx, frame, s)),
             });
         }
     }

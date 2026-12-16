@@ -269,3 +269,55 @@ fn recorded_diagram_and_older_export_layouts_have_distinct_provenance() {
         "Layout saved with the recording"
     );
 }
+
+#[test]
+fn a_present_empty_or_unreadable_export_drawing_suppresses_the_mode_template() {
+    let mut session = paper();
+    session.replay_document.as_mut().unwrap()["replay_context"]["recorded_mode"] = json!("normal");
+    let file = PortableReplay::from_session(&session).unwrap();
+    assert!(super::super::observations::has_drawings(&file.context));
+    for body in [
+        br#"{"diagrams":[]}"#.as_slice(),
+        b"invalid json",
+        br#"{"diagrams":[null]}"#,
+    ] {
+        session.routes.insert(
+            "/api/diagrams".into(),
+            RouteEntry {
+                body: Rc::new(body.to_vec()),
+                media_type: "application/json".into(),
+            },
+        );
+        let file = PortableReplay::from_session(&session).unwrap();
+        assert!(
+            file.context
+                .diagram_catalog
+                .as_ref()
+                .unwrap()
+                .views
+                .is_empty()
+        );
+        assert!(!super::super::observations::has_drawings(&file.context));
+    }
+}
+
+#[test]
+fn portable_outline_retains_later_mode_templates_only_if_no_saved_drawing_was_supplied() {
+    let mut doc = json!({"format":"seds-replay","samples":[
+        {"timestamp_ms":10,"sender_id":"Desk","data_type":"COUNT","values":[2]},
+        {"timestamp_ms":20,"sender_id":"Desk","data_type":"COUNT","values":[3]}],
+        "vehicle_geometry":{"schema":"gs26.vehicle_geometry","version":1,"source":{"kind":"notebook"},
+            "length_m":1.0,"diameter_m":0.5,"profile":[[0,0.25],[1,0.25]]},
+        "replay_context":{"mode_timeline":[{"from_ms":15,"mode":"normal"}]}
+    });
+    let read = |doc: &Value| {
+        let session = replay_file::open("desk.json", &doc.to_string()).unwrap();
+        PortableReplay::from_session(&session).unwrap().context
+    };
+    let ctx = read(&doc);
+    assert_eq!(ctx.mode_source, "inferred");
+    assert!(ctx.diagram_catalog.as_ref().unwrap().geometry.is_some());
+    assert!(super::super::observations::has_drawings(&ctx));
+    doc["replay_context"]["diagram_catalog"] = json!({"origin":"capture","diagrams":[]});
+    assert!(!super::super::observations::has_drawings(&read(&doc)));
+}

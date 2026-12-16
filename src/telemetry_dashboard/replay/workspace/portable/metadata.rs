@@ -36,12 +36,13 @@ pub(super) fn context(
     };
     if context.diagram_catalog.is_none()
         && let Some(entry) = session.routes.get("/api/diagrams")
-        && let Ok(value) = serde_json::from_slice::<Value>(entry.body.as_slice())
     {
-        let catalog = diagrams::Catalog::read(&value, "export");
-        if !catalog.views.is_empty() {
-            context.diagram_catalog = Some(catalog);
-        }
+        // The entry is the file's source, even when it supplies zero usable drawings.
+        context.diagram_catalog = Some(
+            serde_json::from_slice::<Value>(entry.body.as_slice())
+                .map(|value| diagrams::Catalog::read(&value, "export"))
+                .unwrap_or_default(),
+        );
     }
     context.recording = recording.to_owned();
     context.read_only = true;
