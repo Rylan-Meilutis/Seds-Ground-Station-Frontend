@@ -41,6 +41,16 @@ fixture+=`try {
   return status;
  }
 
+
+ // This device's participation is a per-user, per-device setting: Client > Account.
+ async function account(page){
+  await page.getByRole('navigation',{name:'Settings scope'}).getByRole('button',{name:'Client',exact:true}).click();
+  const sections=page.getByRole('navigation',{name:'Settings sections'});
+  if(await sections.count()===0)await page.getByRole('button',{name:/All settings|Back/}).first().click();
+  await page.locator('[data-settings-tab="account"]').click();
+  const user=page.locator('[data-account-proximity] [data-proximity-user]');await user.waitFor();
+  return user;
+ }
  // Administrator: everything in Safety; nothing on Actions.
  {
   const {context,page,errors}=await open();
@@ -58,7 +68,7 @@ fixture+=`try {
   await status.locator('[data-proximity-ignore-start]').waitFor();
   await status.locator('[data-proximity-device-list] summary').click();
   await status.locator('[data-proximity-devices] tr[data-state="out of range"]').waitFor();
-  await page.locator('[data-proximity-user]').getByText('Take part on this device').waitFor();
+  assert.equal(await page.locator('[data-proximity-user]').count(),0,'this device is not a station setting');
   assert.equal(await page.locator('[data-proximity-enabled]').isDisabled(),false,'administrators edit the settings');
   if(artifacts)await page.screenshot({path:artifacts+'/proximity-settings-safety.png',fullPage:true});
   // The pad's button opens Administration at Station locations.
@@ -72,7 +82,6 @@ fixture+=`try {
   const {context,page,errors}=await open('proximity');
   await page.getByRole('link',{name:'Settings',exact:true}).click();
   await page.locator('[data-proximity-status]').waitFor();
-  await page.locator('[data-proximity-user]').waitFor();
   await page.locator('.gs26-station-subhead').getByRole('heading',{name:'Safety',exact:true}).waitFor();
   await page.getByRole('navigation',{name:'Settings scope'}).getByRole('button',{name:'Client',exact:true}).click();
   await page.getByRole('navigation',{name:'Settings sections'}).waitFor();
@@ -95,8 +104,8 @@ fixture+=`try {
   await status.getByRole('button',{name:'Override proximity lock…',exact:true}).click();
   const confirm=page.locator('#gs26-proximity-override');await confirm.waitFor();
   await confirm.getByRole('button',{name:'Cancel',exact:true}).click();await confirm.waitFor({state:'detached'});
-  await page.locator('[data-proximity-user]').getByText('Take part on this device').waitFor();
   assert.equal(await page.locator('[data-proximity-enabled]').count(),0,'the station settings are not shown, not even read only, to non-administrators');
+  await (await account(page)).getByText('Take part on this device').waitFor();
   assert.deepEqual(errors,[]);await context.close();
  }
  // A view-only session sees the status but no override or ignore controls.
@@ -106,7 +115,7 @@ fixture+=`try {
   const status=await safety(page);
   assert.match(await status.innerText(),/In range: operator's iPhone/);
   assert.equal(await status.locator('[data-proximity-override],[data-proximity-ignore-start],[data-proximity-set-pad]').count(),0);
-  await page.locator('[data-proximity-user]').waitFor();
+  await account(page);
   assert.deepEqual(errors,[]);await context.close();
   session.roles=['admin'];session.permissions.send_commands=true;
  }

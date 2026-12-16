@@ -964,6 +964,13 @@ pub fn SettingsPage(
             }
             if active_settings_tab.read().as_str() == "account" {
                 super::account_settings::AccountSettings { theme: theme.clone(), station_connected }
+                // Per user and per device: who takes part in the station's
+                // proximity lock from here. The lock's rules stay in Ground Station > Safety.
+                if station_connected {
+                    div { class: "gs-card", "data-account-proximity": "", style: "max-width:640px;margin-top:12px;min-width:0;box-sizing:border-box;",
+                        super::proximity_lock_view::ProximityUserSettings {}
+                    }
+                }
             }
             if show_watch_settings && active_settings_tab.read().as_str() == "watch" {
                 super::watch_companion::WatchSettingsSection { theme: theme.clone(), can_arrange: station_connected,

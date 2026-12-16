@@ -87,7 +87,8 @@ and backs off 5 s after an error.
   lock does, that only "in range"/"out of range" is sent, and that the user
   can opt out. "Allow location" asks the OS; "Opt out on this device" opts
   out. Until the prompt is answered the device reports "cannot tell".
-- Settings > Ground Station > Safety, "This device": "Take part on this device", the
+- Settings > Client > Account, "This device" (per user and per device; the lock's
+  rules stay in Ground Station > Safety): "Take part on this device", the
   location permission, "Your device reports: in range / out of range / not
   participating / cannot tell (why)", the background note, the device name
   shown to the station, and the last report error.
@@ -250,7 +251,7 @@ Station: lock on, radius 150 m, a pad position saved.
    API answers 409 with the name.
 3. Walk back out: "out of range" only beyond 180 m (radius + margin), with no
    flapping at 150–180 m.
-4. Settings > Ground Station > Safety > This device: turn "Take part" off: the device becomes "not
+4. Settings > Client > Account > This device: turn "Take part" off: the device becomes "not
    participating" at once and the lock clears; on again: it reports again.
 5. Deny location in the OS: "not participating (location permission denied)"
    on the station and in the app.

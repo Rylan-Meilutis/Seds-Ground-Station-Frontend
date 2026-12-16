@@ -286,12 +286,11 @@ fn StationSettingsBody(
                     }
                 }
             },
-            // The proximity lock's single home: its live status, this
-            // device's part in it, then the station's settings
-            // (administrator).
+            // The proximity lock's station side: its live status, then the
+            // station's settings (administrator). Each device's own part is
+            // under Client > Account.
             StationSection::Safety=>rsx! {
                 div {class:"gs-card gs26-station-card",super::proximity_lock_view::ProximityStatusPanel {}}
-                if can("proximity_participation") {div {class:"gs-card gs26-station-card",super::proximity_lock_view::ProximityUserSettings {}}}
                 if can("proximity_settings") {div {class:"gs-card gs26-station-card",super::proximity_lock_view::ProximityAdminSettings {theme:theme.clone()}}}
                 div {class:"gs-card gs26-station-card",super::about_safety::AboutSafety {}}
             },

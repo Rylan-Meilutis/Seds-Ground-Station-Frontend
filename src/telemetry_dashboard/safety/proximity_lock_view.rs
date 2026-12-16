@@ -992,7 +992,7 @@ fn permission_text(permission: Permission) -> &'static str {
     }
 }
 
-/// Settings > Ground Station > Safety, "This device": participation,
+/// Settings > Account, "This device": participation,
 /// permission, and what this device reports. Stored on this device only.
 #[component]
 pub(in crate::telemetry_dashboard) fn ProximityUserSettings() -> Element {
