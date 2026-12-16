@@ -17,6 +17,10 @@ file with the UI's own serde types:
 - `station_settings_request_tests.rs`: the isolation checkbox's request
   reaches a loopback station and matches `requests/gse-self-test-confirmation`
   (path, method and body the backend decodes).
+- `station_settings_request_tests/tls.rs`: a JSON `PUT` of the planner
+  settings through the native client reaches a self-signed TLS station (as on
+  the Pi), a slow save past the 8 s read timeout still succeeds, and a refused
+  certificate is reported with its cause.
 - `live_station_mode_switch_decodes_with_the_ui_contract`: with
   `GS_LIVE_STATION_MODE_DIR`, decodes a mode review captured from a running
   station (FirmwareSimulator `test-full-network.py --ui-contract`).

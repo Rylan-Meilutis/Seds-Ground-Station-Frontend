@@ -65,7 +65,7 @@ Request helpers (all add `Authorization: Bearer <token>` when signed in):
 | --- | --- | --- |
 | `http_get_json`, `http_get_json_captured` | `src/telemetry_dashboard/dashboard_transport.rs` | GET, 15 s timeout (wasm) / 8 s (native); `/api/recent` and `/api/recordings/report` (matched on the route, with or without a query) 300 s (`GS_RECENT_HTTP_TIMEOUT_SECS`, 15-600) |
 | `http_post_json`, `http_post_empty` | same | POST JSON / POST without body (8 s) |
-| `station_settings_request::{get, post, post_captured, put_captured, patch_captured, delete_captured, post_bytes_captured, post_captured_no_redirect}` | `src/telemetry_dashboard/settings/station_settings_request.rs` | Settings and safety writes; PUT/PATCH/DELETE accept an empty 2xx body; `no_redirect` variants reject redirects |
+| `station_settings_request::{get, post, post_captured, put_captured, patch_captured, delete_captured, post_bytes_captured, post_captured_no_redirect}` | `src/telemetry_dashboard/settings/station_settings_request.rs` | Settings and safety writes; PUT/PATCH/DELETE accept an empty 2xx body; `no_redirect` variants reject redirects; native writes wait 30 s for the answer (the station saves to disk first; reads 8 s), and a failure before any status names the method, route, failed step and the whole cause chain (e.g. `PUT /api/apogee_planner/settings: no response within 30 s (…)`) |
 | `neutral_request_owner::{get, post}` | `src/telemetry_dashboard/actions/neutral_request_owner.rs` | Admin, media and history panels |
 | `recording_download::saved_json`, `download_csv_path_owned` | `src/telemetry_dashboard/recording/recording_download.rs` | GET JSON / file downloads |
 | `auth::*` (reqwest / gloo-net) | `src/auth.rs` | Session, challenge, login, logout |

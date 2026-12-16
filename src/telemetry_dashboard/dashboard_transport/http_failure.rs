@@ -66,6 +66,67 @@ pub(in crate::telemetry_dashboard) fn describe_send_failure(
     }
 }
 
+/// Every cause under reqwest's own "error sending request for url (…)",
+/// joined outermost first, e.g. "client error (Connect): invalid peer
+/// certificate: UnknownIssuer". Empty when the error has no source.
+fn cause_chain(error: &(dyn std::error::Error + 'static)) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    let mut current = error.source();
+    while let Some(next) = current {
+        let text = next.to_string();
+        if !parts.last().is_some_and(|last| *last == text) {
+            parts.push(text);
+        }
+        current = next.source();
+    }
+    parts.join(": ")
+}
+
+/// A settings write (`PUT /api/…`) failed before any HTTP status arrived:
+/// the method, route, failed step and the whole cause chain, so a refused
+/// certificate, a reset connection or a timeout reads as itself instead of
+/// reqwest's bare "error sending request for url (…)".
+pub(in crate::telemetry_dashboard) fn describe_write_failure(
+    method: &str,
+    route: &str,
+    timeout: std::time::Duration,
+    error: &reqwest::Error,
+) -> String {
+    let route = route.split('?').next().unwrap_or(route);
+    let chain = cause_chain(error);
+    let cause = if chain.is_empty() {
+        error.to_string()
+    } else {
+        chain
+    };
+    let kind = classify_link_error(&chain_text(error));
+    if error.is_timeout() || kind == LinkFailure::TimedOut {
+        let step = if error.is_connect() {
+            "could not connect"
+        } else {
+            "no response"
+        };
+        let note = if error.is_connect() {
+            ""
+        } else {
+            "; the station may still have saved it, reload to check"
+        };
+        return format!(
+            "{method} {route}: {step} within {} s ({cause}){note}",
+            timeout.as_secs().max(1)
+        );
+    }
+    if error.is_connect() {
+        return format!("{method} {route}: could not connect ({cause})");
+    }
+    match kind {
+        LinkFailure::Dropped => {
+            format!("{method} {route}: connection dropped before the response ({cause})")
+        }
+        _ => format!("{method} {route}: request failed ({cause})"),
+    }
+}
+
 /// Counts body bytes against Content-Length so a dropped connection is
 /// reported as a truncated (retryable) transfer with how far it got.
 pub(in crate::telemetry_dashboard) struct BodyRead {

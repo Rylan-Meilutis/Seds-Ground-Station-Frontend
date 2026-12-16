@@ -542,3 +542,29 @@ fn unreachable_plan_shows_max_and_blocks_apply() {
     );
     assert!(page.contains("does not reach the target"));
 }
+
+#[test]
+fn planner_settings_are_editable_with_actions_disabled_and_enabled() {
+    // Saving the planner settings needs the settings permission only; Actions
+    // gate "Set as fill targets" alone.
+    let ok = station_status(preview(true, None, &[]));
+    for actions_enabled in [false, true] {
+        let page = render_gated(true, true, actions_enabled, ok.clone());
+        assert!(page.contains("Save planner settings"), "{page}");
+        let fieldsets: Vec<&str> = page
+            .split("<fieldset")
+            .skip(1)
+            .map(|rest| rest.split('>').next().unwrap_or_default())
+            .collect();
+        assert!(!fieldsets.is_empty(), "{page}");
+        assert!(
+            fieldsets.iter().all(|tag| !tag.contains("disabled")),
+            "actions_enabled={actions_enabled}: {fieldsets:?}"
+        );
+        assert_eq!(
+            page.contains("Actions are disabled"),
+            !actions_enabled,
+            "{page}"
+        );
+    }
+}

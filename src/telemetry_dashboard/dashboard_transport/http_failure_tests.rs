@@ -209,3 +209,37 @@ async fn a_silent_station_is_a_connect_timeout() {
         CONNECT_TIMED_OUT
     );
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_write_with_no_answer_names_the_timeout_and_that_it_may_have_saved() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    // Accepts and reads, never answers.
+    let held = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_millis(900)))
+            .unwrap();
+        let mut buffer = [0; 1024];
+        while matches!(stream.read(&mut buffer), Ok(n) if n > 0) {}
+    });
+    let timeout = Duration::from_millis(300);
+    let error = client(timeout)
+        .put(format!("{base}/api/apogee_planner/settings"))
+        .header("Content-Type", "application/json")
+        .body(r#"{"target_apogee_m":3048.0}"#)
+        .send()
+        .await
+        .unwrap_err();
+    assert!(
+        error.to_string().starts_with("error sending request"),
+        "{error}"
+    );
+    let text = describe_write_failure("PUT", "/api/apogee_planner/settings", timeout, &error);
+    assert!(
+        text.starts_with("PUT /api/apogee_planner/settings: no response within 1 s ("),
+        "{text}"
+    );
+    assert!(text.contains("may still have saved it"), "{text}");
+    held.join().unwrap();
+}

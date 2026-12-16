@@ -294,6 +294,9 @@ async fn post_owned_class<T: DeserializeOwned>(
     )
     .await
 }
+/// How long a native settings write waits for the station's answer.
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) const NATIVE_WRITE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 #[cfg(not(target_arch = "wasm32"))]
 async fn send_owned_class<T: DeserializeOwned>(
     verb: Verb,
@@ -317,6 +320,10 @@ async fn send_owned_class<T: DeserializeOwned>(
         owner.base().trim_end_matches('/')
     };
     let (connect, timeout) = super::native_http_timeouts(path);
+    // A write is sent once and the station saves it to disk before it
+    // answers (fsync on the Pi's SD card, which stalls under recording
+    // load), so it gets longer than a read's 8 s before it is given up.
+    let timeout = timeout.max(NATIVE_WRITE_TIMEOUT);
     let client = crate::auth::build_native_http_client(owner.skip_tls(), connect, timeout)?;
     let method = match verb {
         Verb::Post => reqwest::Method::POST,
@@ -341,12 +348,12 @@ async fn send_owned_class<T: DeserializeOwned>(
     let response = owner
         .wait(request.send())
         .await?
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| super::describe_write_failure(verb.name(), path, timeout, &e))?;
     let status = response.status().as_u16();
     let text = owner
         .wait(response.text())
         .await?
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| super::describe_write_failure(verb.name(), path, timeout, &e))?;
     owner.check()?;
     if !(200..300).contains(&status) {
         return Err(format!(

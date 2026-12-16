@@ -18,6 +18,8 @@ mod fill;
 use fill::*;
 #[path = "station_settings_request_tests/qualification.rs"]
 mod qualification;
+#[path = "station_settings_request_tests/tls.rs"]
+mod tls;
 
 fn session(token: &str) {
     crate::auth::hold_station_identity_for_test();
