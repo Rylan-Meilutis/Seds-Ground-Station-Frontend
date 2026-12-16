@@ -540,6 +540,25 @@ mod tests {
     }
 
     #[test]
+    fn a_saved_file_summary_retires_with_the_document_that_supplied_it() {
+        use super::read_only::ReadStatus;
+        let selected = Checklist {
+            required_before_launch: true,
+            ..Default::default()
+        };
+        let visible = |status: ReadStatus, current_owner| {
+            show_file_summary(
+                Some(&selected),
+                false,
+                status.for_owner(current_owner).is_current(),
+            )
+        };
+        assert!(visible(ReadStatus::Current, true));
+        assert!(!visible(ReadStatus::Current, false));
+        assert!(!visible(ReadStatus::Stale("Offline".into()), true));
+    }
+
+    #[test]
     fn checklist_read_errors_show_the_station_reason_or_the_status() {
         let reason = "Sample access refused";
         for body in [

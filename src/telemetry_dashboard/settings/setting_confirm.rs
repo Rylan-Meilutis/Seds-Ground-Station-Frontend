@@ -148,7 +148,7 @@ pub(super) const SHARED: &str = "Every user and device connected to this station
 /// The declaration of `setting`: [`LOCAL`] for `app:` ids, else the
 /// station's list. Anything not declared asks first.
 pub(crate) fn declared(setting: &str) -> Declared {
-    declared_in(&super::settings_access::ACCESS.peek(), setting)
+    declared_in(super::settings_access::ACCESS.peek().current(), setting)
 }
 
 pub(crate) fn declared_in(known: &super::settings_access::Known, setting: &str) -> Declared {

@@ -16,7 +16,11 @@ When a session expires, the app checks guest access again. A public station
 keeps the dashboard open and offers **Signed out — sign in again**. Changes
 to your permissions refresh the page list in place. A page that you can no
 longer view closes. A station update prompts the app to check the session
-again. A paused recording keeps its position while the app reloads its data.
+again. The app refreshes setting labels and confirmation requirements with
+the account. While waiting, it asks for confirmation for any station setting
+whose current requirements are unknown.
+
+A paused recording keeps its position while the app reloads its data.
 If its duration has changed, the cursor stops at the new end.
 
 An open Ground Station Settings page reloads the settings you can access.

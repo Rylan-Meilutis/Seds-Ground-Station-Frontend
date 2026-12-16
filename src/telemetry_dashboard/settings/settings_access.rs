@@ -117,7 +117,7 @@ impl AccessCache {
     }
 
     // Hide a retired reply even before the replacement loader's effect runs.
-    fn current(&self) -> &Known {
+    pub(super) fn current(&self) -> &Known {
         self.for_scope(access_stamp(), None)
     }
 }
@@ -336,6 +336,36 @@ mod tests {
             AccessStamp { grants: 8, ..stamp },
         ] {
             assert_eq!(cache.for_scope(replacement, None), &Known::Loading);
+        }
+    }
+
+    #[test]
+    fn a_new_account_cannot_inherit_the_previous_setting_confirmation() {
+        use super::super::setting_confirm::{Level, declared_in};
+
+        let mut cache = AccessCache::default();
+        let stamp = AccessStamp {
+            login: 4,
+            grants: 7,
+        };
+        let request = cache.begin(stamp, "reader".into());
+        let mut access = Access::default();
+        access.settings.push(Setting {
+            id: "example_units".into(),
+            label: "Display units".into(),
+            confirm: Some("none".into()),
+            ..Default::default()
+        });
+        cache.finish(request, Ok(access));
+        let prompt = |stamp| declared_in(cache.for_scope(stamp, None), "example_units");
+        assert_eq!(prompt(stamp).label, "Display units");
+        assert_eq!(prompt(stamp).level, Level::None);
+        for changed in [
+            AccessStamp { login: 5, ..stamp },
+            AccessStamp { grants: 8, ..stamp },
+        ] {
+            assert_eq!(prompt(changed).level, Level::Required);
+            assert_eq!(prompt(changed).label, "example units");
         }
     }
 
