@@ -80,6 +80,25 @@
   .gs26-status-row { grid-column: 1 / -1 !important; }
 }
 
+/* Reserve a title line when enlarged text no longer fits beside the toolbar buttons. */
+@media (max-width:500px) {
+  .gs26-dashboard-shell[data-navigation="sidebar"]:has([data-workspace-pane="primary"][data-workspace-tab="checklists"]) {
+    container: checklist-view / inline-size;
+  }
+}
+@container checklist-view (max-width:380px) {
+  .gs26-header-row > .gs26-header-title { column-gap: var(--gs-space-1); }
+}
+@container checklist-view (max-width:15em) {
+  .gs26-header-row { padding-block-end: calc(1.2em + var(--gs-space-1)); }
+  .gs26-header-row > .gs26-header-title { overflow:visible; }
+  .gs26-header-title > .gs26-desktop-tab-title {
+    position:absolute;
+    inset-inline:0;
+    inset-block-end:0;
+  }
+}
+
 /* Phone landscape: the header must not take the whole screen. Keep the tab
    picker, Abort and Tools on one row and hide the secondary status block. */
 @media (max-height: 500px) and (orientation: landscape) {

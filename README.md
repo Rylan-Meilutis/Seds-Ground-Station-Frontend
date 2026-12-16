@@ -127,6 +127,8 @@ controls; selecting a label never changes hardware policy.
 
 ## Checklists
 
+On narrow screens with larger text, the page name can appear below the toolbar. The navigation and Tools buttons stay in place.
+
 A checklist marked as required before launch includes the station’s short
 grain summary. When file information is available, **View file details**
 opens the Motor section in Ground Station settings. Following this link
