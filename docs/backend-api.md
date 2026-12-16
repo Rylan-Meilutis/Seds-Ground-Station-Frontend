@@ -38,9 +38,10 @@ recording is bounded at its last committed row when the request begins.
 Recording is always on; there are no recording commands. `GET /api/recordings`
 entries carry `kind` (`rolling`, `capture`, `attachment`, `legacy`),
 `event_type`, `label`, `start_ms` and `end_ms`. `GET /api/recordings/store`
-feeds the Recordings panel; `POST /api/recordings/snapshot`,
-`POST /api/recordings/settings` and `POST /api/recordings/{id}/delete` are its
-actions. `GET`/`POST /api/system/power` is the admin Station power panel. A
+feeds the Recordings panel. `POST /api/recordings/snapshot` keeps a capture.
+`POST /api/recordings/settings` updates the recording policy. Saved record
+removal uses `POST /api/data/delete/preview` and `POST /api/data/delete`
+with the station's `delete_saved_data` grant. `GET`/`POST /api/system/power` is the admin Station power panel. A
 capture manifest's `board_sd` lists the FC/DAQ SD launch files attached to it
 automatically (with an optional `lead_up_file`), downloaded from
 `GET /api/recordings/{id}/board_sd/{board}/{file}`. The ring reports
@@ -1767,3 +1768,47 @@ On the existing Loadcells source field, the optional `help` and `choices:[{"valu
 ### Station choice readout
 
 The Settings page reads the station’s `GET /api/station/motor-prediction` select descriptors with its existing ViewData access. Choice labels, counts, reasons and configured status come from the response. Both Settings and Checklists use the same response. Settings displays the station’s ordered select descriptors, while Checklists reads file provenance from its separate `setup` field. Even a descriptor marked editable is read-only on these surfaces. The station’s separately authorized `PUT` is outside both readers.
+
+## Saved report index
+
+Motor & flight lists saved reports from `GET /api/burn_reports`, grouped by their
+station-published creation date in UTC. An undated entry remains reachable.
+Choosing a card reads its existing detail by the report ID. Recording files,
+SD downloads and general recording exports remain on the recording page.
+
+The index distinguishes the station’s processing status from its burn outcome.
+When a producer explicitly supplies the optional boolean `burn_detected`,
+false displays “No burn detected” and true permits display of independently
+supplied impulse and duration (including zero). Current legacy indexes omit
+this boolean and show “Burn result unavailable”. A missing scalar and a
+provisional or final label do not establish a burn outcome. Independently
+reported peak values retain their supplied N or kgf units. An explicit negative
+outcome hides the saved peak. When the index supplies
+`curve_preview`, a card draws the saved pairs of seconds and newtons in order.
+Two to 32 finite samples with increasing times form a preview. An explicit
+negative outcome, missing samples or an unusable preview leaves the card
+without a chart. The list makes one read for all cards.
+
+The separate fire archive stays beside recordings in Data Export. Opening
+that page reads `GET /api/fire_archive` and leaves the saved report index
+unloaded until the user visits Motor & flight.
+
+The report list and detail use the same station and account as the mounted
+page. HTTP failures show the station’s refusal reason if present. A malformed
+success response shows “Cannot read the saved report data.” The response
+body stays out of the message.
+
+### Recorded system diagrams
+
+The saved-recording player reads the selected recording's existing replay context and windows.
+A `diagram_catalog` in the context supplies the System overview drawings. Their recorded
+observations follow the same cursor as the other replay tabs.
+See [the recorded system diagram contract](backend-contract.md#recorded-system-diagrams).
+
+### Choose a saved run
+
+Motor & flight lists `GET /api/recordings`. The shared saved-run dialog enriches
+matching IDs from `GET /api/recordings/store`. Selecting a recording uses the
+existing recording-scoped replay context and window reads. Switching IDs
+unmounts the old reader. A returned context must declare the selected ID and
+read-only replay. The context may include an optional `configuration_id` label.

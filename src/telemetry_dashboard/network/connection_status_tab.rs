@@ -249,7 +249,7 @@ pub fn ConnectionStatusTab(
                 rows:topology.health,ws_connected,generated_ms:topology.generated_ms,
                 simulated:topology.simulated,theme:theme.clone(),
             }
-            button{r#type:"button",style:"min-height:44px;margin-top:14px;padding:8px 14px;border:1px solid {theme.border};border-radius:10px;background:{theme.button_background};color:{theme.text_primary};font:inherit;",onclick:move |_|diagnostics_open.set(true),"More network diagnostics"}
+            button{r#type:"button",style:"min-height:44px;margin-top:14px;padding:8px 14px;border:1px solid {theme.border};border-radius:10px;background:{theme.button_background};color:{theme.text_primary};font:inherit;max-width:100%;height:auto !important;line-height:1.25 !important;white-space:normal;",onclick:move |_|diagnostics_open.set(true),"More network diagnostics"}
             if ws_connected {
                 super::disconnection_notes::DisconnectionNotes {}
             } else {

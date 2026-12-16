@@ -9,6 +9,9 @@
   appearance:none;-webkit-appearance:none;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%) !important;
   background-position:calc(100% - 14px) 52%,calc(100% - 9px) 52% !important;background-size:5px 5px,5px 5px !important;background-repeat:no-repeat !important;
   background-color:var(--gs26-panel-background,#142033) !important}
+.gs26-replay-page button.gs26-replay-source {
+  flex:none; height:auto !important; line-height:1.25 !important; white-space:normal;
+}
 .gs26-replay-readouts,.gs26-replay-camera{pointer-events:auto;position:relative;max-width:100%}
 .gs26-replay-readouts>summary,.gs26-replay-camera>summary{list-style:none;display:inline-flex;align-items:center;gap:6px;min-height:32px;cursor:pointer;font-variant-numeric:tabular-nums}
 .gs26-replay-readouts>summary::-webkit-details-marker,.gs26-replay-camera>summary::-webkit-details-marker,.gs26-replay-events>summary::-webkit-details-marker{display:none}

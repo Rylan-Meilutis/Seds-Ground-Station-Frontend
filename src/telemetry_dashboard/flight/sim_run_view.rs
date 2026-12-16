@@ -7,6 +7,7 @@ use super::layout::ThemeConfig;
 use super::sim_charts::{LandingMap, SideProfile, SimChart, SimLine};
 use super::sim_run_form::{self as form, Form};
 use super::sim_runs::{self as sr, Units, f};
+use crate::telemetry_dashboard::saved_data_delete::{self as deletion, Kind};
 use crate::telemetry_dashboard::sleep_ms;
 use dioxus::prelude::*;
 use serde_json::{Value, json};
@@ -566,7 +567,7 @@ pub(in crate::telemetry_dashboard) fn SimRuns(theme: ThemeConfig) -> Element {
     let mut query = use_signal(String::new);
     let mut kind_filter = use_signal(|| "all".to_string());
     let mut sort = use_signal(|| "newest".to_string());
-    let mut confirm = use_signal(|| None::<Vec<String>>);
+    let removal = deletion::use_controls(Kind::SimRun);
     let mut editing = use_signal(|| None::<(String, String, String)>);
     let mut preset_name = use_signal(String::new);
     let mut retention = use_signal(|| None::<(String, String, String)>);
@@ -633,15 +634,35 @@ pub(in crate::telemetry_dashboard) fn SimRuns(theme: ThemeConfig) -> Element {
         }
     });
 
+    let with_review = move |content: Element| {
+        rsx! {
+            {content}
+            deletion::ReviewDialog { controls: removal, on_finished: move |ids: Vec<String>| {
+                if !ids.is_empty() {
+                    let removed = |row: &Value| ids.iter().any(|id| row["id"].as_str() == Some(id.as_str()));
+                    if opened.peek().as_ref().is_some_and(removed) {
+                        opened.set(None);
+                    }
+                    picked.write().retain(|id| !ids.contains(id));
+                    compared.write().retain(|row| !removed(row));
+                }
+                revision += 1;
+            } }
+        }
+    };
     let Some(cat) = catalog.read().clone() else {
-        return rsx! { section { class: "gs-card", "data-sim-runs": "loading", p { role: "status", style: "margin:0;", "Reading the station's simulator…" } } };
+        return with_review(
+            rsx! { section { class: "gs-card", "data-sim-runs": "loading", p { role: "status", style: "margin:0;", "Reading the station's simulator…" } } },
+        );
     };
     let cat = match cat {
         Ok(c) => c,
         Err(reason) => {
-            return rsx! { section { class: "gs-card", "data-sim-runs": "unavailable", style: "display:grid;gap:6px;",
-            h3 { style: "margin:0;", "Run a simulation" }
-            super::simulator_read_status::ReadNotice {reason} } };
+            return with_review(
+                rsx! { section { class: "gs-card", "data-sim-runs": "unavailable", style: "display:grid;gap:6px;",
+                h3 { style: "margin:0;", "Run a simulation" }
+                super::simulator_read_status::ReadNotice {reason} } },
+            );
         }
     };
     if draft.peek().is_none() {
@@ -679,6 +700,7 @@ pub(in crate::telemetry_dashboard) fn SimRuns(theme: ThemeConfig) -> Element {
     let engines: Vec<Value> = cat["engines"].as_array().cloned().unwrap_or_default();
     let models: Vec<Value> = cat["motor_models"].as_array().cloned().unwrap_or_default();
     let presets: Vec<Value> = cat["presets"].as_array().cloned().unwrap_or_default();
+    let (preset_id, preset_choices) = super::simulator_page::preset_choices(&presets, &fm.preset);
     let losses: Vec<f64> = cat["radio_loss_pct"]
         .as_array()
         .map(|a| a.iter().filter_map(f).collect())
@@ -804,47 +826,6 @@ pub(in crate::telemetry_dashboard) fn SimRuns(theme: ThemeConfig) -> Element {
                     format!("Not changed: {}", super::igt::refusal(&e)),
                 ))),
             }
-            revision += 1;
-        });
-    };
-    let delete = move |ids: Vec<String>| {
-        let work = super::station_settings_request::post_captured::<_, Value>(
-            sr::DELETE_MANY_PATH,
-            &json!({"ids": ids}),
-            owner(),
-        );
-        spawn(async move {
-            match work.await {
-                Ok(v) => {
-                    let gone: Vec<String> = v["deleted"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|x| x.as_str().map(str::to_owned))
-                        .collect();
-                    message.set(Some((true, format!("Deleted {} run(s).", gone.len()))));
-                    if opened
-                        .peek()
-                        .as_ref()
-                        .is_some_and(|o| gone.iter().any(|g| o["id"] == g.as_str()))
-                    {
-                        opened.set(None);
-                    }
-                    let kept: Vec<String> = picked
-                        .peek()
-                        .iter()
-                        .filter(|p| !gone.contains(p))
-                        .cloned()
-                        .collect();
-                    picked.set(kept);
-                    compared.set(Vec::new());
-                }
-                Err(e) => message.set(Some((
-                    false,
-                    format!("Not deleted: {}", super::igt::refusal(&e)),
-                ))),
-            }
-            confirm.set(None);
             revision += 1;
         });
     };
@@ -1078,26 +1059,28 @@ pub(in crate::telemetry_dashboard) fn SimRuns(theme: ThemeConfig) -> Element {
     let label_style = "display:grid;gap:2px;font-size:13px;font-weight:600;";
     let storage = &listing["storage"];
     let settings = &listing["settings"];
-    rsx! {
+    let running_id = listing["running"].as_str();
+    let picked_available = sr::picked_available(&rows, running_id, &picked.read());
+    let missing_pick = picked
+        .read()
+        .iter()
+        .any(|id| !rows.iter().any(|row| row["id"] == id.as_str()));
+    with_review(rsx! {
         section { class: "gs-card gs26-sim-run-form", "data-sim-run-form": "", style: "display:grid;gap:10px;min-width:0;",
-            div { style: "display:flex;gap:8px;align-items:center;flex-wrap:wrap;",
-                h3 { style: "margin:0;flex:1;", "Run a simulation" }
-                {sim_badge(&theme)}
-            }
-            p { style: "margin:0;font-size:13px;color:{theme.text_muted};",
-                "Runs on the station's own models and never commands hardware. Station mode: {cat[\"run\"][\"station_mode\"].as_str().unwrap_or(\"—\")} · data: {cat[\"run\"][\"data_source\"].as_str().unwrap_or(\"—\").replace('_', \" \")}." }
+            h3 { style: "margin:0;", "Run a simulation" }
+            p { class: "gs-lead", "Station mode: {cat[\"run\"][\"station_mode\"].as_str().unwrap_or(\"—\")} · Data: {cat[\"run\"][\"data_source\"].as_str().unwrap_or(\"—\").replace('_', \" \")}." }
             if let Some((line, fallback)) = sr::model_line(&cat["model"]) { p { "data-sim-model": if fallback { "fallback" } else { "provider" }, role: "status", style: "margin:0;font-size:13px;overflow-wrap:anywhere;", if !fallback { strong { "{line}" } } else { "{line}" } } }
             if !presets.is_empty() {
-                label { style: "{label_style}", "Preset"
-                    select { "data-sim-preset": "", style: "font:inherit;min-height:36px;max-width:100%;",
-                        onchange: { let cat = cat.clone(); let presets = presets.clone(); move |e: Event<FormData>| {
-                            if let Some(p) = presets.iter().find(|p| p["id"] == e.value().as_str()) { draft.set(Some(Form::with_preset(&cat, p))); }
-                        } },
-                        option { value: "", selected: fm.preset.is_empty(), "Station defaults" }
-                        for p in presets.iter() {
-                            option { key: "{p[\"id\"].as_str().unwrap_or(\"\")}", value: "{p[\"id\"].as_str().unwrap_or(\"\")}", selected: fm.preset == p["name"].as_str().unwrap_or(""), "{p[\"name\"].as_str().unwrap_or(\"\")}" }
+                super::simulator_page::RunChoice {
+                    label: "Preset", field: "preset", theme: theme.clone(),
+                    value: preset_id, options: preset_choices,
+                    onchange: { let cat = cat.clone(); move |id: String| {
+                        if id.is_empty() {
+                            draft.set(Some(Form::from_catalog(&cat)));
+                        } else if let Some(p) = presets.iter().find(|p| p["id"] == id.as_str()) {
+                            draft.set(Some(Form::with_preset(&cat, p)));
                         }
-                    }
+                    } },
                 }
             }
             fieldset { "data-sim-engines": "", style: "display:grid;gap:6px;border:1px solid {theme.border_soft};border-radius:10px;padding:8px;min-width:0;margin:0;",
@@ -1123,21 +1106,22 @@ pub(in crate::telemetry_dashboard) fn SimRuns(theme: ThemeConfig) -> Element {
                         strong { "{e[\"label\"].as_str().unwrap_or(\"\")}: " } "{e[\"reason\"].as_str().unwrap_or(\"\")}" }
                 }
             }
-            div { class: "gs26-sim-form-grid",
+            div { class: "gs26-sim-form-grid gs26-sim-model-row",
                 label { style: "{label_style}", "Name"
                     input { r#type: "text", "data-sim-field": "name", maxlength: "80", placeholder: "optional", style: "font:inherit;min-height:36px;padding:4px 8px;box-sizing:border-box;width:100%;", value: "{fm.name}",
                         oninput: move |e: Event<FormData>| { let v = e.value(); set(&move |f: &mut Form| f.name = v.clone()); } }
                 }
-                label { style: "{label_style}", "Motor model"
-                    select { "data-sim-field": "motor_model", style: "font:inherit;min-height:36px;max-width:100%;",
-                        onchange: move |e: Event<FormData>| { let v = e.value(); set(&move |f: &mut Form| f.motor_model = v.clone()); },
-                        for m in models.iter() {
-                            option { key: "{m[\"id\"].as_str().unwrap_or(\"\")}", value: "{m[\"id\"].as_str().unwrap_or(\"\")}", selected: fm.motor_model == m["id"].as_str().unwrap_or(""), "{m[\"label\"].as_str().unwrap_or(\"\")}" }
-                        }
+                div { class: "gs26-sim-choice",
+                    super::simulator_page::RunChoice {
+                        label: "Motor model", field: "motor_model", theme: theme.clone(), value: fm.motor_model.clone(),
+                        options: models.iter().map(|m| (m["id"].as_str().unwrap_or("").to_owned(), m["label"].as_str().unwrap_or("").to_owned())).collect::<Vec<_>>(),
+                        onchange: move |value: String| set(&move |f: &mut Form| f.motor_model = value.clone()),
+                    }
+                    if let Some(d) = model["description"].as_str().filter(|s| !s.is_empty()) {
+                        p { "data-sim-motor-description": "", class: "gs-lead", "{d}" }
                     }
                 }
             }
-            if let Some(d) = model["description"].as_str() { p { "data-sim-motor-description": "", style: "margin:0;font-size:12px;color:{theme.text_muted};", "{d}" } }
             if needs_curve {
                 div { style: "display:grid;gap:4px;",
                     label { style: "{label_style}", "Thrust curve (t_s,thrust_n per line)"
@@ -1148,12 +1132,14 @@ pub(in crate::telemetry_dashboard) fn SimRuns(theme: ThemeConfig) -> Element {
                 }
             }
             div { class: "gs26-sim-form-grid",
-                label { style: "{label_style}", "Fill by"
-                    select { "data-sim-field": "fill_by", style: "font:inherit;min-height:36px;",
-                        onchange: move |e: Event<FormData>| { let v = e.value(); set(&move |f: &mut Form| f.fill_by = v.clone()); },
-                        option { value: "target", selected: fm.fill_by != "fill", "Target apogee (the planner fills)" }
-                        option { value: "fill", selected: fm.fill_by == "fill", "Fill mass" }
+                div { class: "gs26-sim-choice gs26-sim-fill-by",
+                    super::simulator_page::RunChoice {
+                        label: "Fill by", field: "fill_by", theme: theme.clone(),
+                        value: String::from(if fm.fill_by == "fill" { "fill" } else { "target" }),
+                        options: vec![("target".into(), "Target apogee".into()), ("fill".into(), "Fill mass".into())],
+                        onchange: move |value: String| set(&move |f: &mut Form| f.fill_by = value.clone()),
                     }
+                    if fm.fill_by != "fill" { p { class: "gs-lead", "The planner sets the fill." } }
                 }
                 if fm.fill_by == "fill" {
                     label { style: "{label_style}", "Fill (kg)"
@@ -1335,19 +1321,19 @@ pub(in crate::telemetry_dashboard) fn SimRuns(theme: ThemeConfig) -> Element {
             }
             div { style: "display:flex;gap:6px;flex-wrap:wrap;align-items:center;",
                 button { r#type: "button", class: "gs-btn", "data-sim-compare": "", disabled: picked().len() < 2, onclick: compare, "Compare {picked().len()} selected" }
-                if can_edit {
-                    button { r#type: "button", class: "gs-btn", "data-sim-delete-selected": "", disabled: picked().is_empty(), onclick: move |_| confirm.set(Some(picked.peek().clone())), "Delete selected" }
-                    label { class: "gs-btn", style: "cursor:pointer;", "Import a run"
-                        input { r#type: "file", accept: ".json,application/json", "data-sim-import": "", style: "display:none;", onchange: import }
+                if removal.allowed() {
+                    button { r#type: "button", class: "gs-btn", "data-sim-delete-selected": "",
+                        disabled: picked().is_empty() || picked().len()>deletion::MAX_ITEMS || !picked_available || removal.busy(),
+                        onclick: move |_| removal.open(picked.peek().clone()), "Delete selected" }
+                    if missing_pick {
+                        p { role:"status", "A selected run is no longer in the list." }
+                        button { r#type:"button", class:"gs-btn gs-btn--ghost", "data-delete-clear-selection":"",
+                            disabled:removal.busy(), onclick:move |_|picked.set(Vec::new()), "Clear selection" }
                     }
                 }
-            }
-            if let Some(ids) = confirm() {
-                div { "data-sim-confirm-delete": "{ids.len()}", role: "alertdialog", class: "gs-notice gs-notice--warn", style: "display:grid;gap:6px;",
-                    span { "Delete {ids.len()} simulation run(s)? This cannot be undone. Flight recordings are never touched." }
-                    div { style: "display:flex;gap:6px;",
-                        button { r#type: "button", class: "gs-btn", "data-sim-confirm-yes": "", onclick: { let ids = ids.clone(); move |_| delete(ids.clone()) }, "Delete" }
-                        button { r#type: "button", class: "gs-btn gs-btn--ghost", "data-sim-confirm-no": "", onclick: move |_| confirm.set(None), "Cancel" }
+                if can_edit {
+                    label { class: "gs-btn", style: "cursor:pointer;", "Import a run"
+                        input { r#type: "file", accept: ".json,application/json", "data-sim-import": "", style: "display:none;", onchange: import }
                     }
                 }
             }
@@ -1378,8 +1364,9 @@ pub(in crate::telemetry_dashboard) fn SimRuns(theme: ThemeConfig) -> Element {
                             li { key: "{id}", class: "gs26-sim-row", "data-sim-row": "{id}", "data-sim-row-status": "{status}",
                                 style: "display:grid;gap:4px;border:1px solid {theme.border_soft};border-radius:10px;padding:8px;min-width:0;",
                                 div { style: "display:flex;gap:6px;align-items:center;flex-wrap:wrap;",
-                                    input { r#type: "checkbox", "data-sim-pick": "{id}", "aria-label": "Select {row[\"name\"].as_str().unwrap_or(\"\")}", checked: is_picked,
+                                    input { r#type: "checkbox", "data-sim-pick": "{id}", "aria-label": "Select {row[\"name\"].as_str().unwrap_or(\"\")}", checked: is_picked,disabled:removal.busy(),
                                         onchange: { let id = id.clone(); move |e: Event<FormData>| {
+                                            if removal.busy() {return;}
                                             let mut p = picked.peek().clone();
                                             p.retain(|x| *x != id);
                                             if e.checked() { p.push(id.clone()); }
@@ -1395,32 +1382,35 @@ pub(in crate::telemetry_dashboard) fn SimRuns(theme: ThemeConfig) -> Element {
                                 if status == "done" { p { "data-sim-headline": "", style: "margin:0;font-size:13px;", "{sr::headline_text(row, units)}" } }
                                 if let Some(s) = row["inputs_summary"].as_str().filter(|s| !s.is_empty()) { p { style: "margin:0;font-size:12px;color:{theme.text_muted};overflow-wrap:anywhere;", "{s}" } }
                                 if let Some(n) = row["note"].as_str().filter(|n| !n.is_empty()) { p { style: "margin:0;font-size:12px;font-style:italic;", "{n}" } }
-                                if can_edit {
-                                    if let Some((_, name, note)) = editing_this {
-                                        div { "data-sim-edit": "{id}", style: "display:grid;gap:4px;",
-                                            input { r#type: "text", maxlength: "80", "data-sim-edit-name": "", style: "font:inherit;min-height:36px;padding:4px 8px;", value: "{name}",
-                                                oninput: move |e: Event<FormData>| { let mut x = editing.peek().clone(); if let Some(x) = x.as_mut() { x.1 = e.value(); } editing.set(x); } }
-                                            textarea { rows: "2", maxlength: "2000", "data-sim-edit-note": "", placeholder: "note", style: "font:inherit;padding:4px 8px;", value: "{note}",
-                                                oninput: move |e: Event<FormData>| { let mut x = editing.peek().clone(); if let Some(x) = x.as_mut() { x.2 = e.value(); } editing.set(x); } }
-                                            div { style: "display:flex;gap:6px;",
-                                                button { r#type: "button", class: "gs-btn", "data-sim-edit-save": "",
-                                                    onclick: { let id = id.clone(); move |_| {
-                                                        if let Some((_, n, t)) = editing.peek().clone() { patch(id.clone(), json!({"name": n, "note": t}), "Saved."); }
-                                                        editing.set(None);
-                                                    } }, "Save" }
-                                                button { r#type: "button", class: "gs-btn gs-btn--ghost", onclick: move |_| editing.set(None), "Cancel" }
-                                            }
+                                if let Some((_, name, note)) = editing_this.filter(|_| can_edit) {
+                                    div { "data-sim-edit": "{id}", style: "display:grid;gap:4px;",
+                                        input { r#type: "text", maxlength: "80", "data-sim-edit-name": "", style: "font:inherit;min-height:36px;padding:4px 8px;", value: "{name}",
+                                            oninput: move |e: Event<FormData>| { let mut x = editing.peek().clone(); if let Some(x) = x.as_mut() { x.1 = e.value(); } editing.set(x); } }
+                                        textarea { rows: "2", maxlength: "2000", "data-sim-edit-note": "", placeholder: "note", style: "font:inherit;padding:4px 8px;", value: "{note}",
+                                            oninput: move |e: Event<FormData>| { let mut x = editing.peek().clone(); if let Some(x) = x.as_mut() { x.2 = e.value(); } editing.set(x); } }
+                                        div { style: "display:flex;gap:6px;",
+                                            button { r#type: "button", class: "gs-btn", "data-sim-edit-save": "",
+                                                onclick: { let id = id.clone(); move |_| {
+                                                    if let Some((_, n, t)) = editing.peek().clone() { patch(id.clone(), json!({"name": n, "note": t}), "Saved."); }
+                                                    editing.set(None);
+                                                } }, "Save" }
+                                            button { r#type: "button", class: "gs-btn gs-btn--ghost", onclick: move |_| editing.set(None), "Cancel" }
                                         }
-                                    } else {
-                                        div { style: "display:flex;gap:6px;flex-wrap:wrap;",
+                                    }
+                                } else if can_edit || removal.allowed() {
+                                    div { style: "display:flex;gap:6px;flex-wrap:wrap;",
+                                        if can_edit {
                                             button { r#type: "button", class: "gs-btn gs-btn--ghost", "data-sim-row-pin": "{id}", "aria-pressed": if pinned { "true" } else { "false" },
                                                 onclick: { let id = id.clone(); move |_| patch(id.clone(), json!({"pinned": !pinned}), if pinned { "Unpinned." } else { "Pinned: kept by the retention." }) },
                                                 if pinned { "Unpin" } else { "Pin" } }
                                             button { r#type: "button", class: "gs-btn gs-btn--ghost", "data-sim-rename": "{id}",
                                                 onclick: { let id = id.clone(); let name = row["name"].as_str().unwrap_or("").to_string(); let note = row["note"].as_str().unwrap_or("").to_string();
                                                     move |_| editing.set(Some((id.clone(), name.clone(), note.clone()))) }, "Rename / note" }
-                                            button { r#type: "button", class: "gs-btn gs-btn--ghost", "data-sim-delete": "{id}", disabled: status == "running",
-                                                onclick: { let id = id.clone(); move |_| confirm.set(Some(vec![id.clone()])) }, "Delete" }
+                                        }
+                                        if removal.allowed() {
+                                            button { r#type: "button", class: "gs-btn gs-btn--ghost", "data-sim-delete": "{id}",
+                                                disabled: status == "running" || running_id == Some(id.as_str()) || removal.busy(),
+                                                onclick: { let id = id.clone(); move |_| removal.open(vec![id.clone()]) }, "Delete" }
                                         }
                                     }
                                 }
@@ -1461,7 +1451,7 @@ pub(in crate::telemetry_dashboard) fn SimRuns(theme: ThemeConfig) -> Element {
             }
         }
         }
-    }
+    })
 }
 
 /// The floating notice while a run is in progress (any page): its progress,

@@ -8,7 +8,6 @@ use serde_json::Value;
 
 pub(crate) const CATALOG_PATH: &str = "/api/sim/catalog";
 pub(crate) const RUNS_PATH: &str = "/api/sim/runs";
-pub(crate) const DELETE_MANY_PATH: &str = "/api/sim/runs/delete";
 pub(crate) const IMPORT_PATH: &str = "/api/sim/runs/import";
 pub(crate) const SETTINGS_PATH: &str = "/api/sim/settings";
 pub(crate) const PRESETS_PATH: &str = "/api/sim/presets";
@@ -205,6 +204,17 @@ pub(crate) const SORTS: [(&str, &str); 4] = [
     ("apogee", "Highest apogee"),
     ("name", "Name"),
 ];
+
+/// Deletion uses all saved rows, independent of a temporary search filter.
+/// Polling may remove a selected ID or mark it busy before a user opens review.
+pub(super) fn picked_available(rows: &[Value], running: Option<&str>, picked: &[String]) -> bool {
+    picked.iter().all(|id| {
+        running != Some(id.as_str())
+            && rows
+                .iter()
+                .any(|row| row["id"] == id.as_str() && row["status"] != "running")
+    })
+}
 
 /// Rows that match the search (name, note, inputs, creator), the kind
 /// (`all`, `flight`, `ground_test`, `pinned`), in the sort order. Pinned
@@ -716,6 +726,22 @@ mod tests {
         ] {
             assert!(labels.contains(&l), "{l}: {labels:?}");
         }
+    }
+
+    #[test]
+    fn disappearance_or_a_busy_row_retires_the_bulk_deletion_choice() {
+        let rows = [
+            json!({"id":"a","status":"done"}),
+            json!({"id":"b","status":"done"}),
+        ];
+        let both = vec!["a".to_string(), "b".to_string()];
+        assert!(picked_available(&rows, None, &both));
+        assert!(!picked_available(&rows[..1], None, &both));
+        assert!(!picked_available(&rows, Some("a"), &both));
+        let mut updated = rows;
+        updated[1]["status"] = json!("running");
+        assert!(!picked_available(&updated, None, &both));
+        assert!(picked_available(&updated, None, &both[..1]));
     }
 
     #[test]

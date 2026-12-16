@@ -12,6 +12,9 @@ mod presentation;
 pub(crate) use presentation::{
     environment_notes, environment_rows, phase_notes, phase_rows, report_sections, summary_metrics,
 };
+mod catalog;
+mod reader;
+pub(in crate::telemetry_dashboard) use reader::forget_deleted_reports;
 
 pub(crate) const LIST_PATH: &str = "/api/burn_reports";
 
@@ -36,7 +39,7 @@ pub(crate) struct Summary {
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
 #[serde(default)]
 pub(crate) struct List {
-    pub reports: Vec<Summary>,
+    pub reports: Vec<catalog::Card>,
 }
 
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
@@ -353,17 +356,25 @@ pub(crate) fn pt_source_name(source: &str) -> &str {
     }
 }
 
+fn selected_detail(id: &str, report: Report) -> Result<Report, String> {
+    if report.summary.id == id {
+        Ok(report)
+    } else {
+        Err("This report belongs to another selection.".to_owned())
+    }
+}
+
 #[component]
 pub(in crate::telemetry_dashboard) fn BurnReportsPanel(
     theme: super::layout::ThemeConfig,
 ) -> Element {
     let factory = super::station_settings_request::use_factory();
-    let mut list = use_signal(|| None::<Result<List, String>>);
-    let mut selected = use_signal(|| None::<String>);
-    let mut detail = use_signal(|| None::<Result<Report, String>>);
+    let mut reader = reader::use_reader(factory);
     use_future(move || async move {
         loop {
-            list.set(Some(factory.get::<List>(LIST_PATH).await));
+            let revision = reader.peek().index_revision;
+            let reply = factory.get_archive::<List>(LIST_PATH).await;
+            reader.write().receive_list(revision, reply);
             #[cfg(target_arch = "wasm32")]
             gloo_timers::future::TimeoutFuture::new(10_000).await;
             #[cfg(not(target_arch = "wasm32"))]
@@ -371,45 +382,22 @@ pub(in crate::telemetry_dashboard) fn BurnReportsPanel(
         }
     });
     let mut open = move |id: String| {
-        selected.set(Some(id.clone()));
-        detail.set(None);
-        let request = factory.get::<Report>(&detail_path(&id));
+        let revision = reader.write().open(id.clone());
+        let request = factory.get_archive::<Report>(&detail_path(&id));
         spawn(async move {
             let reply = request.await;
-            if selected.peek().as_deref() == Some(id.as_str()) {
-                detail.set(Some(reply));
-            }
+            reader.write().receive_detail(revision, &id, reply);
         });
     };
+    let current = reader.read();
     rsx! {
-        BurnReportsView { theme, list: list(), detail: detail(), selected: selected(), on_open: move |id: String| open(id) }
+        BurnReportsView { theme, list: current.list.clone(), detail: current.detail.clone(),
+            selected: current.selected.clone(), on_open: move |id: String| open(id),
+            on_back: move |_| reader.write().close() }
     }
 }
 
-// A saved report choice has a variable-length name and may include several readings.
-// Its label must grow past the app's default fixed-height control at larger text sizes.
-const REPORT_CHOICE_CSS: &str = "
-.gs26-burn-reports .gs26-report-choices {
-    display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,18rem),1fr));
-    gap:var(--gs-space-2);min-width:0;padding:0;margin:0;list-style:none;align-items:stretch;
-}
-.gs26-report-choices>li {
-    min-width:0;max-inline-size:26rem;display:grid;grid-template-columns:minmax(0,1fr);
-}
-.gs26-burn-reports .gs26-saved-report {
-    min-width:0;width:100%;box-sizing:border-box;display:grid;grid-template-columns:minmax(0,1fr);
-    gap:var(--gs-space-3);padding:var(--gs-space-2);border:1px solid var(--gs-line);border-radius:var(--gs-radius);
-}
-.gs26-burn-reports button[data-burn-report-choice] {
-    display:grid;grid-template-columns:minmax(0,1fr);justify-items:start;align-content:start;
-    gap:var(--gs-space-1);width:100%;max-width:100%;height:auto!important;min-height:44px;
-    font-size:inherit!important;line-height:1.4!important;white-space:normal;text-align:left;
-}
-.gs26-burn-reports [data-burn-report-choice] > span {min-width:0;max-width:100%}
-.gs26-burn-reports [data-burn-choice-group] {
-    display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--gs-space-1) var(--gs-space-3);
-}
-";
+const REPORT_CHOICE_CSS: &str = include_str!("burn_report_view/catalog.css");
 
 #[component]
 pub(super) fn BurnReportsView(
@@ -418,6 +406,7 @@ pub(super) fn BurnReportsView(
     detail: Option<Result<Report, String>>,
     selected: Option<String>,
     on_open: EventHandler<String>,
+    on_back: Option<EventHandler<()>>,
 ) -> Element {
     // Older detail responses can omit a status already supplied by the index.
     let detail = detail.map(|result| {
@@ -436,48 +425,24 @@ pub(super) fn BurnReportsView(
         section { class: "gs26-burn-reports", "data-burn-reports": "", style: "display:grid;grid-template-columns:minmax(0,1fr);gap:var(--gs-space-2);min-width:0;",
             style { {REPORT_CHOICE_CSS} }
             crate::telemetry_dashboard::settings::info_modal::InfoHeading {
-                title: "Burn reports".to_string(),
-                info: "Thrust = KG1000 + KG50 unloading, measured after every burn.\n\nPROVISIONAL uses the station's telemetry; FINAL adds the DAQ SD launch file.".to_string(),
+                title:"Saved reports".to_string(),
+                info:"Choose a report to see its saved measurements. A provisional report may change when the station receives the board data.".to_string(),
             }
-            match list {
-                None => rsx! { p { role: "status", "Reading burn reports…" } },
-                Some(Err(e)) => rsx! { p { role: "status", class: "gs-notice gs-notice--warn", "{crate::telemetry_dashboard::review_details::read_problem(&e)}" } },
-                Some(Ok(l)) if l.reports.is_empty() => rsx! { p { role: "status", "No burns measured yet." } },
-                Some(Ok(l)) => rsx! {
-                    ul { class: "gs26-report-choices",
-                        for (report_key, r) in crate::telemetry_dashboard::list_keys::keyed(l.reports, |r| r.id.clone()) {
-                            li { key: "{report_key}",
-                                button { r#type: "button", class: "gs-btn", "data-burn-report-choice": "{r.id}",
-                                    "aria-pressed": selected.as_deref() == Some(r.id.as_str()),
-                                    onclick: { let id = r.id.clone(); move |_| on_open.call(id.clone()) },
-                                    span { "data-burn-choice-title": "",
-                                        if r.capture_label.trim().is_empty() { "Saved report" } else { "{r.capture_label}" }
-                                    }
-                                    if status_badge(&r.status).is_some() || r.simulated {
-                                        span { "data-burn-choice-group": "status",
-                                            Badges { status: r.status.clone(), simulated: r.simulated }
-                                        }
-                                    }
-                                    if r.burn_detected == Some(false) {
-                                        span { "No burn detected" }
-                                    } else if r.total_impulse_ns.is_some() || r.burn_time_s.is_some() || r.peak_thrust_n.is_some() || !r.flags.is_empty() {
-                                        span { "data-burn-choice-group": "readings",
-                                            if let Some(impulse) = r.total_impulse_ns { span { "Impulse {impulse:.0} N·s" } }
-                                            if let Some(time) = r.burn_time_s { span { "Burn time {time:.2} s" } }
-                                            if let Some(peak) = r.peak_thrust_n { span { "Peak {peak:.0} N" } }
-                                            if !r.flags.is_empty() { span { "{r.flags.len()} flag(s)" } }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                },
-            }
-            if selected.is_some() {
+            if selected.is_none() {
+                match list {
+                    None => rsx! { p { role:"status", "Reading saved reports…" } },
+                    Some(Err(e)) => rsx! { p { role:"status", class:"gs-notice gs-notice--warn", "{e}" } },
+                    Some(Ok(l)) if l.reports.is_empty() => rsx! { p { role:"status", "No saved reports yet." } },
+                    Some(Ok(l)) => rsx! { catalog::Catalog { cards:l.reports, on_open } },
+                }
+            } else {
+                if let Some(back)=on_back {
+                    button { r#type:"button", class:"gs-btn gs-btn--ghost", style:"justify-self:start;", "data-archive-back":"",
+                        onclick:move |_|back.call(()), "All reports" }
+                }
                 match detail {
                     None => rsx! { p { role: "status", "Reading the report…" } },
-                    Some(Err(e)) => rsx! { p { role: "status", class: "gs-notice gs-notice--warn", "Cannot read the report: {crate::telemetry_dashboard::review_details::read_problem(&e)}" } },
+                    Some(Err(e)) => rsx! { p { role: "status", class: "gs-notice gs-notice--warn", "{e}" } },
                     Some(Ok(report)) => rsx! { BurnReportDetail { theme: theme.clone(), report } },
                 }
             }
@@ -557,7 +522,17 @@ fn BurnReportDetail(theme: super::layout::ThemeConfig, report: Report) -> Elemen
             .iter()
             .any(|r| !super::motor_prediction_view::comparison_readings(r).is_empty())
     {
-        return rsx! { article { "data-burn-report": "{s.id}", p { "No measurements were saved in this report." } } };
+        // Opening a report replaces the card grid. Keep the selection's own
+        // metadata visible even if the saved report contains no measurements.
+        return rsx! {
+            if !s.capture_label.trim().is_empty() || status_badge(&s.status).is_some() || s.simulated {
+                div { class: "gs26-saved-report", "data-report-selection": "{s.id}",
+                    if !s.capture_label.trim().is_empty() { strong { "{s.capture_label}" } }
+                    Badges { status: s.status.clone(), simulated: s.simulated }
+                }
+            }
+            article { "data-burn-report": "{s.id}", p { "No measurements were saved in this report." } }
+        };
     }
     let mode = s.mode.replace('_', " ");
     rsx! {
@@ -716,6 +691,10 @@ mod tests {
         assert!(!render(List::default(), Some(empty)).contains("Measurement sources"));
     }
 
+    fn listed_card(summary: &Summary) -> catalog::Card {
+        serde_json::from_value(serde_json::to_value(summary).unwrap()).unwrap()
+    }
+
     fn render(list: List, detail: Option<Report>) -> String {
         let selected = detail.as_ref().map(|d| d.summary.id.clone());
         let mut dom = VirtualDom::new_with_props(
@@ -735,7 +714,7 @@ mod tests {
         let prov = report("provisional", true);
         let page = render(
             List {
-                reports: vec![prov.summary.clone()],
+                reports: vec![listed_card(&prov.summary)],
             },
             Some(prov),
         );
@@ -749,7 +728,7 @@ mod tests {
         let fin = report("final", false);
         let page = render(
             List {
-                reports: vec![fin.summary.clone()],
+                reports: vec![listed_card(&fin.summary)],
             },
             Some(fin),
         );
@@ -757,7 +736,7 @@ mod tests {
             page.contains("FINAL") && !page.contains("SIMULATED") && !page.contains("Provisional:"),
             "{page}"
         );
-        assert!(render(List::default(), None).contains("No burns measured yet."));
+        assert!(render(List::default(), None).contains("No saved reports yet."));
     }
 
     /// The fire's tank and chamber PT sources: which the station used, why,
@@ -853,7 +832,7 @@ mod tests {
         );
         let page = render(
             List {
-                reports: vec![r.summary.clone()],
+                reports: vec![listed_card(&r.summary)],
             },
             Some(r.clone()),
         );
@@ -868,7 +847,7 @@ mod tests {
         assert!(
             !render(
                 List {
-                    reports: vec![old.summary.clone()]
+                    reports: vec![listed_card(&old.summary)]
                 },
                 Some(old)
             )
@@ -893,7 +872,7 @@ mod tests {
         assert!(summary_metrics(&r).is_empty());
         let page = render(
             List {
-                reports: vec![r.summary.clone()],
+                reports: vec![listed_card(&r.summary)],
             },
             Some(r),
         );
@@ -924,10 +903,23 @@ mod tests {
     }
 
     #[test]
+    fn a_detail_for_another_selection_never_replaces_the_selected_report() {
+        let sample = report("final", false);
+        assert!(selected_detail("burn-1", sample.clone()).is_ok());
+        assert!(selected_detail("another-id", sample).is_err());
+    }
+
+    #[test]
     fn report_picker_allows_a_long_title_and_independent_wrapping_readings() {
         let mut s = report("provisional", true).summary;
         s.capture_label = "Saved sample with a long title for the narrow report list".into();
-        let page = render(List { reports: vec![s] }, None);
+        s.burn_detected = Some(true);
+        let page = render(
+            List {
+                reports: vec![listed_card(&s)],
+            },
+            None,
+        );
         let button = page
             .split_once("data-burn-report-choice=\"burn-1\"")
             .unwrap()
@@ -938,7 +930,11 @@ mod tests {
         assert!(button.contains("Saved sample with a long title"));
         assert!(button.contains("data-burn-choice-group=\"status\""));
         assert!(button.contains("data-burn-choice-group=\"readings\""));
-        for reading in ["Impulse 9192 N·s", "Burn time 5.65 s", "Peak 3295 N"] {
+        for reading in [
+            "Impulse 9192 N·s",
+            "Burn time 5.65 s",
+            "Reported peak 3295 N",
+        ] {
             assert_eq!(button.matches(reading).count(), 1, "{reading}");
         }
         for rule in [
@@ -959,7 +955,7 @@ mod tests {
         listed.burn_detected = Some(false);
         let page = render(
             List {
-                reports: vec![listed.clone()],
+                reports: vec![listed_card(&listed)],
             },
             Some(report.clone()),
         );
@@ -967,7 +963,7 @@ mod tests {
         listed.id = "different".into();
         let page = render(
             List {
-                reports: vec![listed],
+                reports: vec![listed_card(&listed)],
             },
             Some(report),
         );
@@ -1024,6 +1020,29 @@ mod tests {
     }
 
     #[test]
+    fn empty_detail_keeps_its_selection_name_and_supplied_badges_outside_the_measurement_area() {
+        let empty: Report = serde_json::from_value(json!({
+            "id":"empty", "status":"final", "simulated":true, "capture_label":"Sample record",
+        }))
+        .unwrap();
+        let page = render(
+            List {
+                reports: vec![listed_card(&empty.summary)],
+            },
+            Some(empty),
+        );
+        let (selection, report) = page.split_once("data-burn-report=\"empty\"").unwrap();
+        assert!(selection.contains("data-report-selection=\"empty\""));
+        assert!(selection.contains("Sample record"));
+        assert!(selection.contains("data-burn-status=\"FINAL\""));
+        assert!(selection.contains("data-burn-simulated"));
+        assert!(!selection.contains("data-archive-report-id"));
+        assert_eq!(page.matches("data-burn-status=").count(), 1);
+        assert!(report.contains("No measurements were saved in this report."));
+        assert!(!report.contains("data-thrust-plot"));
+    }
+
+    #[test]
     fn an_empty_or_unrecognised_status_never_invents_a_provisional_report() {
         for status in ["", "unrecognised", "final", "provisional"] {
             let empty: Report = serde_json::from_value(
@@ -1032,7 +1051,7 @@ mod tests {
             .unwrap();
             let page = render(
                 List {
-                    reports: vec![empty.summary.clone()],
+                    reports: vec![listed_card(&empty.summary)],
                 },
                 Some(empty),
             );

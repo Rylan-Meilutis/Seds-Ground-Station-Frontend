@@ -9,6 +9,16 @@ use super::map_overlays;
 use crate::telemetry_dashboard::sleep_ms;
 use dioxus::prelude::*;
 
+// The flight form is also shown on a provider page without Simulator page styles.
+const PLAN_CHOICES_CSS: &str = "
+.gs26-flight-sim .gs26-plan-choice{display:grid;min-width:0;max-width:100%;gap:var(--gs-space-1);flex:1 1 16rem}
+.gs26-flight-sim .gs26-sim-choice{display:grid;min-width:0;gap:var(--gs-space-2);font-weight:700}
+.gs26-flight-sim .gs26-sim-options{grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr))}
+.gs26-dashboard-shell .gs26-flight-sim .gs-btn{max-width:100%;min-height:44px;height:auto!important;line-height:1.4!important;white-space:normal;overflow-wrap:anywhere}
+.gs26-flight-sim :is(fieldset,label,input){box-sizing:border-box;max-width:100%}
+.gs26-flight-sim .gs-lead{margin:0}
+";
+
 /// The plan drawn on the map (shared by the map tab legend and this panel).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ShownPlan {
@@ -318,9 +328,11 @@ pub(super) fn FlightSimView(
         Err(e) => result.set(Some((false, e))),
     };
 
-    let label_style = "display:grid;gap:2px;font-weight:700;";
-    let input_style = "font:inherit;min-height:36px;width:11ch;padding:4px 8px;";
-    let row_style = "display:flex;flex-wrap:wrap;gap:8px;align-items:end;";
+    let label_style =
+        "display:grid;min-width:0;max-width:100%;gap:var(--gs-space-2);font-weight:700;";
+    let input_style = "font:inherit;min-height:44px;width:min(100%,11ch);max-width:100%;box-sizing:border-box;padding:var(--gs-space-1) var(--gs-space-2);";
+    let row_style =
+        "display:flex;flex-wrap:wrap;gap:var(--gs-space-3);align-items:start;min-width:0;";
     let fieldset_style = format!(
         "display:grid;gap:8px;border:1px solid {};border-radius:10px;padding:10px;min-width:0;",
         theme.border_soft
@@ -342,18 +354,19 @@ pub(super) fn FlightSimView(
         }
     };
     let flight = f.kind != "burn";
-    let motor_models: Vec<String> = {
-        let mut v = vec!["physics".to_string(), "scaling".to_string()];
-        if !f.motor_model.is_empty() && !v.contains(&f.motor_model) {
-            v.insert(0, f.motor_model.clone());
-        }
-        v
-    };
+    let mut models = vec![
+        ("physics".to_owned(), "Physics".to_owned()),
+        ("scaling".to_owned(), "Scaling".to_owned()),
+    ];
+    if !f.motor_model.is_empty() && !models.iter().any(|(id, _)| *id == f.motor_model) {
+        models.insert(0, (f.motor_model.clone(), f.motor_model.clone()));
+    }
     let selected_plan = selected();
     let shown = SHOWN_PLAN.read().clone();
 
     rsx! {
         section { class: "gs26-flight-sim", "data-flight-sim": "", style: "display:grid;gap:10px;min-width:0;",
+            style { {PLAN_CHOICES_CSS} }
             super::info_modal::InfoHeading { title: "Flight simulation", info: "Runs a flight or burn simulation on the station from the inputs below and stores it as a plan.\n\nIt only computes; nothing is actuated, and it is allowed in any station mode." }
             if let Some(reason) = reason {
                 p { role: "status", "data-flight-sim-read-only": "", style: "margin:0;color:{theme.text_muted};", "{reason}" }
@@ -361,31 +374,34 @@ pub(super) fn FlightSimView(
             fieldset { disabled: running || reason.is_some(), style: "{fieldset_style}",
                 legend { "Simulation" }
                 div { style: row_style,
-                    label { style: label_style, "Kind"
-                        select { value: "{f.kind}", style: "font:inherit;min-height:36px;", "data-field": "kind",
-                            onchange: move |e| set_field(|f, v| f.kind = v, e.value()),
-                            option { value: "flight", selected: f.kind == "flight", "Flight (trajectory and motor)" }
-                            option { value: "burn", selected: f.kind == "burn", "Burn (motor curves only)" }
+                    div { class: "gs26-plan-choice",
+                        super::simulator_page::RunChoice {
+                            label: "Kind", field: "kind", plan: true, theme: theme.clone(),
+                            value: f.kind.clone(), options: vec![("flight".into(), "Flight".into()), ("burn".into(), "Burn".into())],
+                            onchange: move |value: String| set_field(|f, v| f.kind = v, value),
                         }
+                        p { class: "gs-lead", if flight { "Flight includes the trajectory." } else { "Burn shows motor curves only." } }
                     }
                     label { style: label_style, "Label"
-                        input { r#type: "text", value: "{f.label}", style: "font:inherit;min-height:36px;width:22ch;padding:4px 8px;", "data-field": "label",
+                        input { r#type: "text", value: "{f.label}", style: "font:inherit;min-height:44px;width:min(100%,22ch);box-sizing:border-box;padding:var(--gs-space-1) var(--gs-space-2);", "data-field": "label",
                             oninput: move |e| set_field(|f, v| f.label = v, e.value()) }
                     }
-                    label { style: label_style, "Motor model"
-                        select { value: "{f.motor_model}", style: "font:inherit;min-height:36px;", "data-field": "motor_model",
-                            onchange: move |e| set_field(|f, v| f.motor_model = v, e.value()),
-                            for m in motor_models { option { value: "{m}", selected: m == f.motor_model, "{m}" } }
+                    div { class: "gs26-plan-choice",
+                        super::simulator_page::RunChoice {
+                            label: "Motor model", field: "motor_model", plan: true, theme: theme.clone(),
+                            value: f.motor_model.clone(), options: models,
+                            onchange: move |value: String| set_field(|f, v| f.motor_model = v, value),
                         }
                     }
                 }
                 div { style: row_style,
-                    label { style: label_style, "Size the fill by"
-                        select { value: "{f.fill_mode}", style: "font:inherit;min-height:36px;", "data-field": "fill_mode",
-                            onchange: move |e| set_field(|f, v| f.fill_mode = v, e.value()),
-                            option { value: "fill", selected: f.fill_mode == "fill", "Fill mass" }
-                            option { value: "target", selected: f.fill_mode == "target", "Target apogee (the planner picks the fill)" }
+                    div { class: "gs26-plan-choice",
+                        super::simulator_page::RunChoice {
+                            label: "Size the fill by", field: "fill_mode", plan: true, theme: theme.clone(),
+                            value: f.fill_mode.clone(), options: vec![("fill".into(), "Fill mass".into()), ("target".into(), "Target apogee".into())],
+                            onchange: move |value: String| set_field(|f, v| f.fill_mode = v, value),
                         }
+                        if f.fill_mode == "target" { p { class: "gs-lead", "The planner sets the fill." } }
                     }
                     if f.fill_mode == "target" {
                         label { style: label_style, "Target apogee (m above pad)"
@@ -425,13 +441,13 @@ pub(super) fn FlightSimView(
                 }
                 if flight {
                     div { style: row_style,
-                        label { style: label_style, "Weather"
-                            select { value: "{f.weather_source}", style: "font:inherit;min-height:36px;", "data-field": "weather_source",
-                                onchange: move |e| set_field(|f, v| f.weather_source = v, e.value()),
-                                option { value: "planner", selected: f.weather_source == "planner", "The apogee planner's current source" }
-                                option { value: "manual", selected: f.weather_source == "manual", "Manual entry" }
-                                option { value: "cached", selected: f.weather_source == "cached", "Last cached forecast" }
+                        div { class: "gs26-plan-choice",
+                            super::simulator_page::RunChoice {
+                                label: "Weather", field: "weather_source", plan: true, theme: theme.clone(),
+                                value: f.weather_source.clone(), options: vec![("planner".into(), "Planner".into()), ("manual".into(), "Manual entry".into()), ("cached".into(), "Cached forecast".into())],
+                                onchange: move |value: String| set_field(|f, v| f.weather_source = v, value),
                             }
+                            if f.weather_source == "planner" { p { class: "gs-lead", "Uses the planner’s weather source." } }
                         }
                     }
                     if f.weather_source == "manual" {
@@ -485,7 +501,7 @@ pub(super) fn FlightSimView(
                     }
                     button { r#type: "button", class: "gs-btn", disabled: running,
                         onclick: move |_| form.set(list.peek().as_ref().and_then(|l| l.as_ref().ok()).map(|l| Form::from_request(&l.defaults))),
-                        "Reset to station defaults" }
+                        "Reset to defaults" }
                 }
             }
             if let Some(what) = busy() {

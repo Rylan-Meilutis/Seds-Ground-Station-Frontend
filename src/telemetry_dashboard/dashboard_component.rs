@@ -4449,7 +4449,11 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                 },
                                 MainTab::DataExport => rsx! {
                                     div { class: "gs26-export-scroll", style: "height:100%;min-height:0;min-width:0;overflow:auto;box-sizing:border-box;overscroll-behavior:contain;",
-                                        recording_download::RecordingDownloads { theme: theme.clone() }
+                                        recording_download::RecordingDownloads { theme: theme.clone(),
+                                            on_open_reports: move |_| if auth::can_view_data() {
+                                                open_dashboard_tool(MainTab::FlightReview, active_main_tab, dashboard_customization)
+                                            }
+                                        }
                                     }
                                 },
                                 MainTab::Calibration => rsx! {

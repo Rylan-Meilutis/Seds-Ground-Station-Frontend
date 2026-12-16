@@ -369,6 +369,9 @@ pub(crate) const PAGE_CSS: &str = r#"
 .gs26-pid-page { height:100%; min-height:0; display:flex; flex-direction:column; gap:8px; padding:10px 12px; box-sizing:border-box; overflow:auto; }
 .gs26-pid-toolbar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
 .gs26-pid-toolbar button { font:inherit; min-height:40px; padding:6px 12px; border-radius:10px; border:1px solid var(--pid-border); background:transparent; color:var(--pid-text); cursor:pointer; }
+.gs26-pid-toolbar button[data-view] {
+  max-width:100%; height:auto !important; line-height:1.25 !important; white-space:normal;
+}
 .gs26-pid-toolbar button[aria-pressed=true] { background:var(--pid-surface-alt); border-color:var(--pid-text); font-weight:650; }
 .gs26-pid-toolbar .gs26-pid-note { font-size:12px; color:var(--pid-muted); }
 .gs26-pid-wrap { flex:1 1 auto; min-height:260px; display:flex; flex-direction:column; border:1px solid var(--pid-border); border-radius:14px; background:var(--pid-surface); padding:8px; box-sizing:border-box; }

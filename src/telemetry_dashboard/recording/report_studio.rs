@@ -1,3 +1,6 @@
+mod preview_datetime;
+use preview_datetime::PreviewDateTime;
+
 use super::recording_download::{ExportOwner, download_csv_path_owned, saved_json};
 use crate::telemetry_dashboard::{
     review_details,
@@ -343,11 +346,15 @@ pub(super) fn ReportStudio(recording: String) -> Element {
             busy.set(false);
         });
     };
+    let replay_recording = recording.clone();
     rsx! {section {class:"gs26-recording-preview",
         style { {REPORT_STUDIO_CSS} }
         InfoHeading { title: "2. Select data and export", info: PREVIEW_HELP.to_owned() }
         p { "Recording: {recording}" }
-        div {label {"Optional from (UTC) " input {r#type:"datetime-local",value:from(),oninput:move |e|from.set(e.value())}} label {"to (UTC, exclusive) " input {r#type:"datetime-local",value:to(),oninput:move |e|to.set(e.value())}}}
+        div { style: "display:flex;flex-wrap:wrap;gap:var(--gs-space-3);min-width:0;",
+            PreviewDateTime { caption: "Optional from (UTC)", draft: from }
+            PreviewDateTime { caption: "to (UTC, exclusive)", draft: to }
+        }
         button {disabled:busy() || recording.is_empty(),onclick:load,"Load / refresh graphs"}
         if let Some(data)=preview.read().as_ref() {
             {review_details::section("Recording preview", vec![
@@ -385,18 +392,24 @@ pub(super) fn ReportStudio(recording: String) -> Element {
                 }
             }
         }
-        super::vehicle_tab::ReplayFileExport { recording:recording.clone() }
         ExportFormat { format }
-        button {disabled:busy() || preview.read().is_none() || selected.read().is_empty() || owner_state.read().as_ref().is_none_or(|owner| !owner.is_current()),onclick:move |_| {
-            let Some(owner) = owner_state.peek().clone() else {status.set("Load this recording first.".into());return;};
-            if let Err(error) = owner.check() {status.set(error);return;}
-            if *current_recording.peek() != recording {status.set("Load the selected recording again.".into());return;}
-            let kind=format();let window=if all_time(){loaded_window()}else{Some((start(),end()))};
-            let path=report_path(&recording,&kind,window,Some(selected.read().iter().cloned().collect()));
-            busy.set(true);status.set("Preparing export…".into());
-            spawn(async move {let result=download_csv_path_owned(&path,&report_filename(&kind),owner.clone()).await;if owner.is_current(){status.set(result.unwrap_or_else(|error|format!("Export failed: {error}")));busy.set(false);}});
-        },if busy(){"Working…"}else{"Export selected data"}}
-        p {role:"status",style:"overflow-wrap:anywhere;","{status}"}
+        div { role: "group", aria_label: "Download selected data",
+            header { class: "gs-section-header", h3 { "3. Download" } }
+            button {class:"gs-btn gs-btn--primary",disabled:busy() || preview.read().is_none() || selected.read().is_empty() || owner_state.read().as_ref().is_none_or(|owner| !owner.is_current()),onclick:move |_| {
+                let Some(owner) = owner_state.peek().clone() else {status.set("Load this recording first.".into());return;};
+                if let Err(error) = owner.check() {status.set(error);return;}
+                if *current_recording.peek() != recording {status.set("Load the selected recording again.".into());return;}
+                let kind=format();let window=if all_time(){loaded_window()}else{Some((start(),end()))};
+                let path=report_path(&recording,&kind,window,Some(selected.read().iter().cloned().collect()));
+                busy.set(true);status.set("Preparing export…".into());
+                spawn(async move {let result=download_csv_path_owned(&path,&report_filename(&kind),owner.clone()).await;if owner.is_current(){status.set(result.unwrap_or_else(|error|format!("Export failed: {error}")));busy.set(false);}});
+            },if busy(){"Working…"}else{"Export selected data"}}
+            p {role:"status",style:"overflow-wrap:anywhere;","{status}"}
+        }
+        section { aria_label: "Portable replay",
+            header { class: "gs-section-header", h3 { "Portable replay" } }
+            super::vehicle_tab::ReplayFileExport { recording:replay_recording }
+        }
     }}
 }
 

@@ -2,7 +2,10 @@
 //! protected event captures (launch, each sequence run, aborts, snapshots).
 use super::layout::ThemeConfig;
 use super::neutral_request_owner;
-use crate::telemetry_dashboard::review_details;
+use crate::telemetry_dashboard::{
+    review_details,
+    saved_data_delete::{self as deletion, Kind},
+};
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -194,6 +197,8 @@ pub(super) struct Group {
 pub(super) struct LegacyEntry {
     pub id: String,
     pub bytes: u64,
+    #[serde(default)]
+    pub active: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
@@ -510,12 +515,45 @@ pub(in crate::telemetry_dashboard) fn RecordingIndicator(
     }
 }
 
+/// Closing a removed capture also retires its local attachment views.
+/// These extra IDs are for the local reader only and never enter a request.
+fn removed_views(store: &StoreView, deleted: Vec<String>) -> Vec<String> {
+    let mut closed = deleted
+        .into_iter()
+        .collect::<std::collections::BTreeSet<_>>();
+    for capture in store.groups.iter().flat_map(|group| &group.captures) {
+        if closed.contains(&capture.id) {
+            closed.extend(capture.attachments.iter().map(|row| row.id.clone()));
+        }
+    }
+    closed.into_iter().collect()
+}
+
+fn removable_ids(store: &StoreView) -> std::collections::BTreeSet<String> {
+    let mut ids = std::collections::BTreeSet::new();
+    for group in &store.groups {
+        for entry in &group.captures {
+            ids.insert(entry.id.clone());
+            ids.extend(entry.attachments.iter().map(|a| a.id.clone()));
+        }
+    }
+    ids.extend(
+        store
+            .legacy
+            .iter()
+            .filter(|row| !row.active && row.id.starts_with("groundstation_recording_"))
+            .map(|row| row.id.clone()),
+    );
+    ids
+}
+
 /// Recordings page: ring status, captures grouped by event type, snapshot,
 /// and (administrators) settings and deletion.
 #[component]
 pub(super) fn RecordingStorePanel(
     theme: ThemeConfig,
     on_select: EventHandler<String>,
+    #[props(default)] on_deleted: Option<EventHandler<Vec<String>>>,
     /// Opens the saved-data replay of a recording id (see `saved_replay`).
     #[props(default)]
     on_replay: Option<EventHandler<String>>,
@@ -543,15 +581,19 @@ pub(super) fn RecordingStorePanel(
     let mut busy = use_signal(|| false);
     let mut label = use_signal(String::new);
     let mut minutes = use_signal(|| "2".to_string());
-    let mut pending_delete = use_signal(|| None::<String>);
+    let removal = deletion::use_controls(Kind::Recording);
     let bundle_media = use_signal(super::bundle_media_options::BundleMedia::default);
     // Replay bundles optionally carry the station's Excel/PDF reports (`?reports=true`).
     let mut bundle_reports = use_signal(|| false);
     let mut draft = use_signal(|| None::<Settings>);
     use_effect(move || {
-        let _ = refresh();
+        let revision = refresh();
         authority.spawn(async move {
-            match authority.get::<StoreView>("/api/recordings/store").await {
+            let reply = authority.get::<StoreView>("/api/recordings/store").await;
+            if *refresh.peek() != revision {
+                return;
+            }
+            match reply {
                 Ok(next) => view.set(Some(next)),
                 Err(error) => message.set(format!("Could not load recordings: {error}")),
             }
@@ -696,6 +738,16 @@ pub(super) fn RecordingStorePanel(
                 input { r#type: "checkbox", "data-bundle-reports": "", checked: bundle_reports(), onchange: move |e| bundle_reports.set(e.checked()) }
                 " Include the Excel and PDF reports in replay bundles"
             }
+            if removal.allowed() {
+                {removal.toolbar(removable_ids(&current),busy())}
+            }
+            deletion::ReviewDialog { controls:removal, on_finished:move |ids:Vec<String>|{
+                if let Some(notify)=on_deleted {
+                    let closed=if let Some(store)=view.peek().as_ref(){removed_views(store,ids)}else{ids};
+                    notify.call(closed);
+                }
+                refresh += 1;
+            } }
             if current.groups.is_empty() { p { class: "gs-empty", "No event captures yet." } }
             for group in current.groups.iter() {
                 crate::telemetry_dashboard::RememberedDetails { section_id: "recording.store.group.{group.event_type}", key: "{group.event_type}", default_open: true, summary: rsx! { "{group.title} ({group.captures.len()})" },
@@ -748,30 +800,8 @@ pub(super) fn RecordingStorePanel(
                                             });
                                         }
                                     }, "Download replay bundle" }
-                                    if current.is_admin {
-                                        if pending_delete.read().as_deref() == Some(capture.id.as_str()) {
-                                            button { disabled: busy(), onclick: {
-                                                let id = capture.id.clone();
-                                                move |_| {
-                                                    let id = id.clone();
-                                                    busy.set(true);
-                                                    authority.spawn(async move {
-                                                        match authority.post::<_, serde_json::Value>(&format!("/api/recordings/{id}/delete"), &serde_json::json!({})).await {
-                                                            Ok(_) => message.set(format!("Deleted {id}")),
-                                                            Err(error) => message.set(format!("Delete failed: {error}")),
-                                                        }
-                                                        pending_delete.set(None);
-                                                        busy.set(false);
-                                                        refresh += 1;
-                                                    });
-                                                }
-                                            }, "Confirm permanent delete" }
-                                            button { onclick: move |_| pending_delete.set(None), "Keep" }
-                                        } else {
-                                            button { onclick: { let id = capture.id.clone(); move |_| pending_delete.set(Some(id.clone())) }, "Delete…" }
-                                        }
-                                    }
                                 }
+                                {removal.row(&capture.id,&capture.label,busy())}
                                 if let Some(line) = tank_source_line(&capture.manifest.details) {
                                     div { class: "gs26-tank-source", "{line}" }
                                 }
@@ -808,6 +838,7 @@ pub(super) fn RecordingStorePanel(
                                         "Attached board SD import · {size_label(attachment.bytes)} "
                                         button { onclick: { let id = attachment.id.clone(); move |_| on_select.call(id.clone()) }, "Select" }
                                         button { onclick: { let id = attachment.id.clone(); move |_| replay(id.clone()) }, "Replay" }
+                                        {removal.row(&attachment.id,&attachment.id,busy())}
                                     }
                                 }
                             }
@@ -818,13 +849,16 @@ pub(super) fn RecordingStorePanel(
             if !current.legacy.is_empty() {
                 crate::telemetry_dashboard::RememberedDetails {
                     section_id: "recording.store.legacy",
-                    summary: rsx! { "Legacy recordings ({current.legacy.len()})" },
+                    summary: rsx! { "Other saved recordings ({current.legacy.len()})" },
                     p { "Session files recorded before the rolling store. They stay readable and exportable." }
                     ul {
                         for entry in current.legacy.iter() {
                             li { key: "{entry.id}", "{entry.id} · {size_label(entry.bytes)} "
                                 button { onclick: { let id = entry.id.clone(); move |_| on_select.call(id.clone()) }, "Select" }
                                 button { onclick: { let id = entry.id.clone(); move |_| replay(id.clone()) }, "Replay" }
+                                if !entry.active && entry.id.starts_with("groundstation_recording_") {
+                                    {removal.row(&entry.id,&entry.id,busy())}
+                                }
                             }
                         }
                     }
@@ -1074,6 +1108,49 @@ mod tests {
         let (rows, notes) = capture_details(&capture);
         assert!(notes.is_empty());
         assert!(!rows.iter().any(|(label, _)| label == "Recording duration"));
+    }
+
+    #[test]
+    fn removing_a_capture_also_closes_its_attached_recording_only() {
+        let store = store_fixture();
+        let parent = &store.groups[0].captures[0];
+        let attachment = &parent.attachments[0].id;
+        let unrelated = &store.legacy[0].id;
+        let closed = removed_views(&store, vec![parent.id.clone()]);
+        assert!(closed.contains(attachment));
+        assert!(closed.contains(&parent.id));
+        assert!(!closed.contains(unrelated));
+        assert_eq!(
+            removed_views(&store, vec![attachment.clone()]),
+            vec![attachment.clone()]
+        );
+        assert_eq!(
+            removed_views(&store, vec![unrelated.clone()]),
+            vec![unrelated.clone()]
+        );
+        assert!(removed_views(&store, vec![]).is_empty());
+    }
+
+    #[test]
+    fn delete_selection_covers_saved_ids_and_excludes_rolling_and_active_files() {
+        let mut store = store_fixture();
+        let capture = &store.groups[0].captures[0];
+        let expected = std::collections::BTreeSet::from([
+            capture.id.clone(),
+            capture.attachments[0].id.clone(),
+            store.legacy[0].id.clone(),
+        ]);
+        store.legacy.push(LegacyEntry {
+            id: "rolling.pending.db".into(),
+            bytes: 8,
+            active: false,
+        });
+        store.legacy.push(LegacyEntry {
+            id: "groundstation_recording_now.db".into(),
+            bytes: 2,
+            active: true,
+        });
+        assert_eq!(removable_ids(&store), expected);
     }
 
     #[test]

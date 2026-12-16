@@ -41,6 +41,7 @@ fn sample(id: i64, ts: i64, sender: &str, ty: &str, values: &[f32]) -> Sample {
         values: values.iter().map(|v| Some(*v)).collect(),
         decoded: None,
         valid_until_ms: None,
+        ..Sample::default()
     }
 }
 
@@ -70,6 +71,30 @@ fn stage(c: &ReplayContext, view: &str, tab: &str, frame: Frame, overlay: Value)
     dioxus::ssr::render(&dom)
 }
 
+fn header(inside_file: bool) -> String {
+    fn mount(inside_file: bool) -> Element {
+        rsx! { SavedReplayHeader {recording:"water.db".to_owned(),inside_file,on_close:move |_|{}} }
+    }
+    let mut dom = VirtualDom::new_with_props(mount, inside_file);
+    dom.rebuild_in_place();
+    dioxus::ssr::render(&dom)
+}
+
+#[test]
+fn player_header_identifies_saved_replay_once_and_defers_to_open_file() {
+    let standalone = header(false);
+    assert_eq!(
+        standalone.matches("data-replay-banner=\"replay\"").count(),
+        1
+    );
+    assert!(standalone.contains("Replay · Read-only"));
+    assert!(standalone.contains("water.db"));
+    assert!(standalone.contains("Close replay"));
+    let nested = header(true);
+    assert!(!nested.contains("data-replay-banner") && !nested.contains("Replay · Read-only"));
+    assert!(nested.contains("water.db") && nested.contains("Close replay"));
+}
+
 #[test]
 fn every_mode_opens_in_its_recorded_layout_under_a_replay_banner() {
     for (mode, provenance) in [
@@ -93,10 +118,15 @@ fn every_mode_opens_in_its_recorded_layout_under_a_replay_banner() {
             page.contains(&format!("data-replay-stage=\"{mode}\"")),
             "{mode}: {page}"
         );
-        assert!(page.contains("data-replay-banner=\"replay\""), "{mode}");
-        assert!(page.contains("REPLAY — saved data, not live"), "{mode}");
+        let page = format!("{}{page}", header(false));
+        assert_eq!(
+            page.matches("data-replay-banner=\"replay\"").count(),
+            1,
+            "{mode}"
+        );
+        assert!(page.contains("Replay · Read-only"), "{mode}");
         assert!(
-            page.contains(&format!("Recorded in {} mode", c.view_label(mode))),
+            page.contains(&format!("{} · recorded station mode", c.view_label(mode))),
             "{mode}"
         );
         assert!(page.contains("unchanged by this replay"));
@@ -119,25 +149,25 @@ fn every_mode_opens_in_its_recorded_layout_under_a_replay_banner() {
             }
             "integrated_ground_test" => {
                 assert!(
-                    page.contains("data-replay-banner=\"igt\"")
+                    page.contains("data-replay-context=\"igt\"")
                         && page.contains("SIMULATED FLIGHT DATA")
                 );
                 assert!(tabs.contains(&"stand") && tabs.contains(&"rocket"));
             }
             "hitl" => {
-                assert!(page.contains("data-replay-banner=\"hitl\"") && tabs.contains(&"hitl"))
+                assert!(page.contains("data-replay-context=\"hitl\"") && tabs.contains(&"hitl"))
             }
             _ => assert!(
                 tabs.contains(&"map") && tabs.contains(&"estimator") && tabs.contains(&"recovery")
             ),
         }
         assert_eq!(
-            page.contains("data-replay-banner=\"firmware_sim\""),
+            page.contains("data-replay-context=\"firmware_sim\""),
             provenance == "firmware_sim",
             "{mode}"
         );
         assert!(
-            !page.contains("data-replay-banner=\"view\""),
+            !page.contains("data-replay-context=\"view\""),
             "recorded view: no override note"
         );
     }
@@ -245,11 +275,11 @@ fn hitl_view_picker_redraws_only_the_replay_and_says_so() {
         let page = stage(&c, view, "overview", Frame::default(), Value::Null);
         assert!(page.contains(&format!("data-replay-stage=\"{view}\"")));
         assert!(
-            page.contains("data-replay-banner=\"hitl\""),
+            page.contains("data-replay-context=\"hitl\""),
             "{view}: the HITL banner stays"
         );
         assert_eq!(
-            page.contains("data-replay-banner=\"view\""),
+            page.contains("data-replay-context=\"view\""),
             view != "hitl",
             "{view}"
         );
@@ -382,9 +412,12 @@ fn views_are_presented_from_the_served_view_profiles_not_their_ids() {
         Frame::default(),
         Value::Null,
     );
-    assert!(page.contains("Recorded in Cold-flow bench mode"), "{page}");
     assert!(
-        page.contains("data-replay-banner=\"igt\""),
+        page.contains("Cold-flow bench · recorded station mode"),
+        "{page}"
+    );
+    assert!(
+        page.contains("data-replay-context=\"igt\""),
         "body split shows the split banner"
     );
     assert!(page.contains("data-replay-tab=\"gse\"") && !page.contains("data-replay-tab=\"map\""));
@@ -424,4 +457,64 @@ fn a_refreshed_recording_keeps_the_cursor_and_only_offered_views_and_tabs() {
     assert_eq!(c.restore_cursor(-200, "desk", "overview").0, 0);
     c.end_ms = None;
     assert_eq!(c.restore_cursor(1200, "desk", "overview").0, 0);
+}
+
+#[test]
+fn recorded_system_overview_uses_utility_samples_at_cursor() {
+    let catalog = serde_json::json!({
+        "origin":"capture",
+        "diagrams":[{"schema":1,"id":"utility","title":"Water utility",
+            "view_box":[0,0,400,180],
+            "readings":[{"id":"meter","label":"Meter","x":80,"y":70,
+                "value":{"telemetry":"LEVEL","sender":"West"},"unit":"cm","precision":0}]
+        }]
+    });
+    let context: ReplayContext = serde_json::from_value(serde_json::json!({
+        "recording":"desk.db","replay":true,"read_only":true,"diagram_catalog":catalog,
+        "series":[{"data_type":"LEVEL","sender_id":"West","rows":2}]
+    }))
+    .unwrap();
+    let rows = [
+        sample(1, 1000, "West", "LEVEL", &[17.0]),
+        sample(2, 2000, "West", "LEVEL", &[28.0]),
+    ];
+    let html = stage(
+        &context,
+        "utility",
+        "system-overview",
+        frame_at(&[], &rows, 1300),
+        Value::Null,
+    );
+    assert!(
+        html.contains("Recorded system overview"),
+        "missing historical diagram"
+    );
+    assert!(html.contains("Water utility"));
+    assert!(html.contains("17 cm"));
+    assert!(!html.contains("28 cm"));
+}
+
+#[test]
+fn diagram_leaves_the_replay_indicator_to_the_outer_screen() {
+    let context: ReplayContext = serde_json::from_value(serde_json::json!({
+        "recording":"meter.db", "replay":true, "read_only":true,
+        "diagram_catalog":{"origin":"export","diagrams":[]}
+    }))
+    .unwrap();
+    let html = stage(
+        &context,
+        "water",
+        "system-overview",
+        Frame::default(),
+        Value::Null,
+    );
+    assert!(html.contains("Recorded system overview"));
+    assert!(
+        !html.contains("Replay · Read-only"),
+        "duplicate per-diagram replay label"
+    );
+    assert!(
+        !html.contains("data-replay-banner=\"replay\""),
+        "the stage owns the screen banner"
+    );
 }

@@ -15,15 +15,19 @@ const source=fs.readFileSync('tests/navigation-checklists.mjs','utf8'),boundary=
 if(boundary<0)throw Error('Shared browser fixture boundary changed');
 const module=process.env.PLAYWRIGHT_MODULE?pathToFileURL(path.resolve(process.env.PLAYWRIGHT_MODULE)).href:import.meta.resolve('playwright');
 let fixture=source.slice(0,boundary).replace("process.env.PLAYWRIGHT_MODULE || 'playwright'",JSON.stringify(module));
-fixture=fixture.replace('let lists={',String.raw`
+fixture=fixture.replace('let lists={',`const {savedRunDeletion}=await import(${JSON.stringify(new URL('fixtures/sim-saved-delete.mjs',import.meta.url).href)});`+String.raw`
 const contract=name=>JSON.parse(fs.readFileSync('tests/fixtures/backend-contract/'+name+'.json','utf8'));
 const status=contract('live-prediction/status'),catalogOk=contract('sim/catalog'),catalogRefused=contract('sim/catalog-refused');
 const flightRun=contract('sim/run-flight'),groundRun=contract('sim/run-ground-test'),listing=contract('sim/runs');
-const sim={catalog:catalogOk,runs:JSON.parse(JSON.stringify(listing)),docs:{[flightRun.id]:flightRun,[groundRun.id]:groundRun},posts:[],patches:[],deletes:[],settings:[],tileFetches:0,polls:0};
+const sim={catalog:catalogOk,runs:JSON.parse(JSON.stringify(listing)),docs:{[flightRun.id]:flightRun,[groundRun.id]:groundRun},posts:[],patches:[],settings:[],tileFetches:0,polls:0};
+const deletion=savedRunDeletion(()=>sim.runs.runs, ids=>{
+  sim.runs.runs=sim.runs.runs.filter(row=>!ids.includes(row.id));
+},flightRun.id);
 let lists={`);
 fixture=fixture.replace("  if(pathname==='/api/checklists'||",String.raw`
   if(pathname.startsWith('/tiles/'))sim.tileFetches++;
   const json=(v,code=200)=>{res.statusCode=code;res.setHeader('Content-Type','application/json');res.end(JSON.stringify(v));};
+  if(await deletion.handle(req,pathname,json,()=>settingsAccess(session)))return;
   const body=async()=>{let b='';for await(const d of req)b+=d;return b?JSON.parse(b):null;};
   if(pathname==='/api/live_prediction'){json(status);return;}
   if(pathname==='/api/sim/catalog'){json(sim.catalog);return;}
@@ -42,7 +46,7 @@ fixture=fixture.replace("  if(pathname==='/api/checklists'||",String.raw`
       const i=sim.runs.runs.findIndex(r=>r.id===id);sim.runs.runs[i]={...sim.runs.runs[i],status:'done',progress:1,headline:flightRun.headline};}
     json(sim.runs);return;
   }
-  if(pathname==='/api/sim/runs/delete'){const r=await body();sim.deletes.push(r.ids);sim.runs.runs=sim.runs.runs.filter(x=>!r.ids.includes(x.id));json({deleted:r.ids,not_deleted:[]});return;}
+
   if(pathname==='/api/sim/settings'&&req.method==='PUT'){const r=await body();sim.settings.push(r);sim.runs.settings=r;json({settings:r,storage:sim.runs.storage,removed:[]});return;}
   if(pathname.startsWith('/api/sim/runs/')){
     const id=pathname.split('/')[4];
@@ -94,6 +98,95 @@ fixture+=String.raw`try {
    assert.deepEqual(bad,[],what);
  }
  const noScroll=async(page,w)=>assert(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),'no horizontal scroll at '+w);
+ async function permissionOnly() {
+   const roles=session.roles, permissions=session.permissions;
+   try {
+     // Deliberately independent grants test the station field as the UI authority.
+     session.roles=[];session.permissions={view_data:true,send_commands:false};
+     for(const allowed of [false,true]){
+       deletion.allowed=allowed;
+       const {context,page,commands}=await contextFor({width:1280,height:900});
+       try {
+         const access=page.waitForResponse(res=>new URL(res.url()).pathname==='/api/station/settings/access' && res.request().method()==='GET');
+         await openSimulator(page);
+         await (await access).finished();
+         const row=page.locator('[data-sim-row="'+groundRun.id+'"]');
+         await row.waitFor();
+         assert(await page.locator('[data-sim-start]').isDisabled());
+         assert.equal(await row.locator('[data-sim-rename],[data-sim-row-pin]').count(),0);
+         const single=row.locator('[data-sim-delete]'), bulk=page.locator('[data-sim-delete-selected]');
+         if(allowed){
+           await single.waitFor();
+           assert(await single.isEnabled());
+           assert(await bulk.isDisabled());
+           await page.locator('[data-sim-pick="'+groundRun.id+'"]').check();
+           await page.locator('[data-sim-pick="'+flightRun.id+'"]').check();
+           await bulk.click();
+           const review=page.locator('[data-delete-review]');
+           for (const id of [groundRun.id,flightRun.id]) {
+             const pick=page.locator('[data-sim-pick="'+id+'"]');
+             assert(await pick.isChecked() && await pick.isDisabled(),'Keep the previewed selection while reviewing');
+           }
+           await review.locator('[data-delete-continue]').waitFor();
+           assert.deepEqual(deletion.previews.at(-1),{ids:[groundRun.id,flightRun.id],protected:false});
+           await review.locator('[data-delete-cancel]').click();
+           await review.waitFor({state:'hidden'});
+         }else{
+           assert.equal(await single.count(),0);
+           assert.equal(await bulk.count(),0);
+         }
+         assert.deepEqual(commands,[]);
+       } finally {await context.close();}
+     }
+     assert.deepEqual(deletion.commits,[]);
+     assert.equal(sim.posts.length,0);
+   } finally {session.roles=roles;session.permissions=permissions;deletion.allowed=true;}
+ }
+ async function vanishedSelection(){
+   const rows=sim.runs.runs,first=deletion.previews.length;
+   const {context,page,commands}=await contextFor({width:1280,height:900});
+   try{
+     await openSimulator(page);
+     const bulk=page.locator('[data-sim-delete-selected]');
+     const select=id=>page.locator('[data-sim-pick="'+id+'"]');
+     const survivor=select(groundRun.id);
+     await select(flightRun.id).check();
+     await survivor.check();
+     await bulk.waitFor();
+     assert(await bulk.isEnabled(),'Both saved IDs should be eligible initially');
+     // The next normal poll sees an independently changed in-memory list.
+     sim.runs.runs=rows.filter(row=>row.id!==flightRun.id);
+     await select(flightRun.id).waitFor({state:'detached'});
+     assert(await bulk.isDisabled(),'Bulk action accepted an ID missing from the full list');
+     const clear=page.locator('[data-delete-clear-selection]');
+     assert(await clear.isVisible(),'No way to clear the disappeared selection on the same page');
+     await clear.click();
+     assert(!await survivor.isChecked(),'Clear did not reset remaining checkboxes');
+     assert(await bulk.isDisabled(),'Clearing must leave bulk deletion unavailable');
+     assert.equal(deletion.previews.length,first,'Clearing a selection requested a preview');
+     await survivor.check();
+     await bulk.click();
+     const review=page.locator('[data-delete-review]');
+     await review.locator('[data-delete-confirm]').waitFor();
+     assert.deepEqual(deletion.previews.slice(first),[{ids:[groundRun.id],protected:false}]);
+     assert.equal(await review.locator('[data-delete-plan]').count(),1);
+     assert(await review.locator('[data-delete-plan="'+groundRun.id+'"]').isVisible());
+     await review.locator('[data-delete-cancel]').click();
+     await review.waitFor({state:'detached'});
+     assert.deepEqual(deletion.commits,[]);
+     assert.deepEqual(commands,[]);
+     assert.equal(sim.posts.length,0);
+   }finally{
+     try{await context.close();}finally{sim.runs.runs=rows;}
+   }
+ }
+ const followupOnly=process.argv.includes('--delete-follow-up-only');
+ if(!followupOnly)await permissionOnly();
+ await vanishedSelection();
+ if(followupOnly || process.argv.includes('--delete-access-only')){
+   assert.deepEqual(errors,[]);
+   console.log(followupOnly?'PASS vanished saved selection, fresh single-ID review, zero changes':'PASS saved-row grant, two IDs, vanished selection, Cancel, zero changes');
+ }else{
  const stats=flightRun.result.stats;
  for(const viewport of [{width:390,height:844},{width:1440,height:900}]){
    const tag=viewport.width<600?'phone-390x844':'desktop-1440x900';
@@ -101,21 +194,35 @@ fixture+=String.raw`try {
    const {context,page,commands}=await contextFor(viewport);
    await openSimulator(page);
    const form=page.locator('[data-sim-run-form]');
-   // SIMULATION everywhere; the station's engines and motor models, none hard-coded.
-   await form.locator('[data-sim-label]').first().waitFor();
+   // The two setup headings are unmarked. Each saved result must identify its source.
+   const headings = page.locator('[data-simulator-page] > header').first();
+   assert.equal(await headings.getByRole('heading', {name:'Simulator',exact:true}).isVisible(), true);
+   assert.equal(await form.getByRole('heading', {name:'Run a simulation',exact:true}).isVisible(), true);
+   assert.equal(await headings.locator('[data-sim-label]').count(), 0);
+   assert.equal(await form.locator('[data-sim-label]').count(), 0);
    const engines=await form.locator('[data-sim-engine]').evaluateAll(b=>b.map(x=>[x.dataset.simEngine,x.disabled]));
    assert.deepEqual(engines,catalogOk.engines.map(e=>[e.id,!e.available]));
    assert.match(await form.locator('[data-sim-engine-reason="firmware_e2e"]').innerText(),/firmware/i);
-   const models=await form.locator('[data-sim-field="motor_model"] option').evaluateAll(o=>o.map(x=>x.value));
+   const modelField = form.locator('[data-sim-field="motor_model"]');
+   const choices = catalogOk.motor_models.length <= 3 ? 'button[aria-pressed]' : 'option';
+   const models=await modelField.locator(choices).evaluateAll(o=>o.map(x=>x.value));
    assert.deepEqual(models,catalogOk.motor_models.map(m=>m.id));
    const losses=await form.locator('[data-sim-field="radio_loss_pct"] option').evaluateAll(o=>o.map(x=>Number(x.value)));
    assert.deepEqual(losses,[0,10,30,50]);
-   await page.locator('[data-sim-row]').first().waitFor();
+   const savedRows = page.locator('[data-sim-row]');
+   await savedRows.first().waitFor();
+   for (const row of await savedRows.all()) {
+     const badge = row.locator('[data-sim-label]');
+     assert.equal(await badge.isVisible(), true);
+     assert.equal((await badge.innerText()).trim(), 'SIMULATION');
+   }
    await fullShot(page,'after-simulator-'+tag+'.png');
    if(viewport.width>1000){
      // Run from the page: the request is the form's, the run is followed to its result.
      await form.locator('[data-sim-field="name"]').fill('From the page');
-     await form.locator('[data-sim-field="fill_by"]').selectOption('fill');
+     const fillMass = form.getByRole('group', {name:'Fill by',exact:true}).getByRole('button', {name:'Fill mass',exact:true});
+     await fillMass.click();
+     assert.equal(await fillMass.getAttribute('aria-pressed'), 'true');
      await form.locator('[data-sim-field="fill_kg"]').fill('8.2');
      await form.locator('[data-sim-field="set_wind"]').check();
      await form.locator('[data-sim-field="wind_mps"]').fill('4');
@@ -137,6 +244,9 @@ fixture+=String.raw`try {
      await page.locator('[data-sim-open="'+flightRun.id+'"]').click();
    }
    const result=page.locator('[data-sim-result][data-sim-status="done"]');await result.waitFor();
+   const resultBadge = result.locator('header [data-sim-label]');
+   assert.equal(await resultBadge.isVisible(), true);
+   assert.equal((await resultBadge.innerText()).trim(), 'SIMULATION');
    // The figures are the run's.
    assert.equal(await result.locator('[data-sim-stat="apogee"] strong').innerText(),Math.round(stats.apogee_m)+' m');
    assert.equal(await result.locator('[data-sim-stat="max-mach"] strong').innerText(),stats.max_mach.toFixed(2));
@@ -191,6 +301,9 @@ fixture+=String.raw`try {
    await page.locator('[data-sim-compare]').dispatchEvent('click');
    const cmp=page.locator('[data-sim-compare-view="2"]');
    await cmp.waitFor();
+   const compareBadge = cmp.locator('[data-sim-label]');
+   assert.equal(await compareBadge.isVisible(), true);
+   assert.equal((await compareBadge.innerText()).trim(), 'SIMULATION');
    assert.equal(await cmp.locator('[data-sim-chart="Thrust"] polyline').count(),2,'both thrust curves');
    assert.equal(await cmp.locator('[data-sim-compare-row]').first().locator('.gs26-sim-input-line').count(),2,'one line per run');
    await fitsAndKeepsWords(cmp,'compare');
@@ -233,14 +346,23 @@ fixture+=String.raw`try {
    await row.locator('[data-sim-row-pin]').click();
    await page.waitForFunction(id=>document.querySelector('[data-sim-row="'+id+'"] [data-sim-pinned]'),groundRun.id);
    assert.deepEqual(sim.patches.map(p=>p[1]),[{name:'Renamed ground test',note:'kept for the review'},{pinned:true}]);
+   await page.locator('[data-sim-pick="'+groundRun.id+'"]').check();
+   await page.locator('[data-sim-pick="'+flightRun.id+'"]').check();
    await page.locator('[data-sim-row="'+flightRun.id+'"] [data-sim-delete]').click();
-   await page.locator('[data-sim-confirm-delete]').waitFor();
-   assert.equal(sim.deletes.length,0,'nothing deleted before the confirm');
-   await page.locator('[data-sim-confirm-no]').click();
+   const review=page.locator('[data-delete-review]');
+   await review.locator('[data-delete-continue]').waitFor();
+   assert.equal(deletion.commits.length,0,'nothing deleted during preview');
+   await review.locator('[data-delete-cancel]').click();
+   await review.waitFor({state:'hidden'});
    await page.locator('[data-sim-row="'+flightRun.id+'"] [data-sim-delete]').click();
-   await page.locator('[data-sim-confirm-yes]').click();
+   await review.locator('[data-delete-continue]').click();
+   await review.locator('[data-delete-protected]').waitFor();
+   assert.equal(deletion.commits.length,0,'opening the protected review does not delete');
+   await review.locator('[data-delete-protected]').click();
+   await review.locator('[data-delete-close]').click();
    await page.locator('[data-sim-row="'+flightRun.id+'"]').waitFor({state:'detached'});
-   assert.deepEqual(sim.deletes,[[flightRun.id]]);
+   assert.deepEqual(deletion.commits,[{ids:[flightRun.id],protected:true}]);
+   assert(await page.locator('[data-sim-pick="'+groundRun.id+'"]').isChecked(),'the unremoved selection is retained');
    await page.locator('[data-section-id="simulator.retention"] summary').click();
    await page.locator('[data-sim-keep-days]').fill('7');
    await page.locator('[data-sim-save-retention]').click();
@@ -261,6 +383,7 @@ fixture+=String.raw`try {
    await context.close();
    sim.catalog=catalogOk;
    session.roles=[];session.permissions={view_data:true};
+   deletion.allowed=false;
    const viewer=await contextFor({width:1280,height:900});
    await openSimulator(viewer.page);
    assert.equal(await viewer.page.locator('[data-sim-start]').isDisabled(),true);
@@ -271,5 +394,6 @@ fixture+=String.raw`try {
  assert.equal(sim.posts.length,1,'one run started');
  assert.deepEqual(errors,[]);
  console.log('PASS Simulator runs: run from the page (the form\'s request, progress, the floating notice, the result), figures and charts equal to the run\'s series with events and phases, the landing map from cached tiles only (no fetch; grid without tiles, the tile drawn from the cache), drift and bearing, side profile with the planned ascent, compare of two runs, inputs as one-line cards, rename/note/pin/delete with a confirm/retention/search, Run off with the reason on a real-hardware station and for a viewer');
+ }
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}`;
 try{await import('data:text/javascript;base64,'+Buffer.from(fixture).toString('base64'));}catch(error){console.error(error.name+': '+error.message);process.exitCode=1;}

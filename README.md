@@ -150,6 +150,8 @@ controls; selecting a label never changes hardware policy.
 
 ## Checklists
 
+On narrow screens with larger text, the page name can appear below the toolbar. The navigation and Tools buttons stay in place. Checklist names and the buttons for managing and reading lists expand when their captions need another line.
+
 A checklist marked as required before launch includes the station’s short
 grain summary. When file information is available, **View file details**
 opens the Motor section in Ground Station settings. Following this link
@@ -213,18 +215,57 @@ between telemetry updates. 3D views use a reduced-detail wireframe of the actual
 model when WebGL2 is unavailable. Rendering is capped at 30 FPS (12 FPS for the
 software fallback) and pauses when the view is hidden.
 
+## Deleting saved data
+
+Use **Delete** next to a saved recording, simulator run or fire archive entry.
+For several items, check **Select** on each and choose **Delete selected**.
+On the Recordings page, older session files are under **Other saved recordings**.
+Selecting records here leaves the current download and replay unchanged.
+
+The station must grant permission to delete saved data. Review the file names,
+sizes, linked items and anything the station will keep. A protected record
+needs a second confirmation. For an accepted fire, read and acknowledge the
+effect the station describes. **Cancel** has focus when the review opens.
+The review keeps the station header accessible and takes the covered lists
+out of screen reader navigation until you close it.
+Escape cancels until the deletion has been sent. Enter and Space never
+confirm deletion. The result lists each record separately. If a reply is
+lost, check the refreshed list before another attempt. If a permission check
+fails or the station refuses access during a review, all open panels withdraw
+deletion controls. If an individual item becomes unavailable at the final check,
+the review shows the station’s reason and stops before deleting any item.
+**Check permission again** reads access without reopening a review or
+submitting a deletion. Clear the
+selection if another device removed a selected run.
+
+When you close the results, focus returns to the collection heading. If the
+station confirms it deleted a linked report, the app closes that report in
+other open panes. A missing entry or a failed refresh leaves an open report
+in place.
+
+FlightForge owns its saved runs. Its standalone catalogue uses the worker’s
+run-management permission (`run_simulations`) to delete one selected run.
+The station’s bulk deletion and file preview cover station-owned records.
+In the worker confirmation, **Keep run** receives focus. Escape cancels before
+submission. Enter and Space cannot activate **Delete run**.
+
 ## Data capture downloads
 
-Data Export shows the station’s reason under the affected archive or report heading
-when a list cannot be read. At larger text sizes the recording chooser and
-export buttons wrap their captions.
+If a list cannot be read, the fire archive in **Data Export** and the saved
+reports in **Motor & flight** show the station’s reason under the affected
+heading. At larger text sizes the recording chooser and export buttons wrap
+their captions.
 
-**Data Export** now includes channel graphs and CSV/Excel/PDF reports. Select a
-recording (or all recordings), optionally enter UTC date bounds, and load the
-preview. Select channels and use the start/end sliders to highlight a time window,
-or export the entire loaded span. Preview graphs are downsampled; exported data
-is not. Excel contains charts and data sheets; PDF contains graphs and full selected
-data tables. Reports include recorded regression coefficients/tare/provenance,
+**Data Export** opens with the recording picker. Download the full recording CSV
+beside the picker, or load the recording’s graphs, choose channels, a time
+window and a file format, then select **Export selected data**. Portable replay
+files and the selected recording’s SD files and diagnostics follow. Recordings
+and the fire archive retain their own sections. Under **Burn reports**, choose
+**Open reports** to browse the saved reports in **Motor & flight**. **Other exports**
+contains recovery history, checklists and the date-range CSV. Preview graphs use
+fewer samples. Downloads include the selected recorded data. Excel contains
+charts and data sheets. PDF contains graphs and full selected data tables.
+Reports include recorded regression coefficients/tare/provenance,
 or explicitly labelled inferred/unavailable metadata for older recordings.
 
 Install the backend report libraries with `python3 scripts/setup-report-export.py`
@@ -346,6 +387,8 @@ making the window shorter keeps the focused link visible above Settings.
 The header and the sidebar outline the focused control for keyboard users only,
 not after a tap or click. Telemetry values can be
 pinned to the centered status bar.
+In the read-only sidebar view, long page names wrap at word boundaries. On narrow
+screens and at large text sizes the name appears on a line below the toolbar.
 On a phone (860 px wide or less) the status card is two rows on one left edge:
 **Status** with its Errors, Warnings and Clear warnings buttons (small pills
 inside a 44 px target, wrapping as one group), the time of day small at the
@@ -460,7 +503,7 @@ The app uses WebSocket for:
 - System overview tab (id `live-diagrams`): P&ID-style flight, test fire, integrated ground test and network views with valve states, flow and stale ages, also selectable as audience programme scenes ([docs/live-diagrams.md](docs/live-diagrams.md))
 - The dashboard has one simulator entry. It is named **FlightForge** when the station offers the FlightForge pages in its top-level provider field and **Simulator** otherwise. Both the sidebar and tab picker follow the same choice. Older stations open their built-in Simulator.
 - The built-in Simulator distinguishes a missing catalog, an access refusal, an unreadable reply and a station outage. Failed status reads replace the loading message. A long station reason opens in the explanation dialog. The saved run list shows loading or the station’s refusal until it receives a valid list. An empty list shows “No runs yet.” Saved titles wrap inside their cards when text is enlarged.
-- Simulator page, simulation runs (GroundStation26 `docs/simulator-runs.md`), labelled SIMULATION everywhere (the HTFP-simulated dashed badge): **Run a simulation** — what to run (the station's engines: flight, ground-test thrust; the FirmwareSimulator end to end listed disabled with the station's reason), a preset, the motor model from the station's list (a thrust-curve CSV pasted or chosen for the curve model), the fill or a target apogee, supercharge, tank temperature, the wind (else the planner's weather), the rail tilt and azimuth, the dispersion samples, the radio loss (the station's choices, 0/10/30/50 %) and a radio cut; Run, Stop, the progress (also a floating SIMULATION notice that minimizes to a chip on any page) and Save preset. On a station flying real hardware (Normal, HITL, test fire, IGT) Run is disabled with the station's reason; a viewer cannot run. **A run's results** — stat tiles (apogee, time to apogee, max velocity and Mach, max acceleration, rail exit, drogue and main time and altitude, landing time, distance and bearing, the dispersion's apogee band; a ground test's impulse, peak thrust, burn, peak tank and chamber pressure, N₂O used, Isp, thrust batches filled), pass/fail checks, charts on one time axis (altitude, velocity, acceleration, thrust, tank pressure, N₂O mass; a ground test's chamber pressure) with the phases as bands and the events marked (liftoff, burnout, apogee, drogue, main, landing, radio cut, the loss-of-signal hand-over, thrust fallbacks), the radio link, a top-down landing-area map (cached tiles only, the no-tiles grid otherwise: the pad, the landing circle, the ground track by phase, apogee/drogue/main and landing points, the 95 % ellipse, the loss-of-signal estimate after a cut, the drift and bearing, a wind arrow, a scale bar) and a side profile (height against the distance downrange, the events, the apogee planner's planned ascent and target). Open in replay plays the run in the replay workspace; Export CSV, Export run (JSON), Export recording (.gsreplay). **Compare** two or more runs: the charts, the landing map and the profile overlaid and their figures side by side. **Runs** — the list with search, a kind/pinned filter and sort, pin, rename and note, delete with a confirm (also several at once: never a flight recording), import a run, the storage used and the retention (days, runs, the landing circle). Distances, altitudes, speeds, temperatures and masses follow the Map's metric/imperial setting.
+- Simulator page, simulation runs (GroundStation26 `docs/simulator-runs.md`), labelled SIMULATION on saved runs, results, comparisons, charts, exports and replays. The page and form headings omit the duplicate badge: **Run a simulation** — what to run (the station's engines: flight, ground-test thrust; the FirmwareSimulator end to end listed disabled with the station's reason), a preset, the motor model from the station's list (a thrust-curve CSV pasted or chosen for the curve model), the fill or a target apogee, supercharge, tank temperature, the wind (else the planner's weather), the rail tilt and azimuth, the dispersion samples, the radio loss (the station's choices, 0/10/30/50 %) and a radio cut; Run, Stop, the progress (also a floating SIMULATION notice that minimizes to a chip on any page) and Save preset. On a station flying real hardware (Normal, HITL, test fire, IGT) Run is disabled with the station's reason; a viewer cannot run. **A run's results** — stat tiles (apogee, time to apogee, max velocity and Mach, max acceleration, rail exit, drogue and main time and altitude, landing time, distance and bearing, the dispersion's apogee band; a ground test's impulse, peak thrust, burn, peak tank and chamber pressure, N₂O used, Isp, thrust batches filled), pass/fail checks, charts on one time axis (altitude, velocity, acceleration, thrust, tank pressure, N₂O mass; a ground test's chamber pressure) with the phases as bands and the events marked (liftoff, burnout, apogee, drogue, main, landing, radio cut, the loss-of-signal hand-over, thrust fallbacks), the radio link, a top-down landing-area map (cached tiles only, the no-tiles grid otherwise: the pad, the landing circle, the ground track by phase, apogee/drogue/main and landing points, the 95 % ellipse, the loss-of-signal estimate after a cut, the drift and bearing, a wind arrow, a scale bar) and a side profile (height against the distance downrange, the events, the apogee planner's planned ascent and target). Open in replay plays the run in the replay workspace; Export CSV, Export run (JSON), Export recording (.gsreplay). **Compare** two or more runs: the charts, the landing map and the profile overlaid and their figures side by side. **Runs** — the list with search, a kind/pinned filter and sort, pin, rename and note, delete with a confirm (also several at once: never a flight recording), import a run, the storage used and the retention (days, runs, the landing circle). Distances, altitudes, speeds, temperatures and masses follow the Map's metric/imperial setting.
 - Simulator page, Flight simulation (below Run a simulation): the station's stored flight plans and the form that runs a new one (kind, label, motor model, fill sizing, target apogee, supercharge, tank temperature, weather, launch rail and site, Monte Carlo). It reads the plans when the page opens; only Run simulation starts one, with command permission. It is not on the Settings page.
 - Simulator page, station predictor (view only): the station's live predictor — fill mass and pressure targets, the apogee estimated from the loaded fill next to the target, the predicted path in flight, the landing area after landing (rocket GPS first, else predicted drift), the inputs each run used, one card per input (the name and the value on one line, the value in tabular digits, the source and age under it, a long note behind (i); the vehicle and motor by the station's names, their file or setting behind the (i)) (the weather in detail: surface values and the winds-aloft table by height, each with its source — measured, estimated from the flight track, forecast, manual, the model's assumption — and age, the sources' states including disabled ones, pressure and density altitude; the collected fill, tank, rocket mass dry and wet, motor, vehicle and model version; in flight "Altitude: GPS X m / baro Y m"), and the run history; the map draws the layers `landing_area` and `predicted_path` (GroundStation26 `docs/live-prediction.md`). Its Motor section shows the station's motor prediction: the curves (thrust, chamber and tank pressure, mass flows, O/F, oxidiser left) with the liquid→vapour transition, an impulse bar (impulse needed for the target apogee against the impulse of this fill, with the margin), the liquid and vapour burn times, the motor and flight numbers ("Apogee if flown" in a test fire), the sensitivities, the measured thrust with its source label ("Measured: 1000 kg thrust cell (HTFP)" or "Derived from trajectory and weather") and predicted against measured, and the run kind select (automatic, flight, test fire: what is put first; disabled with the reason without `simulator_settings`). A test fire puts the Motor section first Accounts the station lets edit the simulator settings (`simulator_settings` or command permission) get an "Edit weather inputs" sheet there; everyone else sees no input
 - Settings › Ground Station › Weather (accounts with `simulator_settings` or command permission): the station's generic list of weather sources (station-collected, weather provider, manual), provider refresh and the fill-system barometer channel, plus the manual weather entry (surface values and a winds-aloft table); saved with the user and time, inputs to predictions only
@@ -803,6 +846,9 @@ derived from DAQ channels (load-cell weight and fill percent, chamber pressure,
   the plot. Over-range samples never move the autoscale.
 - A live capture on the Calibration page stops with an error if the channel goes
   over range; the calibration is not changed.
+- The saved recording player has one replay banner. If the station refuses a recording, the player shows its reason. Its System overview follows the recording cursor and shows available historical observations.
+- On Motor & flight, **Choose run** opens the recording picker. Choosing a recording replaces the live summary with its read-only player. Choose another recording to switch, or use **Close replay** to return.
+- Motor & flight groups saved report cards by UTC date. The cards display the station’s recorded peak values in their supplied units and a small recorded curve when the index includes its samples. “No burn detected” cards omit performance values. Select a card to open the full report. When no measurements were saved, the selection still shows its name, status and simulation marker when supplied. A populated report title includes the mode when the station supplies one. On narrow displays or with larger text, readings appear below their labels. Source rows appear for the saved readings. Choose **All reports** to return to the list.
 - Burn reports and the Motor & flight tab show the total impulse as a lower bound
   ("≥ …") when a thrust load cell was over range above full scale, and an
   "ADC over range" row with the unbridged over-range time.
