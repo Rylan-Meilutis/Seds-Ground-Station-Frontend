@@ -4,6 +4,7 @@ use dioxus::prelude::*;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(in crate::telemetry_dashboard) enum StationSection {
     Mission,
+    Motor,
     Flight,
     /// The simulator's weather sources and manual entry.
     Weather,
@@ -22,10 +23,11 @@ pub(in crate::telemetry_dashboard) enum StationSection {
     Power,
 }
 impl StationSection {
-    /// Every section in display order; each is listed only when it holds a
-    /// setting the account may change (settings_access).
-    pub(super) const ALL: [Self; 14] = [
+    /// Sections in display order. The station catalogue or settings access
+    /// determines which categories are visible to the account.
+    pub(super) const ALL: [Self; 15] = [
         Self::Mission,
+        Self::Motor,
         Self::Loadcells,
         Self::Sequences,
         Self::Flight,
@@ -42,6 +44,7 @@ impl StationSection {
     ];
     pub(super) fn parse(value: &str) -> Self {
         match value {
+            "motor" => Self::Motor,
             "flight" => Self::Flight,
             "weather" => Self::Weather,
             "loadcells" => Self::Loadcells,
@@ -62,6 +65,7 @@ impl StationSection {
     pub(super) fn key(self) -> &'static str {
         match self {
             Self::Mission => "mission",
+            Self::Motor => "motor",
             Self::Flight => "flight",
             Self::Weather => "weather",
             Self::Loadcells => "loadcells",
@@ -82,12 +86,17 @@ impl StationSection {
     pub(super) fn summary(self) -> String {
         super::section_descriptions::station(self.key())
     }
+    /// The Motor page exists only when this station supplies its catalogue content.
+    pub(super) fn offered(self, catalogue: bool, access: bool) -> bool {
+        catalogue || (self != Self::Motor && access)
+    }
     /// The category row's icon (an SVG path in a 24 x 24 box).
     pub(super) fn icon(self) -> &'static str {
         match self {
             Self::Mission => {
                 "M8 3h8 M10 3v5l-5 9a3 3 0 0 0 2.6 4.5h8.8A3 3 0 0 0 19 17l-5-9V3 M7 15h10"
             }
+            Self::Motor => "M4 3h10l6 6v12H4z M14 3v6h6",
             Self::Loadcells => "M4 20h16 M6 20v-5h12v5 M12 15V5 M8 5h8",
             Self::Sequences => "M4 6h10 M4 12h16 M4 18h7 M17 4v4 M14 16v4",
             Self::Flight => "M12 2c3 3 4 7 4 11l-4 4-4-4c0-4 1-8 4-11z M8 13l-3 4h4 M16 13l3 4h-4",
@@ -108,6 +117,7 @@ impl StationSection {
     pub(super) fn label(self) -> &'static str {
         match self {
             Self::Mission => "Fill & launch",
+            Self::Motor => "Motor",
             Self::Flight => "Flight",
             Self::Weather => "Weather",
             Self::Loadcells => "Loadcells",
@@ -201,7 +211,7 @@ pub(in crate::telemetry_dashboard) fn open_station_positions() {
 static FILE_DETAILS_FOCUS: GlobalSignal<bool> = Signal::global(|| false);
 
 pub(in crate::telemetry_dashboard) fn open_station_file_details() {
-    open_station_category(StationSection::Mission, false);
+    open_station_category(StationSection::Motor, false);
     *FILE_DETAILS_FOCUS.write() = true;
 }
 
@@ -738,7 +748,7 @@ mod station_pairing_link_tests {
         });
     }
     #[test]
-    fn file_details_link_uses_mission_and_focuses_the_region_only_once() {
+    fn file_details_link_uses_motor_and_focuses_the_region_only_once() {
         let mut dom = VirtualDom::new(|| rsx! {});
         dom.rebuild_in_place();
         dom.in_runtime(|| {
@@ -746,7 +756,7 @@ mod station_pairing_link_tests {
             open_station_file_details();
             assert_eq!(*STATION_PAIRING_REQUEST.peek(), before + 1);
             assert_eq!(&*SCOPE.peek(), "station");
-            assert_eq!(*SECTION.peek(), StationSection::Mission);
+            assert_eq!(*SECTION.peek(), StationSection::Motor);
             assert!(*SECTION_OPEN.peek());
             assert!(!take_station_pairing_scroll());
             assert!(take_file_details_focus());
@@ -755,6 +765,20 @@ mod station_pairing_link_tests {
             open_station_positions();
             assert!(!take_file_details_focus());
         });
+    }
+    #[test]
+    fn motor_follows_fill_and_launch_only_when_its_catalogue_content_is_available() {
+        assert_eq!(
+            StationSection::ALL[..2],
+            [StationSection::Mission, StationSection::Motor]
+        );
+        assert_eq!(StationSection::Motor.label(), "Motor");
+        assert!(!StationSection::Motor.icon().is_empty());
+        for access in [false, true] {
+            assert!(!StationSection::Motor.offered(false, access));
+            assert!(StationSection::Motor.offered(true, access));
+        }
+        assert!(StationSection::Mission.offered(false, true));
     }
     #[test]
     fn a_remembered_administration_page_opens_its_first_category() {

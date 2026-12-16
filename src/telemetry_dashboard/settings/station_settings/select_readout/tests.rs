@@ -270,7 +270,8 @@ fn only_supplied_file_information_adds_a_section_for_a_reader() {
     let with_info =
         Catalog::from_wire(json!({"settings":[],"setup":{"motor":{"name":"Notebook.txt"}}}))
             .unwrap();
-    assert!(with_info.contains("mission"));
+    assert!(with_info.contains("motor"));
+    assert!(!with_info.contains("mission"));
     assert!(!with_info.is_empty());
     assert!(!with_info.contains("network"));
     assert_eq!(empty.metadata, FileMetadata::NotProvided);
@@ -350,4 +351,134 @@ fn reviewing_a_choice_again_detects_a_changed_grant_consequence_or_default() {
     assert_ne!(unselected, reviewed);
     assert_eq!(unselected.0.from, NO_SELECTION);
     assert_eq!(unselected.0.to, "Printed");
+}
+
+fn sample_motor_list() -> Value {
+    let mut fields = vec![];
+    for id in ["flightforge_motor", "motor_grain"] {
+        fields.push(json!({
+            "id":id, "section":"mission", "group":"Notebook entries", "label":"Desk index",
+            "type":"select", "configured":false, "value":null, "editable":true,
+            "edit_permission":"send_commands",
+            "options":[
+                {"value":"desk","label":"Office","disabled":false},
+                {"value":"drawer","label":"Drawer","disabled":false}
+            ]
+        }));
+    }
+    json!({"settings":fields,"revision":9,
+       "setup":{"motor":{"name":"desk"},"grain":"desk","grain_source":"motor_file_default"}})
+}
+
+#[test]
+fn authenticated_motor_catalogue_supplies_both_active_choices_and_edit_permissions() {
+    use crate::telemetry_dashboard::settings::setting_confirm;
+    let mut data = sample_motor_list();
+    let list = Catalog::from_wire(data.clone()).unwrap();
+    assert!(list.contains("motor"));
+    assert!(!list.contains("mission"));
+    let observe = |list| Observation {
+        scope: "notebook".into(),
+        owner: None,
+        read: Read::Loaded(list),
+        status: edit::Status::Ready,
+        writer: None,
+    };
+    let view = observe(list.clone());
+    for field in &list.fields {
+        let active = field.selected().unwrap();
+        assert_eq!(active.label, "Office");
+        assert!(active.is_default);
+        let change = edit::Change {
+            field: field.id.clone(),
+            value: "drawer".into(),
+            revision: 9,
+        };
+        let (proposal, declaration) = view
+            .review(&change, &settings_access::Known::Loading)
+            .unwrap();
+        assert_eq!(
+            (proposal.from.as_str(), proposal.to.as_str()),
+            ("Office", "Drawer")
+        );
+        assert_eq!(declaration.level, setting_confirm::Level::Required);
+        assert_eq!(declaration.label, field.label);
+        for effect in [
+            "Predicted",
+            "burn report",
+            "live prediction",
+            "reruns",
+            "Simulator",
+        ] {
+            assert!(declaration.affects.contains(effect));
+        }
+        let mut changed = list.clone();
+        changed
+            .fields
+            .iter_mut()
+            .find(|f| f.id == field.id)
+            .unwrap()
+            .editable = false;
+        assert!(
+            observe(changed)
+                .review(&change, &settings_access::Known::Loading)
+                .is_none()
+        );
+        let mut response = list.clone();
+        response.revision = Some(10);
+        // Even an exact effective value cannot substitute for an explicit acknowledgement.
+        assert!(!response.accepted(&edit::Change {
+            value: "desk".into(),
+            ..change
+        }));
+    }
+    for row in data["settings"].as_array_mut().unwrap() {
+        row["editable"] = json!(false);
+    }
+    let list = Catalog::from_wire(data).unwrap();
+    let rows = list.fields.iter().collect::<Vec<_>>();
+    assert_eq!(
+        motor::read_only_notices(&rows, list.revision),
+        ["You need permission to edit motor settings."]
+    );
+}
+
+#[test]
+fn active_values_remain_visible_without_alternatives_and_read_only_causes_are_scoped() {
+    let mut data = sample_motor_list();
+    data["settings"][0]["options"] = json!([]);
+    data["settings"][1]["editable"] = json!(false);
+    data["settings"][1]["disabled_reason"] = json!("Ask a librarian.");
+    let list = Catalog::from_wire(data).unwrap();
+    let rows = list.fields.iter().collect::<Vec<_>>();
+    assert_eq!(rows[0].missing_label(), "desk");
+    assert!(!rows[0].can_change(list.revision, true));
+    assert_eq!(
+        motor::read_only_notices(&rows, list.revision),
+        [
+            "Desk index — No alternatives available.",
+            "Desk index — Ask a librarian."
+        ]
+    );
+}
+
+#[test]
+fn default_suffix_is_presented_once_and_never_part_of_the_stored_value() {
+    let mut data = sample_motor_list();
+    data["setup"]["grain"] = json!("drawer");
+    data["setup"]["grain_source"] = json!("setting");
+    data["settings"][1]["options"][0]["label"] = json!("Office (the motor file's default)");
+    let list = Catalog::from_wire(data).unwrap();
+    let row = &list.fields[1];
+    assert_eq!(row.selected().unwrap().label, "Drawer");
+    assert_eq!(row.options[0].caption(), "Office (Default)");
+    let change = edit::Change {
+        field: row.id.clone(),
+        value: "desk".into(),
+        revision: 9,
+    };
+    assert_eq!(
+        list.update(&change, true).unwrap().body["values"]["motor_grain"],
+        "desk"
+    );
 }

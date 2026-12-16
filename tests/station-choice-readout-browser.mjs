@@ -155,7 +155,8 @@ async function state(browser,theme,which) {
     try{
         const p=station.page;await enter(p);
         if(which==='contract'){
-            await sectionPage(p);
+            await p.locator('[data-station-section="motor"]').click();
+            await p.getByRole('heading',{name:'Motor',level:2,exact:true}).waitFor();
             const card = p.locator(selector).filter({has:p.getByRole('heading',{name:'Notebook entries',exact:true})});
             await card.waitFor();
             const rows = card.locator('[data-station-select-id]');

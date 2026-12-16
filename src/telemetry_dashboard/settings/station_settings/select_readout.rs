@@ -77,6 +77,11 @@ struct Field {
     help: Option<String>,
     #[serde(default)]
     editable: bool,
+    disabled_reason: Option<String>,
+    // A selected setting and the value in use can differ, e.g. when the
+    // station chooses its default file. Only settings are ever written.
+    #[serde(skip)]
+    in_use: Option<String>,
 }
 
 impl Field {
@@ -116,6 +121,16 @@ impl Field {
     }
 
     fn selected(&self) -> Option<&Choice> {
+        if let Some(value) = self.in_use.as_deref() {
+            if let Some(active) = self.options.iter().find(|o| o.value == value) {
+                return Some(active);
+            }
+            // A setup name is sometimes a filename while the stored option
+            // is an opaque key. Prefer the explicit setting to guessing.
+            if !self.configured {
+                return None;
+            }
+        }
         match (self.configured, self.value.as_deref()) {
             (true, Some(value)) => self.options.iter().find(|o| o.value == value),
             (false, None) => self.options.iter().find(|o| o.is_default),
@@ -123,7 +138,10 @@ impl Field {
         }
     }
 
-    fn missing_label(&self) -> &'static str {
+    fn missing_label(&self) -> &str {
+        if let Some(value) = &self.in_use {
+            return value;
+        }
         if !self.configured && self.value.is_none() && self.default.is_none() {
             NO_SELECTION
         } else {
@@ -137,7 +155,13 @@ impl Field {
             .filter(|s| !s.trim().is_empty())
             .map(str::to_string)
             .into_iter()
-            .chain(self.options.iter().map(Choice::note))
+            .chain(self.options.iter().map(|o| {
+                if self.is_motor() {
+                    o.caption()
+                } else {
+                    o.note()
+                }
+            }))
             .collect::<Vec<_>>()
             .join("\n\n")
     }
@@ -175,6 +199,9 @@ impl Catalog {
             {
                 return Err(INCOMPLETE.into());
             }
+            if field.is_motor() {
+                field.apply_setup(&body["setup"]);
+            }
             field.normalize()?;
             fields.push(field);
         }
@@ -204,8 +231,7 @@ impl Catalog {
     }
 
     fn shows_file(&self, section: &str) -> bool {
-        section == super::StationSection::Mission.key()
-            && self.metadata != FileMetadata::NotProvided
+        section == super::StationSection::Motor.key() && self.metadata != FileMetadata::NotProvided
     }
 
     pub(super) fn contains(&self, section: &str) -> bool {
@@ -214,6 +240,7 @@ impl Catalog {
 }
 
 mod edit;
+mod motor;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Read {
@@ -372,6 +399,7 @@ pub(super) fn Cards(
     let file_group = destination
         .or_else(|| rows.first().copied())
         .map(|row| row.group.as_str());
+    let notices = motor::read_only_notices(&rows, catalog.revision);
     let open_setting = destination.map(|_| {
         Callback::new(move |_: ()| {
             if let Some(element) = target.peek().clone() {
@@ -386,6 +414,11 @@ pub(super) fn Cards(
         for (group_key, group) in list_keys::keyed(groups, |row|row.id.clone()) {
             section { key:"{group_key}", class:"gs-card gs26-station-card gs-fit", "data-station-select-group":"true",
                 h3 { "{group.group}" }
+                if file_group == Some(group.group.as_str()) {
+                    for (notice_key, notice) in list_keys::keyed(notices.iter(), |s|s.to_string()) {
+                        p {key:"{notice_key}",class:"gs-lead", "{notice}"}
+                    }
+                }
                 for (field_key, field) in list_keys::keyed(rows.iter().copied().filter(|f|f.group==group.group), |f|f.id.clone()) {
                     Row { key:"{field_key}", field:field.clone(), revision:catalog.revision, writer, status:status.clone(),
                         location:destination.filter(|d|d.id==field.id).map(|_|target),
@@ -418,10 +451,7 @@ fn Row(
     let missing = field.missing_label();
     let notes = field.option_notes();
     let count = field.options.len();
-    let editable = field.can_change(
-        revision,
-        edit::granted(&settings_access::ACCESS.read(), &field.id),
-    );
+    let editable = field.can_change(revision, field.has_grant(&settings_access::ACCESS.read()));
     let busy = status != edit::Status::Ready;
     let id = field.id.clone();
     let submit = move |value: String| {
@@ -456,6 +486,8 @@ fn Row(
                             span {"{option.label}"}
                             if option.is_default { DefaultTag {} }
                         }
+                    } else if field.in_use.is_some() {
+                        div {class:"gs26-choice-current", span {"{missing}"}}
                     } else {
                         span {class:"gs-disabled-reason", "{missing}"}
                     }

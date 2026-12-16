@@ -1019,7 +1019,13 @@ and `drogue_delay_s`.
 
 ### 5.9 Station settings, modes, system and administration
 
-Ground Station Settings reads the optional ViewData route `GET /api/station/motor-prediction` for its ordered `settings[]` select descriptors. The readout uses each row’s `section`, `group`, `id`, `label`, `configured`, `value`, `help`, and the ordered `options[{value,label,disabled,reason}]`. A saved value is matched by exact option value. A null unconfigured choice displays **Not set**. An unmatched configured value displays **Saved choice unavailable**. The page never sends an update from these rows, including when the response grants editing. An older station can omit the route or serve its HTML shell. Malformed station JSON or an explicit access refusal produces an unavailable state. Valid station sections outside the built-in navigation appear on the Ground Station overview under their supplied group headings. An ordinary-settings access failure retains its separate retry while the read-only catalogue stays visible. Each response belongs to its original connection and login, including when the same username signs in again.
+Ground Station Settings reads the optional ViewData route `GET /api/station/motor-prediction` using the current station connection and login. Its ordered `settings[]` describes the available choices. **Ground Station → Motor** collects `flightforge_motor`, `motor_grain` and their file details, including when a station assigns the rows to the legacy `mission` section. Other fields retain their supplied section and group. Additional station-defined sections appear on the overview under their group headings.
+
+Each row supplies its label, help and ordered options. A saved `value` matches an option by its value. The station can mark a default and report the active file or grain in `setup` even when the saved choice is null. Motor shows the supplied active choice. **Saved choice unavailable** applies when the saved value has disappeared from the catalogue and the station supplies no active value. Options retain the station’s disabled state and reason.
+
+For the motor rows, the authenticated catalogue’s `editable` flag reflects the station’s check of `edit_permission`. It is the source of edit access in the app, independently of the Actions toggle and the separate `/api/station/settings/access` list. A read-only row shows the current value and a reason. For an editable choice, the confirmation shows the old and new values and what changes, with Cancel initially focused. On confirmation, the app sends `PUT /api/station/motor-prediction` with `expected_revision` and the selected value. It posts the confirmation to `/api/station/settings/confirmations` after the station acknowledges that choice. Cancelling leaves the stored setting unchanged.
+
+An older station can omit the route or return its HTML shell. Malformed JSON and HTTP access failures produce an unavailable state. An ordinary-settings access failure has its own retry while available catalogue data remains visible. Replies belong to their original station connection and login, including a new login under the same username.
 
 
 | Method | Path | Body / response | Used by | Permission | On failure |
@@ -2661,11 +2667,11 @@ section 5. WebSocket upgrades are listed as `GET`.
 - `GET /api/checklists/export`
 - `GET /api/checklists/export.csv`
 
-The app reads optional file details from `GET /api/station/motor-prediction` with ViewData permission. Its `setup` object can contain a `grain`, `grain_source` (`record`, `setting`, `motor_file_default`) and `motor` with `name` and optional `sha256`. A 64-digit hexadecimal digest identifies that file version. Settings omits empty rows. The panel shows a nonempty `setup.refusal` as text above any supplied fields, even when a grain or file is present. The Motor prediction button only focuses an existing setting on that page. A reader retains read-only access.
+The app displays optional file details in **Ground Station → Motor** from `GET /api/station/motor-prediction` with ViewData permission. Its `setup` object can contain `grain`, `grain_source` (`record`, `setting`, `motor_file_default`) and `motor` with `name` and optional `sha256`. A 64-digit hexadecimal SHA-256 identifies the file. The panel displays its first 12 characters and offers the full digest for copying or disclosure. Empty fields are omitted. A nonempty `setup.refusal` appears above any supplied fields, even when a grain or file is present. The **Motor prediction** button focuses the corresponding setting when the catalogue includes it. Readers can also inspect these details.
 
 The Motor model row uses the settings response’s `provider.label` and `program_version`, with `setup.provider_label` as a fallback for the name. The optional `program_release` and abbreviated `program_commit` identify the provider build separately from the file digest. The app can complete these from the same station and session’s cached `GET /api/station/simulator` response under `motor_provider` (older stations use `model`). Provider identifiers and any versions shared by the two responses must agree. The simulator sidebar name never supplies a build identity.
 
-A selected checklist marked `required_before_launch` shows a short summary with a link to the file details in Settings when available. Editing the checklist hides the summary. Reading these details leaves checklist progress and sign-off unchanged.
+A selected checklist marked `required_before_launch` shows a short summary. **View file details** opens the Motor section directly when the details are available. Editing the checklist hides the summary. Reading these details leaves checklist progress and sign-off unchanged.
 
 5.5 Commands, action policy and RRLS
 

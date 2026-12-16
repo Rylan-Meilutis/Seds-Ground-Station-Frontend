@@ -21,6 +21,7 @@ function responses(kind) {
     const options = optionLabels.map((label, i) => ({
         value:['example-desk','example-shelf'][i], label, disabled:false, reason:null
     }));
+    // Published stations describe this row as mission. The app opens it under Motor.
     const choice = {id:fieldId, label:'FlightForge motor', section:'mission', group:'Motor prediction',
         type:'select', options, value:configured ? options[0].value : null, configured, default:null,
         editable, edit_permission:'edit_settings', disabled_reason:editable ? null : 'Read only.'};

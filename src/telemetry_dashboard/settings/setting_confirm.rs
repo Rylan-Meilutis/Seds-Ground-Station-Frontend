@@ -338,8 +338,16 @@ pub(crate) async fn ask(
     from: impl Into<String>,
     to: impl Into<String>,
 ) -> Option<Confirmed> {
-    let (from, to) = (from.into(), to.into());
-    let declared = declared(setting);
+    ask_declared(setting, declared(setting), from.into(), to.into()).await
+}
+
+/// Use the same declaration the caller will recheck before saving.
+pub(super) async fn ask_declared(
+    setting: &str,
+    declared: Declared,
+    from: String,
+    to: String,
+) -> Option<Confirmed> {
     if declared.level == Level::None || from == to {
         return Some(Confirmed { audit: None });
     }

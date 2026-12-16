@@ -95,10 +95,10 @@ async function shot(page, selector, name, theme) {
         }
     });
 }
-async function settings(page, openMission = true) {
+async function settings(page, openMotor = true) {
     await navigate(page,'Settings');
     await page.getByRole('navigation',{name:'Settings scope'}).getByRole('button',{name:'Ground Station',exact:true}).click();
-    if (openMission) await page.locator('[data-station-section="mission"]').click();
+    if (openMotor) await page.locator('[data-station-section="motor"]').click();
 }
 async function session(theme, kind, run) {
     const desk = await openDesk(browser, theme, kind);
@@ -233,6 +233,7 @@ async function locations(theme) {
         const details = page.locator(panel);
         await check(id+'/settings-details',async () => {
             await details.waitFor({timeout:2000});
+            assert(await page.getByRole('heading',{name:'Motor',level:2,exact:true}).isVisible());
             const visible = await details.innerText();
             assert(visible.includes(hash.slice(0,12)) && !visible.includes(hash));
             assert.match(visible,/Dotted/);
@@ -253,8 +254,8 @@ async function state(theme, kind) {
         const id = theme + '/' + kind;
         await settings(page,false);
         if (kind === 'legacy' || kind === 'stale') {
-            const section = page.locator('[data-station-section="mission"]');
-            await page.waitForFunction(() => document.querySelector('[data-station-section="mission"], [data-station-select-status="unavailable"]'));
+            const section = page.locator('[data-station-section="motor"]');
+            await page.waitForFunction(() => document.querySelector('[data-station-section="motor"], [data-station-select-status="unavailable"]'));
             if (await section.isVisible()) await section.click();
             else await shot(page,'[data-station-select-status]',kind+'-unavailable',theme);
             await check(id+'/fallback',async () => {

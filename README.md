@@ -41,11 +41,12 @@ go back; choosing the Ground Station scope again returns to its list. The
 Ground Station categories are **Fill & launch** (flight profile, fill targets,
 fill system supply), **Loadcells** (automatic zeroing, DAQ input,
 fill cutoff source, MCP3564R reference), **Sequences & limits**, **Flight**,
+**Motor** (motor file, grain, FlightForge version),
 **Network & clocks**, **Safety**, **Mode** and, for administrators, **Users and
 permissions**, **Station pairing**, **Station locations** (the pad and the FC launch
 site), **Sequence access**, **Physical panel** and **Station power**, each with its
 controls on its own page (there is no separate administration console; dashboard
-views are arranged in Client settings → Layout); a setting has one home. Only the settings the signed-in account may change are
+views are arranged in Client settings → Layout); a setting has one home. For ordinary settings, only the settings the signed-in account may change are
 shown: the station serves each setting's required permission and the account's
 answer (`GET /api/station/settings/access`), a setting the account may not change
 is not shown at all (no read-only, disabled or "needs permission" row) and a
@@ -118,19 +119,18 @@ Simulation is an independent draft; actual telemetry and actions use the backend
 that cannot actually switch modes displays its current mode with disabled change
 controls; selecting a label never changes hardware policy.
 
+### Motor
+
+**Settings → Ground Station → Motor** shows the file and grain the station reports in use, including when it uses a default. The station supplies the option names and marks its defaults. For each choice the signed-in station response determines whether editing is available. Readers see the current value and the reason for read-only access. A change opens a confirmation showing the current and proposed choices and what the change affects. Cancel has initial focus. The app records the confirmation after the station accepts the change.
+
+**File details** lists the supplied source and provider build, including a release and short commit when available. It shows the first 12 characters of the file’s SHA-256. **Copy full hash** copies the full digest and **Details** reveals it. This device remembers the disclosure state. If the station declines a prediction, its reason appears above the available details. **Motor prediction** takes you to the corresponding setting when present.
+
 ## Checklists
 
 A checklist marked as required before launch includes the station’s short
-grain summary. **View file details** opens Ground Station settings when the
-station has provided the file information. The
-**File details** section shows the source and the first 12 characters of the
-file version. **Details** reveals the full SHA-256 value. **Copy full hash**
-copies it. This device remembers the disclosure state without saving the
-hash in that preference. If the station declines a prediction, its reason
-appears first. **Motor prediction** takes you to the setting without changing
-it. **Motor model** identifies the provider and its build when the station
-supplies them. Missing values are omitted. Browsing a checklist never writes
-a setting.
+grain summary. When file information is available, **View file details**
+opens the Motor section in Ground Station settings. Following this link
+preserves checklist progress and the saved station choices.
 
 In **Checklists**, choose **Read only** to browse the station’s lists without changing them.
 Choose a list to see its items in the station’s order with their recorded status. If two

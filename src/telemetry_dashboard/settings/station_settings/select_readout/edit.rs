@@ -89,13 +89,19 @@ impl Catalog {
                 .fields
                 .iter()
                 .find(|row| row.id == change.field)
-                .and_then(Field::selected)
-                .is_some_and(|choice| choice.value == change.value)
+                .is_some_and(|row| {
+                    // A matching automatic default alone does not acknowledge a write.
+                    row.configured
+                        && row.value.as_ref() == Some(&change.value)
+                        && row
+                            .options
+                            .iter()
+                            .any(|choice| choice.value == change.value)
+                })
     }
 }
 
-// The generic catalogue is authoritative even for administrators. An
-// absent or ambiguous access row cannot turn a readout into a writer.
+// Other generic choice groups require a unique settings/access row.
 pub(super) fn granted(known: &settings_access::Known, id: &str) -> bool {
     let settings_access::Known::Loaded(access) = known else {
         return false;
@@ -127,11 +133,15 @@ impl Observation {
         let Read::Loaded(list) = &self.read else {
             return None;
         };
-        let proposal = list.update(change, granted(access, &change.field))?;
-        Some((
-            proposal,
-            setting_confirm::declared_in(access, &change.field),
-        ))
+        let field = list.fields.iter().find(|row| row.id == change.field)?;
+        let proposal = list.update(change, field.has_grant(access))?;
+        let mut declared = setting_confirm::declared_in(access, &change.field);
+        if field.is_motor() {
+            declared.label = field.label.clone();
+            declared.level = setting_confirm::Level::Required;
+            declared.affects.push_str(" This changes Predicted in the burn report, live prediction, reruns and the Simulator.");
+        }
+        Some((proposal, declared))
     }
 }
 
@@ -175,9 +185,15 @@ pub(super) fn use_writer(mut result: Signal<Option<Observation>>) -> Callback<Ch
                             == Some(&reviewed)
                     })
             };
-            let (proposal, _) = &reviewed;
+            let (proposal, declared) = &reviewed;
             let answer = if still_current() {
-                setting_confirm::ask_served(&change.field, &proposal.from, &proposal.to).await
+                setting_confirm::ask_declared(
+                    &change.field,
+                    declared.clone(),
+                    proposal.from.clone(),
+                    proposal.to.clone(),
+                )
+                .await
             } else {
                 None
             };

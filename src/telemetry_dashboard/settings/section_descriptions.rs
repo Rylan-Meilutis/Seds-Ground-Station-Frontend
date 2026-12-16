@@ -90,6 +90,13 @@ pub(super) const CLIENT: &[(&str, &[Item])] = &[
 pub(super) const STATION: &[(&str, &[Item])] = &[
     ("mission", &[item("Fill targets", "MissionSettings")]),
     (
+        "motor",
+        &[item(
+            "Motor file, grain, FlightForge version",
+            "FileDetailsSection {",
+        )],
+    ),
+    (
         "loadcells",
         &[
             item("Zeroing", "LoadcellZeroSettings"),
@@ -235,10 +242,14 @@ mod tests {
         rest[..end].to_owned()
     }
 
-    /// The source of one station section's match arm in `StationSettingsBody`,
-    /// plus the Mode section that `GroundStationSettings` renders itself.
+    /// The source of a station section, including categories rendered outside
+    /// the legacy settings body.
     fn station_block(key: &str, variant: &str) -> String {
         let source = include_str!("station_settings.rs");
+        if key == "motor" {
+            assert!(source.contains("if choices.contains(section.key()) {select_readout::Cards"));
+            return include_str!("station_settings/select_readout.rs").to_owned();
+        }
         if key == "mode" {
             let start = source.find("if section==StationSection::Mode {").unwrap();
             return source[start..start + 700].to_owned();
@@ -255,6 +266,7 @@ mod tests {
     fn variant(key: &str) -> &'static str {
         match key {
             "mission" => "Mission",
+            "motor" => "Motor",
             "loadcells" => "Loadcells",
             "sequences" => "Sequences",
             "flight" => "Flight",
@@ -308,6 +320,7 @@ mod tests {
         for section in StationSection::ALL {
             assert!(!station(section.key()).is_empty(), "{}", section.key());
         }
+        assert_eq!(station("motor"), "Motor file, grain, FlightForge version");
         // Running a simulation, the fire archive and this device's proximity
         // lock are not station settings.
         let station_source = include_str!("station_settings.rs");

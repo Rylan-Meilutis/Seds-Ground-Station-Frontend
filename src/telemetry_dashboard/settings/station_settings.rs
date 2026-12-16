@@ -50,7 +50,10 @@ pub(in crate::telemetry_dashboard) fn GroundStationSettings(
         _ => Default::default(),
     };
     let has_section = |item: StationSection| {
-        super::settings_access::section(item.key()) || choices.contains(item.key())
+        item.offered(
+            choices.contains(item.key()),
+            super::settings_access::section(item.key()),
+        )
     };
     let selected = *settings_navigation::SECTION.read();
     let section = if has_section(selected) {
@@ -67,6 +70,10 @@ pub(in crate::telemetry_dashboard) fn GroundStationSettings(
     // chips and the separately owned mode control live outside that body, so
     // explicit backend repair stays reachable while it is closed.
     let open = *settings_navigation::SECTION_OPEN.read();
+    // Keep the checklist's destination while its independently loaded catalogue arrives.
+    let motor_requested = open && selected == StationSection::Motor;
+    let waiting_for_motor =
+        motor_requested && can_read && matches!(&choice_read, select_readout::Read::Loading);
     let has_known_section = StationSection::ALL.iter().any(|item| has_section(*item));
     let access_pending_or_failed =
         !admin && !matches!(known, super::settings_access::Known::Loaded(_));
@@ -91,17 +98,19 @@ pub(in crate::telemetry_dashboard) fn GroundStationSettings(
                 button {r#type:"button",class:"gs-btn",onclick:move |_|retry_access.set(retry_access().saturating_add(1)),"Try again"}
             }
         }
-        if access_pending_or_failed && choices.is_empty() {
+        if waiting_for_motor {
+            button {r#type:"button",class:"gs-btn gs-btn--ghost","aria-label":"Back to all Ground Station settings",
+                onclick:move |_|settings_navigation::close_section(),"‹ All station settings"}
+        } else if access_pending_or_failed && choices.is_empty() {
             // The independent access status above remains visible.
         } else if !has_known_section && choices.is_empty() {
             p {role:"status","data-settings-access":"none","No editable settings."}
-        } else if !open || !has_known_section {
+        } else if !open || !has_known_section || (motor_requested && !has_section(StationSection::Motor)) {
             // One row per category, as in Client settings; each opens its
             // own page.
             if has_known_section { nav {class:"gs26-settings-sections gs26-station-sections",aria_label:"Ground Station settings sections",
                 for item in StationSection::ALL {
-                    // Only the sections holding a setting this account may
-                    // change (an administrator: all of them).
+                    // A section needs settings visible to this account.
                     if has_section(item) {
                         button {key:"{item.key()}",r#type:"button","data-station-section":item.key(),"aria-label":item.label(),
                             onclick:move |_|settings_navigation::select_section(item),
@@ -132,15 +141,17 @@ pub(in crate::telemetry_dashboard) fn GroundStationSettings(
                     super::firmware_sim_panel::FirmwareSimPanel {theme:theme.clone()}
                 }
             }
-            for (current_revision, policy_view_key) in [(revision(), super::station_mode_observer::view_key())] {
-                if super::settings_access::site_reader_only(&known, admin, section.key()) {
-                    super::station_parameters::StationParameterCards {
-                        context:format!("{current_revision}-{policy_view_key}"), section:section.key().to_owned(), theme:theme.clone(), site_only:true,
+            if section!=StationSection::Motor {
+                for (current_revision, policy_view_key) in [(revision(), super::station_mode_observer::view_key())] {
+                    if super::settings_access::site_reader_only(&known, admin, section.key()) {
+                        super::station_parameters::StationParameterCards {
+                            context:format!("{current_revision}-{policy_view_key}"), section:section.key().to_owned(), theme:theme.clone(), site_only:true,
+                        }
+                    } else if super::settings_access::section(section.key()) {
+                        StationSettingsBody {key:"station-settings-{current_revision}-{policy_view_key}",layout:layout.clone(),action_policy,fill_targets,calibration_context,abort_only_mode,theme:theme.clone(),
+                            on_reload:move |_|revision.set(revision().saturating_add(1)),
+                        }
                     }
-                } else if super::settings_access::section(section.key()) {
-                StationSettingsBody {key:"station-settings-{current_revision}-{policy_view_key}",layout:layout.clone(),action_policy,fill_targets,calibration_context,abort_only_mode,theme:theme.clone(),
-                    on_reload:move |_|revision.set(revision().saturating_add(1)),
-                }
                 }
             }
         }
@@ -297,7 +308,7 @@ fn StationSettingsBody(
                 div {class:"gs-card gs26-station-card",super::about_safety::AboutSafety {}}
             },
             // Rendered outside this body (see GroundStationSettings).
-            StationSection::Mode=>rsx! {},
+            StationSection::Mode | StationSection::Motor=>rsx! {},
             // The administration categories: the controls themselves, in the
             // same card as every other category (no console, no extra screen).
             StationSection::Users=>rsx! {
@@ -356,6 +367,8 @@ const STATION_SETTINGS_CSS: &str = r#"
 .gs26-settings .gs26-choice-current,.gs26-settings [data-station-select-id] .gs-btn-row{display:flex;flex-wrap:wrap;gap:var(--gs-space-2);align-items:center;max-width:100%}
 .gs26-settings .gs26-choice-current span{overflow-wrap:anywhere}
 .gs26-settings [data-station-select-id] .gs-btn[aria-pressed]{display:inline-flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:var(--gs-space-1);max-width:100%}
+.gs26-settings [data-station-select-id] .gs-btn[aria-pressed="false"]:enabled{color:var(--gs-text);border-color:var(--gs-accent)}
+.gs26-settings [data-station-select-id] .gs-btn[aria-pressed]:enabled{opacity:1}
 .gs26-settings [data-station-select-id] .gs-btn[aria-pressed="true"]:enabled{color:var(--gs-surface);filter:none}
 .gs26-settings .gs26-choice-default{display:inline-block;white-space:nowrap;border:1px solid currentColor;border-radius:var(--gs-radius-sm);padding-inline:var(--gs-space-1);font-size:var(--gs-text-xs);line-height:1.35}
 .gs26-settings [data-station-file-details]{min-width:0;scroll-margin:var(--gs-space-3);overflow-wrap:anywhere}

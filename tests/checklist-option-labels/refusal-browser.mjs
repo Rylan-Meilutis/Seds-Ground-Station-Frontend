@@ -123,7 +123,7 @@ async function pictures(page, selector, state, report, focus, beforeFrame) {
 async function openSettings(page) {
     await navigate(page,'Settings');
     await page.getByRole('navigation',{name:'Settings scope'}).getByRole('button',{name:'Ground Station',exact:true}).click();
-    await page.locator('[data-station-section="mission"]').click();
+    await page.locator('[data-station-section="motor"]').click();
 }
 
 async function openChecklist(page) {
@@ -240,6 +240,7 @@ async function scenario(theme,kind) {
 
         const selector=before ? oldPanel : settingsPanel, panel=page.locator(selector);
         await panel.waitFor();
+        if (!before) await page.getByRole('heading',{name:'Motor',level:2,exact:true}).waitFor();
         if (!before) await page.waitForFunction(selector => {
             const section=document.querySelector(selector);
             return section && section.innerText.trim()!=='File details' && !section.innerText.includes('Loading file details');

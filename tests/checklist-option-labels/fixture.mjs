@@ -31,7 +31,7 @@ export async function openDesk(browser, theme, variant = 'viewer') {
     const gate = deferred();
     const puts = [];
     const field = (id, label, options, value) => ({
-        id, label, section:'mission', group:'Notebook appearance', type:'select', help:'How this notebook is displayed.',
+        id, label, section:'motor', group:'Motor prediction', type:'select', help:'How this notebook is displayed.',
         options, value, default:options[0].value, configured:value !== null, editable,
         edit_permission:'edit_settings', disabled_reason:editable ? null : 'This library is read only.'
     });
@@ -127,7 +127,7 @@ export async function openDesk(browser, theme, variant = 'viewer') {
         if (endpoint === catalogue) return catalogueReply(request);
         if (endpoint === '/api/checklists') return {json:lists};
         if (endpoint === '/api/station/settings/access') return {json:{version:2, settings:(['empty','loading','denied','offline'].includes(variant) ? [] : [paper,index]).map(id =>
-            ({id, section:'mission', label:'Notebook display', editable, confirm:'none', affects:'How this notebook is displayed.', reason:editable ? null : 'This library is read only.'}))}};
+            ({id, section:'motor', label:'Notebook display', editable, confirm:'none', affects:'How this notebook is displayed.', reason:editable ? null : 'This library is read only.'}))}};
         if (endpoint === '/api/station/parameters') return {json:{version:1, revision:0, parameters:[], warnings:[]}};
         return null;
     }});

@@ -70,7 +70,8 @@ try {
             const checklistPanel = main.getByRole('region',{name:'File details'});
             const panel = page.locator(region);
             const scope = page.getByRole('navigation',{name:'Settings scope'});
-            const mission = page.locator('[data-station-section="mission"]');
+            const motor = page.locator('[data-station-section="motor"]');
+            const motorHeading = page.getByRole('heading',{name:'Motor',level:2,exact:true});
             const clientTab = scope.getByRole('button',{name:'Client',exact:true});
             const stationTab = scope.getByRole('button',{name:'Ground Station',exact:true});
             if(before){
@@ -103,6 +104,7 @@ try {
                 }});
             });
             await link.click();
+            await motorHeading.waitFor();
             await panel.waitFor();
             const picture = name=>capture(page,region,name,theme,panel,undefined,async ({width,scale})=>{
                 if (name !== 'configured' && name !== 'replacement') return;
@@ -151,7 +153,7 @@ try {
             assert.equal(await disclosure.getAttribute('aria-expanded'),'false');
             assert.doesNotMatch(await panel.innerText(),/Notebook entries|Filed/);
             await picture('configured');
-            assert.equal(reads(),2,'Mission settings used its single catalogue GET for rows and metadata');
+            assert.equal(reads(),2,'Motor settings used its single catalogue GET for rows and metadata');
             // Keep the underlying dashboard free of checklist reads during the owner checks.
             await page.getByRole('button',{name:'Close',exact:true}).click();
             await navigate(page,'Dashboard');
@@ -170,10 +172,10 @@ try {
                 assert.equal(reads(),initial+1,'entering Ground Station makes exactly one catalogue GET');
                 return initial+1;
             };
-            const refresh=async(body,verify,openMission=true)=>{
+            const refresh=async(body,verify,openMotor=true)=>{
                 // Re-enter Ground Station to remount its catalogue reader after each fixture change.
                 const expected=await beginRead(body);
-                if(openMission)await mission.click();
+                if(openMotor)await motor.click();
                 await verify();
                 assert.equal(reads(),expected,'file identity uses the same read as the settings rows');
             };
@@ -231,8 +233,16 @@ try {
                 await missingFields('Motor file','File version (SHA-256)');
                 assert.ok(!(await panel.innerText()).includes('future_source'));
             });
-            const unrelated={...example.settings[0],id:'document_format'};
-            await refresh({json:{settings:[unrelated],setup:{refusal}}},()=>verifyRefusal(refusal,false));
+            const unrelated={...example.settings[0],id:'document_format',section:'mission',group:'Notebook appearance'};
+            const formatRow=page.locator('[data-station-select-id="document_format"]');
+            await refresh({json:{settings:[unrelated],setup:{refusal}}},async()=>{
+                await verifyRefusal(refusal,false);
+                assert.equal(await formatRow.count(),0);
+                await page.getByRole('button',{name:'Back to all Ground Station settings'}).click();
+                await page.locator('[data-station-section="mission"]').click();
+                await formatRow.waitFor();
+                assert.equal(await panel.count(),0,'file metadata appears only in Motor');
+            });
             await refresh({status:403,json:{reason:'Archive access denied.',setup:{refusal:longReason}}},async()=>{
                 await page.locator(status).filter({hasText:'Archive access denied.'}).waitFor();
                 assert.equal(await panel.count(),0);
@@ -270,8 +280,9 @@ try {
             await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
             if(!await scope.isVisible())await navigate(page,'Settings');
             if(await clientTab.getAttribute('aria-pressed')==='true')await stationTab.click();
-            await page.waitForSelector('[data-station-section="mission"],[data-station-file-details]');
-            if(await mission.isVisible())await mission.click();
+            await page.waitForSelector('[data-station-section="motor"],[data-station-file-details]');
+            if(await motor.isVisible())await motor.click();
+            await motorHeading.waitFor();
             await panel.getByText('Replacement entry',{exact:true}).waitFor();
             assert.ok(reads()>oldCount,'a replacement viewer got an automatic read');
             previous.resolve();await oldReply.promise;
