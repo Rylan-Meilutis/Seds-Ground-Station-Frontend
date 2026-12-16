@@ -82,6 +82,8 @@ struct Field {
     // station chooses its default file. Only settings are ever written.
     #[serde(skip)]
     in_use: Option<String>,
+    #[serde(skip)]
+    setup_refused: bool,
 }
 
 impl Field {
@@ -133,7 +135,7 @@ impl Field {
         }
         match (self.configured, self.value.as_deref()) {
             (true, Some(value)) => self.options.iter().find(|o| o.value == value),
-            (false, None) => self.options.iter().find(|o| o.is_default),
+            (false, None) if !self.setup_refused => self.options.iter().find(|o| o.is_default),
             _ => None,
         }
     }
@@ -142,7 +144,10 @@ impl Field {
         if let Some(value) = &self.in_use {
             return value;
         }
-        if !self.configured && self.value.is_none() && self.default.is_none() {
+        if !self.configured
+            && self.value.is_none()
+            && (self.default.is_none() || self.setup_refused)
+        {
             NO_SELECTION
         } else {
             UNAVAILABLE
@@ -184,6 +189,7 @@ impl Catalog {
             .get("settings")
             .and_then(Value::as_array)
             .ok_or_else(|| UNREADABLE.to_owned())?;
+        let metadata = FileMetadata::from_catalog(&body);
         let mut fields = Vec::new();
         let mut ids = std::collections::HashSet::new();
         for row in rows.iter().filter(|r| r["type"] == "select") {
@@ -200,6 +206,9 @@ impl Catalog {
                 return Err(INCOMPLETE.into());
             }
             if field.is_motor() {
+                // Offered defaults can still be chosen, even when the station
+                // explicitly says it could not select a setup.
+                field.setup_refused = metadata.refused();
                 field.apply_setup(&body["setup"]);
             }
             field.normalize()?;
@@ -208,7 +217,7 @@ impl Catalog {
         Ok(Self {
             fields,
             revision: body.get("revision").and_then(Value::as_u64),
-            metadata: FileMetadata::from_catalog(&body),
+            metadata,
         })
     }
 
@@ -414,6 +423,9 @@ pub(super) fn Cards(
         for (group_key, group) in list_keys::keyed(groups, |row|row.id.clone()) {
             section { key:"{group_key}", class:"gs-card gs26-station-card gs-fit", "data-station-select-group":"true",
                 h3 { "{group.group}" }
+                if metadata && file.refused() && file_group == Some(group.group.as_str()) {
+                    FileDetailsSection {metadata:file.clone(), on_setting:open_setting}
+                }
                 if file_group == Some(group.group.as_str()) {
                     for (notice_key, notice) in list_keys::keyed(notices.iter(), |s|s.to_string()) {
                         p {key:"{notice_key}",class:"gs-lead", "{notice}"}
@@ -424,7 +436,7 @@ pub(super) fn Cards(
                         location:destination.filter(|d|d.id==field.id).map(|_|target),
                         reload:move |_| retired.set(retired().saturating_add(1)) }
                 }
-                if metadata && file_group == Some(group.group.as_str()) {
+                if metadata && !file.refused() && file_group == Some(group.group.as_str()) {
                     FileDetailsSection {metadata:file.clone(), on_setting:open_setting}
                 }
             }

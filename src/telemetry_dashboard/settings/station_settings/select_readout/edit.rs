@@ -139,7 +139,27 @@ impl Observation {
         if field.is_motor() {
             declared.label = field.label.clone();
             declared.level = setting_confirm::Level::Required;
-            declared.affects.push_str(" This changes the Predicted values in the burn report, live prediction, reruns and the Simulator.");
+            const EFFECTS: &str =
+                "Predicted values in the burn report, live prediction, reruns and the Simulator.";
+            if declared.affects == setting_confirm::SHARED {
+                declared.affects = format!("{EFFECTS} Everyone sees the change.");
+            } else {
+                // Retain any extra scope supplied by the station.
+                let text = declared.affects.to_lowercase();
+                if ![
+                    "predicted",
+                    "burn report",
+                    "live prediction",
+                    "reruns",
+                    "simulator",
+                ]
+                .iter()
+                .all(|s| text.contains(s))
+                {
+                    declared.affects.push(' ');
+                    declared.affects.push_str(EFFECTS);
+                }
+            }
         }
         Some((proposal, declared))
     }

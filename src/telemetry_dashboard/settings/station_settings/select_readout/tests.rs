@@ -482,3 +482,25 @@ fn default_suffix_is_presented_once_and_never_part_of_the_stored_value() {
         "desk"
     );
 }
+
+#[test]
+fn a_refused_setup_can_offer_a_default_without_claiming_it_is_in_use() {
+    let mut data = sample_motor_list();
+    data["setup"] = json!({"refusal":"Select a file first.","grain":null,"motor":null});
+    data["settings"][1]["default"] = json!("drawer");
+    let list = Catalog::from_wire(data).unwrap();
+    assert!(list.metadata.refused());
+    let grain = &list.fields[1];
+    assert_eq!(grain.selected(), None);
+    assert!(grain.options[1].is_default);
+    assert_eq!(grain.missing_label(), NO_SELECTION);
+    let choose_default = edit::Change {
+        field: grain.id.clone(),
+        value: "drawer".into(),
+        revision: 9,
+    };
+    assert_eq!(
+        list.update(&choose_default, true).unwrap().from,
+        NO_SELECTION
+    );
+}

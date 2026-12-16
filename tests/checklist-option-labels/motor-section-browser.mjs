@@ -236,6 +236,14 @@ async function run(theme,role) {
             if (role==='refused') {
                 assert.equal(await details.locator('[data-file-refusal]').innerText(),refusal);
                 assert.equal(await details.locator('dt').count(),1);
+                const offered=page.locator(row(grainId));
+                assert.equal(await offered.locator('.gs26-choice-default').count(),1);
+                assert.equal(await offered.locator('[aria-pressed=true]').count(),0,
+                    'A file default is not an active choice when setup was refused');
+                assert(await details.evaluate(el=>{
+                    const field=el.closest('[data-station-select-group]').querySelector('[data-station-select-id]');
+                    return (el.compareDocumentPosition(field)&Node.DOCUMENT_POSITION_FOLLOWING)!==0;
+                }),'The refusal and its link precede the destination controls');
                 await capture(page,panel,'refusal',report);
             } else if (role==='no-alternatives') {
                 const file=page.locator(row(fileId)),grain=page.locator(row(grainId));

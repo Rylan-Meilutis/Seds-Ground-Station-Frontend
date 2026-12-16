@@ -143,7 +143,7 @@ pub(crate) struct Declared {
     pub affects: String,
 }
 
-const SHARED: &str = "Every user and device connected to this station sees the change.";
+pub(super) const SHARED: &str = "Every user and device connected to this station sees the change.";
 
 /// The declaration of `setting`: [`LOCAL`] for `app:` ids, else the
 /// station's list. Anything not declared asks first.
@@ -618,7 +618,7 @@ const DIALOG_CSS: &str = r#"
 .gs26-setting-confirm-buttons{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:12px;margin-top:18px}
 .gs26-setting-confirm-buttons .gs-btn{min-height:44px;padding:10px 18px;width:auto;max-width:100%;height:auto!important;line-height:1.4!important;white-space:normal}
 .gs26-setting-confirm-buttons .gs-btn.gs-btn--primary:enabled{background:var(--gs-accent);border-color:var(--gs-accent);color:var(--gs-surface)}
-.gs26-setting-confirm-buttons [data-setting-cancel]:focus{outline:2px solid var(--gs-accent);outline-offset:2px}
+.gs26-setting-confirm-buttons button[autofocus]:focus{outline:2px solid var(--gs-accent);outline-offset:2px}
 "#;
 
 #[cfg(test)]

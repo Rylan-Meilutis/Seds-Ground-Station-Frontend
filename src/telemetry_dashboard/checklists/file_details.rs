@@ -59,6 +59,10 @@ impl FileMetadata {
         self
     }
 
+    pub(in crate::telemetry_dashboard) fn refused(&self) -> bool {
+        matches!(self, Self::Provided(details) if details.refusal.is_some())
+    }
+
     /// Use the setup from this catalogue response, never an earlier read or a setting's draft.
     pub(in crate::telemetry_dashboard) fn from_setup(setup: Option<&Value>) -> Self {
         match parse_setup(setup) {

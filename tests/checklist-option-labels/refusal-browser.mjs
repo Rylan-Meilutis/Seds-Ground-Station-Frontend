@@ -123,7 +123,8 @@ async function pictures(page, selector, state, report, focus, beforeFrame) {
 async function openSettings(page) {
     await navigate(page,'Settings');
     await page.getByRole('navigation',{name:'Settings scope'}).getByRole('button',{name:'Ground Station',exact:true}).click();
-    await page.locator('[data-station-section="motor"]').click();
+    // The unmodified app puts these controls inside Fill & launch.
+    await page.locator(before ? '[data-station-section="mission"]' : '[data-station-section="motor"]').click();
 }
 
 async function openChecklist(page) {
