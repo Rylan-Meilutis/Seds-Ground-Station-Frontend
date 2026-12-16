@@ -7,6 +7,8 @@
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   padding: var(--gs-space-2);
+  padding-left: max(var(--gs-space-3), env(safe-area-inset-left));
+  padding-right: max(var(--gs-space-3), env(safe-area-inset-right));
   padding-bottom: max(var(--gs-space-2), env(safe-area-inset-bottom));
   background: color-mix(in srgb, var(--gs-surface) 68%, transparent);
   box-sizing: border-box;
@@ -97,7 +99,6 @@
   padding: var(--gs-space-2) var(--gs-space-3);
 }
 @media (max-width: 27rem) {
-  .gs26-delete-overlay { padding-inline: var(--gs-space-1); }
   .gs26-delete-overlay .gs26-delete-dialog { padding: var(--gs-space-2); gap: var(--gs-space-2); }
 }
 @media (max-height: 29rem) {

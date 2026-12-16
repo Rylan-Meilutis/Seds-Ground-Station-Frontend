@@ -129,6 +129,10 @@ labels and below values. A drawing with only one reading should keep its
 natural width on a desktop. Check the top and bottom edges of the drawing
 at 200% text with `tests/archive-run-picker-browser.mjs`.
 
+A saved-data review uses the `--gs-space-3` gutter on each side.
+A wider device safe area takes precedence. Check the left and right edges
+of the full review at every text size, including the protected confirmation.
+
 ### Simulator controls and narrow fields
 
 The Simulator page and Run a simulation form have plain headings. Keep the

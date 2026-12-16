@@ -35,17 +35,23 @@ async function matrix(d,region,state){
                 const applied=await region.evaluate(el=>parseFloat(getComputedStyle(el).fontSize));
                 assert(Math.abs(applied/font-scale)<0.01,'Wrong text scale');
                 const layout=await measure(page,root),text=await page.evaluate(auditText,{root,maxLines:5});
-                const headerOverlap=await region.evaluate(el=>{
+                const {headerOverlap,inset}=await region.evaluate(el=>{
                     const dialog=el.querySelector('[role="dialog"]');
-                    if(!dialog)return 0;
+                    if(!dialog)return {headerOverlap:0};
                     const bottom=Math.max(0,...[...document.querySelectorAll('.gs26-header-row')].map(n=>n.getBoundingClientRect().bottom));
-                    return Math.max(0,bottom-dialog.getBoundingClientRect().top);
+                    const box=dialog.getBoundingClientRect();
+                    const gutter=parseFloat(getComputedStyle(dialog).getPropertyValue('--gs-space-3'));
+                    return {headerOverlap:Math.max(0,bottom-box.top),inset:{
+                        left:box.left,right:innerWidth-box.right,gutter,
+                    }};
                 });
+                if(inset&&!(inset.gutter>0&&Math.min(inset.left,inset.right)>=inset.gutter-0.5))
+                    layout.out.push('Review outside its phone gutter: '+JSON.stringify(inset));
                 const view=await page.evaluate(()=>[innerWidth,innerHeight,matchMedia('(prefers-color-scheme: dark)').matches]);
                 assert.deepEqual(view,[width,height,d.theme==='dark']);
                 const file=[state,d.theme,width,scale*100].join('-')+'.png';
                 if(output)await page.screenshot({path:path.join(output,file),animations:'disabled'});
-                frames.push({state,theme:d.theme,width,height,scale,file,layout,text,headerOverlap});
+                frames.push({state,theme:d.theme,width,height,scale,file,layout,text,headerOverlap,inset});
             }finally{if(scale===2)await large(page,root,false);}
         }
     }finally{
