@@ -68,8 +68,7 @@ impl VersionInfo {
             app_version: parse_toml_value(FRONTEND_CARGO_TOML, "package", "version")
                 .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string()),
             #[cfg(not(target_arch = "wasm32"))]
-            build_number: parse_toml_value(DIOXUS_TOML, "application", "build")
-                .unwrap_or_else(|| "unknown".to_string()),
+            build_number: parse_toml_value(DIOXUS_TOML, "application", "build").unwrap_or_default(),
             #[cfg(not(target_arch = "wasm32"))]
             target_os: std::env::consts::OS,
             #[cfg(not(target_arch = "wasm32"))]
@@ -233,14 +232,12 @@ pub fn VersionTab(theme: ThemeConfig) -> Element {
                 }
             }
 
-            div { style: "margin-top:12px; padding:14px var(--gs26-version-inset,14px); border:1px solid {theme.border}; border-radius:14px; background:{theme.panel_background};",
-                div { style: "font-size:14px; color:{theme.text_muted}; margin-bottom:10px;", "Critical Package Info" }
-                div { style: "display:grid; grid-template-columns:repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap:10px;",
-                    for (name, version) in info.critical_packages.iter() {
-                        div { style: "padding:10px var(--gs26-version-inset,12px); border:1px solid {theme.border_soft}; border-radius:10px; background:{theme.panel_background_alt};",
-                            div { style: "font-size:12px; color:{theme.text_muted}; text-transform:uppercase; letter-spacing:0.05em;", "{name}" }
-                            div { style: "margin-top:4px; font-size:15px; color:{theme.text_primary}; font-weight:700;", "{version}" }
-                        }
+            if !info.critical_packages.is_empty() {
+                div { style: "margin-top:12px;",
+                    SectionCard {
+                        theme: theme.clone(),
+                        title: "Critical Package Info",
+                        rows: info.critical_packages.clone(),
                     }
                 }
             }
@@ -277,17 +274,13 @@ fn SectionCard(
     title: &'static str,
     rows: Vec<(&'static str, String)>,
 ) -> Element {
+    let rows = rows
+        .into_iter()
+        .map(|(label, value)| (label.to_owned(), value))
+        .collect();
     rsx! {
         div { style: "padding:14px var(--gs26-version-inset,14px); border:1px solid {theme.border}; border-radius:14px; background:{theme.panel_background}; font-family:var(--gs-font); color:{theme.text_primary};",
-            div { style: "font-size:14px; color:{theme.text_muted}; margin-bottom:10px;", "{title}" }
-            div { style: "display:flex; flex-direction:column; gap:10px;",
-                for (label, value) in rows {
-                    div { style: "padding:10px var(--gs26-version-inset,12px); border:1px solid {theme.border_soft}; border-radius:10px; background:{theme.panel_background_alt};",
-                        div { style: "font-size:12px; color:{theme.text_muted}; text-transform:uppercase; letter-spacing:0.05em;", "{label}" }
-                        div { style: "margin-top:4px; font-size:15px; color:{theme.text_primary}; font-weight:700; word-break:break-word;", "{value}" }
-                    }
-                }
-            }
+            {super::review_details::section(title, rows, vec![])}
         }
     }
 }

@@ -241,6 +241,26 @@ fn figure(label: &str, value: String, test: &str) -> Element {
     rsx! { div {class:"gs26-sim-figure","data-motor-figure":"{test}",style:"display:grid;gap:2px;min-width:0;", span {style:"font-size:12px;color:var(--gs-text-muted);","{label}"} strong {"{value}"}} }
 }
 
+/// Only format the comparison fields supplied by the station.
+pub(super) fn comparison_readings(r: &ComparisonRow) -> Vec<(String, String)> {
+    let mut readings: Vec<_> = [
+        ("Predicted", r.predicted),
+        ("Measured", r.measured),
+        ("Error", r.error),
+    ]
+    .into_iter()
+    .filter_map(|(label, value)| {
+        value
+            .filter(|v| v.is_finite())
+            .map(|value| (label.to_owned(), value_text(Some(value), &r.unit)))
+    })
+    .collect();
+    if let Some(pct) = r.error_pct.filter(|v| v.is_finite()) {
+        readings.push(("Percentage error".into(), signed_pct(Some(pct))));
+    }
+    readings
+}
+
 /// Predicted against measured, with the error (burn report, flight review,
 /// Simulator, Mission Live).
 #[component]
@@ -249,32 +269,26 @@ pub(crate) fn ComparisonTable(
     label: String,
     theme: ThemeConfig,
 ) -> Element {
+    use crate::telemetry_dashboard::{list_keys, review_details};
+
+    let rows: Vec<_> = rows
+        .into_iter()
+        .filter_map(|r| {
+            let readings = comparison_readings(&r);
+            (!readings.is_empty()).then_some((r, readings))
+        })
+        .collect();
     if rows.is_empty() {
         return rsx! {};
     }
     rsx! {
-        div {"data-motor-comparison":"",style:"display:grid;gap:4px;min-width:0;",
-            if !label.is_empty() {
-                p {"data-measured-label":"",style:"margin:0;font-weight:700;","{label}"}
+        div { "data-motor-comparison": "", style: "display:grid;gap:0.5rem;min-width:0;color:{theme.text_primary};",
+            if !label.trim().is_empty() {
+                p { "data-measured-label": "", style: "margin:0;font-weight:700;max-width:80ch;", "{label}" }
             }
-            table {style:"border-collapse:collapse;font-size:13px;width:100%;",
-                thead {tr {
-                    th {style:"text-align:left;padding:2px 8px 2px 0;",""}
-                    th {style:"text-align:right;padding:2px 8px;","Predicted"}
-                    th {style:"text-align:right;padding:2px 8px;","Measured"}
-                    th {style:"text-align:right;padding:2px 0;","Error"}
-                }}
-                tbody {
-                    for r in rows {
-                        tr {key:"{r.id}","data-comparison-row":"{r.id}",
-                            td {style:"padding:2px 8px 2px 0;","{r.label}"}
-                            td {style:"text-align:right;padding:2px 8px;","{value_text(r.predicted, &r.unit)}"}
-                            td {style:"text-align:right;padding:2px 8px;","{value_text(r.measured, &r.unit)}"}
-                            td {style:"text-align:right;padding:2px 0;color:{theme.text_muted};",
-                                if r.error.is_some() {"{value_text(r.error, &r.unit)} {signed_pct(r.error_pct)}"} else {"—"}
-                            }
-                        }
-                    }
+            for (row_key, (r, readings)) in list_keys::keyed(rows, |(r, _)| r.id.clone()) {
+                div { key: "{row_key}", "data-comparison-row": "{r.id}",
+                    {review_details::section(&r.label, readings, Vec::new())}
                 }
             }
         }
@@ -625,6 +639,51 @@ mod tests {
         let (req, avail, margin) = impulse_bar(&b["prediction"]["impulse"]).unwrap();
         assert!(req > 0.0 && avail > 0.0 && avail <= 100.0);
         assert!(margin.starts_with("margin "), "{margin}");
+    }
+
+    #[test]
+    fn sparse_comparisons_keep_supplied_units_and_skip_absent_readings() {
+        let mut dom = VirtualDom::new(|| {
+            let rows = vec![
+                ComparisonRow {
+                    id: "sample".into(),
+                    label: "Saved duration".into(),
+                    unit: "s".into(),
+                    measured: Some(0.0),
+                    ..Default::default()
+                },
+                ComparisonRow {
+                    id: "sample".into(),
+                    label: "Saved difference".into(),
+                    error_pct: Some(-1.5),
+                    ..Default::default()
+                },
+                ComparisonRow {
+                    id: "empty".into(),
+                    label: "Missing sample".into(),
+                    ..Default::default()
+                },
+            ];
+            rsx! { ComparisonTable { rows, label: "Stored comparison".to_string(), theme: ThemeConfig::default() } }
+        });
+        dom.rebuild_in_place();
+        let page = dioxus::ssr::render(&dom);
+        assert_eq!(page.matches("data-comparison-row=\"sample\"").count(), 2);
+        assert_eq!(page.matches("data-review-details=").count(), 2);
+        for value in [
+            "Stored comparison",
+            "Saved duration",
+            "Measured",
+            "0.00 s",
+            "Saved difference",
+            "Percentage error",
+            "-1.5 %",
+        ] {
+            assert!(page.contains(value), "missing {value} in {page}");
+        }
+        for absent in ["Missing sample", "Predicted", "—", "<table"] {
+            assert!(!page.contains(absent), "{absent} in {page}");
+        }
     }
 
     #[test]

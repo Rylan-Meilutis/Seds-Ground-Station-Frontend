@@ -14,10 +14,10 @@
 //! name (`mode_label`); this view renders them as given and never decides
 //! from a mode id (HITL on hardware is real data; a simulated source or the
 //! integrated ground test's replayed flight is not). In an integrated ground
-//! test the stand's real motor and the FC's replayed flight are shown side by
-//! side, each labelled.
+//! test the stand's real motor and the FC's replayed flight are shown in individually labelled sections.
 use super::burn_report_view::{Flag, Report, encode_segment, severity_class};
 use super::layout::ThemeConfig;
+use crate::telemetry_dashboard::{list_keys, review_details};
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -62,15 +62,15 @@ pub(crate) struct MotorView {
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
 #[serde(default)]
 pub(crate) struct Point {
-    pub t_ms: i64,
-    pub value: f64,
+    pub t_ms: Option<i64>,
+    pub value: Option<f64>,
     pub source: String,
 }
 
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
 #[serde(default)]
 pub(crate) struct Deployment {
-    pub t_ms: i64,
+    pub t_ms: Option<i64>,
     pub altitude_m: Option<f64>,
     pub altitude_source: String,
     pub evidence: String,
@@ -81,7 +81,7 @@ pub(crate) struct Deployment {
 #[serde(default)]
 pub(crate) struct Event {
     pub name: String,
-    pub t_ms: i64,
+    pub t_ms: Option<i64>,
     pub t_plus_s: Option<f64>,
     pub t_launch_s: Option<f64>,
     pub altitude_m: Option<f64>,
@@ -91,8 +91,8 @@ pub(crate) struct Event {
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
 #[serde(default)]
 pub(crate) struct Position {
-    pub lat: f64,
-    pub lon: f64,
+    pub lat: Option<f64>,
+    pub lon: Option<f64>,
     pub alt_msl_m: Option<f64>,
     pub source: String,
 }
@@ -202,243 +202,9 @@ pub(crate) fn export_path(id: &str, kind: &str, range: Option<(i64, i64)>) -> St
     }
 }
 
-fn opt(v: Option<f64>, digits: usize, unit: &str) -> String {
-    v.map_or_else(|| "—".to_owned(), |v| format!("{v:.digits$} {unit}"))
-}
-
-/// The station's name for the mode; the raw id when it sends none.
-fn mode_text(label: &str, mode: Option<&str>) -> String {
-    if !label.is_empty() {
-        label.to_owned()
-    } else {
-        mode.filter(|m| !m.is_empty())
-            .unwrap_or("Unknown mode")
-            .to_owned()
-    }
-}
-
-/// The computed motor values, as label/value rows.
-pub(crate) fn motor_rows(m: &MotorView) -> Vec<(String, String)> {
-    let Some(r) = &m.report else {
-        return vec![(
-            "Burn".into(),
-            m.reason
-                .clone()
-                .unwrap_or_else(|| "No burn measured yet".into()),
-        )];
-    };
-    let s = &r.summary;
-    let mut rows = vec![
-        (
-            "Total impulse".to_owned(),
-            super::burn_report_view::impulse_text(r),
-        ),
-        (
-            "Burn time (5 % of peak)".to_owned(),
-            format!("{:.2} s", s.burn_time_s),
-        ),
-        (
-            "Peak / average thrust".to_owned(),
-            format!("{:.0} N / {:.0} N", s.peak_thrust_n, r.average_thrust_n),
-        ),
-        ("Effective Isp".to_owned(), opt(r.isp_s, 0, "s")),
-        (
-            "Fill at ignition (KG50)".to_owned(),
-            opt(r.fill_at_ignition_kg, 2, "kg"),
-        ),
-        (
-            "Propellant consumed".to_owned(),
-            opt(r.propellant_consumed_kg, 2, "kg"),
-        ),
-        (
-            "Oxidizer / fuel consumed".to_owned(),
-            format!(
-                "{} / {}",
-                opt(r.oxidizer_kg, 2, "kg"),
-                opt(r.fuel_kg, 2, "kg")
-            ),
-        ),
-        (
-            "O/F".to_owned(),
-            r.of_ratio.map_or_else(
-                || "not derivable".to_owned(),
-                |v| format!("{v:.2} (all loaded N2O taken as expelled)"),
-            ),
-        ),
-        (
-            "Chamber pressure peak / average".to_owned(),
-            match &r.chamber {
-                Some(c) if c.valid => format!("{:.0} psi / {:.0} psi", c.peak_psi, c.mean_psi),
-                Some(_) => "not valid (no pressure rise)".to_owned(),
-                None => "no chamber PT data".to_owned(),
-            },
-        ),
-        (
-            "Tank pressure start / end / max".to_owned(),
-            format!(
-                "{} / {} / {}",
-                opt(r.tank_psi_at_ignition, 0, "psi"),
-                opt(r.tank_psi_end, 0, "psi"),
-                opt(r.tank_psi_max, 0, "psi")
-            ),
-        ),
-    ];
-    rows.extend(super::burn_report_view::over_range_row(r));
-    rows.extend(super::burn_report_view::phase_rows(r.phases.as_ref()));
-    rows.extend(super::burn_report_view::environment_rows(&r.environment));
-    if let Some(p) = &m.predicted {
-        let delta = p
-            .total_impulse_ns
-            .filter(|v| *v > 0.0)
-            .map(|v| {
-                format!(
-                    " (measured {:+.1} %)",
-                    (s.total_impulse_ns / v - 1.0) * 100.0
-                )
-            })
-            .unwrap_or_default();
-        rows.push((
-            "Predicted impulse".to_owned(),
-            format!(
-                "{} ± {}{delta}",
-                opt(p.total_impulse_ns, 0, "N·s"),
-                opt(p.impulse_sigma_ns, 0, "N·s")
-            ),
-        ));
-    }
-    let c = &r.coverage;
-    rows.push((
-        "Data".to_owned(),
-        format!(
-            "DAQ SD {} ({} rows), GS telemetry {} ({} rows)",
-            if c.daq_sd { "yes" } else { "no" },
-            c.daq_rows,
-            if c.gs_telemetry { "yes" } else { "no" },
-            c.gs_rows
-        ),
-    ));
-    rows
-}
-
-fn since(f: &FlightSummary, t: i64) -> String {
-    let mut parts = Vec::new();
-    if let Some(z) = f.t0_ms {
-        parts.push(format!("T{:+.1} s", (t - z) as f64 / 1000.0));
-    }
-    if let Some(l) = f.launch_accepted_ms {
-        parts.push(format!("Launch {:+.1} s", (t - l) as f64 / 1000.0));
-    }
-    if parts.is_empty() {
-        "—".into()
-    } else {
-        parts.join(" · ")
-    }
-}
-
-/// The flight summary, as label/value rows.
-pub(crate) fn flight_rows(f: &FlightSummary) -> Vec<(String, String)> {
-    let mut rows = Vec::new();
-    rows.push((
-        "Apogee".to_owned(),
-        f.apogee.as_ref().map_or_else(
-            || "—".into(),
-            |p| format!("{:.0} m ({}), {}", p.value, p.source, since(f, p.t_ms)),
-        ),
-    ));
-    for p in &f.altitude_maxima {
-        rows.push((format!("Max {}", p.source), format!("{:.0} m", p.value)));
-    }
-    if let Some(v) = f.fc_reported_apogee_m {
-        rows.push(("FC-reported apogee".to_owned(), format!("{v:.0} m")));
-    }
-    rows.push((
-        "Time to apogee".to_owned(),
-        f.time_to_apogee_s.map_or_else(
-            || "—".into(),
-            |t| format!("{t:.1} s from {}", f.time_to_apogee_from),
-        ),
-    ));
-    for (name, d) in [
-        ("Drogue deploy", &f.drogue),
-        ("Main / reefing deploy", &f.main),
-    ] {
-        rows.push((
-            name.to_owned(),
-            d.as_ref().map_or_else(
-                || "not seen".into(),
-                |d| {
-                    format!(
-                        "{} at {} ({}){}",
-                        opt(d.altitude_m, 0, "m"),
-                        since(f, d.t_ms),
-                        d.evidence,
-                        if d.dry_run {
-                            ", DRY-RUN: not fired"
-                        } else {
-                            ""
-                        }
-                    )
-                },
-            ),
-        ));
-    }
-    rows.push((
-        "Touchdown / Landed".to_owned(),
-        f.landed_ms.map_or_else(
-            || "not seen".into(),
-            |t| format!("{} ({})", since(f, t), f.landed_source),
-        ),
-    ));
-    rows.push(("Total flight time".to_owned(), opt(f.flight_time_s, 1, "s")));
-    rows.push((
-        "Max velocity".to_owned(),
-        f.max_velocity.as_ref().map_or_else(
-            || "—".into(),
-            |v| {
-                format!(
-                    "{:.0} m/s, Mach {}",
-                    v.value,
-                    f.max_mach.map_or_else(|| "—".into(), |m| format!("{m:.2}"))
-                )
-            },
-        ),
-    ));
-    rows.push((
-        "Max acceleration".to_owned(),
-        f.max_acceleration.as_ref().map_or_else(
-            || "—".into(),
-            |a| {
-                format!(
-                    "{:.0} m/s² ({:.1} g)",
-                    a.value,
-                    f.max_acceleration_g.unwrap_or_default()
-                )
-            },
-        ),
-    ));
-    rows.push((
-        "Descent rate drogue / main".to_owned(),
-        format!(
-            "{} / {}",
-            opt(f.descent_rate_drogue_mps, 1, "m/s"),
-            opt(f.descent_rate_main_mps, 1, "m/s")
-        ),
-    ));
-    if let Some(l) = &f.landing {
-        rows.push((
-            "Landing (GPS)".to_owned(),
-            format!(
-                "{}{}",
-                crate::geo_position::format_lat_lon(Some((l.lat, l.lon)), 5),
-                f.landing_distance_m.map_or_else(String::new, |d| format!(
-                    " · {d:.0} m from the pad, bearing {:.0}°",
-                    f.landing_bearing_deg.unwrap_or_default()
-                ))
-            ),
-        ));
-    }
-    rows
-}
+#[path = "flight_review_view/details.rs"]
+mod details;
+use details::{flight_details, recording_caption, review_mode};
 
 // ------------------------------------------------------------------ charts
 
@@ -536,24 +302,31 @@ pub(crate) fn ReviewChart(
             (l.label.clone(), format!("display:inline-block;width:18px;border-top:3px {dash} {};margin-right:4px;vertical-align:middle;", l.color))
         })
         .collect();
-    let marks: Vec<(f64, String)> = markers
-        .into_iter()
-        .filter(|(x, _)| *x >= x0 && *x <= x1)
-        .map(|(x, l)| ((x - x0) / (x1 - x0) * w, l))
-        .collect();
+    let marks = review_details::markers::layout(markers, x0, x1, w);
+    let horizontal_axis = match x_label.strip_prefix("s from ") {
+        Some(reference) => format!("Time from {reference} (s)"),
+        None => "Time (s)".into(),
+    };
+    let vertical_axis = if unit.is_empty() {
+        title.clone()
+    } else {
+        format!("{title} ({unit})")
+    };
     rsx! {
-        figure { "data-review-chart": "{title}", style: "margin:0;display:grid;gap:4px;min-width:0;",
-            figcaption { style: "font-weight:700;font-size:13px;", "{title}" }
+        figure { "data-review-chart": "{title}", style: "margin:0;display:grid;grid-template-columns:minmax(0,1fr);gap:var(--gs-space-1);min-width:0;",
+            figcaption { strong { span { "{vertical_axis}" } } }
             if has_data {
-                svg { view_box: "-56 -8 {w + 64.0} {h + 34.0}", width: "100%", role: "img",
+                svg { view_box: "-64 -8 {w + 72.0} {h + 34.0}", width: "100%", role: "img",
                     "aria-label": "{title}: {y0:.0} to {y1:.0} {unit} over {x0:.1} to {x1:.1} s",
-                    style: "max-width:720px;background:{theme.panel_background};",
+                    style: "display:block;width:100%;min-width:0;background:{theme.panel_background};",
                     line { x1: "0", y1: "{h}", x2: "{w}", y2: "{h}", stroke: "{theme.text_muted}", stroke_width: "1" }
                     line { x1: "0", y1: "0", x2: "0", y2: "{h}", stroke: "{theme.text_muted}", stroke_width: "1" }
-                    for (i, (x, label)) in marks.iter().enumerate() {
-                        g { key: "m{i}",
-                            line { x1: "{x:.1}", y1: "0", x2: "{x:.1}", y2: "{h}", stroke: "{theme.text_muted}", stroke_width: "1", stroke_dasharray: "3 3" }
-                            text { x: "{x + 3.0:.1}", y: "{10.0 + (i % 4) as f64 * 11.0}", fill: "{theme.text_muted}", font_size: "10", "{label}" }
+                    for (marker_key, mark) in crate::telemetry_dashboard::list_keys::keyed(&marks, |m| m.number.to_string()) {
+                        g { key: "{marker_key}", "data-review-marker": "{mark.label}",
+                            line { x1: "{mark.x:.1}", y1: "0", x2: "{mark.x:.1}", y2: "{h}", stroke: "{theme.text_muted}", stroke_width: "1", stroke_dasharray: "3 3" }
+                            if let Some(y) = mark.number_y {
+                                text { x: "{mark.number_x:.1}", y: "{y}", fill: "{theme.text_muted}", font_size: "var(--gs-text-sm)", text_anchor: "middle", "{mark.number}" }
+                            }
                         }
                     }
                     for (i, (line, points)) in lines.iter().zip(paths.iter()).enumerate() {
@@ -562,11 +335,12 @@ pub(crate) fn ReviewChart(
                     }
                     text { x: "0", y: "{h + 16.0}", fill: "{theme.text_muted}", font_size: "11", "{x0:.1} s" }
                     text { x: "{w}", y: "{h + 16.0}", fill: "{theme.text_muted}", font_size: "11", text_anchor: "end", "{x1:.1} s" }
-                    text { x: "{w / 2.0}", y: "{h + 28.0}", fill: "{theme.text_muted}", font_size: "11", text_anchor: "middle", "{x_label}" }
-                    text { x: "-6", y: "10", fill: "{theme.text_muted}", font_size: "11", text_anchor: "end", "{axis_text(y1, y1 - y0)} {unit}" }
+                    text { x: "-6", y: "10", fill: "{theme.text_muted}", font_size: "11", text_anchor: "end", "{axis_text(y1, y1 - y0)}" }
                     text { x: "-6", y: "{h}", fill: "{theme.text_muted}", font_size: "11", text_anchor: "end", "{axis_text(y0, y1 - y0)}" }
                 }
-                ul { style: "display:flex;flex-wrap:wrap;gap:4px 12px;margin:0;padding:0;list-style:none;font-size:12px;",
+                div { style: "text-align:center;", "{horizontal_axis}" }
+                {review_details::markers::captions(&marks)}
+                ul { style: "display:flex;flex-wrap:wrap;gap:var(--gs-space-1) var(--gs-space-3);margin:0;padding:0;list-style:none;font-size:var(--gs-text-sm);",
                     for (i, (label, swatch)) in legend.iter().enumerate() {
                         li { key: "k{i}", span { style: "{swatch}" } "{label}" }
                     }
@@ -578,21 +352,8 @@ pub(crate) fn ReviewChart(
     }
 }
 
-fn rows_grid(rows: Vec<(String, String)>) -> Element {
-    rsx! {
-        dl { style: "display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 12px;margin:0;",
-            for (label, value) in rows {
-                div { key: "{label}", style: "display:contents;",
-                    dt { style: "font-weight:700;", "{label}" }
-                    dd { style: "margin:0;overflow-wrap:anywhere;", "{value}" }
-                }
-            }
-        }
-    }
-}
-
 fn sim_badge(theme: &ThemeConfig) -> Element {
-    rsx! { span { "data-review-simulated": "", style: "font-weight:800;padding:1px 6px;border-radius:6px;border:1px dashed {theme.warning_border};color:{theme.warning_text};margin-left:6px;", "SIMULATED" } }
+    rsx! { span { "data-review-simulated": "", style: "font-weight:800;padding:1px 6px;border-radius:6px;border:1px solid {theme.warning_border};color:{theme.warning_text};margin-left:6px;", "SIMULATED" } }
 }
 
 // ------------------------------------------------------------------ sections
@@ -613,9 +374,13 @@ pub(crate) fn MotorSection(
             }
             match motor {
                 None => rsx! { p { role: "status", style: "margin:0;color:{theme.text_muted};", "No load-cell, chamber or tank data yet." } },
+                Some(m) if details::empty_motor(&m) => rsx! { p { role: "status", class: "gs-empty", "No measurements recorded." } },
+                Some(m) if m.report.as_ref().is_some_and(|r| r.summary.burn_detected == Some(false)) => rsx! {
+                    p { role: "status", "No burn detected" }
+                },
                 Some(m) => {
-                    let rows = motor_rows(&m);
-                    let status = m.report.as_ref().map(|r| super::burn_report_view::status_badge(&r.summary.status));
+
+                    let status = m.report.as_ref().and_then(|r| super::burn_report_view::status_badge(&r.summary.status));
                     let origin = match m.report_origin.as_str() {
                         "live" => "live, from the station's telemetry",
                         "saved" => "saved burn report",
@@ -625,8 +390,10 @@ pub(crate) fn MotorSection(
                     let curve = m.report.as_ref().map(|r| r.curve.clone()).unwrap_or_default();
                     let predicted = m.predicted.clone();
                     let flags: Vec<Flag> = m.report.as_ref().map(|r| r.quality_flags.clone()).unwrap_or_default();
-                    let burn_end = m.report.as_ref().map(|r| r.burn_end_s).unwrap_or_default();
-                    let mut markers = vec![(0.0, "ignition".to_owned()), (burn_end, "burn end".to_owned())];
+                    let mut markers = vec![(0.0, "ignition".to_owned())];
+                    if let Some(end) = m.report.as_ref().and_then(|r| r.burn_end_s) {
+                        markers.push((end, "burn end".to_owned()));
+                    }
                     // The station's burn phase markers, drawn as given.
                     markers.extend(super::burn_report_view::phase_markers(m.report.as_ref().and_then(|r| r.phases.as_ref())));
                     let x_label = "s from the ignition reference".to_owned();
@@ -634,32 +401,56 @@ pub(crate) fn MotorSection(
                     if let Some(p) = predicted.as_ref().filter(|p| !p.curve.is_empty()) {
                         thrust.push(ChartLine { label: format!("predicted: {}", p.label), points: p.curve.clone(), color: theme.warning_text.clone(), dashed: true });
                     }
-                    let source = |k: &str| m.series.sources.get(k).map(|s| s.replace('_', " ")).unwrap_or_else(|| "no data".to_owned());
+                    let series_title = |title: &str, key: &str| match m.series.sources.get(key).filter(|s| !s.trim().is_empty()) {
+                        Some(source) => details::chart_title(title, source),
+                        None => title.to_owned(),
+                    };
                     rsx! {
-                        if let Some(label) = status {
-                            p { style: "margin:0;", span { "data-burn-status": "{label}", style: "font-weight:800;padding:1px 6px;border-radius:6px;border:1px solid currentColor;margin-right:6px;", "{label}" } "{origin}" }
+                        if status.is_some() || !origin.is_empty() {
+                            p { style: "margin:0;",
+                                if let Some(label) = status {
+                                    span { "data-burn-status": "{label}", style: "font-weight:800;padding:1px 6px;border-radius:6px;border:1px solid currentColor;margin-right:6px;", "{label}" }
+                                }
+                                "{origin}"
+                            }
                         }
-                        if let Some(p) = predicted.as_ref().filter(|p| p.curve.is_empty() && p.total_impulse_ns.is_none()) {
+                        if let Some(p) = predicted.as_ref().filter(|p| !p.label.trim().is_empty() && p.curve.is_empty() && p.total_impulse_ns.is_none()) {
                             p { style: "margin:0;color:{theme.text_muted};", "Prediction: {p.label}" }
                         }
-                        {rows_grid(rows)}
-                        if let Some(label) = m.report.as_ref().map(|r| r.measured_thrust_label.clone()).filter(|l| !l.is_empty()) {
+                        if let Some(report) = m.report.as_ref().filter(|r| **r != Report::default()) {
+                            {review_details::metrics(super::burn_report_view::summary_metrics(report))}
+                            {super::burn_report_view::report_sections(report)}
+                            {details::prediction_details(&m)}
+                        } else if let Some(reason) = m.reason.as_ref().filter(|s| !s.trim().is_empty()) {
+                            {review_details::section("Review", vec![], vec![reason.clone()])}
+                        } else {
+                            p { role: "status", class: "gs-empty", "No measurements recorded." }
+                        }
+                        if let Some(label) = m.report.as_ref().and_then(super::burn_report_view::distinct_caption) {
                             p { "data-measured-label": "", style: "margin:0;font-weight:700;", "{label}" }
                         }
-                        ReviewChart { title: "Thrust".to_owned(), unit: "N".to_owned(), x_label: x_label.clone(), lines: thrust, markers: markers.clone(), theme: theme.clone() }
+                        if thrust.iter().any(|line| !line.points.is_empty()) {
+                            ReviewChart { title: "Thrust".to_owned(), unit: "N".to_owned(), x_label: x_label.clone(), lines: thrust, markers: markers.clone(), theme: theme.clone() }
+                        }
                         super::motor_prediction_view::ComparisonTable { rows: m.report.as_ref().map(|r| r.comparison.clone()).unwrap_or_default(), label: String::new(), theme: theme.clone() }
-                        div { style: "display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:8px;",
-                            ReviewChart { title: format!("Chamber PT ({})", source("chamber")), unit: "psi".to_owned(), x_label: x_label.clone(), lines: vec![ChartLine { label: "chamber pressure".into(), points: m.series.chamber_psi.clone(), color: theme.error_text.clone(), dashed: false }], markers: markers.clone(), theme: theme.clone() }
-                            ReviewChart { title: format!("Tank PT ({})", source("tank")), unit: "psi".to_owned(), x_label: x_label.clone(), lines: vec![ChartLine { label: "ox tank pressure".into(), points: m.series.tank_psi.clone(), color: theme.success_text.clone(), dashed: false }], markers: markers.clone(), theme: theme.clone() }
-                            ReviewChart { title: format!("Load cells (KG1000 {}, KG50 {})", source("kg1000"), source("kg50")), unit: "kg".to_owned(), x_label: x_label.clone(), lines: vec![
-                                ChartLine { label: "KG1000".into(), points: m.series.kg1000_kg.clone(), color: theme.info_accent.clone(), dashed: false },
-                                ChartLine { label: "KG50".into(), points: m.series.kg50_kg.clone(), color: theme.warning_text.clone(), dashed: true },
+                        div { style: "display:grid;grid-template-columns:minmax(0,1fr);gap:var(--gs-space-3);",
+                            if !m.series.chamber_psi.is_empty() {
+                                ReviewChart { title: series_title("Chamber PT", "chamber"), unit: "psi".to_owned(), x_label: x_label.clone(), lines: vec![ChartLine { label: "chamber pressure".into(), points: m.series.chamber_psi.clone(), color: theme.error_text.clone(), dashed: false }], markers: markers.clone(), theme: theme.clone() }
+                            }
+                            if !m.series.tank_psi.is_empty() {
+                                ReviewChart { title: series_title("Tank PT", "tank"), unit: "psi".to_owned(), x_label: x_label.clone(), lines: vec![ChartLine { label: "ox tank pressure".into(), points: m.series.tank_psi.clone(), color: theme.success_text.clone(), dashed: false }], markers: markers.clone(), theme: theme.clone() }
+                            }
+                            if !m.series.kg1000_kg.is_empty() || !m.series.kg50_kg.is_empty() {
+                                ReviewChart { title: "Load cells".to_owned(), unit: "kg".to_owned(), x_label: x_label.clone(), lines: vec![
+                                ChartLine { label: series_title("KG1000", "kg1000"), points: m.series.kg1000_kg.clone(), color: theme.info_accent.clone(), dashed: false },
+                                ChartLine { label: series_title("KG50", "kg50"), points: m.series.kg50_kg.clone(), color: theme.warning_text.clone(), dashed: true },
                             ], markers, theme: theme.clone() }
+                            }
                         }
                         if !flags.is_empty() {
-                            ul { "data-review-flags": "", style: "margin:0;display:grid;gap:4px;",
-                                for (i, f) in flags.iter().enumerate() {
-                                    li { key: "{i}", class: severity_class(&f.severity), "data-flag": "{f.code}", "{f.message}" }
+                            ul { "data-review-flags": "",
+                                for (flag_key, f) in crate::telemetry_dashboard::list_keys::keyed(flags, |f| f.code.clone()) {
+                                    li { key: "{flag_key}", class: severity_class(&f.severity), "data-flag": "{f.code}", "{f.message}" }
                                 }
                             }
                         }
@@ -683,45 +474,41 @@ pub(crate) fn FlightSection(
             h3 { style: "margin:0;", "{heading}" if simulated { {sim_badge(&theme)} } }
             match flight {
                 None => rsx! { p { role: "status", style: "margin:0;color:{theme.text_muted};", "No flight yet: the summary fills in from FC telemetry after Launch." } },
+                Some(f) if details::empty_flight(&f) => rsx! { p { role: "status", class: "gs-empty", "No measurements recorded." } },
                 Some(f) => {
-                    let rows = flight_rows(&f);
-                    let markers: Vec<(f64, String)> = f.curve_zero_ms.map(|z| f.events.iter().filter(|e| !e.name.starts_with("Max velocity")).map(|e| ((e.t_ms - z) as f64 / 1000.0, e.name.clone())).collect()).unwrap_or_default();
+
+                    let markers: Vec<(f64, String)> = f.events.iter().filter_map(|e| {
+                        if e.name.starts_with("Max velocity") {
+                            return None;
+                        }
+                        let elapsed = i128::from(e.t_ms?) - i128::from(f.curve_zero_ms?);
+                        Some((elapsed as f64 / 1000.0, e.name.clone()))
+                    }).collect();
                     let x_label = if f.curve_zero_ms.is_some() && f.curve_zero_ms == f.t0_ms { "s from T-0".to_owned() } else { "s".to_owned() };
                     rsx! {
-                        p { class: if simulated { "gs-notice gs-notice--warn" } else { "" }, style: "margin:0;", "{f.data_label}" }
-                        if let Some(phase) = &f.latest_phase {
+                        if !f.data_label.trim().is_empty() {
+                            p { class: if simulated { "gs-notice gs-notice--warn" } else { "" }, style: "margin:0;", "{f.data_label}" }
+                        }
+                        if let Some(phase) = f.latest_phase.as_ref().filter(|phase| !phase.trim().is_empty()) {
                             p { style: "margin:0;color:{theme.text_muted};", "Latest FC phase: {phase}" }
                         }
-                        {rows_grid(rows)}
+                        {flight_details(&f)}
                         if !f.events.is_empty() {
-                            table { "data-review-events": "", style: "border-collapse:collapse;font-size:13px;width:100%;",
-                                thead { tr {
-                                    th { style: "text-align:left;", "Event" }
-                                    th { style: "text-align:right;", "T+ (s)" }
-                                    th { style: "text-align:right;", "From Launch (s)" }
-                                    th { style: "text-align:right;", "Altitude (m)" }
-                                    th { style: "text-align:left;", "Source" }
-                                } }
-                                tbody {
-                                    for (i, e) in f.events.iter().enumerate() {
-                                        tr { key: "{i}",
-                                            td { "{e.name}" }
-                                            td { style: "text-align:right;", {e.t_plus_s.map_or_else(|| "—".to_owned(), |v| format!("{v:.1}"))} }
-                                            td { style: "text-align:right;", {e.t_launch_s.map_or_else(|| "—".to_owned(), |v| format!("{v:.1}"))} }
-                                            td { style: "text-align:right;", {e.altitude_m.map_or_else(|| "—".to_owned(), |v| format!("{v:.0}"))} }
-                                            td { style: "color:{theme.text_muted};", "{e.source}" }
-                                        }
-                                    }
+                            div { "data-review-events": "",
+                                for (event_key, event) in list_keys::keyed(&f.events, |event| format!("{:?}:{}", event.t_ms, event.name)) {
+                                    div { key: "{event_key}", {details::event_details(event)} }
                                 }
                             }
                         }
-                        div { style: "display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:8px;",
-                            ReviewChart { title: format!("Altitude ({})", f.altitude_source), unit: "m".to_owned(), x_label: x_label.clone(), lines: vec![ChartLine { label: f.altitude_source.clone(), points: f.altitude_curve.clone(), color: theme.info_accent.clone(), dashed: false }], markers: markers.clone(), theme: theme.clone() }
-                            ReviewChart { title: format!("Velocity ({})", f.velocity_source), unit: "m/s".to_owned(), x_label, lines: vec![ChartLine { label: f.velocity_source.clone(), points: f.velocity_curve.clone(), color: theme.success_text.clone(), dashed: false }], markers, theme: theme.clone() }
+                        div { style: "display:grid;grid-template-columns:minmax(0,1fr);gap:var(--gs-space-3);",
+                            if !f.altitude_curve.is_empty() {
+                                ReviewChart { title: details::chart_title("Altitude", &f.altitude_source), unit: "m".to_owned(), x_label: x_label.clone(), lines: vec![ChartLine { label: f.altitude_source.clone(), points: f.altitude_curve.clone(), color: theme.info_accent.clone(), dashed: false }], markers: markers.clone(), theme: theme.clone() }
+                            }
+                            if !f.velocity_curve.is_empty() {
+                                ReviewChart { title: details::chart_title("Velocity", &f.velocity_source), unit: "m/s".to_owned(), x_label, lines: vec![ChartLine { label: f.velocity_source.clone(), points: f.velocity_curve.clone(), color: theme.success_text.clone(), dashed: false }], markers, theme: theme.clone() }
+                            }
                         }
-                        for (i, note) in f.notes.iter().enumerate() {
-                            p { key: "n{i}", style: "margin:0;color:{theme.text_muted};font-size:12px;", "{note}" }
-                        }
+                        {review_details::section("Notes", vec![], f.notes.clone())}
                     }
                 }
             }
@@ -729,8 +516,8 @@ pub(crate) fn FlightSection(
     }
 }
 
-/// The motor and/or flight sections; in an integrated ground test, side by
-/// side as the two bodies they are (the stand's real motor, the FC's
+/// The motor and/or flight sections; in an integrated ground test, separately
+/// labelled as the two bodies they are (the stand's real motor, the FC's
 /// replayed flight).
 #[component]
 pub(crate) fn ReviewSections(
@@ -751,11 +538,18 @@ pub(crate) fn ReviewSections(
     } else {
         ("Motor".to_owned(), "Flight summary".to_owned())
     };
+    if show_motor
+        && show_flight
+        && motor.as_ref().is_some_and(details::empty_motor)
+        && flight.as_ref().is_some_and(details::empty_flight)
+    {
+        return rsx! { p { role: "status", class: "gs-empty", "No measurements recorded." } };
+    }
     // The station's per-section flags: in an integrated ground test the motor
     // is real even though the flight is not.
     rsx! {
         div { "data-review-layout": if igt { "two-body" } else { "single" },
-            style: if igt { "display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:10px;align-items:start;" } else { "display:grid;gap:10px;" },
+            style: "display:grid;grid-template-columns:minmax(0,1fr);gap:var(--gs-space-3);min-width:0;",
             if show_motor {
                 MotorSection { theme: theme.clone(), motor, simulated: motor_simulated, heading: motor_heading }
             }
@@ -867,12 +661,13 @@ pub(crate) fn ExportControls(
     };
     rsx! {
         div { "data-review-export": "{recording}", style: "display:grid;gap:6px;border-top:1px solid {theme.border_soft};padding-top:8px;",
-            strong { "Export" }
-            p { style: "margin:0;color:{theme.text_muted};font-size:12px;",
-                "Motor bundle: thrust curve, KG50/KG1000 raw and calibrated, chamber and tank PT, temperatures, valve events, merged DAQ SD data, charts (SVG, PNG), the computed values (JSON + text) and an HTML/PDF report. Flight bundle: the events table, altitude/velocity/GPS data and plots, and (default range) the prediction accuracy when the station has prediction history for the flight. Times in UTC." }
+            crate::telemetry_dashboard::settings::info_modal::InfoHeading {
+                title: "Export".to_owned(), level: 4,
+                info: "The motor download includes the thrust curve, raw and calibrated load readings, pressures, temperatures, valve events and merged SD data. It also includes charts, calculated values and the report.\n\nThe flight download includes events, altitude, velocity, GPS readings and plots. The default range includes prediction accuracy when available. Times use UTC.".to_owned()
+            }
             label { style: "display:flex;gap:6px;align-items:center;",
                 input { r#type: "checkbox", checked: whole(), onchange: move |e| whole.set(e.checked()) }
-                if default_from_ms.is_some() { "Default range (motor: the burn window; flight: Launch to touchdown)" } else { "Whole recording" }
+                if default_from_ms.is_some() { "Default range (burn or launch to touchdown)" } else { "Whole recording" }
             }
             if !whole() {
                 div { style: "display:flex;gap:8px;flex-wrap:wrap;",
@@ -904,20 +699,20 @@ pub(crate) fn RecordingReviewView(
     rsx! {
         section { "data-recording-review": "", style: "display:grid;gap:8px;border:1px solid {theme.border};border-radius:10px;padding:10px;min-width:0;",
             div { style: "display:flex;gap:8px;align-items:center;flex-wrap:wrap;",
-                h3 { style: "margin:0;flex:1;", "Motor & flight summary" }
+                h3 { style: "margin:0;flex:1 1 16ch;min-width:0;", "Motor & flight summary" }
                 if let Some(close) = on_close {
                     button { r#type: "button", class: "gs-btn", onclick: move |_| close.call(()), "Close" }
                 }
             }
             match review {
                 None => rsx! { p { role: "status", "Computing the summary…" } },
-                Some(Err(e)) => rsx! { p { role: "status", class: "gs-notice gs-notice--warn", "Cannot review this recording: {super::igt::refusal(&e)}" } },
+                Some(Err(e)) => rsx! { p { role: "status", class: "gs-notice gs-notice--warn", "Cannot review this recording: {crate::telemetry_dashboard::review_details::read_problem(&e)}" } },
                 Some(Ok(r)) => {
-                    let mode = mode_text(&r.mode_label, r.mode.as_deref());
+                    let caption = recording_caption(&r);
                     let default_from = r.motor.as_ref().and_then(|m| m.window_from_ms);
                     let default_to = r.motor.as_ref().and_then(|m| m.window_to_ms);
                     rsx! {
-                        p { style: "margin:0;color:{theme.text_muted};", "{r.label} · {mode} · {r.source_kind}" if r.simulated { {sim_badge(&theme)} } }
+                        p { style: "margin:0;color:{theme.text_muted};", "{caption}" if r.simulated { {sim_badge(&theme)} } }
                         if let Some(notice) = &r.simulated_notice {
                             p { role: "status", "data-review-notice": "", class: "gs-notice gs-notice--warn", style: "margin:0;", "{notice}" }
                         }
@@ -925,7 +720,9 @@ pub(crate) fn RecordingReviewView(
                             p { role: "status", "No motor or flight data in this recording." }
                         }
                         ReviewSections { theme: theme.clone(), show_motor: r.motor.is_some(), show_flight: r.flight.is_some(), igt: r.integrated_ground_test, motor_simulated: r.motor_simulated, flight_simulated: r.flight_simulated, motor: r.motor.clone(), flight: r.flight.clone() }
-                        if let Some(a) = r.prediction_accuracy.clone() {
+                        if let Some(a) = r.prediction_accuracy.clone().filter(|a| {
+                            a.kind != "motor" || !r.motor.as_ref().and_then(|m| m.report.as_ref()).is_some_and(|m| m.summary.burn_detected == Some(false))
+                        }) {
                             super::prediction_accuracy_view::PredictionAccuracySection { accuracy: a, theme: theme.clone() }
                         }
                         if r.motor.is_some() || r.flight.is_some() {
@@ -967,9 +764,9 @@ pub(crate) fn LiveReviewView(
             h2 { style: "margin:0;", "Motor & flight" }
             match live {
                 None => rsx! { p { role: "status", "Reading the station…" } },
-                Some(Err(e)) => rsx! { p { role: "status", class: "gs-notice gs-notice--warn", "Cannot read the motor and flight summary: {super::igt::refusal(&e)}" } },
+                Some(Err(e)) => rsx! { p { role: "status", class: "gs-notice gs-notice--warn", "Cannot read the motor and flight summary: {crate::telemetry_dashboard::review_details::read_problem(&e)}" } },
                 Some(Ok(l)) => {
-                    let mode = mode_text(&l.mode_label, Some(&l.mode));
+                    let mode = review_mode(&l.mode_label, Some(&l.mode));
                     rsx! {
                         p { style: "margin:0;color:{theme.text_muted};",
                             "{mode}" if l.firmware_sim { " · simulated firmware" }

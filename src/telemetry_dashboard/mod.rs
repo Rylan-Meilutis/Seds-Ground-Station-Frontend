@@ -23,6 +23,7 @@ mod page_layout;
 mod recording;
 mod recovery;
 mod replay;
+mod review_details;
 mod safety;
 mod sequence;
 mod settings;

@@ -1,0 +1,1131 @@
+{
+  "/api/auth/session": {
+    "status": 200,
+    "body": {
+      "authenticated": true,
+      "anonymous": false,
+      "username": "Archive reader",
+      "roles": [],
+      "permissions": {
+        "view_data": true,
+        "send_commands": false
+      },
+      "station_name": "Archive desk",
+      "operating_mode": {
+        "mode": "normal",
+        "mode_profile": {
+          "label": "Archive desk",
+          "primary_interlocks": false,
+          "action_sections": [],
+          "section_labels": [],
+          "ground_test": "never",
+          "ground_test_settings": [],
+          "switch_note": null
+        }
+      }
+    }
+  },
+  "/api/burn_reports": {
+    "status": 200,
+    "body": {
+      "reports": [
+        {
+          "id": "rep-a",
+          "capture_id": "cap-a",
+          "capture_label": "Archive sample",
+          "status": "final",
+          "simulated": false,
+          "mode": "normal",
+          "created_ms": 1600000001000,
+          "flags": [],
+          "total_impulse_ns": 2,
+          "burn_time_s": 1,
+          "peak_thrust_n": 3,
+          "burn_detected": true
+        },
+        {
+          "id": "rep-b",
+          "capture_id": "cap-b",
+          "capture_label": "Archive sample",
+          "status": "final",
+          "simulated": false,
+          "mode": "normal",
+          "created_ms": 1600000006000,
+          "flags": [],
+          "total_impulse_ns": 3,
+          "burn_time_s": 2,
+          "peak_thrust_n": 4,
+          "burn_detected": true
+        },
+        {
+          "id": "rep-c",
+          "capture_id": "cap-c",
+          "capture_label": "Unreviewed sample",
+          "status": "provisional",
+          "simulated": false,
+          "mode": "normal",
+          "created_ms": 1600000003000,
+          "flags": [],
+          "total_impulse_ns": 4,
+          "burn_time_s": 3,
+          "peak_thrust_n": 5,
+          "burn_detected": true
+        },
+        {
+          "id": "rep-d",
+          "capture_id": "cap-d",
+          "capture_label": "Blank sample",
+          "status": "final",
+          "simulated": false,
+          "mode": "normal",
+          "created_ms": 1600000004000,
+          "flags": [
+            "no_burn_detected"
+          ],
+          "total_impulse_ns": 0,
+          "burn_time_s": 0,
+          "peak_thrust_n": 0,
+          "burn_detected": false
+        },
+        {
+          "id": "rep-e",
+          "capture_id": "cap-e",
+          "capture_label": "Older archive entry",
+          "status": "provisional",
+          "simulated": false,
+          "mode": "normal",
+          "created_ms": 1600000005000,
+          "flags": [],
+          "total_impulse_ns": 6,
+          "burn_time_s": 5,
+          "peak_thrust_n": 7
+        }
+      ]
+    }
+  },
+  "/api/burn_reports/rep-a": {
+    "status": 200,
+    "body": {
+      "id": "rep-a",
+      "capture_id": "cap-a",
+      "capture_label": "Archive sample",
+      "status": "final",
+      "simulated": false,
+      "mode": "normal",
+      "created_ms": 1600000001000,
+      "flags": [],
+      "total_impulse_ns": 2,
+      "burn_time_s": 1,
+      "peak_thrust_n": 3,
+      "archive_id": "fire-a",
+      "measured_thrust_label": "The first saved copy includes the full catalogue description.",
+      "quality_flags": [
+        {
+          "severity": "info",
+          "code": "archived_copy",
+          "message": "The first saved copy includes the full catalogue description."
+        }
+      ],
+      "curve": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          2,
+          0
+        ]
+      ],
+      "burn_detected": true,
+      "isp_s": 2,
+      "fill_at_ignition_kg": 1,
+      "average_thrust_n": 1,
+      "environment": {
+        "ambient_c": 0,
+        "notes": [
+          "Two separate catalogue entries share this display name."
+        ]
+      }
+    }
+  },
+  "/api/burn_reports/rep-b": {
+    "status": 200,
+    "body": {
+      "id": "rep-b",
+      "capture_id": "cap-b",
+      "capture_label": "Archive sample",
+      "status": "final",
+      "simulated": false,
+      "mode": "normal",
+      "created_ms": 1600000006000,
+      "flags": [],
+      "total_impulse_ns": 3,
+      "burn_time_s": 2,
+      "peak_thrust_n": 4,
+      "archive_id": "fire-b",
+      "measured_thrust_label": "The second saved copy was marked as a duplicate by the reviewer.",
+      "quality_flags": [
+        {
+          "severity": "info",
+          "code": "archived_copy",
+          "message": "The second saved copy was marked as a duplicate by the reviewer."
+        }
+      ],
+      "curve": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          2,
+          0
+        ]
+      ],
+      "burn_detected": true,
+      "isp_s": 2,
+      "fill_at_ignition_kg": 1,
+      "average_thrust_n": 1,
+      "environment": {
+        "ambient_c": 0,
+        "notes": [
+          "Two separate catalogue entries share this display name."
+        ]
+      }
+    }
+  },
+  "/api/burn_reports/rep-c": {
+    "status": 200,
+    "body": {
+      "id": "rep-c",
+      "capture_id": "cap-c",
+      "capture_label": "Unreviewed sample",
+      "status": "provisional",
+      "simulated": false,
+      "mode": "normal",
+      "created_ms": 1600000003000,
+      "flags": [],
+      "total_impulse_ns": 4,
+      "burn_time_s": 3,
+      "peak_thrust_n": 5,
+      "archive_id": "fire-c",
+      "measured_thrust_label": "A catalogue note is awaiting review.",
+      "quality_flags": [
+        {
+          "severity": "info",
+          "code": "archived_copy",
+          "message": "A catalogue note is awaiting review."
+        }
+      ],
+      "curve": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          2,
+          0
+        ]
+      ],
+      "burn_detected": true,
+      "isp_s": 2,
+      "fill_at_ignition_kg": 1,
+      "average_thrust_n": 1,
+      "environment": {
+        "ambient_c": 0,
+        "notes": [
+          "Two separate catalogue entries share this display name."
+        ]
+      }
+    }
+  },
+  "/api/burn_reports/rep-d": {
+    "status": 200,
+    "body": {
+      "id": "rep-d",
+      "capture_id": "cap-d",
+      "capture_label": "Blank sample",
+      "status": "final",
+      "simulated": false,
+      "mode": "normal",
+      "created_ms": 1600000004000,
+      "flags": [
+        "no_burn_detected"
+      ],
+      "total_impulse_ns": 0,
+      "burn_time_s": 0,
+      "peak_thrust_n": 0,
+      "archive_id": "fire-d",
+      "measured_thrust_label": "No burn detected",
+      "quality_flags": [
+        {
+          "severity": "info",
+          "code": "no_burn_detected",
+          "message": "No burn detected"
+        }
+      ],
+      "curve": [],
+      "burn_detected": false
+    }
+  },
+  "/api/burn_reports/rep-e": {
+    "status": 200,
+    "body": {
+      "id": "rep-e",
+      "capture_id": "cap-e",
+      "capture_label": "Older archive entry",
+      "status": "provisional",
+      "simulated": false,
+      "mode": "normal",
+      "created_ms": 1600000005000,
+      "flags": [],
+      "total_impulse_ns": 6,
+      "burn_time_s": 5,
+      "peak_thrust_n": 7,
+      "archive_id": "fire-e",
+      "measured_thrust_label": "This older entry has no recorded burn-detection status.",
+      "quality_flags": [
+        {
+          "severity": "info",
+          "code": "archived_copy",
+          "message": "This older entry has no recorded burn-detection status."
+        }
+      ],
+      "curve": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          2,
+          0
+        ]
+      ],
+      "isp_s": 2,
+      "fill_at_ignition_kg": 1,
+      "average_thrust_n": 1,
+      "environment": {
+        "ambient_c": 0,
+        "notes": [
+          "Two separate catalogue entries share this display name."
+        ]
+      }
+    }
+  },
+  "/api/fire_archive": {
+    "status": 200,
+    "body": {
+      "fires": [
+        {
+          "id": "fire-b",
+          "label": "Archive sample",
+          "display_label": "Archive sample",
+          "date": "2020-09-13",
+          "fired_ms": 1600000006000,
+          "source": "burn_report",
+          "burn_report_id": "rep-b",
+          "simulated": false,
+          "result": "Launch clock reset",
+          "review": {
+            "status": "rejected",
+            "notes": "The second saved copy was marked as a duplicate by the reviewer.",
+            "reason": "The second saved copy was marked as a duplicate by the reviewer."
+          },
+          "quality_flags": [],
+          "burn_detected": true,
+          "fill_kg": 1,
+          "ambient_c": 0,
+          "impulse_ns": 3,
+          "burn_time_s": 2,
+          "peak_thrust_n": 4,
+          "status_label": "Rejected",
+          "reason": "The second saved copy was marked as a duplicate by the reviewer."
+        },
+        {
+          "id": "fire-c",
+          "label": "Unreviewed sample",
+          "display_label": "Unreviewed sample",
+          "date": "2020-09-13",
+          "fired_ms": 1600000003000,
+          "source": "burn_report",
+          "burn_report_id": "rep-c",
+          "simulated": false,
+          "result": "Launch clock reset",
+          "review": {
+            "status": "pending",
+            "notes": "A catalogue note is awaiting review.",
+            "reason": "A catalogue note is awaiting review."
+          },
+          "quality_flags": [],
+          "burn_detected": true,
+          "fill_kg": 1,
+          "ambient_c": 0,
+          "impulse_ns": 4,
+          "burn_time_s": 3,
+          "peak_thrust_n": 5,
+          "status_label": "Pending review",
+          "reason": "A catalogue note is awaiting review."
+        },
+        {
+          "id": "fire-d",
+          "label": "Blank sample",
+          "display_label": "Blank sample",
+          "date": "2020-09-13",
+          "fired_ms": 1600000004000,
+          "source": "burn_report",
+          "burn_report_id": "rep-d",
+          "simulated": false,
+          "result": "Launch clock reset",
+          "review": {
+            "status": "pending",
+            "notes": "No burn detected",
+            "reason": "No burn detected"
+          },
+          "quality_flags": [],
+          "burn_detected": false,
+          "impulse_ns": 0,
+          "peak_thrust_n": 0,
+          "burn_time_s": 0
+        },
+        {
+          "id": "fire-a",
+          "label": "Archive sample",
+          "display_label": "Archive sample",
+          "date": "2020-09-13",
+          "fired_ms": 1600000001000,
+          "source": "burn_report",
+          "burn_report_id": "rep-a",
+          "simulated": false,
+          "result": "Launch clock reset",
+          "review": {
+            "status": "accepted",
+            "notes": "The first saved copy includes the full catalogue description.",
+            "reason": "The first saved copy includes the full catalogue description."
+          },
+          "quality_flags": [],
+          "burn_detected": true,
+          "fill_kg": 1,
+          "ambient_c": 0,
+          "impulse_ns": 2,
+          "burn_time_s": 1,
+          "peak_thrust_n": 3,
+          "status_label": "Accepted",
+          "reason": "The first saved copy includes the full catalogue description."
+        },
+        {
+          "id": "fire-e",
+          "label": "Older archive entry",
+          "display_label": "Older archive entry",
+          "date": "2020-09-13",
+          "fired_ms": 1600000005000,
+          "source": "burn_report",
+          "burn_report_id": "rep-e",
+          "simulated": false,
+          "result": "Launch clock reset",
+          "review": {
+            "status": "pending",
+            "notes": "This older entry has no recorded burn-detection status.",
+            "reason": "This older entry has no recorded burn-detection status."
+          },
+          "quality_flags": [],
+          "fill_kg": 1,
+          "ambient_c": 0,
+          "impulse_ns": 6,
+          "burn_time_s": 5,
+          "peak_thrust_n": 7
+        }
+      ]
+    }
+  },
+  "/api/fire_archive/fire-a/thrust": {
+    "status": 200,
+    "body": {
+      "curve": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          2,
+          0
+        ]
+      ]
+    }
+  },
+  "/api/fire_archive/fire-b/thrust": {
+    "status": 200,
+    "body": {
+      "curve": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          2,
+          0
+        ]
+      ]
+    }
+  },
+  "/api/fire_archive/fire-c/thrust": {
+    "status": 200,
+    "body": {
+      "curve": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          2,
+          0
+        ]
+      ]
+    }
+  },
+  "/api/fire_archive/fire-d/thrust": {
+    "status": 200,
+    "body": {
+      "curve": []
+    }
+  },
+  "/api/fire_archive/fire-e/thrust": {
+    "status": 200,
+    "body": {
+      "curve": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          2,
+          0
+        ]
+      ]
+    }
+  },
+  "/api/flight_review/live": {
+    "status": 200,
+    "body": {
+      "mode": "normal",
+      "mode_label": "Archive desk",
+      "show_motor": false,
+      "show_flight": false,
+      "capture": null,
+      "latest_capture_id": "cap-b",
+      "latest_capture_label": "Archive sample"
+    }
+  },
+  "/api/flight_review/recording/cap-a": {
+    "status": 200,
+    "body": {
+      "id": "cap-a",
+      "label": "Archive sample",
+      "mode": "normal",
+      "mode_label": "Archive desk",
+      "source": "saved",
+      "from_ms": 1600000001000,
+      "to_ms": 1600000002000,
+      "motor": {
+        "report": {
+          "id": "rep-a",
+          "capture_id": "cap-a",
+          "capture_label": "Archive sample",
+          "status": "final",
+          "simulated": false,
+          "mode": "normal",
+          "created_ms": 1600000001000,
+          "flags": [],
+          "total_impulse_ns": 2,
+          "burn_time_s": 1,
+          "peak_thrust_n": 3,
+          "archive_id": "fire-a",
+          "measured_thrust_label": "The first saved copy includes the full catalogue description.",
+          "quality_flags": [
+            {
+              "severity": "info",
+              "code": "archived_copy",
+              "message": "The first saved copy includes the full catalogue description."
+            }
+          ],
+          "curve": [
+            [
+              0,
+              0
+            ],
+            [
+              1,
+              1
+            ],
+            [
+              2,
+              0
+            ]
+          ],
+          "burn_detected": true,
+          "isp_s": 2,
+          "fill_at_ignition_kg": 1,
+          "average_thrust_n": 1,
+          "environment": {
+            "ambient_c": 0,
+            "notes": [
+              "Two separate catalogue entries share this display name."
+            ]
+          }
+        },
+        "report_origin": "saved",
+        "reason": "The first saved copy includes the full catalogue description."
+      }
+    }
+  },
+  "/api/flight_review/recording/cap-b": {
+    "status": 200,
+    "body": {
+      "id": "cap-b",
+      "label": "Archive sample",
+      "mode": "normal",
+      "mode_label": "Archive desk",
+      "source": "saved",
+      "from_ms": 1600000006000,
+      "to_ms": 1600000007000,
+      "motor": {
+        "report": {
+          "id": "rep-b",
+          "capture_id": "cap-b",
+          "capture_label": "Archive sample",
+          "status": "final",
+          "simulated": false,
+          "mode": "normal",
+          "created_ms": 1600000006000,
+          "flags": [],
+          "total_impulse_ns": 3,
+          "burn_time_s": 2,
+          "peak_thrust_n": 4,
+          "archive_id": "fire-b",
+          "measured_thrust_label": "The second saved copy was marked as a duplicate by the reviewer.",
+          "quality_flags": [
+            {
+              "severity": "info",
+              "code": "archived_copy",
+              "message": "The second saved copy was marked as a duplicate by the reviewer."
+            }
+          ],
+          "curve": [
+            [
+              0,
+              0
+            ],
+            [
+              1,
+              1
+            ],
+            [
+              2,
+              0
+            ]
+          ],
+          "burn_detected": true,
+          "isp_s": 2,
+          "fill_at_ignition_kg": 1,
+          "average_thrust_n": 1,
+          "environment": {
+            "ambient_c": 0,
+            "notes": [
+              "Two separate catalogue entries share this display name."
+            ]
+          }
+        },
+        "report_origin": "saved",
+        "reason": "The second saved copy was marked as a duplicate by the reviewer."
+      }
+    }
+  },
+  "/api/flight_review/recording/cap-c": {
+    "status": 200,
+    "body": {
+      "id": "cap-c",
+      "label": "Unreviewed sample",
+      "mode": "normal",
+      "mode_label": "Archive desk",
+      "source": "saved",
+      "from_ms": 1600000003000,
+      "to_ms": 1600000004000,
+      "motor": {
+        "report": {
+          "id": "rep-c",
+          "capture_id": "cap-c",
+          "capture_label": "Unreviewed sample",
+          "status": "provisional",
+          "simulated": false,
+          "mode": "normal",
+          "created_ms": 1600000003000,
+          "flags": [],
+          "total_impulse_ns": 4,
+          "burn_time_s": 3,
+          "peak_thrust_n": 5,
+          "archive_id": "fire-c",
+          "measured_thrust_label": "A catalogue note is awaiting review.",
+          "quality_flags": [
+            {
+              "severity": "info",
+              "code": "archived_copy",
+              "message": "A catalogue note is awaiting review."
+            }
+          ],
+          "curve": [
+            [
+              0,
+              0
+            ],
+            [
+              1,
+              1
+            ],
+            [
+              2,
+              0
+            ]
+          ],
+          "burn_detected": true,
+          "isp_s": 2,
+          "fill_at_ignition_kg": 1,
+          "average_thrust_n": 1,
+          "environment": {
+            "ambient_c": 0,
+            "notes": [
+              "Two separate catalogue entries share this display name."
+            ]
+          }
+        },
+        "report_origin": "saved",
+        "reason": "A catalogue note is awaiting review."
+      }
+    }
+  },
+  "/api/flight_review/recording/cap-d": {
+    "status": 200,
+    "body": {
+      "id": "cap-d",
+      "label": "Blank sample",
+      "mode": "normal",
+      "mode_label": "Archive desk",
+      "source": "saved",
+      "from_ms": 1600000004000,
+      "to_ms": 1600000005000,
+      "motor": {
+        "report": {
+          "id": "rep-d",
+          "capture_id": "cap-d",
+          "capture_label": "Blank sample",
+          "status": "final",
+          "simulated": false,
+          "mode": "normal",
+          "created_ms": 1600000004000,
+          "flags": [
+            "no_burn_detected"
+          ],
+          "total_impulse_ns": 0,
+          "burn_time_s": 0,
+          "peak_thrust_n": 0,
+          "archive_id": "fire-d",
+          "measured_thrust_label": "No burn detected",
+          "quality_flags": [
+            {
+              "severity": "info",
+              "code": "no_burn_detected",
+              "message": "No burn detected"
+            }
+          ],
+          "curve": [],
+          "burn_detected": false
+        },
+        "report_origin": "saved",
+        "reason": "No burn detected"
+      }
+    }
+  },
+  "/api/flight_review/recording/cap-e": {
+    "status": 200,
+    "body": {
+      "id": "cap-e",
+      "label": "Older archive entry",
+      "mode": "normal",
+      "mode_label": "Archive desk",
+      "source": "saved",
+      "from_ms": 1600000005000,
+      "to_ms": 1600000006000,
+      "motor": {
+        "report": {
+          "id": "rep-e",
+          "capture_id": "cap-e",
+          "capture_label": "Older archive entry",
+          "status": "provisional",
+          "simulated": false,
+          "mode": "normal",
+          "created_ms": 1600000005000,
+          "flags": [],
+          "total_impulse_ns": 6,
+          "burn_time_s": 5,
+          "peak_thrust_n": 7,
+          "archive_id": "fire-e",
+          "measured_thrust_label": "This older entry has no recorded burn-detection status.",
+          "quality_flags": [
+            {
+              "severity": "info",
+              "code": "archived_copy",
+              "message": "This older entry has no recorded burn-detection status."
+            }
+          ],
+          "curve": [
+            [
+              0,
+              0
+            ],
+            [
+              1,
+              1
+            ],
+            [
+              2,
+              0
+            ]
+          ],
+          "isp_s": 2,
+          "fill_at_ignition_kg": 1,
+          "average_thrust_n": 1,
+          "environment": {
+            "ambient_c": 0,
+            "notes": [
+              "Two separate catalogue entries share this display name."
+            ]
+          }
+        },
+        "report_origin": "saved",
+        "reason": "This older entry has no recorded burn-detection status."
+      }
+    }
+  },
+  "/api/layout": {
+    "status": 200,
+    "body": {
+      "version": 1,
+      "branding": {
+        "app_name": "Archive desk",
+        "dashboard_title": "Dashboard"
+      },
+      "main_tabs": [
+        "state"
+      ],
+      "connection_tab": {
+        "sections": []
+      },
+      "actions_tab": {
+        "actions": []
+      },
+      "state_tab": {
+        "states": []
+      },
+      "data_tab": {
+        "tabs": []
+      }
+    }
+  },
+  "/api/network_time": {
+    "status": 200,
+    "body": {
+      "timestamp_ms": 1600000100000
+    }
+  },
+  "/api/recordings": {
+    "status": 200,
+    "body": [
+      {
+        "id": "cap-a",
+        "bytes": 512,
+        "active": false,
+        "kind": "capture",
+        "event_type": "manual",
+        "label": "Archive sample",
+        "start_ms": 1600000001000,
+        "end_ms": 1600000002000
+      },
+      {
+        "id": "cap-b",
+        "bytes": 512,
+        "active": false,
+        "kind": "capture",
+        "event_type": "manual",
+        "label": "Archive sample",
+        "start_ms": 1600000006000,
+        "end_ms": 1600000007000
+      },
+      {
+        "id": "cap-c",
+        "bytes": 512,
+        "active": false,
+        "kind": "capture",
+        "event_type": "manual",
+        "label": "Unreviewed sample",
+        "start_ms": 1600000003000,
+        "end_ms": 1600000004000
+      },
+      {
+        "id": "cap-d",
+        "bytes": 512,
+        "active": false,
+        "kind": "capture",
+        "event_type": "manual",
+        "label": "Blank sample",
+        "start_ms": 1600000004000,
+        "end_ms": 1600000005000
+      },
+      {
+        "id": "cap-e",
+        "bytes": 512,
+        "active": false,
+        "kind": "capture",
+        "event_type": "manual",
+        "label": "Older archive entry",
+        "start_ms": 1600000005000,
+        "end_ms": 1600000006000
+      }
+    ]
+  },
+  "/api/recordings/flights": {
+    "status": 200,
+    "body": {
+      "flights": [],
+      "can_broadcast": false
+    }
+  },
+  "/api/recordings/report": {
+    "status": 200,
+    "body": {
+      "start_ms": 1600000006000,
+      "end_ms": 1600000007000,
+      "recorded_rows": 0,
+      "channels": [
+        {
+          "key": "example-count",
+          "label": "Archive catalogue count",
+          "count": 0,
+          "finite_count": 0,
+          "sender": "Archive desk",
+          "data_type": "Example counter",
+          "unit": "items",
+          "value_kind": "recorded_state",
+          "points": [],
+          "regression": {}
+        }
+      ]
+    }
+  },
+  "/api/recordings/store": {
+    "status": 200,
+    "body": {
+      "always_on": false,
+      "groups": [
+        {
+          "event_type": "manual",
+          "title": "Saved samples",
+          "captures": [
+            {
+              "id": "cap-a",
+              "event_type": "manual",
+              "title": "Saved sample",
+              "label": "Archive sample",
+              "bytes": 512,
+              "manifest": {
+                "label": "Archive sample",
+                "event_start_ms": 1600000001000,
+                "event_end_ms": 1600000002000,
+                "window_start_ms": 1600000001000,
+                "window_end_ms": 1600000002000,
+                "station_mode": "normal",
+                "result": "Saved",
+                "rows": {
+                  "Example": 2
+                }
+              }
+            },
+            {
+              "id": "cap-b",
+              "event_type": "manual",
+              "title": "Saved sample",
+              "label": "Archive sample",
+              "bytes": 512,
+              "manifest": {
+                "label": "Archive sample",
+                "event_start_ms": 1600000006000,
+                "event_end_ms": 1600000007000,
+                "window_start_ms": 1600000006000,
+                "window_end_ms": 1600000007000,
+                "station_mode": "normal",
+                "result": "Saved",
+                "rows": {
+                  "Example": 2
+                }
+              }
+            },
+            {
+              "id": "cap-c",
+              "event_type": "manual",
+              "title": "Saved sample",
+              "label": "Unreviewed sample",
+              "bytes": 512,
+              "manifest": {
+                "label": "Unreviewed sample",
+                "event_start_ms": 1600000003000,
+                "event_end_ms": 1600000004000,
+                "window_start_ms": 1600000003000,
+                "window_end_ms": 1600000004000,
+                "station_mode": "normal",
+                "result": "Saved",
+                "rows": {
+                  "Example": 2
+                }
+              }
+            },
+            {
+              "id": "cap-d",
+              "event_type": "manual",
+              "title": "Saved sample",
+              "label": "Blank sample",
+              "bytes": 512,
+              "manifest": {
+                "label": "Blank sample",
+                "event_start_ms": 1600000004000,
+                "event_end_ms": 1600000005000,
+                "window_start_ms": 1600000004000,
+                "window_end_ms": 1600000005000,
+                "station_mode": "normal",
+                "result": "Saved",
+                "rows": {
+                  "Example": 2
+                }
+              }
+            },
+            {
+              "id": "cap-e",
+              "event_type": "manual",
+              "title": "Saved sample",
+              "label": "Older archive entry",
+              "bytes": 512,
+              "manifest": {
+                "label": "Older archive entry",
+                "event_start_ms": 1600000005000,
+                "event_end_ms": 1600000006000,
+                "window_start_ms": 1600000005000,
+                "window_end_ms": 1600000006000,
+                "station_mode": "normal",
+                "result": "Saved",
+                "rows": {
+                  "Example": 2
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "legacy": [],
+      "is_admin": false
+    }
+  },
+  "/api/station-modes": {
+    "status": 200,
+    "body": {
+      "modes": [
+        {
+          "id": "normal",
+          "label": "Archive desk",
+          "profile": {
+            "label": "Archive desk",
+            "primary_interlocks": false,
+            "action_sections": [],
+            "section_labels": [],
+            "ground_test": "never",
+            "ground_test_settings": [],
+            "switch_note": null
+          }
+        }
+      ],
+      "options": [],
+      "permissions": {
+        "can_change": false,
+        "can_cancel_transition": false
+      }
+    }
+  },
+  "/api/station/settings/access": {
+    "status": 200,
+    "body": {
+      "version": 1,
+      "settings": [
+        {
+          "id": "fire_review",
+          "section": "flight",
+          "editable": false
+        }
+      ]
+    }
+  },
+  "/api/station/simulator": {
+    "status": 200,
+    "body": {
+      "provider": "station"
+    }
+  },
+  "/api/station_mode": {
+    "status": 200,
+    "body": {
+      "effective_mode": "normal",
+      "mode_profile": {
+        "label": "Archive desk",
+        "primary_interlocks": false,
+        "action_sections": [],
+        "section_labels": [],
+        "ground_test": "never",
+        "ground_test_settings": [],
+        "switch_note": null
+      }
+    }
+  },
+  "/api/system/time": {
+    "status": 200,
+    "body": {
+      "utc_ms": 1600000100000,
+      "network_utc_ms": 1600000100000,
+      "can_set_system_time": false
+    }
+  }
+}

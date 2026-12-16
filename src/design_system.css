@@ -153,3 +153,105 @@ button.gs26-info-button.gs26-info-button{display:inline-flex;align-items:center;
 @media (hover: hover) { .gs26-dismiss:hover { color: var(--gs-text); } }
 .gs26-dismiss:focus-visible { outline: 2px solid var(--gs-accent, #4f8cff); outline-offset: 2px; }
 .gs26-dismiss svg { width: 14px; height: 14px; }
+
+/* Saved report details. A card or split pane can be narrow on a wide screen.
+   Stack by default so readers without container queries have the same fallback. */
+[data-review-details], [data-review-metrics] {
+  display: grid; min-width: 0; width: 100%; box-sizing: border-box;
+  grid-template-columns: minmax(0, 1fr); gap: var(--gs-space-2); margin: 0;
+  font: 400 var(--gs-text-md)/1.4 var(--gs-font); color: var(--gs-text);
+}
+[data-review-details] { container: review-fields / inline-size; }
+:is([data-recording-review], [data-flight-review], [data-review-section], [data-review-export]) {
+  min-width: 0; grid-template-columns: minmax(0, 1fr);
+}
+:is([data-review-export], [data-fire-archive], [data-burn-reports]) .gs26-info-heading .gs26-info-button.gs26-info-button {
+  width: max(28px, 1.8em) !important; height: max(28px, 1.8em) !important;
+}
+:is([data-fire-archive], [data-burn-reports], [data-recording-review], [data-flight-review]) p.gs-notice {
+  max-width: 80ch; word-break: normal; overflow-wrap: normal;
+}
+[data-review-export] :is(p, label) { min-width: 0; max-width: 80ch; }
+[data-review-export] input { min-width: 0; max-width: 100%; box-sizing: border-box; }
+.gs26-replay-format, .gs26-replay-format > .gs-btn-row {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--gs-space-2);
+  min-width: 0; max-width: 100%;
+}
+.gs26-replay-format > .gs-btn-row > .gs-btn { width: auto; border-radius: 999px; }
+.gs26-replay-format > p { flex-basis: 100%; max-width: 80ch; }
+.gs26-replay-format button[data-replay-format],
+[data-review-export] button[data-export-kind] {
+  min-width: 0; max-width: 100%; height: auto !important; white-space: normal;
+  line-height: 1.4 !important; padding-block: var(--gs-space-2);
+}
+[data-burn-flags], [data-review-flags] {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gs-space-1);
+  list-style: none; padding: 0; margin: 0; max-width: 80ch; min-width: 0;
+}
+:is([data-burn-flags], [data-review-flags]) > li {
+  min-width: 0; max-width: 100%; overflow-wrap: normal; word-break: normal;
+}
+/* Keep the screen gutter. Nested report frames and list indents otherwise
+   use much of the space a note needs on phones with enlarged text. */
+@media (max-width: 27rem) {
+  .gs26-export-scroll > section, .gs26-fire-grid > .gs26-fire-card,
+  .gs26-burn-reports .gs26-saved-report, [data-recording-review], [data-review-section],
+  :is([data-burn-flags], [data-review-flags]) > li.gs-notice {
+    padding-inline: var(--gs-space-1) !important;
+  }
+  .gs26-fire-card > [data-review-reason],
+  :is([data-burn-flags], [data-review-flags]) > li.gs-notice {
+    font-size: var(--gs-text-xs);
+  }
+}
+@media (max-width: 22rem) {
+  /* The scroller clips focus outlines. Keep the controls inside its gutter.
+     Only the saved sheets and the archive grid extend to the panel edges. */
+  .gs26-export-scroll [data-fire-archive] > .gs26-fire-grid,
+  .gs26-export-scroll [data-burn-reports] > .gs26-saved-report,
+  .gs26-export-scroll > section > [data-recording-review] {
+    width: auto; justify-self: stretch; margin-inline: calc(-1 * var(--gs-space-1));
+  }
+  .gs26-burn-reports .gs26-saved-report, [data-recording-review],
+  [data-review-section] { padding-inline: 0 !important; }
+  :is([data-burn-flags], [data-review-flags]) > li.gs-notice {
+    padding-inline: calc(var(--gs-space-1) / 2) !important;
+  }
+}
+[data-review-markers] {
+  display: flex; flex-wrap: wrap; gap: var(--gs-space-1) var(--gs-space-4);
+  padding: 0; margin: 0; list-style-position: inside;
+  color: var(--gs-text-muted); font-size: var(--gs-text-sm);
+}
+[data-review-markers] li { min-width: 0; max-width: 100%; }
+[data-review-markers] li, [data-review-details] :is(dd, p), [data-review-metrics] dd {
+  word-break: normal; overflow-wrap: normal; overflow-x: auto;
+}
+[data-review-details] > dl {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gs-space-2); margin: 0;
+}
+[data-review-details] > dl > div[hidden] { display: none; }
+[data-review-details] > dl > div, [data-review-metrics] > div {
+  display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr);
+  gap: var(--gs-space-1); align-content: start; align-items: baseline;
+}
+:is([data-review-details], [data-review-metrics]) :is(dt, dd, p, h4) {
+  min-width: 0; margin: 0; white-space: normal; word-break: normal;
+  overflow-wrap: normal; hyphens: manual;
+}
+:is([data-review-details], [data-review-metrics]) dt {
+  color: var(--gs-text-muted); font-size: var(--gs-text-sm); font-weight: 600;
+}
+:is([data-review-details], [data-review-metrics]) dd { font-variant-numeric: tabular-nums; }
+[data-review-details] > p {
+  max-width: 80ch; color: var(--gs-text-muted); font-size: var(--gs-text-sm);
+}
+@container review-fields (min-width: 60ch) {
+  [data-review-details] > dl > div {
+    grid-template-columns: 24ch minmax(0, 1fr); column-gap: var(--gs-space-3);
+  }
+}
+[data-review-metrics] {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18ch), 1fr));
+}
+[data-review-metrics] dd { font-size: var(--gs-text-lg); font-weight: 700; }

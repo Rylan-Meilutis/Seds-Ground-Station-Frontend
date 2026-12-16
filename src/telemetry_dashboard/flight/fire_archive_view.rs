@@ -2,9 +2,9 @@
 //! every measured burn becomes a pending record; an operator accepts or
 //! rejects it, excludes it from the motor fit, and corrects its metadata
 //! before the apogee planner's motor model is fitted from it.
+mod details;
 use super::burn_report_view::{
-    Environment, Flag, Phases, ThrustPlot, encode_segment, environment_rows, phase_markers,
-    phase_rows, severity_class,
+    Environment, Flag, Phases, ThrustPlot, encode_segment, phase_markers, severity_class,
 };
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -43,13 +43,15 @@ pub(crate) struct Fire {
     pub impulse_sigma_ns: Option<f64>,
     pub burn_time_s: Option<f64>,
     pub peak_thrust_n: Option<f64>,
-    pub chamber_valid: bool,
+    pub chamber_valid: Option<bool>,
     pub result: Option<String>,
     pub applied_plan: Option<serde_json::Value>,
     pub quality_flags: Vec<Flag>,
     pub simulated: bool,
     pub review: Review,
-    pub in_fit: bool,
+    pub status_label: Option<String>,
+    pub reason: Option<String>,
+    pub in_fit: Option<bool>,
     /// Derived by the station from the stored traces (docs/apogee-planner.md 8.1, 9).
     pub tank_psi_max: Option<f64>,
     pub chamber_peak_psi: Option<f64>,
@@ -101,49 +103,45 @@ fn utc_in_label(label: &str) -> Option<(usize, usize, i64)> {
     Some((start, end + 4, ms))
 }
 
-/// The fire's name for people: the station's plain label, else the older
-/// label without its UTC time. A hardware-in-the-loop capture is a test fire.
+/// Use the supplied display label verbatim. Older labels can include a timestamp.
 pub(crate) fn display_name(fire: &Fire) -> String {
-    let raw = fire
+    if let Some(name) = fire
         .display_label
-        .clone()
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| match utc_in_label(&fire.label) {
-            Some((start, end, _)) => {
-                let mut name = format!("{}{}", &fire.label[..start], &fire.label[end..]);
-                name = name.replace("( ", "(").replace(" )", ")");
-                for empty in ["()", "(GS recording)"] {
-                    name = name.replace(empty, "");
-                }
-                name.trim().trim_end_matches(',').trim().to_owned()
-            }
-            None => fire.label.clone(),
-        });
-    match raw.strip_prefix("HITL run") {
-        Some(rest) => format!("Test fire{rest}"),
-        None => raw,
+        .as_ref()
+        .filter(|name| !name.trim().is_empty())
+    {
+        return name.clone();
     }
+    let name = match utc_in_label(&fire.label) {
+        Some((start, end, _)) => {
+            let name = format!("{}{}", &fire.label[..start], &fire.label[end..])
+                .replace("( ", "(")
+                .replace(" )", ")")
+                .replace("()", "")
+                .replace("(GS recording)", "");
+            name.trim().trim_end_matches(',').trim().to_owned()
+        }
+        None => fire.label.trim().to_owned(),
+    };
+    let date = time::macros::format_description!("[year]-[month]-[day]");
+    if name.is_empty() || time::Date::parse(&name, date).is_ok() {
+        return if fire.simulated {
+            "Simulated burn"
+        } else {
+            "Test fire"
+        }
+        .into();
+    }
+    if name == "HITL run" && !fire.simulated {
+        return "Test fire".into();
+    }
+    name
 }
 
 /// When the fire happened, if the station said.
 pub(crate) fn fired_ms(fire: &Fire) -> Option<i64> {
     fire.fired_ms
         .or_else(|| utc_in_label(&fire.label).map(|(_, _, ms)| ms))
-}
-
-/// The fire's computed motor data rows: pressures, phases and environment.
-pub(crate) fn derived_rows(fire: &Fire) -> Vec<(String, String)> {
-    let mut rows = vec![(
-        "Tank max / chamber peak".to_owned(),
-        format!(
-            "{} / {}",
-            num(fire.tank_psi_max, "psi", 0),
-            num(fire.chamber_peak_psi, "psi", 0)
-        ),
-    )];
-    rows.extend(phase_rows(fire.phases.as_ref()));
-    rows.extend(environment_rows(&fire.environment));
-    rows
 }
 
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
@@ -203,10 +201,24 @@ pub(crate) fn review_route(archive: &Archive) -> bool {
     archive.fires.iter().any(|f| f.burn_detected.is_some())
 }
 
+/// The default listing now excludes definite non-burns at the station and
+/// supplies a top-level status label. It may still contain incomplete records,
+/// imports and previous decisions where the detector could not confirm a burn.
+/// Only the earlier response used the detection flag alone for visibility.
+fn legacy_non_burn(fire: &Fire) -> bool {
+    fire.burn_detected == Some(false)
+        && fire
+            .status_label
+            .as_deref()
+            .is_none_or(|s| s.trim().is_empty())
+}
+
 /// Why Accept cannot be pressed for this record, whoever is signed in.
 pub(crate) fn accept_blocked(fire: &Fire) -> Option<&'static str> {
-    if fire.burn_detected == Some(false) {
+    if legacy_non_burn(fire) {
         Some("No burn was detected in this record.")
+    } else if fire.burn_detected == Some(false) {
+        Some("Accept requires a confirmed burn.")
     } else if fire.simulated && fire.burn_detected.is_some() {
         Some("A simulated burn is not used by the motor fit.")
     } else {
@@ -214,45 +226,61 @@ pub(crate) fn accept_blocked(fire: &Fire) -> Option<&'static str> {
     }
 }
 
-/// The station's rejection reason: its own field, else the first line of the notes.
+/// The older registry appended this literal to a reviewer’s text.
+fn legacy_review_text(value: &str) -> &str {
+    let text = value.trim();
+    text.strip_suffix("(excluded as in FlightForge's fire registry)")
+        .unwrap_or(text)
+        .trim_end()
+}
+
+/// Older stations stored the rejection reason in the review or its first note.
 pub(crate) fn rejection_reason(fire: &Fire) -> Option<String> {
     fire.review
         .reason
-        .clone()
-        .filter(|r| !r.trim().is_empty())
+        .as_deref()
+        .map(legacy_review_text)
+        .filter(|s| !s.is_empty())
         .or_else(|| {
-            let notes = fire.review.notes.trim();
-            (!notes.is_empty()).then(|| notes.lines().next().unwrap_or(notes).to_owned())
+            fire.review
+                .notes
+                .trim()
+                .lines()
+                .next()
+                .map(legacy_review_text)
+                .filter(|s| !s.is_empty())
         })
+        .map(str::to_owned)
 }
 
 pub(crate) fn thrust_path(id: &str) -> String {
     format!("{}/thrust", record_path(id))
 }
 
-fn num(v: Option<f64>, unit: &str, digits: usize) -> String {
-    v.map_or_else(|| "—".to_owned(), |v| format!("{v:.digits$} {unit}"))
+fn status_reason(fire: &Fire) -> Option<String> {
+    fire.reason
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .or_else(|| {
+            if fire.review.status == "rejected" {
+                rejection_reason(fire)
+            } else {
+                fire.review
+                    .reason
+                    .as_deref()
+                    .map(legacy_review_text)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned)
+            }
+        })
 }
 
-pub(crate) fn review_label(fire: &Fire) -> String {
-    let base = match fire.review.status.as_str() {
-        "accepted" => "Accepted",
-        "rejected" => "Rejected",
-        _ => "Pending review",
-    };
-    let mut label = base.to_owned();
-    if fire.simulated {
-        label.push_str(", simulated");
-    }
-    if fire.review.exclude_from_fit {
-        label.push_str(", excluded from fit");
-    }
-    label.push_str(if fire.in_fit {
-        " — used by the motor fit"
-    } else {
-        " — not in the fit"
-    });
-    label
+fn visible_fires(mut fires: Vec<Fire>) -> Vec<Fire> {
+    fires.retain(|f| !legacy_non_burn(f));
+    fires.sort_by_key(|f| f.review.status != "accepted");
+    fires
 }
 
 /// The metadata edits typed in the form (text fields), as a patch against `fire`.
@@ -295,13 +323,39 @@ pub(in crate::telemetry_dashboard) fn FireArchivePanel(
 ) -> Element {
     let factory = super::station_settings_request::use_factory();
     let mut archive = use_signal(|| None::<Result<Archive, String>>);
+    // The archive can be opened before Settings. Read its own grant under
+    // the same session as the records, without borrowing another view's cache.
+    let mut review_access = use_signal(|| None::<Result<bool, ()>>);
     let mut revision = use_signal(|| 0u64);
     let mut result = use_signal(|| None::<(bool, String)>);
     let mut busy = use_signal(|| false);
     use_effect(move || {
-        let _ = revision();
+        let generation = revision();
         let request = factory.get::<Archive>(PATH);
-        spawn(async move { archive.set(Some(request.await)) });
+        spawn(async move {
+            let reply = request.await;
+            if *revision.peek() != generation {
+                return;
+            }
+            if !factory.current() {
+                review_access.set(None);
+                archive.set(Some(Err("The station session changed.".into())));
+                return;
+            }
+            let check = reply.as_ref().is_ok_and(review_route);
+            review_access.set(None);
+            archive.set(Some(reply));
+            if check {
+                let access = factory
+                    .get::<super::settings_access::Access>(super::settings_access::PATH)
+                    .await;
+                if *revision.peek() == generation && factory.current() {
+                    review_access.set(Some(
+                        access.map(|a| a.editable("fire_review")).map_err(|_| ()),
+                    ));
+                }
+            }
+        });
     });
     let new_route = archive
         .read()
@@ -366,16 +420,25 @@ pub(in crate::telemetry_dashboard) fn FireArchivePanel(
             revision += 1;
         });
     };
-    let review_reason: &'static str = if new_route {
-        "Reviewing fires needs the fire review permission (an administrator)."
+    let (can_review, review_reason) = if new_route {
+        let reason = match review_access() {
+            None => "Checking review access…",
+            Some(Err(())) => "Review access unavailable.",
+            Some(Ok(_)) => "Fire review access required.",
+        };
+        (
+            matches!(review_access(), Some(Ok(true))) && factory.current(),
+            reason,
+        )
     } else {
-        "Reviewing fires needs command permission (operator or administrator)."
+        (
+            crate::auth::can_view_actions(),
+            "Command permission required to review.",
+        )
     };
     rsx! {
         FireArchiveView { theme, archive: archive(),
-            // Newer stations: the settings permission (fire_review). Older: command permission.
-            can_review: if new_route { super::settings_access::can("fire_review") } else { crate::auth::can_view_actions() },
-            review_reason,
+            can_review, review_reason,
             busy: busy(), result: result(),
             on_patch: move |(id, patch): (String, Patch)| send(id, patch) }
     }
@@ -392,6 +455,7 @@ pub(super) fn FireArchiveView(
     result: Option<(bool, String)>,
     on_patch: EventHandler<(String, Patch)>,
 ) -> Element {
+    let archive = archive.map(|result| result.map(|archive| visible_fires(archive.fires)));
     rsx! {
         section { class: "gs26-fire-archive", "data-fire-archive": "", style: "display:grid;gap:8px;min-width:0;margin-top:12px;",
             style { {FIRE_ARCHIVE_CSS} }
@@ -399,12 +463,15 @@ pub(super) fn FireArchiveView(
                 info: "Each measured burn is kept here. Accepted fires that are real and not excluded feed the apogee planner's motor fit." }
             match archive {
                 None => rsx! { p { role: "status", "Reading the fire archive…" } },
-                Some(Err(e)) => rsx! { p { role: "status", class: "gs-notice gs-notice--warn", "Cannot read the fire archive: {super::igt::refusal(&e)}" } },
-                Some(Ok(a)) if a.fires.is_empty() => rsx! { p { role: "status", "No fires archived yet." } },
-                Some(Ok(a)) => rsx! {
+                Some(Err(e)) => rsx! { p { role: "status", class: "gs-notice gs-notice--warn", "{crate::telemetry_dashboard::review_details::read_problem(&e)}" } },
+                Some(Ok(fires)) if fires.is_empty() => rsx! { p { role: "status", "No fires archived yet." } },
+                Some(Ok(fires)) => rsx! {
+                    if !can_review {
+                        p { class: "gs-disabled-reason", role: "status", "{review_reason}" }
+                    }
                     div { class: "gs26-fire-grid", role: "list",
-                        for fire in a.fires.iter().cloned() {
-                            FireRow { key: "{fire.id}", theme: theme.clone(), fire, can_review, review_reason, busy, on_patch }
+                        for (fire_key, fire) in crate::telemetry_dashboard::list_keys::keyed(fires, |f| f.id.clone()) {
+                            FireRow { key: "{fire_key}", theme: theme.clone(), fire, can_review, busy, on_patch }
                         }
                     }
                 },
@@ -416,41 +483,36 @@ pub(super) fn FireArchiveView(
     }
 }
 
-const FIRE_ARCHIVE_CSS: &str = ".gs26-fire-grid{display:grid;gap:var(--gs-space-2,8px);grid-template-columns:repeat(auto-fill,minmax(min(100%,18rem),1fr));align-items:start}
-.gs26-fire-grid>.gs26-fire-card{max-inline-size:26rem;width:100%;box-sizing:border-box;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:6px;border-style:solid;overflow-wrap:anywhere}
+const FIRE_ARCHIVE_CSS: &str = ".gs26-fire-archive{grid-template-columns:minmax(0,1fr)}
+.gs26-fire-grid{display:grid;min-width:0;gap:var(--gs-space-2);grid-template-columns:repeat(auto-fill,minmax(min(100%,18rem),1fr));align-items:stretch}
+.gs26-fire-grid>.gs26-fire-card{max-inline-size:26rem;width:100%;box-sizing:border-box;min-width:0;grid-template-columns:minmax(0,1fr);align-content:start;gap:var(--gs-space-2);border-style:solid;word-break:normal;overflow-wrap:normal}
+.gs26-fire-grid>.gs26-fire-card:has(>details[open]){grid-column:1/-1;max-inline-size:none}
 .gs26-fire-card>*{min-width:0}
-.gs26-fire-card .gs-badge{white-space:normal;max-width:100%;box-sizing:border-box;line-height:1.3}
-.gs26-fire-card h3{margin:0;font-size:15px}
-.gs26-fire-card .gs26-fire-figures{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 12px;margin:0}
-.gs26-fire-card .gs26-fire-figures dd{margin:0;font-variant-numeric:tabular-nums}
-.gs26-fire-card .gs-btn{height:auto;white-space:normal;line-height:1.3}";
+.gs26-fire-card>.gs-badge{justify-self:start;white-space:normal;max-width:100%;box-sizing:border-box;text-transform:none;line-height:1.4}
+.gs26-fire-card>h3{margin:0;font-size:var(--gs-text-md)}
+.gs26-fire-card>.gs-btn-row,.gs26-fire-card>details>.gs-btn-row{display:flex;flex-wrap:wrap}
+.gs26-fire-card>.gs-btn-row>.gs-btn,.gs26-fire-card>details>.gs-btn-row>.gs-btn,.gs26-fire-card .gs26-fire-metadata>.gs-btn{box-sizing:border-box;width:auto;min-width:0;max-width:100%;height:auto!important;white-space:normal;line-height:1.4!important}
+.gs26-fire-card label{min-width:0;max-width:100%}
+.gs26-fire-card .gs26-fire-metadata{display:flex;flex-wrap:wrap;gap:var(--gs-space-2);align-items:end;min-width:0;max-width:100%}
+.gs26-fire-metadata label{grid-template-columns:minmax(0,1fr)}
+.gs26-fire-metadata :is(input,textarea){box-sizing:border-box;min-width:0;max-width:100%;height:auto;line-height:1.4}
+.gs26-fire-metadata textarea{width:100%;resize:vertical}";
 
-/// The review state in a few words, for the card's pill.
-pub(crate) fn state_pill(fire: &Fire) -> (&'static str, String) {
-    match fire.review.status.as_str() {
-        "accepted" if fire.in_fit => (
-            "gs-badge gs-badge--ok",
-            "Accepted · used by the motor fit".into(),
-        ),
-        "accepted" => (
-            "gs-badge gs-badge--info",
-            if fire.simulated {
-                "Accepted · simulated, not in the fit".into()
-            } else if fire.review.exclude_from_fit {
-                "Accepted · excluded from the fit".into()
-            } else {
-                "Accepted · not in the fit".into()
-            },
-        ),
-        "rejected" => (
-            "gs-badge gs-badge--danger",
-            match rejection_reason(fire) {
-                Some(reason) => format!("Rejected · {reason}"),
-                None => "Rejected".into(),
-            },
-        ),
-        _ => ("gs-badge gs-badge--warn", "Pending review".into()),
-    }
+/// The listing supplies a short status label independently of the reviewer's reason.
+fn state_pill(fire: &Fire) -> (&'static str, &str) {
+    let (class, fallback) = match fire.review.status.as_str() {
+        "accepted" => ("gs-badge gs-badge--ok", "Accepted"),
+        "rejected" => ("gs-badge gs-badge--danger", "Rejected"),
+        _ => ("gs-badge gs-badge--warn", "Pending review"),
+    };
+    (
+        class,
+        fire.status_label
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(fallback),
+    )
 }
 
 #[component]
@@ -458,7 +520,6 @@ fn FireRow(
     theme: super::layout::ThemeConfig,
     fire: Fire,
     can_review: bool,
-    review_reason: &'static str,
     busy: bool,
     on_patch: EventHandler<(String, Patch)>,
 ) -> Element {
@@ -483,10 +544,7 @@ fn FireRow(
     let mut replaying = use_signal(|| false);
     let mut reviewing = use_signal(|| false);
     let id = fire.id.clone();
-    let state = review_label(&fire);
-    let derived = derived_rows(&fire);
     let markers = phase_markers(fire.phases.as_ref());
-    let result_text = fire.result.clone().unwrap_or_else(|| "—".to_owned());
     let disabled = !can_review || busy;
     let load_curve = {
         let id = id.clone();
@@ -548,67 +606,55 @@ fn FireRow(
             Err(e) => problem.set(Some(e)),
         }
     };
-    let input_style = "font:inherit;min-height:32px;width:11ch;padding:2px 6px;";
+    let input_style = "font:inherit;min-height:32px;width:11ch;max-width:100%;padding:2px 6px;";
     let name = display_name(&fire);
     let when = fired_ms(&fire)
         .map(crate::telemetry_dashboard::format_timestamp_ms_local_datetime)
         .unwrap_or_else(|| fire.date.clone());
     let (pill_class, pill_text) = state_pill(&fire);
-    let permission_reason = (!can_review).then_some(review_reason);
     let accept_reason = accept_blocked(&fire);
+    let show_accept = can_review && fire.review.status != "accepted" && accept_reason.is_none();
+    let show_reject = can_review && fire.review.status != "rejected";
+    let status_reason = status_reason(&fire).or_else(|| match fire.review.status.as_str() {
+        "accepted" if can_review => Some("Already accepted.".into()),
+        "rejected" if can_review => Some("Already rejected.".into()),
+        _ => None,
+    });
     rsx! {
         article { class: "gs-card gs26-fire-card", role: "listitem", "data-fire": "{fire.id}",
             h3 { "{name}" }
-            span { class: "{pill_class}", "data-review-state": "{fire.review.status}", style: "justify-self:start;", "{pill_text}" }
-            dl { class: "gs26-fire-figures",
-                dt { "Time" } dd { time { "{when}" } }
-                dt { "Impulse" } dd { "{num(fire.impulse_ns, \"N·s\", 0)}" }
-                dt { "Fill" } dd { "{num(fire.fill_kg, \"kg\", 2)}" }
-                if let Some(burn) = fire.burn_detected {
-                    dt { "Burn" } dd { "data-fire-burn": "{burn}", if burn { "Detected" } else { "Not detected" } }
+            span { class: "{pill_class}", "data-review-state": "{fire.review.status}", "{pill_text}" }
+            if let Some(reason) = &status_reason {
+                p { class: "gs-lead", "data-review-reason": "", "{reason}" }
+            }
+            if !when.trim().is_empty() { time { "{when}" } }
+            {details::summary(&fire)}
+            if show_accept || show_reject {
+                div { class: "gs-btn-row", "data-review-controls": "",
+                    if show_accept { button { r#type: "button", class: "gs-btn", "data-fire-accept": "{fire.id}", disabled, onclick: set_status("accepted"), "Accept" } }
+                    if show_reject { button { r#type: "button", class: "gs-btn", "data-fire-reject": "{fire.id}", disabled, onclick: set_status("rejected"), "Reject" } }
                 }
+                if busy { p { class: "gs-disabled-reason", "Saving changes…" } }
             }
-            div { class: "gs-btn-row", "data-review-controls": "", style: "display:flex;flex-wrap:wrap;gap:6px;",
-                button { r#type: "button", class: "gs-btn", "data-fire-accept": "{fire.id}", disabled: disabled || accept_reason.is_some() || fire.review.status == "accepted", title: permission_reason.or(accept_reason), onclick: set_status("accepted"), "Accept" }
-                button { r#type: "button", class: "gs-btn", "data-fire-reject": "{fire.id}", disabled: disabled || fire.review.status == "rejected", title: permission_reason, onclick: set_status("rejected"), "Reject" }
-            }
-            if can_review && fire.review.status != "rejected" {
-                label { style: "display:grid;gap:2px;font-weight:700;", "Reason for rejecting"
+            if show_reject {
+                label { style: "display:grid;gap:var(--gs-space-2);font-weight:700;", "Reason for rejecting"
                     input { r#type: "text", "data-fire-reject-reason": "{fire.id}", value: "{reject_reason}", disabled, oninput: move |e| reject_reason.set(e.value()) }
                 }
             }
             if let Some(reason) = accept_reason.filter(|_| can_review && fire.review.status != "accepted") {
-                p { class: "gs-disabled-reason", "data-fire-accept-blocked": "", style: "margin:0;", "Accept: {reason}" }
-            }
-            if let Some(reason) = permission_reason {
-                p { class: "gs-disabled-reason", style: "margin:0;", "{reason}" }
+                p { class: "gs-disabled-reason", "data-fire-accept-blocked": "", "{reason}" }
             }
             crate::telemetry_dashboard::RememberedDetails { section_id: "flight.fire_archive.fire.{fire.id}", on_open: load_curve, summary: rsx! { "Details" },
-            dl { style: "display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 12px;margin:6px 0;",
-                dt { "Source" } dd { style: "margin:0;", "{fire.source}" }
-                dt { "Fill before / at ignition / after" } dd { style: "margin:0;", "{num(fire.fill_before_kg, \"kg\", 2)} / {num(fire.fill_kg, \"kg\", 2)} / {num(fire.fill_after_kg, \"kg\", 2)}" }
-                dt { "Tank at ignition" } dd { style: "margin:0;", "{num(fire.tank_psi_at_ignition, \"psi\", 0)}, {num(fire.tank_temp_c, \"°C\", 1)}" }
-                dt { "Supercharge / ambient" } dd { style: "margin:0;", "{num(fire.supercharge_psi, \"psi\", 0)} / {num(fire.ambient_c, \"°C\", 1)}" }
-                dt { "Impulse" } dd { style: "margin:0;", "{num(fire.impulse_ns, \"N·s\", 0)} ± {num(fire.impulse_sigma_ns, \"N·s\", 0)}, burn {num(fire.burn_time_s, \"s\", 2)}, peak {num(fire.peak_thrust_n, \"N\", 0)}" }
-                dt { "Chamber PT" } dd { style: "margin:0;", if fire.chamber_valid { "valid" } else { "not valid" } }
-                dt { "Result" } dd { style: "margin:0;", "{result_text}" }
-                dt { "Review" } dd { style: "margin:0;", "{state}" }
-                for (k, v) in derived {
-                    div { key: "{k}", style: "display:contents;", "data-fire-derived": "{k}",
-                        dt { "{k}" } dd { style: "margin:0;overflow-wrap:anywhere;", "{v}" }
-                    }
-                }
-                if fire.applied_plan.is_some() { dt { "Applied plan" } dd { style: "margin:0;", "recorded" } }
-            }
+            {details::sections(&fire)}
             for (i, f) in fire.quality_flags.iter().enumerate() {
                 p { key: "{i}", class: severity_class(&f.severity), style: "margin:2px 0;", "{f.message}" }
             }
             match curve() {
                 Some(Ok(c)) if !c.curve.is_empty() => rsx! { ThrustPlot { curve: c.curve, theme: theme.clone(), markers: markers.clone() } },
-                Some(Err(e)) => rsx! { p { class: "gs-notice gs-notice--warn", "Cannot read the thrust curve: {super::igt::refusal(&e)}" } },
+                Some(Err(e)) => rsx! { p { class: "gs-notice gs-notice--warn", "Cannot read the thrust curve: {crate::telemetry_dashboard::review_details::read_problem(&e)}" } },
                 _ => rsx! {},
             }
-            div { class: "gs-btn-row", style: "display:flex;flex-wrap:wrap;gap:6px;",
+            div { class: "gs-btn-row",
                 button { r#type: "button", class: "gs-btn", "data-fire-replay": "{fire.id}", onclick: move |_| replaying.set(!replaying()),
                     if replaying() { "Close replay" } else { "Replay this fire" } }
                 button { r#type: "button", class: "gs-btn", "data-fire-review": "{fire.id}", onclick: move |_| reviewing.set(!reviewing()),
@@ -625,27 +671,19 @@ fn FireRow(
                 super::flight_review_view::RecordingReviewPanel { recording: super::saved_replay::fire_id(&fire.id), theme: theme.clone(), on_close: move |_| reviewing.set(false) }
             }
             if can_review {
-                div { style: "display:flex;flex-wrap:wrap;gap:6px;align-items:end;",
+                div { class: "gs26-fire-metadata",
                     for (name, signal) in [("Label", label), ("Fill at ignition (kg)", fill), ("Ambient (°C)", ambient), ("Tank (psi)", tank), ("Supercharge (psi)", supercharge)] {
                         label { key: "{name}", style: "display:grid;gap:2px;font-weight:700;", "{name}"
                             input { r#type: "text", value: "{signal}", style: input_style, disabled, oninput: move |e| { let mut s = signal; s.set(e.value()); } }
                         }
                     }
-                    label { style: "display:grid;gap:2px;font-weight:700;flex:1 1 220px;", "Notes (a rejection reason goes here)"
+                    label { style: "display:grid;gap:var(--gs-space-2);font-weight:700;flex:1 1 220px;", "Notes"
                         textarea { value: "{notes}", disabled, rows: "2", oninput: move |e| notes.set(e.value()) }
                     }
                     button { r#type: "button", class: "gs-btn gs-btn--primary", disabled, onclick: save_meta, "Save metadata" }
                 }
                 if let Some(p) = problem() {
                     p { role: "alert", class: "gs-notice gs-notice--warn", style: "margin:0;", "{p}" }
-                }
-            }
-            if let Some(by) = fire.review.reviewed_by.clone() {
-                p { style: "margin:0;color:{theme.text_muted};font-size:12px;",
-                    match fire.review.reviewed_ms {
-                        Some(at) => format!("Reviewed by {by} · {}", crate::telemetry_dashboard::format_timestamp_ms_local_datetime(at)),
-                        None => format!("Reviewed by {by}."),
-                    }
                 }
             }
             }
@@ -672,14 +710,14 @@ mod tests {
     #[test]
     fn decode_label_and_patch() {
         let f = fire("accepted");
-        assert_eq!(review_label(&f), "Accepted — used by the motor fit");
+        assert_eq!(state_pill(&f).1, "Accepted");
+        assert!(details_html(f.clone()).contains("Included"));
         let mut p = fire("pending");
         p.simulated = true;
         p.review.exclude_from_fit = true;
-        assert_eq!(
-            review_label(&p),
-            "Pending review, simulated, excluded from fit — not in the fit"
-        );
+        assert_eq!(state_pill(&p).1, "Pending review");
+        let details = details_html(p);
+        assert!(details.contains("Simulation") && details.contains("Excluded"));
         let empty: Archive = serde_json::from_value(json!({"fires": [{}]})).unwrap();
         assert_eq!(empty.fires[0].review.status, "");
         let patch =
@@ -736,20 +774,106 @@ mod tests {
             (display_name(&newer).as_str(), fired_ms(&newer)),
             ("Test fire 3", Some(5))
         );
+        let mut named = Fire {
+            label: "HITL run".into(),
+            display_label: Some("HITL run: archived sample".into()),
+            ..Fire::default()
+        };
+        assert_eq!(display_name(&named), "HITL run: archived sample");
+        named.display_label = Some("HITL run".into());
+        assert_eq!(display_name(&named), "HITL run");
+        named.display_label = None;
+        named.label = "HITL run with observer".into();
+        assert_eq!(display_name(&named), "HITL run with observer");
+        named.label = "HITL run".into();
+        named.simulated = true;
+        assert_eq!(display_name(&named), "HITL run");
+        named.label = "2030-03-11".into();
+        assert_eq!(display_name(&named), "Simulated burn");
+        named.simulated = false;
+        assert_eq!(display_name(&named), "Test fire");
+        named.label = "2030-03-11 12:30:45 UTC".into();
+        assert_eq!(display_name(&named), "Test fire");
     }
 
     #[test]
-    fn the_pill_says_what_the_review_means() {
-        assert_eq!(
-            state_pill(&fire("accepted")).1,
-            "Accepted · used by the motor fit"
-        );
-        assert_eq!(state_pill(&fire("pending")).1, "Pending review");
+    fn the_pill_and_its_reason_remain_separate() {
         let mut rejected = fire("rejected");
-        rejected.review.notes = "KG1000 did not take load\nmore".into();
+        rejected.review.notes = "Missing reading.\nOperator note.".into();
+        assert_eq!(state_pill(&rejected).1, "Rejected");
         assert_eq!(
-            state_pill(&rejected).1,
-            "Rejected · KG1000 did not take load"
+            status_reason(&rejected).as_deref(),
+            Some("Missing reading.")
+        );
+        rejected.review.reason = Some("Older wording.".into());
+        assert_eq!(status_reason(&rejected).as_deref(), Some("Older wording."));
+        rejected.reason = Some("The stored reading was incomplete.".into());
+        rejected.status_label = Some("Station review".into());
+        assert_eq!(state_pill(&rejected).1, "Station review");
+        assert_eq!(
+            status_reason(&rejected).as_deref(),
+            Some("The stored reading was incomplete.")
+        );
+    }
+
+    fn details_html(fire: Fire) -> String {
+        let mut dom = VirtualDom::new_with_props(|f: Fire| details::sections(&f), fire);
+        dom.rebuild_in_place();
+        dioxus::ssr::render(&dom)
+    }
+
+    #[test]
+    fn legacy_registry_suffix_is_removed_only_from_displayed_legacy_text() {
+        let suffix = "(excluded as in FlightForge's fire registry)";
+        let mut record = Fire::default();
+        record.review.status = "rejected".into();
+        record.review.notes =
+            format!("Reading unavailable. {suffix}\nOperator kept the sample.\n{suffix}");
+        assert_eq!(
+            status_reason(&record).as_deref(),
+            Some("Reading unavailable.")
+        );
+        let detail = details_html(record.clone());
+        assert!(detail.contains("Operator kept the sample.") && !detail.contains(suffix));
+        assert!(record.review.notes.contains(suffix));
+        assert!(
+            metadata_patch(&record, "", "", "", "", "", &record.review.notes)
+                .unwrap()
+                .is_empty()
+        );
+        record.review.reason = Some(format!("Incomplete sample. {suffix}"));
+        assert_eq!(
+            status_reason(&record).as_deref(),
+            Some("Incomplete sample.")
+        );
+        let literal = format!("Operator quoted {suffix} in a note.");
+        record.review.notes = literal.clone();
+        assert!(details_html(record.clone()).contains("in a note."));
+        assert_eq!(legacy_review_text(&literal), literal.as_str());
+        let server = format!("Station wording {suffix}");
+        record.reason = Some(server.clone());
+        assert_eq!(status_reason(&record), Some(server));
+    }
+
+    #[test]
+    fn archive_card_metrics_preserve_zero_and_omit_missing_values() {
+        let mut record = Fire::default();
+        let metrics = |f: Fire| {
+            let mut dom = VirtualDom::new_with_props(|f: Fire| details::summary(&f), f);
+            dom.rebuild_in_place();
+            dioxus::ssr::render(&dom)
+        };
+        assert!(!metrics(record.clone()).contains("data-review-metrics"));
+        record.fill_kg = Some(0.0);
+        let fill_only = metrics(record.clone());
+        assert!(fill_only.contains("data-review-metrics") && fill_only.contains("0.00 kg"));
+        assert!(!fill_only.contains("Impulse"));
+        record.impulse_ns = Some(12.0);
+        let card = render(false, vec![record]);
+        assert!(
+            card.contains("data-review-metrics")
+                && card.contains("12 N·s")
+                && card.contains("0.00 kg")
         );
     }
 
@@ -763,20 +887,16 @@ mod tests {
         for f in &a.fires {
             let p = f.phases.as_ref().expect("phases");
             assert!(p.transition_s.is_some() && p.detector_version >= 1, "{f:?}");
-            let rows = derived_rows(f);
-            assert!(
-                rows.iter()
-                    .any(|(k, v)| k == "Liquid → vapour" && v.contains("confidence")),
-                "{rows:?}"
-            );
-            assert!(
-                rows.iter()
-                    .any(|(k, _)| k == "Burn time total / liquid / vapour")
-            );
-            assert!(
-                rows.iter()
-                    .any(|(k, v)| k == "N2O at ignition" && v.contains("saturation"))
-            );
+            let details = details_html(f.clone());
+            for label in [
+                "Liquid to vapour",
+                "Transition confidence",
+                "Total burn time",
+                "Nitrous oxide at ignition",
+                "saturation",
+            ] {
+                assert!(details.contains(label), "{label}");
+            }
             let markers = phase_markers(f.phases.as_ref());
             assert_eq!(markers.len(), p.markers.len());
             assert!(markers.iter().all(|(t, l)| t.is_finite() && !l.is_empty()));
@@ -786,11 +906,11 @@ mod tests {
             .iter()
             .find(|f| f.id == "2026-11-16_static_fire")
             .unwrap();
-        let rows = derived_rows(nov);
+        let details = details_html(nov.clone());
         assert!(
-            rows.iter()
-                .any(|(k, v)| k == "Impulse liquid / vapour" && v.contains("% liquid")),
-            "{rows:?}"
+            details.contains("Liquid impulse")
+                && details.contains("Liquid share of impulse")
+                && details.contains('%')
         );
         let oct = a
             .fires
@@ -799,23 +919,21 @@ mod tests {
             .unwrap();
         assert!(oct.chamber_peak_psi.is_some());
         assert!(
-            !derived_rows(oct)
-                .iter()
-                .any(|(k, _)| k == "Impulse liquid / vapour"),
+            !details_html(oct.clone()).contains("Liquid impulse"),
             "no thrust: no impulse split"
         );
     }
 
-    fn render(can_review: bool) -> String {
+    fn render(can_review: bool, fires: Vec<Fire>) -> String {
         let mut dom = VirtualDom::new_with_props(
-            |can_review: bool| {
+            |(can_review, fires): (bool, Vec<Fire>)| {
                 rsx! {
                     FireArchiveView { theme: super::super::layout::ThemeConfig::default(),
-                        archive: Some(Ok(Archive { fires: vec![fire("pending"), fire("accepted")] })),
+                        archive: Some(Ok(Archive { fires })),
                         can_review, busy: false, result: None, on_patch: |_| {} }
                 }
             },
-            can_review,
+            (can_review, fires),
         );
         dom.rebuild_in_place();
         dioxus::ssr::render(&dom)
@@ -823,22 +941,160 @@ mod tests {
 
     #[test]
     fn review_controls_only_with_command_permission() {
-        let page = render(true);
-        assert!(
-            page.contains("data-review-controls")
-                && page.contains("Exclude from fit")
-                && page.contains("Save metadata"),
-            "{page}"
-        );
+        let record = |id: &str, status: &str| Fire {
+            id: id.into(),
+            ..fire(status)
+        };
+        let mut simulated = record("practice", "pending");
+        simulated.simulated = true;
+        simulated.burn_detected = Some(true);
+        let records = vec![
+            record("waiting", "pending"),
+            record("approved", "accepted"),
+            record("declined", "rejected"),
+            simulated,
+        ];
+        let page = render(true, records.clone());
+        assert!(page.contains("Exclude from fit") && page.contains("Save metadata"));
         assert!(page.contains("Pending review") && page.contains("KG50 slope unverified"));
-        let viewer = render(false);
-        // A viewer sees Accept and Reject disabled with the reason, and no editing controls.
-        assert!(viewer.contains("data-review-controls") && viewer.matches("disabled").count() >= 2);
-        assert!(!viewer.contains("Exclude from fit") && !viewer.contains("Save metadata"));
+        for (id, accept, reject) in [
+            ("waiting", true, true),
+            ("approved", false, true),
+            ("declined", true, false),
+            ("practice", false, true),
+        ] {
+            assert_eq!(
+                page.contains(&format!("data-fire-accept=\"{id}\"")),
+                accept,
+                "{id}"
+            );
+            assert_eq!(
+                page.contains(&format!("data-fire-reject=\"{id}\"")),
+                reject,
+                "{id}"
+            );
+            assert_eq!(
+                page.contains(&format!("data-fire-reject-reason=\"{id}\"")),
+                reject,
+                "{id}"
+            );
+        }
+        assert!(page.contains("A simulated burn is not used by the motor fit."));
+        let viewer = render(false, records);
         assert!(
-            viewer
-                .contains("Reviewing fires needs command permission (operator or administrator).")
+            !viewer.contains("data-review-controls") && !viewer.contains("data-fire-reject-reason")
         );
+        assert!(!viewer.contains("Exclude from fit") && !viewer.contains("Save metadata"));
+        assert_eq!(
+            viewer
+                .matches("Reviewing fires needs command permission (operator or administrator).")
+                .count(),
+            1,
+            "Show the shared permission reason once, above the grid"
+        );
+    }
+
+    #[test]
+    fn archive_preserves_station_order_within_each_group_and_hides_only_explicit_non_burns() {
+        let record = |id: &str, status: &str, detected| Fire {
+            id: id.into(),
+            burn_detected: detected,
+            ..fire(status)
+        };
+        let hidden = record("omitted", "accepted", Some(false));
+        let visible = visible_fires(vec![
+            record("waiting", "pending", Some(true)),
+            hidden.clone(),
+            record("older", "accepted", None),
+            record("another", "accepted", Some(true)),
+            record("declined", "rejected", None),
+        ]);
+        assert_eq!(
+            visible.into_iter().map(|fire| fire.id).collect::<Vec<_>>(),
+            ["older", "another", "waiting", "declined"]
+        );
+        let empty = render(true, vec![hidden.clone()]);
+        assert!(
+            empty.contains("No fires archived yet.") && !empty.contains("data-fire=\"omitted\"")
+        );
+        let omitted = details_html(hidden);
+        assert!(omitted.contains("No burn detected") && !omitted.contains("<dl"));
+    }
+
+    #[test]
+    fn filtered_station_list_keeps_accepted_ambiguous_and_unmeasured_records() {
+        let records: Archive = serde_json::from_value(json!({"fires":[
+            {"id":"checked","label":"Reviewed sample","burn_detected":false,
+                "status_label":"Accepted","reason":"The reviewer checked the original record.",
+                "review":{"status":"accepted"}},
+            {"id":"partial","label":"Partial record","burn_detected":false,
+                "status_label":"Pending review","reason":"The second reading is missing.",
+                "review":{"status":"pending","reason":"Older wording."},
+                "fill_kg":0.0,"chamber_valid":false},
+            {"id":"import","label":"Old notebook","source":"import","burn_detected":false,
+                "status_label":"Pending review","reason":"No measurements were imported.",
+                "review":{"status":"pending"}},
+            {"id":"legacy","burn_detected":false,"status_label":" ",
+                "review":{"status":"rejected","reason":"No burn detected"}}
+        ]}))
+        .unwrap();
+        let visible = visible_fires(records.fires);
+        assert_eq!(
+            visible.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
+            ["checked", "partial", "import"]
+        );
+        assert_eq!(state_pill(&visible[1]).1, "Pending review");
+        assert_eq!(
+            status_reason(&visible[1]).as_deref(),
+            Some("The second reading is missing.")
+        );
+        let sparse = details_html(visible[1].clone());
+        assert!(sparse.contains("0.00 kg"));
+        assert!(sparse.contains("The chamber pressure reading was invalid."));
+        let imported = details_html(visible[2].clone());
+        assert!(imported.contains("Imported record"));
+        assert!(!imported.contains("Total impulse"));
+        let reviewer = render(true, visible.clone());
+        for record in &visible {
+            assert!(reviewer.contains(&format!("data-fire=\"{}\"", record.id)));
+            assert!(accept_blocked(record).is_some());
+        }
+        assert!(reviewer.contains("Accept requires a confirmed burn."));
+        assert!(!reviewer.contains("data-fire-accept=\""));
+        assert!(!reviewer.contains("No burn"));
+        let reader = render(false, visible);
+        assert!(reader.contains("The second reading is missing."));
+        assert!(!reader.contains("data-review-controls"));
+        assert!(!reader.contains("No burn"));
+    }
+
+    #[test]
+    fn details_keep_notes_out_of_values_and_omit_absent_measurements() {
+        let f: Fire = serde_json::from_value(json!({"source":"burn_report", "fill_before_kg":0.0,
+            "peak_thrust_n":3.0, "result":"Launch clock reset", "review":{"status":"pending", "notes":"Local note."}})).unwrap();
+        let html = details_html(f);
+        for text in [
+            "Burn report",
+            "Before ignition",
+            "0.00 kg",
+            "Peak thrust",
+            "3 N",
+            "Local note.",
+            "<p>Launch clock reset</p>",
+        ] {
+            assert!(html.contains(text), "{text}");
+        }
+        for text in [
+            "burn_report",
+            "Result</dt>",
+            "At ignition",
+            "After the burn",
+            "Total impulse",
+            "—",
+            "<dd>Launch clock reset",
+        ] {
+            assert!(!html.contains(text), "{text}");
+        }
     }
 
     #[test]
@@ -850,7 +1106,8 @@ mod tests {
         .unwrap();
         assert_eq!(fired_ms(&newer), Some(1_797_196_953_000));
         assert_eq!(display_name(&newer), "Test fire");
-        assert_eq!(state_pill(&newer).1, "Rejected · no burn detected");
+        assert_eq!(state_pill(&newer).1, "Rejected");
+        assert_eq!(status_reason(&newer).as_deref(), Some("no burn detected"));
         assert_eq!(
             accept_blocked(&newer),
             Some("No burn was detected in this record.")

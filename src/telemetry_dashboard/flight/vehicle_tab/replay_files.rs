@@ -77,15 +77,47 @@ pub(super) fn saved_valve_mappings(layout: &serde_json::Value) -> serde_json::Va
     }
 }
 
+const REPLAY_FORMATS: [(&str, &str); 2] = [("html", "Offline HTML"), ("json", "Portable JSON")];
+
+fn replay_format_choices(mut standalone: Signal<bool>) -> Element {
+    use crate::telemetry_dashboard::list_keys;
+    let current = standalone();
+    rsx! {
+        div { class: "gs26-replay-format", role: "group", aria_label: "Replay file format",
+            strong { "Replay file format" }
+            div { class: "gs-btn-row",
+                for (format_key, (id, name)) in list_keys::keyed(REPLAY_FORMATS, |(id, _)| id.to_string()) {
+                    {
+                        let html = id == "html";
+                        let pressed = current == html;
+                        rsx! {
+                            button { key: "{format_key}", r#type: "button",
+                                class: if pressed { "gs-btn gs-btn--primary" } else { "gs-btn" },
+                                "data-replay-format": id, "aria-pressed": "{pressed}",
+                                onclick: move |_| standalone.set(html),
+                                "{name}"
+                            }
+                        }
+                    }
+                }
+            }
+            p { class: "gs-lead",
+                if current { "Open offline in a browser." }
+                else { "Import the file into Replay." }
+            }
+        }
+    }
+}
+
 #[component]
 pub(in crate::telemetry_dashboard) fn ReplayFileExport(recording: String) -> Element {
-    let mut standalone = use_signal(|| true);
+    let standalone = use_signal(|| true);
     let mut busy = use_signal(|| false);
     let mut status = use_signal(String::new);
     let lifetime = super::super::recording_download::use_export_lifetime();
     rsx! { div {style:"min-width:0;max-width:100%;",
-        label {style:"display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;", "Replay file format " select {style:"min-width:0;max-width:100%;box-sizing:border-box;",value:if standalone(){"html"}else{"json"},onchange:move |e|standalone.set(e.value()=="html"),option {value:"html","Offline HTML — opens without an app or server"}option {value:"json","Portable JSON — import into replay"}}}
-        button {style:"max-width:100%;white-space:normal;margin-top:8px;",disabled:recording.is_empty() || busy(),onclick:move |_| {
+        {replay_format_choices(standalone)}
+        button { r#type:"button", class: "gs-btn", style:"max-width:100%;height:auto!important;line-height:1.4!important;white-space:normal;margin-top:var(--gs-space-2);",disabled:recording.is_empty() || busy(),onclick:move |_| {
             let lifetime=lifetime.clone();
             let owner=match super::super::recording_download::ExportOwner::capture_selected(move||lifetime.load(std::sync::atomic::Ordering::Acquire)){Ok(owner)=>owner,Err(error)=>{status.set(error);return;}};
             let id=recording.clone();let html=standalone();busy.set(true);status.set("Preparing portable replay…".into());
@@ -110,7 +142,7 @@ pub(in crate::telemetry_dashboard) fn ReplayFileExport(recording: String) -> Ele
                 }.await;
                 if owner.is_current(){status.set(result.unwrap_or_else(|e:String|format!("Replay export failed: {e}")));}busy.set(false);
             });
-        },if busy(){"Preparing replay…"}else{"Export portable replay (all saved channels)"}}
+        },if busy(){"Preparing replay…"}else{"Export portable replay"}}
         p {role:"status","{status}"}
     }}
 }
@@ -164,4 +196,35 @@ fn portable_valve_mapping_follows_the_station_layout() {
         (mapped[0]["index"].as_u64(), mapped[0]["label"].as_str()),
         (Some(9), Some("Main LOX"))
     );
+}
+
+#[cfg(test)]
+#[test]
+fn replay_format_keeps_both_choices_and_marks_only_the_selection() {
+    for (standalone, expected) in [(true, REPLAY_FORMATS[0]), (false, REPLAY_FORMATS[1])] {
+        let mut dom = VirtualDom::new_with_props(
+            |initial: bool| {
+                let choice = use_signal(|| initial);
+                replay_format_choices(choice)
+            },
+            standalone,
+        );
+        dom.rebuild_in_place();
+        let html = dioxus::ssr::render(&dom);
+        assert!(html.contains("aria-label=\"Replay file format\""));
+        assert_eq!(html.matches("<button").count(), 2);
+        for (id, label) in REPLAY_FORMATS {
+            let body = html
+                .split("<button")
+                .skip(1)
+                .map(|b| b.split_once("</button>").unwrap().0)
+                .find(|b| b.contains(&format!("data-replay-format=\"{id}\"")))
+                .unwrap();
+            assert!(body.contains("type=\"button\""));
+            assert!(body.contains(&format!("aria-pressed=\"{}\"", id == expected.0)));
+            assert!(body.contains(label));
+        }
+        assert_eq!(html.contains("in a browser"), standalone);
+        assert_eq!(html.contains("Import the file"), !standalone);
+    }
 }

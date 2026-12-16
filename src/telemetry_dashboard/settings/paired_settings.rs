@@ -3,7 +3,7 @@ use super::layout::ThemeConfig;
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, rc::Rc};
 
 #[derive(Clone, Default, Deserialize, PartialEq)]
 struct Status {
@@ -84,12 +84,18 @@ fn can_resolve(key: &str, calibration_edit: bool, send_commands: bool, admin: bo
 fn can_view(key: &str, calibration_view: bool) -> bool {
     is_mission(key) || (is_calibration(key) && calibration_view)
 }
-fn number(value: &Value, decimals: usize, suffix: &str) -> String {
+fn number(value: Option<&Value>, decimals: usize, suffix: &str) -> String {
+    let Some(value) = value else {
+        return String::new();
+    };
+    if value.is_null() {
+        return "Default".into();
+    }
     value
         .as_f64()
         .filter(|n| n.is_finite())
         .map(|n| format!("{n:.decimals$}{suffix}"))
-        .unwrap_or_else(|| "Default".into())
+        .unwrap_or_default()
 }
 /// Shown only when the saved document carries both bounds; older documents
 /// have no row rather than an assumed default.
@@ -136,59 +142,64 @@ fn origin(document: &Document, index: usize) -> String {
 fn summary(key: &str, value: &Value) -> Vec<(String, String)> {
     match key {
         "mission/fill_targets" => {
+            let targets = |name: &str| {
+                let saved = &value[name];
+                [
+                    number(saved.get("target_mass_kg"), 2, " kg"),
+                    number(saved.get("target_pressure_psi"), 0, " psi"),
+                ]
+                .into_iter()
+                .filter(|text| !text.is_empty())
+                .collect::<Vec<_>>()
+                .join(" · ")
+            };
             return vec![
                 (
                     "Input".into(),
-                    if value["fill_source"] == "kg1000_absolute" {
-                        "1000 kg · absolute"
-                    } else {
-                        "50 kg"
-                    }
-                    .into(),
+                    value["fill_source"]
+                        .as_str()
+                        .map(|source| {
+                            if source == "kg1000_absolute" {
+                                "1000 kg · absolute"
+                            } else {
+                                "50 kg"
+                            }
+                        })
+                        .unwrap_or_default()
+                        .into(),
                 ),
-                (
-                    "Nitrous".into(),
-                    format!(
-                        "{} · {}",
-                        number(&value["nitrous"]["target_mass_kg"], 2, " kg"),
-                        number(&value["nitrous"]["target_pressure_psi"], 0, " psi")
-                    ),
-                ),
-                (
-                    "Nitrogen".into(),
-                    format!(
-                        "{} · {}",
-                        number(&value["nitrogen"]["target_mass_kg"], 2, " kg"),
-                        number(&value["nitrogen"]["target_pressure_psi"], 0, " psi")
-                    ),
-                ),
+                ("Nitrous".into(), targets("nitrous")),
+                ("Nitrogen".into(), targets("nitrogen")),
             ];
         }
         "mission/gse_limits" => {
+            if value.as_object().is_none_or(|fields| fields.is_empty()) {
+                return Vec::new();
+            }
             let mut rows = vec![
                 (
                     "Cold Flow nitrogen target".into(),
-                    if value["cold_flow_target_psi"].is_null() {
+                    if value.get("cold_flow_target_psi").is_none_or(Value::is_null) {
                         "Unset · Auto Cold Flow disabled".into()
                     } else {
-                        number(&value["cold_flow_target_psi"], 1, " psi")
+                        number(value.get("cold_flow_target_psi"), 1, " psi")
                     },
                 ),
                 (
                     "Nitrogen target".into(),
-                    number(&value["nitrogen_target_psi"], 1, " psi"),
+                    number(value.get("nitrogen_target_psi"), 1, " psi"),
                 ),
                 (
                     "Pressure step".into(),
-                    number(&value["pressure_step_psi"], 1, " psi"),
+                    number(value.get("pressure_step_psi"), 1, " psi"),
                 ),
                 (
                     "Pressure ceiling".into(),
-                    number(&value["pressure_ceiling_psi"], 1, " psi"),
+                    number(value.get("pressure_ceiling_psi"), 1, " psi"),
                 ),
                 (
                     "Empty-tank offset".into(),
-                    number(&value["maximum_zero_offset_psi"], 1, " psi"),
+                    number(value.get("maximum_zero_offset_psi"), 1, " psi"),
                 ),
             ];
             if let Some(window) = launch_mass_window(value) {
@@ -199,12 +210,11 @@ fn summary(key: &str, value: &Value) -> Vec<(String, String)> {
         "mission/auto_zero_preference" => {
             let mut rows = vec![(
                 "Automatic zeroing".into(),
-                if value["enabled"] == true {
-                    "Enabled"
-                } else {
-                    "Disabled"
-                }
-                .into(),
+                value["enabled"]
+                    .as_bool()
+                    .map(|enabled| if enabled { "Enabled" } else { "Disabled" })
+                    .unwrap_or_default()
+                    .into(),
             )];
             if value["before_launch"] == true {
                 rows.push(("Zero before Launch".into(), "Enabled".into()));
@@ -214,8 +224,8 @@ fn summary(key: &str, value: &Value) -> Vec<(String, String)> {
         "mission/saved_station_positions" => {
             return [("ground_station", "GroundStation"), ("rrls", "RRLS")]
                 .into_iter()
-                .map(|(key, label)| {
-                    let coordinate = &value[key];
+                .filter_map(|(key, label)| {
+                    let coordinate = value.get(key)?;
                     let position = coordinate["latitude"]
                         .as_f64()
                         .zip(coordinate["longitude"].as_f64());
@@ -224,7 +234,7 @@ fn summary(key: &str, value: &Value) -> Vec<(String, String)> {
                     } else {
                         "Not saved".into()
                     };
-                    (label.into(), text)
+                    Some((label.into(), text))
                 })
                 .collect();
         }
@@ -236,7 +246,7 @@ fn summary(key: &str, value: &Value) -> Vec<(String, String)> {
             value
                 .as_f64()
                 .map(|n| format!("{n:.2} kg"))
-                .unwrap_or_else(|| "Not set".into()),
+                .unwrap_or_default(),
         )];
     }
     let active = value.get("active").unwrap_or(value);
@@ -257,7 +267,9 @@ fn summary(key: &str, value: &Value) -> Vec<(String, String)> {
         .map(str::to_owned)
         .or_else(|| calibration["linear"]["m"].as_f64().map(|_| "Linear".into()))
         .unwrap_or_else(|| "Not calibrated".into());
-    rows.push(("Fit".into(), fit));
+    if active.get("calibration").is_some() {
+        rows.push(("Fit".into(), fit));
+    }
     for (name, key) in [("Slope", "m"), ("Offset", "b")] {
         if let Some(number) = calibration["linear"][key].as_f64() {
             rows.push((name.into(), format!("{number:.6}")));
@@ -267,8 +279,8 @@ fn summary(key: &str, value: &Value) -> Vec<(String, String)> {
         "Points".into(),
         calibration["points"]
             .as_array()
-            .map_or(0, Vec::len)
-            .to_string(),
+            .map(|points| points.len().to_string())
+            .unwrap_or_default(),
     ));
     rows
 }
@@ -278,6 +290,46 @@ async fn sleep() {
     #[cfg(not(target_arch = "wasm32"))]
     tokio::time::sleep(std::time::Duration::from_secs(2)).await;
 }
+// Keep the displayed fields and the original document together. A poll can
+// replace the comparison cards while the reader has a version open.
+#[derive(Clone)]
+struct Inspection {
+    title: String,
+    rows: Vec<(String, String)>,
+    value: Value,
+    opener: Option<Rc<MountedData>>,
+}
+
+fn close_inspection(mut details: Signal<Option<Inspection>>) {
+    let previous = details.write().take();
+    if let Some(button) = previous.and_then(|inspection| inspection.opener) {
+        spawn(async move {
+            let _ = button.set_focus(true).await;
+        });
+    }
+}
+
+#[component]
+fn InspectSaved(
+    title: String,
+    rows: Vec<(String, String)>,
+    value: Value,
+    mut details: Signal<Option<Inspection>>,
+) -> Element {
+    let mut opener = use_signal(|| None::<Rc<MountedData>>);
+    rsx! {
+        button {
+            class:"paired-info", r#type:"button", aria_haspopup:"dialog",
+            aria_label:"Inspect saved values",
+            onmounted:move |event|opener.set(Some(event.data())),
+            onclick:move |_|details.set(Some(Inspection{
+                title:title.clone(),rows:rows.clone(),value:value.clone(),opener:opener.peek().clone(),
+            })),
+            "Details"
+        }
+    }
+}
+
 #[component]
 pub(super) fn PairedSettings(theme: ThemeConfig) -> Element {
     let settings_owner = super::station_settings_request::use_factory();
@@ -286,7 +338,7 @@ pub(super) fn PairedSettings(theme: ThemeConfig) -> Element {
     let mut message = use_signal(String::new);
     let mut poll_error = use_signal(String::new);
     let mut busy = use_signal(|| false);
-    let mut details = use_signal(|| None::<(String, Value)>);
+    let details = use_signal(|| None::<Inspection>);
     use_future(move || async move {
         loop {
             if !crate::auth::can_view_data() {
@@ -356,7 +408,7 @@ pub(super) fn PairedSettings(theme: ThemeConfig) -> Element {
                                 let detail_value=head.value.clone();
                                 rsx! {div {class:"paired-version",key:"{index}",
                                     strong {"{source}"}
-                                    dl {for (name,value) in rows {dt {"{name}"}dd {"{value}"}}}
+                                    {super::review_details::section("", rows.clone(), vec![])}
                                     div {class:"paired-actions",
                                         if can_resolve(&key, calibration_edit, send_commands, admin) {button {disabled:*busy.read()||request.is_none(),onclick:{let source=source.clone();move |_| {
                                             let Some(request)=request.as_ref() else {return};
@@ -373,7 +425,7 @@ pub(super) fn PairedSettings(theme: ThemeConfig) -> Element {
                                                 busy.set(false);
                                             });
                                         }},"Use {source}"}}
-                                        button {class:"paired-info","aria-label":"Inspect saved values",onclick:move |_|details.set(Some((detail_title.clone(),detail_value.clone()))),"Details"}
+                                        InspectSaved { title:detail_title, rows, value:detail_value, details }
                                     }
                                 }}
                             }
@@ -381,12 +433,22 @@ pub(super) fn PairedSettings(theme: ThemeConfig) -> Element {
                     }
                 }
             }
-            if let Some((title,value))=detail {
+            if let Some(saved)=detail {
                 div {class:"paired-modal-shade",role:"presentation",
                     section {class:"paired-modal gs26-modal",role:"dialog","aria-modal":"true","aria-label":"Saved values",
-                        onkeydown:move |event| {if event.key()==Key::Escape {details.set(None);}},
-                        header {h3 {"{title}"}button {autofocus:true,onclick:move |_|details.set(None),"Close"}}
-                        pre {"{serde_json::to_string_pretty(&value).unwrap_or_default()}"}
+                        onkeydown:move |event| {if event.key()==Key::Escape {
+                            event.prevent_default();
+                            event.stop_propagation();
+                            close_inspection(details);
+                        }},
+                        header {
+                            h3 {"{saved.title}"}
+                            button { r#type:"button", onmounted:move |event|async move {
+                                let _=event.data().set_focus(true).await;
+                            }, onclick:move |_|close_inspection(details),"Close" }
+                        }
+                        {super::review_details::section("", saved.rows, vec![])}
+                        pre {"{serde_json::to_string_pretty(&saved.value).unwrap_or_default()}"}
                     }
                 }
             }
@@ -397,6 +459,29 @@ pub(super) fn PairedSettings(theme: ThemeConfig) -> Element {
 mod tests {
     use super::*;
     use serde_json::json;
+    #[test]
+    fn saved_position_summaries_belong_to_the_original_version() {
+        let key = "mission/saved_station_positions";
+        let mut saved = json!({
+            "ground_station": {"latitude":0.0, "longitude":12.25},
+            "rrls":null
+        });
+        let rows = summary(key, &saved);
+        saved["ground_station"]["latitude"] = json!(1.25);
+        saved.as_object_mut().unwrap().remove("rrls");
+        assert_eq!(
+            rows,
+            vec![
+                ("GroundStation".into(), "0.000000, 12.250000".into()),
+                ("RRLS".into(), "Not saved".into())
+            ]
+        );
+        assert_eq!(
+            summary(key, &saved),
+            vec![("GroundStation".into(), "1.250000, 12.250000".into())]
+        );
+    }
+
     fn conflict() -> Document {
         Document {
             heads: vec![
@@ -462,6 +547,35 @@ mod tests {
         );
         assert!(!can_view("unknown", true));
     }
+    #[test]
+    fn empty_saved_documents_do_not_supply_metadata_and_explicit_values_keep_their_meaning() {
+        for key in [
+            "mission/fill_targets",
+            "mission/gse_limits",
+            "mission/auto_zero_preference",
+            "mission/saved_station_positions",
+            "calibration/ch1",
+        ] {
+            let rows = summary(key, &json!({}));
+            assert!(rows.iter().all(|(_, value)| value.is_empty()), "{key}");
+        }
+        let rows = summary("mission/gse_limits", &json!({"pressure_ceiling_psi":null}));
+        assert!(rows.contains(&("Pressure ceiling".into(), "Default".into())));
+    }
+
+    #[test]
+    fn legacy_and_explicitly_unset_saved_targets_keep_the_same_display_status() {
+        let mut saved = json!({"pressure_ceiling_psi":null});
+        let legacy = summary("mission/gse_limits", &saved);
+        saved["cold_flow_target_psi"] = Value::Null;
+        assert_eq!(legacy, summary("mission/gse_limits", &saved));
+        assert!(legacy.contains(&(
+            "Cold Flow nitrogen target".into(),
+            "Unset · Auto Cold Flow disabled".into(),
+        )));
+        assert!(summary("mission/gse_limits", &json!({})).is_empty());
+    }
+
     #[test]
     fn mission_summaries_show_saved_settings_instead_of_calibration_fields() {
         let fill = summary(

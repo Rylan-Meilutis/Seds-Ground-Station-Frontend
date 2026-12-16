@@ -49,6 +49,27 @@ by free disk above `reserve_free_mb`). `board_sd_fetch` reports the background D
 fetches (phase, bytes fetched, message) shown in the Recordings panel. The
 `recording_status` message adds `always_on` and `captures` (in progress).
 
+## Saved report presentation
+
+The client uses the existing recording, burn report and fire archive reads.
+For example, an archive record can include the following optional fields.
+
+```json
+{"burn_detected":true,"status_label":"Rejected","reason":"Duplicate entry."}
+```
+
+The review state determines sorting and the available decisions. Its label
+and reason are display text. A false `burn_detected` removes the record from
+the fire grid. A separately opened report then says “No burn detected”.
+A missing flag leaves older records visible. Missing numbers do not imply
+zero or determine whether a burn occurred. Displaying saved values and chart
+captions requires no additional API requests. When the archive carries a
+review flag, the archive reads its own `fire_review` permission from
+`GET /api/station/settings/access` on the same station session. The cards
+remain readable while this request is pending or refused. The archive does
+not depend on a prior visit to Settings. A legacy archive without that flag
+continues to use its original command permission.
+
 ## Shared checklist lists
 
 When a checklist is open, File details reads `GET /api/station/motor-prediction` using the current station’s viewer session. The display uses `setup.grain`, `setup.grain_source`, `setup.motor.name` and `setup.motor.sha256`. Station program and worker API versions describe software separately. Both checklist views share one read, with another on explicit Refresh. A missing endpoint, old HTML shell or response without a setup field indicates an older interface. If the station returns broken JSON or a setup of the wrong type, File details reports that the data could not be read. A station-supplied setup refusal appears beside the available file fields when the grain is missing.

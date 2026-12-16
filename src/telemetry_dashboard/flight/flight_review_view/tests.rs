@@ -1,6 +1,83 @@
 use super::*;
 use serde_json::json;
 
+#[test]
+fn empty_nested_reviews_have_one_empty_state_without_a_provisional_result() {
+    for (motor, flight) in [(true, true), (true, false), (false, true)] {
+        let mut example = live("normal", false, motor, flight, false);
+        example.motor = motor.then(|| serde_json::from_value(json!({"report":{}})).unwrap());
+        example.flight = flight.then(|| serde_json::from_value(json!({})).unwrap());
+        let page = render_live(example);
+        assert_eq!(page.matches("No measurements recorded.").count(), 1);
+        for absent in [
+            "PROVISIONAL",
+            "data-burn-status",
+            "data-review-metrics",
+            "data-review-chart",
+            "0 m/s",
+            "0 N·s",
+        ] {
+            assert!(!page.contains(absent), "{absent}");
+        }
+    }
+}
+
+#[test]
+fn sparse_review_keeps_single_values_without_inventing_a_reading() {
+    let f = FlightSummary {
+        max_velocity: Some(Point {
+            value: Some(0.0),
+            ..Default::default()
+        }),
+        notes: vec!["Synthetic review note.".into()],
+        ..Default::default()
+    };
+    let mut sample = live("normal", false, false, true, false);
+    sample.flight = Some(f);
+    let page = render_live(sample);
+    assert!(page.contains("Max velocity") && page.contains("0 m/s"));
+    assert!(page.contains("Synthetic review note."));
+    assert!(!page.contains("Max acceleration") && !page.contains("Mach"));
+    assert!(!page.contains("—") && !page.contains("not seen"));
+}
+
+#[test]
+fn missing_and_null_nested_fields_stay_absent_and_explicit_zero_survives() {
+    let review = |fields| {
+        let mut sample = live("normal", false, false, true, false);
+        sample.flight = Some(serde_json::from_value(fields).unwrap());
+        render_live(sample)
+    };
+    let partial = review(json!({
+        "t0_ms": 0,
+        "apogee": {"source":"Sample sensor"},
+        "altitude_maxima": [{"source":"Empty sample","value":null}],
+        "max_velocity": {},
+        "max_acceleration": {"value":null,"t_ms":null},
+        "landing":{"lat":null,"lon":2.0},
+        "drogue":{"altitude_m":3.0}
+    }));
+    for absent in [
+        ">Apogee</dt>",
+        "Time from T-0",
+        "Max Empty sample",
+        ">Max velocity</dt>",
+        "Max acceleration",
+        "Landing (GPS)",
+    ] {
+        assert!(!partial.contains(absent), "{absent}");
+    }
+    assert!(partial.contains("3 m"));
+    let supplied = review(json!({
+        "t0_ms":0,
+        "apogee":{"value":0.0,"t_ms":0},
+        "landing":{"lat":0.0,"lon":0.0}
+    }));
+    for present in [">Apogee</dt>", ">0 m</dd>", ">+0.0 s</dd>", "Landing (GPS)"] {
+        assert!(supplied.contains(present), "{present}");
+    }
+}
+
 fn motor(simulated: bool) -> MotorView {
     serde_json::from_value(json!({
         "report_origin": "saved", "simulated": simulated, "ignition_ms": 1000, "window_from_ms": -4000, "window_to_ms": 18000,
@@ -85,47 +162,55 @@ fn render_live(l: LiveReview) -> String {
 
 #[test]
 fn rows_format_the_motor_and_flight_values() {
-    let rows = motor_rows(&motor(false));
-    let get = |k: &str| {
-        rows.iter()
-            .find(|(l, _)| l == k)
-            .map(|(_, v)| v.clone())
-            .unwrap_or_default()
-    };
-    assert_eq!(get("Total impulse"), "9192 ± 900 N·s");
-    assert_eq!(get("O/F"), "5.65 (all loaded N2O taken as expelled)");
-    assert_eq!(get("Chamber pressure peak / average"), "412 psi / 300 psi");
-    assert_eq!(
-        get("Tank pressure start / end / max"),
-        "650 psi / 120 psi / —"
-    );
-    assert_eq!(
-        get("Predicted impulse"),
-        "9000 N·s ± 700 N·s (measured +2.1 %)"
-    );
-    let none = motor_rows(&MotorView {
-        reason: Some("no burn found".into()),
-        ..MotorView::default()
+    let page = render_live(live("normal", false, true, true, false));
+    for label in [
+        "Total impulse",
+        "Oxidizer to fuel ratio",
+        "Peak chamber pressure",
+        "Final tank pressure",
+        "Prediction uncertainty",
+        "Time to apogee",
+        "Drogue deploy",
+        "Mach",
+        "Drogue descent rate",
+        "Main descent rate",
+        "Landing (GPS)",
+    ] {
+        assert!(page.contains(label), "{label}");
+    }
+    for value in [
+        "9192 ± 900 N·s",
+        "5.65",
+        "412 psi",
+        "300 psi",
+        "650 psi",
+        "120 psi",
+        "9000 N·s",
+        "700 N·s",
+        "+2.1 %",
+        "2442 m",
+        "FC Kalman altitude (estimator)",
+        "+24.7 s",
+        "+27.7 s",
+        "24.4 s",
+        "liftoff",
+        "2430 m",
+        "+25.7 s",
+        "200 m/s",
+        "0.59",
+        "25.0 m/s",
+        "6.0 m/s",
+        "1112 m",
+    ] {
+        assert!(page.contains(value), "{value}");
+    }
+    assert!(!page.contains("Peak tank pressure") && !page.contains("650 psi /"));
+    let mut live_without_report = live("normal", false, true, false, false);
+    live_without_report.motor = Some(MotorView {
+        reason: Some("No saved review.".into()),
+        ..Default::default()
     });
-    assert_eq!(none, vec![("Burn".to_owned(), "no burn found".to_owned())]);
-    let rows = flight_rows(&flight(false));
-    let get = |k: &str| {
-        rows.iter()
-            .find(|(l, _)| l == k)
-            .map(|(_, v)| v.clone())
-            .unwrap_or_default()
-    };
-    assert!(
-        get("Apogee")
-            .starts_with("2442 m (FC Kalman altitude (estimator)), T+24.7 s · Launch +27.7 s"),
-        "{}",
-        get("Apogee")
-    );
-    assert_eq!(get("Time to apogee"), "24.4 s from liftoff");
-    assert!(get("Drogue deploy").starts_with("2430 m at T+25.7 s"));
-    assert_eq!(get("Max velocity"), "200 m/s, Mach 0.59");
-    assert_eq!(get("Descent rate drogue / main"), "25.0 m/s / 6.0 m/s");
-    assert!(get("Landing (GPS)").contains("1112 m from the pad"));
+    assert!(render_live(live_without_report).contains("No saved review."));
     assert_eq!(
         export_path("event.launch.a b.db", "motor_export", Some((1, 2))),
         "/api/flight_review/recording/event.launch.a%20b.db/motor_export?from_ms=1&to_ms=2"
@@ -141,6 +226,16 @@ fn rows_format_the_motor_and_flight_values() {
         utc_input(1_794_853_805_000)
     );
     assert!(parse_utc_input("yesterday").is_none());
+}
+
+#[test]
+fn explicit_non_burn_shows_one_status_and_hides_measurements() {
+    let mut sample = live("normal", false, true, false, false);
+    let report = sample.motor.as_mut().unwrap().report.as_mut().unwrap();
+    report.summary.burn_detected = Some(false);
+    let page = render_live(sample);
+    assert_eq!(page.matches("No burn detected").count(), 1);
+    assert!(!page.contains("Total impulse") && !page.contains("data-review-chart"));
 }
 
 #[test]
@@ -249,7 +344,7 @@ fn recording_review_renders_sections_and_exports() {
     assert!(
         page.contains("Export motor data (.zip)") && !page.contains("Export flight summary (.zip)")
     );
-    assert!(page.contains("Test fire · Test fire · capture"));
+    assert!(page.contains("Test fire · Capture"));
 }
 
 /// Writes the rendered sections per mode (and any backend sample reviews

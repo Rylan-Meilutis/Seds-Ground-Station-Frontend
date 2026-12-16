@@ -22,6 +22,14 @@
   height:auto !important;
   line-height:1.25 !important;
 }
+.gs26-recording-export-buttons > .gs26-picker-trigger[data-recording-picked=""],
+.gs26-recording-export-buttons > button:not(.gs26-picker-trigger),
+.gs26-recovery-export > div > button {
+  height: auto !important;
+  max-width: 100%;
+  line-height: 1.4 !important;
+  white-space: normal;
+}
 .gs26-utility-menu .gs26-split-state {flex:none;white-space:nowrap}
 .gs26-settings {min-width:0;box-sizing:border-box}
 

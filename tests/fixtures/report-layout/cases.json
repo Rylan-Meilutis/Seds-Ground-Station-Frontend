@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "stationUtcMs": 1600000100000,
+  "session": {
+    "authenticated": true,
+    "anonymous": false,
+    "username": "Archive reader",
+    "roles": [],
+    "permissions": {"view_data": true, "send_commands": false}
+  },
+  "settingsAccess": {
+    "version": 1,
+    "settings": [{"id": "fire_review", "section": "flight", "editable": false}]
+  },
+  "recordOrder": ["rejected", "pending", "no-burn", "accepted", "legacy"],
+  "records": [
+    {"case":"accepted","captureId":"cap-a","reportId":"rep-a","fireId":"fire-a","label":"Archive sample","utcMs":1600000001000,"archiveReview":"accepted","archiveBurnDetected":true,"reportMaturity":"final","note":"The first saved copy includes the full catalogue description."},
+    {"case":"rejected","captureId":"cap-b","reportId":"rep-b","fireId":"fire-b","label":"Archive sample","utcMs":1600000006000,"archiveReview":"rejected","archiveBurnDetected":true,"reportMaturity":"final","note":"The second saved copy was marked as a duplicate by the reviewer."},
+    {"case":"pending","captureId":"cap-c","reportId":"rep-c","fireId":"fire-c","label":"Unreviewed sample","utcMs":1600000003000,"archiveReview":"pending","archiveBurnDetected":true,"reportMaturity":"provisional","note":"A catalogue note is awaiting review."},
+    {"case":"no-burn","captureId":"cap-d","reportId":"rep-d","fireId":"fire-d","label":"Blank sample","utcMs":1600000004000,"archiveReview":"pending","archiveBurnDetected":false,"reportMaturity":"final","note":"No burn detected"},
+    {"case":"legacy","captureId":"cap-e","reportId":"rep-e","fireId":"fire-e","label":"Older archive entry","utcMs":1600000005000,"archiveReview":"pending","reportMaturity":"provisional","note":"This older entry has no recorded burn-detection status."}
+  ],
+  "latestSavedCaptureId": "cap-b",
+  "liveCapture": null,
+  "responseCases": ["populated","empty","loading","denied","unavailable","delayed-selection"]
+}

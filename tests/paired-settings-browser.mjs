@@ -39,6 +39,12 @@ try {
  const page=await browser.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(url);await page.getByRole('button',{name:'Use RRLS',exact:true}).waitFor();
  assert.match(await page.locator('section').first().innerText(),/Connected/);
+ const cards=page.locator('.paired-versions .paired-version');
+ for(const [index,mass] of ['20.00 kg','21.00 kg'].entries()) {
+  const rows=cards.nth(index).locator('[data-review-details]');
+  await rows.getByRole('term').filter({hasText:'Mass'}).waitFor();
+  assert.deepEqual(await rows.getByRole('definition').allTextContents(),[mass]);
+ }
  for(const width of [320,390,844,1440]) {
   await page.setViewportSize({width,height:900});
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),`no overflow at ${width}`);

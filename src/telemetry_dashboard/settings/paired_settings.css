@@ -2,6 +2,47 @@
 .gs26-paired-settings header,.paired-actions{display:flex;align-items:center;gap:.75rem;flex-wrap:wrap}
 .gs26-paired-settings header{justify-content:space-between}.gs26-paired-settings h3,.gs26-paired-settings h4{margin:0}.gs26-paired-settings p{margin:.6rem 0;color:var(--paired-soft,#a5b6c8)}
 .paired-state{font-size:.85rem;color:var(--paired-soft,#a5b6c8)}.paired-conflict{margin-top:1rem}.paired-versions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(16rem,100%),1fr));gap:.75rem}.paired-version{padding:.9rem;border:1px solid var(--paired-border,#526680);border-radius:.75rem;min-width:0}
-.paired-version dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.35rem .8rem;margin:.75rem 0}.paired-version dt{color:var(--paired-soft,#a5b6c8)}.paired-version dd{margin:0;overflow-wrap:anywhere;text-align:right}
+.paired-version > [data-review-details]{margin-block:var(--gs-space-3)}
 .gs26-paired-settings button{min-height:44px;padding:.6rem .9rem;border:1px solid var(--paired-border,#526680);border-radius:.65rem;color:inherit;background:color-mix(in srgb,var(--paired-text,#c3d8ee) 9%,transparent);font:inherit;font-weight:600;cursor:pointer;touch-action:manipulation}.gs26-paired-settings button:disabled{opacity:.5;cursor:default}.gs26-paired-settings button:focus-visible{outline:2px solid #76bfff;outline-offset:3px}.gs26-paired-settings .paired-info{font-weight:400;background:transparent}
 .paired-modal-shade{position:fixed;inset:0;z-index:20000;background:#0009;display:grid;place-items:center;padding:1rem}.paired-modal{background:var(--paired-panel,#0d1521);border:1px solid var(--paired-border,#526680);border-radius:1rem;padding:1rem;width:min(44rem,100%);max-height:85dvh;box-sizing:border-box;overflow:auto}.paired-modal pre{overflow:auto;max-height:60dvh;font-size:.85rem;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+
+/* Leave the available space for the two saved versions. The value, title
+   and source each wrap at a word boundary and keep a local scroll fallback
+   for a single identifier wider than the panel. */
+.gs26-paired-settings, .paired-conflict, .paired-versions, .paired-version, .paired-modal {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.paired-version { box-sizing: border-box; }
+.paired-version > strong, .paired-modal > header > h3 {
+  display: block;
+  max-inline-size: 100%;
+  overflow-x: auto;
+  white-space: normal;
+  overflow-wrap: normal;
+  word-break: normal;
+  line-height: 1.4;
+}
+.paired-version > strong { font-size: var(--gs-text-md, 1rem); }
+.paired-modal-shade { grid-template-columns: minmax(0, 1fr); }
+.paired-modal [data-review-details] { margin-block: var(--gs-space-3, .75rem); }
+.gs26-paired-settings .paired-actions button, .gs26-paired-settings .paired-modal button {
+  height: auto !important;
+  max-inline-size: 100%;
+  line-height: 1.4 !important;
+  white-space: normal;
+}
+@media (max-width: 32rem) {
+  .gs26-paired-settings { padding-inline: var(--gs-space-1, .25rem); }
+  .paired-version { padding-inline: var(--gs-space-2, .5rem); }
+  .paired-modal, .paired-modal-shade { padding-inline: var(--gs-space-2, .5rem); }
+}
+
+@media (max-width: 23rem) {
+  /* The settings dialog and its panel both reserve a gutter. Give paired
+     versions part of that space so enlarged source names fit in full. */
+  .gs26-settings .gs26-ground-station-settings > .gs26-paired-settings {
+    max-inline-size: none;
+    margin-inline: calc(-1 * var(--gs-space-5));
+  }
+}

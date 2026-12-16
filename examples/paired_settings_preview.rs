@@ -7,8 +7,12 @@ use serde::{Deserialize, Serialize};
 mod geo_position;
 #[path = "../src/telemetry_dashboard/page_layout/layout.rs"]
 mod layout;
+#[path = "../src/telemetry_dashboard/list_keys.rs"]
+mod list_keys;
 #[path = "../src/telemetry_dashboard/settings/paired_settings.rs"]
 mod paired_settings;
+#[path = "../src/telemetry_dashboard/review_details/rows.rs"]
+mod review_details;
 pub(crate) mod setting_confirm {
     //! The preview has no station to audit: every change counts as confirmed.
     pub(crate) struct Confirmed;
@@ -149,7 +153,7 @@ mod station_settings_request {
 }
 #[component]
 fn App() -> Element {
-    rsx! {main {style:"padding:12px; font-family:system-ui;background:#060b12;min-height:100vh;box-sizing:border-box",
+    rsx! {style {{include_str!("../src/design_system.css")}} main {style:"padding:12px; font-family:system-ui;background:#060b12;min-height:100vh;box-sizing:border-box",
     paired_settings::PairedSettings {theme:layout::ThemeConfig::default()}}}
 }
 fn main() {

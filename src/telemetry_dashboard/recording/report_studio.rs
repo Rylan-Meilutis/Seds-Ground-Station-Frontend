@@ -1,7 +1,36 @@
 use super::recording_download::{ExportOwner, download_csv_path_owned, saved_json};
+use crate::telemetry_dashboard::{
+    review_details,
+    settings::info_modal::{InfoButton, InfoHeading},
+};
 use dioxus::prelude::*;
 use serde::Deserialize;
 use std::collections::BTreeSet;
+
+const REPORT_STUDIO_CSS: &str = "
+.gs26-recording-preview {
+    display:grid; grid-template-columns:minmax(0,1fr); gap:var(--gs-space-3);
+    min-inline-size:0; margin-block-start:20px;
+}
+.gs26-recording-preview > * {min-inline-size:0; max-inline-size:100%; box-sizing:border-box}
+.gs26-recording-preview > :is(p,small) {max-inline-size:min(100%,80ch)}
+.gs26-recording-preview label {min-inline-size:0; max-inline-size:100%}
+.gs26-recording-preview :is(input,select,pre) {max-inline-size:100%; box-sizing:border-box}
+.gs26-recording-preview input[type=datetime-local] {min-inline-size:0}
+.gs26-dashboard-shell .gs26-recording-preview button:not(.gs26-info-button) {
+    max-inline-size:100%; height:auto!important; line-height:1.4!important; white-space:normal;
+}
+.gs26-recording-preview button.gs26-info-button.gs26-info-button {
+    width:max(28px,1.75em)!important; min-width:max(28px,1.75em)!important;
+    height:max(28px,1.75em)!important; min-height:max(28px,1.75em)!important; line-height:1.1!important;
+}
+.gs26-recording-preview .gs26-export-format {
+    display:flex; align-items:center; gap:var(--gs-space-2); flex-wrap:wrap;
+}
+.gs26-export-format label {
+    display:inline-flex; align-items:center; flex-wrap:wrap; gap:var(--gs-space-2);
+}
+";
 
 #[derive(Clone, Deserialize, PartialEq)]
 struct Preview {
@@ -67,7 +96,72 @@ fn value_kind_label(kind: &str) -> &str {
         "recorded_derived" => "Derived saved value",
         "recorded_raw_input" => "Raw saved input",
         "recorded_state" => "Saved state",
-        _ => "Saved value; provenance unclassified",
+        _ => "Unclassified",
+    }
+}
+
+fn channel_rows(channel: &Channel) -> Vec<(String, String)> {
+    let mut rows = vec![
+        ("Recorded by".into(), channel.sender.trim().to_owned()),
+        (
+            "Data type".into(),
+            channel.data_type.trim().replace('_', " "),
+        ),
+        (
+            "Unit".into(),
+            channel
+                .unit
+                .as_deref()
+                .unwrap_or_default()
+                .trim()
+                .to_owned(),
+        ),
+    ];
+    rows.retain(|(_, value)| !value.is_empty());
+    let kind = channel.value_kind.trim();
+    if !kind.is_empty() {
+        rows.push(("Value type".into(), value_kind_label(kind).into()));
+    }
+    rows.push(("Samples".into(), channel.count.to_string()));
+    if let Some(count) = channel.finite_count {
+        rows.push(("Numeric values".into(), count.to_string()));
+    }
+    rows
+}
+
+const PREVIEW_HELP: &str = "Select a recording and load its graphs to preview it. The preview uses fewer samples while retaining peaks. Downloads contain the selected recorded samples without display filtering or recalibration.
+
+Units come from the recorded SD manifest when available, then from the station’s export-time display configuration. Missing units stay unknown.
+
+Searching filters the channel list. Choose Use visible channels only to limit the export to those matches.";
+
+const FILE_FORMAT_HELP: &str = "CSV includes data and regression metadata. Excel includes charts, data and regressions. PDF includes graphs, a data appendix and regressions. Large PDFs can take up to two minutes.
+
+DAQ CSV and DAQ TSV use the DAQ’s thirteen columns. Missing ADC, uptime and sequence fields stay blank. Each sample retains its original receive and source timestamps. Current calibration does not replace the recorded metadata.";
+
+fn selected_channels_text(count: usize) -> String {
+    if count == 1 {
+        "1 channel selected".into()
+    } else {
+        format!("{count} channels selected")
+    }
+}
+
+#[component]
+fn ExportFormat(mut format: Signal<String>) -> Element {
+    rsx! {
+        div { class: "gs26-export-format",
+            label { "File format"
+                select { aria_label: "File format", value: format(), onchange: move |event| format.set(event.value()),
+                    option { value: "csv", "CSV" }
+                    option { value: "daq_csv", "DAQ CSV" }
+                    option { value: "daq_tsv", "DAQ TSV" }
+                    option { value: "xlsx", "Excel" }
+                    option { value: "pdf", "PDF" }
+                }
+            }
+            InfoButton { title: "file formats", body: FILE_FORMAT_HELP.to_owned() }
+        }
     }
 }
 
@@ -125,7 +219,7 @@ pub(super) fn ReportStudio(recording: String) -> Element {
     let mut loaded_window = use_signal(|| None::<(i64, i64)>);
     let mut busy = use_signal(|| false);
     let mut status = use_signal(String::new);
-    let mut format = use_signal(|| "csv".to_string());
+    let format = use_signal(|| "csv".to_string());
     let mut focus = use_signal(String::new);
     let mut query_epoch = use_signal(|| 1u64);
     let mut owner_state = use_signal(|| None::<std::rc::Rc<ExportOwner>>);
@@ -249,33 +343,36 @@ pub(super) fn ReportStudio(recording: String) -> Element {
             busy.set(false);
         });
     };
-    rsx! {section {style:"margin-top:20px;display:grid;gap:10px;",
-        h3 {"2. Select data and export"}
+    rsx! {section {class:"gs26-recording-preview",
+        style { {REPORT_STUDIO_CSS} }
+        InfoHeading { title: "2. Select data and export", info: PREVIEW_HELP.to_owned() }
         p { "Recording: {recording}" }
-        p {"Select a recording above, then load its graphs. Preview retains peaks but is downsampled; downloads contain the selected recorded samples without display filtering or recalibration."}
         div {label {"Optional from (UTC) " input {r#type:"datetime-local",value:from(),oninput:move |e|from.set(e.value())}} label {"to (UTC, exclusive) " input {r#type:"datetime-local",value:to(),oninput:move |e|to.set(e.value())}}}
         button {disabled:busy() || recording.is_empty(),onclick:load,"Load / refresh graphs"}
         if let Some(data)=preview.read().as_ref() {
-            p {"{data.recorded_rows} recorded rows · {utc(data.start_ms)} to {utc(data.end_ms)}"}
+            {review_details::section("Recording preview", vec![
+                ("Recorded rows".into(), data.recorded_rows.to_string()),
+                ("Start".into(), utc(data.start_ms)),
+                ("End".into(), utc(data.end_ms)),
+            ], vec![])}
             label {input {r#type:"checkbox",checked:all_time(),onchange:move |e|all_time.set(e.checked())} "Export entire loaded time span"}
             if !all_time() {
                 label {"Window start: {utc(start())}" input {r#type:"range",style:"width:100%;",min:"{data.start_ms}",max:"{data.end_ms-1}",step:"1",value:"{start}",oninput:move |e|if let Ok(v)=e.value().parse::<i64>(){start.set(v.min(end()-1));}}}
                 label {"Window end (exclusive): {utc(end())}" input {r#type:"range",style:"width:100%;",min:"{data.start_ms+1}",max:"{data.end_ms}",step:"1",value:"{end}",oninput:move |e|if let Ok(v)=e.value().parse::<i64>(){end.set(v.max(start()+1));}}}
             }
-            small {"Units use recorded SD manifest metadata when present, otherwise this station’s export-time display configuration. Unknown units remain unknown."}
             label {"Focus channels by name, source or units " input {r#type:"search",value:focus(),oninput:move |e|focus.set(e.value())}}
-            p {"{selected.read().len()} channels selected. Searching changes the list; use visible channels only to limit the export."}
+            p {{selected_channels_text(selected.read().len())}}
             div {
                 button {onclick:move |_| {if let Some(p)=preview.read().as_ref(){selected.set(p.channels.iter().map(|c|c.key.clone()).collect());}},"Select all channels"}
                 button {onclick:move |_| {if let Some(p)=preview.read().as_ref(){selected.set(p.channels.iter().filter(|c|visible(c,&focus())).map(|c|c.key.clone()).collect());}},"Use visible channels only"}
                 button {onclick:move |_|selected.set(BTreeSet::new()),"Clear selection"}
             }
-            for channel in data.channels.iter().filter(|channel|visible(channel,&focus())) {
+            for (index, channel) in data.channels.iter().enumerate().filter(|(_,channel)|visible(channel,&focus())) {
                 div {key:"{channel.key}",style:"border:1px solid #475569;padding:8px;border-radius:6px;",
-                    label {input {r#type:"checkbox",checked:selected.read().contains(&channel.key),onchange:{let key=channel.key.clone();move |e:Event<FormData>|{if e.checked(){selected.write().insert(key.clone());}else{selected.write().remove(&key);}}}} {format!("{} · {} samples",if channel.label.is_empty(){&channel.key}else{&channel.label},channel.count)}}
-                    small {style:"display:block;overflow-wrap:anywhere;",
-                        {format!("{} / {} · {} · {} · {}",channel.sender,channel.data_type,channel.unit.as_deref().unwrap_or("units unknown"),value_kind_label(&channel.value_kind),channel.finite_count.map(|n|format!("{n} values / {} observations",channel.count)).unwrap_or_else(||format!("{} observations",channel.count)))}
+                    label {input {r#type:"checkbox",checked:selected.read().contains(&channel.key),onchange:{let key=channel.key.clone();move |e:Event<FormData>|{if e.checked(){selected.write().insert(key.clone());}else{selected.write().remove(&key);}}}}
+                        if channel.label.trim().is_empty() { {format!("Recorded channel {}", index + 1)} } else { "{channel.label}" }
                     }
+                    {review_details::section("Channel details", channel_rows(channel), vec![])}
                     if selected.read().contains(&channel.key) {
                         svg {view_box:"0 0 1000 100",style:"width:100%;height:110px;background:#0f172a;",role:"img","aria-label":format!("Recorded channel {}",channel.key),
                             path {d:trace(channel,data.start_ms,data.end_ms),stroke:"#38bdf8",stroke_width:"1",fill:"none"}
@@ -289,15 +386,14 @@ pub(super) fn ReportStudio(recording: String) -> Element {
             }
         }
         super::vehicle_tab::ReplayFileExport { recording:recording.clone() }
-        label {"File format " select {value:format(),onchange:move |e|format.set(e.value()),option {value:"csv","CSV — data and regression metadata"}option {value:"daq_csv","DAQ SD column layout — CSV"}option {value:"daq_tsv","DAQ SD column layout — TSV"}option {value:"xlsx","Excel — charts, data and regressions"}option {value:"pdf","PDF — graphs, data appendix and regressions"}}}
-        if matches!(format().as_str(),"daq_csv"|"daq_tsv") {p {"Uses the DAQ’s thirteen columns. Missing ADC, uptime and sequence fields stay blank. Per-sample metadata preserves original receive/source timestamps; no current calibration is substituted."}}
+        ExportFormat { format }
         button {disabled:busy() || preview.read().is_none() || selected.read().is_empty() || owner_state.read().as_ref().is_none_or(|owner| !owner.is_current()),onclick:move |_| {
             let Some(owner) = owner_state.peek().clone() else {status.set("Load this recording first.".into());return;};
             if let Err(error) = owner.check() {status.set(error);return;}
             if *current_recording.peek() != recording {status.set("Load the selected recording again.".into());return;}
             let kind=format();let window=if all_time(){loaded_window()}else{Some((start(),end()))};
             let path=report_path(&recording,&kind,window,Some(selected.read().iter().cloned().collect()));
-            busy.set(true);status.set("Preparing export… Large PDFs can take up to two minutes.".into());
+            busy.set(true);status.set("Preparing export…".into());
             spawn(async move {let result=download_csv_path_owned(&path,&report_filename(&kind),owner.clone()).await;if owner.is_current(){status.set(result.unwrap_or_else(|error|format!("Export failed: {error}")));busy.set(false);}});
         },if busy(){"Working…"}else{"Export selected data"}}
         p {role:"status",style:"overflow-wrap:anywhere;","{status}"}
@@ -307,6 +403,75 @@ pub(super) fn ReportStudio(recording: String) -> Element {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(not(target_arch = "wasm32"))]
+    #[tokio::test(flavor = "current_thread")]
+    async fn export_formats_keep_wire_values_and_fit_as_short_native_choices() {
+        let mut dom = VirtualDom::new(|| rsx! { ReportStudio { recording: "Library desk" } });
+        dom.rebuild_in_place();
+        let html = dioxus::ssr::render(&dom);
+        assert!(html.contains("aria-label=\"File format\""));
+        let format_select = html.split_once("aria-label=\"File format\"").unwrap().1;
+        let format_select = format_select.split_once("</select>").unwrap().0;
+        let entries: Vec<_> = format_select
+            .split("<option")
+            .skip(1)
+            .map(|option| option.split_once("</option>").unwrap().0)
+            .collect();
+        assert_eq!(entries.len(), 5);
+        for (value, label) in [
+            ("csv", "CSV"),
+            ("daq_csv", "DAQ CSV"),
+            ("daq_tsv", "DAQ TSV"),
+            ("xlsx", "Excel"),
+            ("pdf", "PDF"),
+        ] {
+            assert!(
+                entries
+                    .iter()
+                    .any(|entry| entry.contains(&format!("value=\"{value}\""))
+                        && entry.ends_with(&format!(">{label}"))),
+                "{html}"
+            );
+        }
+        assert!(html.contains("About file formats"));
+        assert!(!html.contains("thirteen columns"));
+        assert!(html.contains("About 2. Select data and export"));
+        assert!(!html.contains("Downloads contain the selected recorded samples"));
+        assert!(!html.contains("Units come from the recorded SD manifest"));
+        assert_eq!(selected_channels_text(1), "1 channel selected");
+        assert_eq!(selected_channels_text(2), "2 channels selected");
+    }
+
+    #[test]
+    fn saved_channel_details_keep_zero_counts_and_omit_missing_metadata() {
+        let channel: Channel = serde_json::from_value(serde_json::json!({
+            "key": "internal:catalogue/3", "label": "Reading room", "count": 7, "finite_count": 0,
+            "sender": "Library desk", "unit": "  ", "points": [], "regression": {}
+        }))
+        .unwrap();
+        let rows = channel_rows(&channel);
+        assert_eq!(
+            rows,
+            [
+                ("Recorded by".to_string(), "Library desk".to_string()),
+                ("Samples".to_string(), "7".to_string()),
+                ("Numeric values".to_string(), "0".to_string()),
+            ]
+        );
+        let channel = Channel {
+            data_type: "room_count".into(),
+            unit: Some("books".into()),
+            value_kind: "recorded_state".into(),
+            finite_count: None,
+            ..channel
+        };
+        let rows = channel_rows(&channel);
+        assert!(rows.contains(&("Unit".into(), "books".into())));
+        assert!(rows.contains(&("Data type".into(), "room count".into())));
+        assert!(rows.contains(&("Value type".into(), "Saved state".into())));
+        assert!(!rows.iter().any(|(label, _)| label == "Numeric values"));
+    }
+
     #[test]
     fn selection_is_encoded_not_interpolated_into_url() {
         let p = report_path(

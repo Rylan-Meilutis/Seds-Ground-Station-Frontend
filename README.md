@@ -215,6 +215,10 @@ software fallback) and pauses when the view is hidden.
 
 ## Data capture downloads
 
+Data Export shows the station’s reason under the affected archive or report heading
+when a list cannot be read. At larger text sizes the recording chooser and
+export buttons wrap their captions.
+
 **Data Export** now includes channel graphs and CSV/Excel/PDF reports. Select a
 recording (or all recordings), optionally enter UTC date bounds, and load the
 preview. Select channels and use the start/end sliders to highlight a time window,
@@ -463,6 +467,8 @@ The app uses WebSocket for:
 - Actions tab: while the station is between the fill and the launch, the status area shows "Est. apogee from current fill: X m (target Y m)" from the station's post-fill estimate (a prediction, read-only), and below it the impulse needed with the margin and the predicted liquid and vapour burn times
 - Raw streams tab: every decoded stream with live values and rates, the external read-only feed's connection details and administrator-issued stream viewer tokens
 - Version shows the app build, packages, runtime and credits supplied by the station.
+- Detailed Info uses the same rows for app, session, network and cache readings. Map prefetch updates when you open Storage. Empty readings stay out of the list until a value arrives.
+- In Client Settings, Maintenance lists storage by category and About lists build and runtime details. On narrow screens each value sits below its label. Paired settings use the same rows for each saved version under its station name. Open **Details** to see the selected version and its original saved data together. Closing the dialog returns focus to the version you were inspecting.
 - Localized UI support through translation catalog and on-demand translation routes
 - Ground Station / App wording in user-facing copy instead of internal `backend` / `frontend` terminology
 
@@ -800,7 +806,28 @@ derived from DAQ channels (load-cell weight and fill percent, chamber pressure,
 - Burn reports and the Motor & flight tab show the total impulse as a lower bound
   ("≥ …") when a thrust load cell was over range above full scale, and an
   "ADC over range" row with the unbridged over-range time.
-- Recordings → Fire archive (below the burn reports): one card per measured fire with its name, local time, impulse, fill and review state (Accepted · used by the motor fit, Pending review, Rejected with its reason), Accept and Reject for accounts with command permission (disabled with the reason otherwise; Actions Disabled does not matter), and the details, thrust curve, replay, motor data and metadata behind Details.
+- Recordings → Fire archive lists accepted fires first. The cards show the
+  station's review status and reason, name, local time, impulse and fill when
+  saved. Current stations leave definite non-burns out of the list. They can
+  still list an accepted record, an import or incomplete measurements. Each
+  card keeps the station’s explanation and the readings it supplied. Older
+  stations use the burn flag to hide records without a burn.
+  Details opens the full readings, chart and replay. Stations with a review
+  route grant review access through `fire_review`. Older stations use command
+  permission. The archive checks review access on entry. Opening Settings
+  first is unnecessary. If access cannot be read, the records remain visible
+  and the review controls stay hidden.
+- Recording storage shows the current state, duration and disk use separately.
+  In the recording preview, the file format menu shows short names. Open
+  the information button for the differences between formats.
+- Burn reports, Motor & flight and recording previews put the main readings
+  above the details. On a narrow screen each value sits below its label.
+  Missing readings stay out of the report. A saved zero remains visible.
+  A report the station marks as having no burn says “No burn detected”.
+  Chart numbers refer to the timed event list under each graph.
+- In Data Export choose Offline HTML to open a replay in a browser or
+  Portable JSON to import it into Replay. Choosing a format does not
+  start a download.
 - Burn reports, the Motor & flight tab and each fire in the fire archive show the
   station's computed motor data: tank pressure start / end / max, the chamber
   peak, the burn phases (liquid → vapour transition ± σ with its confidence and
@@ -808,7 +835,7 @@ derived from DAQ channels (load-cell weight and fill percent, chamber pressure,
   vapour impulse and average thrust when the thrust was measured; tank empty;
   the station's notes) and the environment at the fire (N2O temperature and its
   source, ambient temperature and pressure). The station's phase `markers` are
-  drawn on the thrust and pressure charts with its labels. Both also show the
+  marked on the thrust and pressure charts with captions below. Both also show the
   measured-thrust label and the station's prediction against the measured burn
   (total impulse, burn time, liquid and vapour burn, transition, peak thrust)
   with the error.

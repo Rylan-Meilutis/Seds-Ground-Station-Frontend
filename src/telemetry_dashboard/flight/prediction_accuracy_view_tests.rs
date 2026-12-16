@@ -2,6 +2,35 @@ use super::super::flight_review_view::{RecordingReview, RecordingReviewView};
 use super::*;
 use crate::backend_contract::{decode, fixture};
 
+#[test]
+fn sparse_stage_keeps_supplied_values_and_notes_without_internal_names() {
+    let a = PredictionAccuracy {
+        kind: "flight".into(),
+        status: "compared".into(),
+        columns: vec![Column {
+            id: "sample_key".into(),
+            label: "Sample size".into(),
+            unit: "m".into(),
+        }],
+        stages: vec![StageRow {
+            label: "Saved sample".into(),
+            detail: "The observer added a note.".into(),
+            metrics: vec![Metric {
+                id: "sample_key".into(),
+                predicted: Some(0.0),
+                unit: "m".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let page = render(a);
+    assert!(page.contains("Sample size") && page.contains("The observer added a note."));
+    assert!(!page.contains("sample_key") && !page.contains("—"));
+    assert!(!page.contains("actual not recorded") && !page.contains(">Recorded (UTC)<"));
+}
+
 fn render_review(review: RecordingReview) -> String {
     let mut dom = VirtualDom::new_with_props(
         |r: RecordingReview| rsx! { RecordingReviewView { theme: ThemeConfig::default(), review: Some(Ok(r)), on_close: None } },
@@ -55,10 +84,14 @@ fn the_station_review_renders_its_stages_chart_and_landing_plot() {
             "{stage}"
         );
     }
-    // Each row's apogee cell is the station's numbers.
-    let first = &a.stages[0].metrics[0];
-    assert!(page.contains(&metric_text(first)), "{}", metric_text(first));
-    assert!(page.contains(&landing_text(&a.stages[0].landing)));
+    // The published columns determine which saved readings appear.
+    let (fields, _) = stage_fields(&a.stages[0], &a.columns, &a.time_zero_label);
+    for (label, value) in fields {
+        assert!(
+            page.contains(&label) && page.contains(&value),
+            "{label}: {value}"
+        );
+    }
     assert!(page.contains("data-apogee-chart"));
     assert!(
         page.contains("data-apogee-actual"),
@@ -107,7 +140,7 @@ fn a_test_fire_renders_the_motor_comparison() {
 }
 
 #[test]
-fn missing_actuals_show_not_recorded() {
+fn missing_actuals_are_omitted_from_details_and_the_chart_legend() {
     let mut a = flight_fixture();
     a.actual = Actuals::default();
     for r in a.stages.iter_mut() {
@@ -126,16 +159,14 @@ fn missing_actuals_show_not_recorded() {
     a.apogee_chart.actual = None;
     a.apogee_chart.actual_label = "actual apogee: not recorded".into();
     let page = render(a);
-    assert!(
-        page.contains("<dd style=\"margin:0;\">not recorded</dd>"),
-        "{page}"
-    );
-    assert!(page.contains("; actual not recorded"));
+    assert!(!page.contains(">not recorded</dd>"));
+    assert!(!page.contains("; actual not recorded"));
+    assert!(!page.contains("Actual max speed") && !page.contains("Actual landing"));
     assert!(
         !page.contains("data-apogee-actual"),
         "no reference line without an actual"
     );
-    assert!(page.contains("actual apogee: not recorded"));
+    assert!(!page.contains("actual apogee: not recorded"));
 }
 
 #[test]
@@ -166,20 +197,46 @@ fn texts_and_geometry() {
         error_pct: Some(5.0),
         note: None,
     };
-    assert_eq!(metric_text(&m), "2000 m → 2100 m (+100 m, +5.0 %)");
+    let columns = [Column {
+        id: m.id.clone(),
+        label: m.label.clone(),
+        unit: m.unit.clone(),
+    }];
+    let mut stage = StageRow {
+        metrics: vec![m.clone()],
+        ..Default::default()
+    };
+    let (fields, _) = stage_fields(&stage, &columns, "");
+    assert_eq!(
+        fields,
+        [
+            ("Apogee (predicted)".into(), "2000 m".into()),
+            ("Apogee (actual)".into(), "2100 m".into()),
+            ("Apogee (difference)".into(), "+100 m".into()),
+            ("Apogee (percentage difference)".into(), "+5.0 %".into()),
+        ]
+    );
     let speed = Metric {
         predicted: None,
         actual: Some(210.0),
+        error: None,
+        error_pct: None,
         note: Some("not predicted by this stage".into()),
         ..m.clone()
     };
-    assert_eq!(metric_text(&speed), "not predicted by this stage");
+    stage.metrics = vec![speed];
+    let (fields, notes) = stage_fields(&stage, &columns, "");
+    assert_eq!(fields, [("Apogee (actual)".into(), "210 m".into())]);
+    assert!(!notes.iter().any(|n| n == "not predicted by this stage"));
     let l = LandingError {
         distance_m: Some(1112.0),
         bearing_deg: Some(0.0),
         ..LandingError::default()
     };
-    assert_eq!(landing_text(&l), "1112 m, bearing 0°");
+    stage.landing = l;
+    let (fields, _) = stage_fields(&stage, &columns, "");
+    assert!(fields.contains(&("Landing miss".into(), "1112 m".into())));
+    assert!(fields.contains(&("Landing bearing".into(), "0°".into())));
     let point = |t_s: f64, value: f64, before_launch: bool| ChartPoint {
         t_s,
         value,

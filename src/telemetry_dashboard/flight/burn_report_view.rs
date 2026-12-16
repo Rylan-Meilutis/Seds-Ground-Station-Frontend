@@ -4,8 +4,14 @@
 //! launch file is merged. Reports the station marks simulated (a simulated
 //! data source; never the mode alone: HITL on hardware is real) are marked
 //! and stay out of the motor fit.
+use crate::telemetry_dashboard::review_details;
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
+
+mod presentation;
+pub(crate) use presentation::{
+    environment_notes, environment_rows, phase_notes, phase_rows, report_sections, summary_metrics,
+};
 
 pub(crate) const LIST_PATH: &str = "/api/burn_reports";
 
@@ -20,9 +26,10 @@ pub(crate) struct Summary {
     pub simulated: bool,
     pub mode: String,
     pub created_ms: i64,
-    pub total_impulse_ns: f64,
-    pub burn_time_s: f64,
-    pub peak_thrust_n: f64,
+    pub burn_detected: Option<bool>,
+    pub total_impulse_ns: Option<f64>,
+    pub burn_time_s: Option<f64>,
+    pub peak_thrust_n: Option<f64>,
     pub flags: Vec<String>,
 }
 
@@ -36,23 +43,23 @@ pub(crate) struct List {
 #[serde(default)]
 pub(crate) struct Chamber {
     pub valid: bool,
-    pub peak_psi: f64,
-    pub mean_psi: f64,
+    pub peak_psi: Option<f64>,
+    pub mean_psi: Option<f64>,
 }
 
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
 #[serde(default)]
 pub(crate) struct Coverage {
-    pub daq_sd: bool,
-    pub gs_telemetry: bool,
-    pub daq_rows: u64,
-    pub gs_rows: u64,
+    pub daq_sd: Option<bool>,
+    pub gs_telemetry: Option<bool>,
+    pub daq_rows: Option<u64>,
+    pub gs_rows: Option<u64>,
     /// An HTFP SD launch file is merged.
-    pub htfp_sd: bool,
-    pub htfp_rows: u64,
+    pub htfp_sd: Option<bool>,
+    pub htfp_rows: Option<u64>,
     /// The HTFP live stream supplied samples (no HTFP SD file merged yet).
-    pub htfp_live: bool,
-    pub htfp_live_rows: u64,
+    pub htfp_live: Option<bool>,
+    pub htfp_live_rows: Option<u64>,
 }
 
 /// Where each trace came from (`trace_sources`): source codes in the
@@ -77,31 +84,6 @@ pub(crate) fn trace_source_name(source: &str) -> &str {
         "htfp_live" => "HTFP live stream",
         other => other,
     }
-}
-
-/// "KG1000 HTFP live stream; KG50 none; ..." (None when the station sent no
-/// trace sources).
-pub(crate) fn trace_sources_text(t: &TraceSources) -> Option<String> {
-    if *t == TraceSources::default() {
-        return None;
-    }
-    let names = |list: &[String]| {
-        if list.is_empty() {
-            "none".to_owned()
-        } else {
-            list.iter()
-                .map(|s| trace_source_name(s))
-                .collect::<Vec<_>>()
-                .join(" + ")
-        }
-    };
-    Some(format!(
-        "KG1000 {}; KG50 {}; tank {}; chamber {}",
-        names(&t.kg1000),
-        names(&t.kg50),
-        names(&t.tank),
-        names(&t.chamber)
-    ))
 }
 
 /// The fire's one tank PT (`tank_pressure_source`, the station's
@@ -148,7 +130,7 @@ pub(crate) struct Flag {
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
 #[serde(default)]
 pub(crate) struct PhaseMarker {
-    pub t_s: f64,
+    pub t_s: Option<f64>,
     pub label: String,
     pub kind: String,
 }
@@ -208,128 +190,17 @@ pub(crate) struct Environment {
     pub ambient_source: Option<String>,
 }
 
-fn opt(v: Option<f64>, digits: usize, unit: &str) -> String {
-    v.map_or_else(
-        || "—".to_owned(),
-        |v| format!("{v:.digits$} {unit}").trim_end().to_owned(),
-    )
-}
-
-fn source(s: &Option<String>) -> String {
-    s.as_deref().map_or_else(String::new, |s| format!(" ({s})"))
-}
-
-/// The phase rows: the station's detected burn phases, as label/value rows.
-pub(crate) fn phase_rows(phases: Option<&Phases>) -> Vec<(String, String)> {
-    let Some(p) = phases else {
-        return Vec::new();
-    };
-    let Some(tr) = p.transition_s else {
-        let why = if p.notes.is_empty() {
-            String::new()
-        } else {
-            format!(" ({})", p.notes.join("; "))
-        };
-        return vec![("Liquid → vapour".to_owned(), format!("not found{why}"))];
-    };
-    let used: Vec<&str> = p
-        .evidence
-        .iter()
-        .filter(|e| e.used)
-        .map(|e| e.channel.as_str())
-        .collect();
-    let mut rows = vec![
-        (
-            "Liquid → vapour".to_owned(),
-            format!(
-                "T{tr:+.2} s ± {:.2} s, {} confidence{}{}",
-                p.transition_sigma_s.unwrap_or_default(),
-                p.confidence_label,
-                if used.is_empty() {
-                    String::new()
-                } else {
-                    format!(" ({})", used.join(" + "))
-                },
-                p.tank_psi_at_transition
-                    .map_or_else(String::new, |v| format!(", tank {v:.0} psi"))
-            ),
-        ),
-        (
-            "Burn time total / liquid / vapour".to_owned(),
-            format!(
-                "{} / {} / {}",
-                opt(p.total_burn_s, 2, "s"),
-                opt(p.liquid_burn_s, 2, "s"),
-                opt(p.vapor_burn_s, 2, "s")
-            ),
-        ),
-    ];
-    if p.liquid_impulse_ns.is_some() {
-        rows.push((
-            "Impulse liquid / vapour".to_owned(),
-            format!(
-                "{} / {}{}",
-                opt(p.liquid_impulse_ns, 0, "N·s"),
-                opt(p.vapor_impulse_ns, 0, "N·s"),
-                p.liquid_impulse_fraction
-                    .map_or_else(String::new, |f| format!(" ({:.0} % liquid)", f * 100.0))
-            ),
-        ));
-        rows.push((
-            "Average thrust liquid / vapour".to_owned(),
-            format!(
-                "{} / {}",
-                opt(p.liquid_avg_thrust_n, 0, "N"),
-                opt(p.vapor_avg_thrust_n, 0, "N")
-            ),
-        ));
-    }
-    if let Some(t) = p.tank_empty_s {
-        rows.push(("Tank empty".to_owned(), format!("T{t:+.2} s")));
-    }
-    if !p.notes.is_empty() {
-        rows.push(("Phase notes".to_owned(), p.notes.join("; ")));
-    }
-    rows
-}
-
-/// The environment rows: the conditions at the fire.
-pub(crate) fn environment_rows(e: &Environment) -> Vec<(String, String)> {
-    let mut rows = Vec::new();
-    if e.n2o_temp_c.is_some() {
-        rows.push((
-            "N2O at ignition".to_owned(),
-            format!(
-                "{}{}",
-                opt(e.n2o_temp_c, 1, "°C"),
-                source(&e.n2o_temp_source)
-            ),
-        ));
-    }
-    rows.push((
-        "Ambient".to_owned(),
-        if e.ambient_c.is_none() && e.ambient_pa.is_none() {
-            "not recorded".to_owned()
-        } else {
-            format!(
-                "{}, {}{}",
-                opt(e.ambient_c, 1, "°C"),
-                opt(e.ambient_pa.map(|p| p / 1000.0), 1, "kPa"),
-                source(&e.ambient_source)
-            )
-        },
-    ));
-    rows
-}
-
 /// The station's phase markers as (t, label) chart markers.
 pub(crate) fn phase_markers(phases: Option<&Phases>) -> Vec<(f64, String)> {
     phases
         .map(|p| {
             p.markers
                 .iter()
-                .filter(|m| m.t_s.is_finite())
-                .map(|m| (m.t_s, m.label.clone()))
+                .filter_map(|m| {
+                    m.t_s
+                        .filter(|v| v.is_finite())
+                        .map(|t| (t, m.label.clone()))
+                })
                 .collect()
         })
         .unwrap_or_default()
@@ -341,8 +212,8 @@ pub(crate) struct Report {
     #[serde(flatten)]
     pub summary: Summary,
     pub curve: Vec<[f64; 2]>,
-    pub average_thrust_n: f64,
-    pub impulse_sigma_ns: f64,
+    pub average_thrust_n: Option<f64>,
+    pub impulse_sigma_ns: Option<f64>,
     pub propellant_consumed_kg: Option<f64>,
     pub isp_s: Option<f64>,
     pub fill_at_ignition_kg: Option<f64>,
@@ -351,7 +222,7 @@ pub(crate) struct Report {
     pub ignition_source: String,
     pub tank_psi_at_ignition: Option<f64>,
     pub tank_psi_end: Option<f64>,
-    pub burn_end_s: f64,
+    pub burn_end_s: Option<f64>,
     pub oxidizer_kg: Option<f64>,
     pub fuel_kg: Option<f64>,
     pub of_ratio: Option<f64>,
@@ -387,29 +258,23 @@ pub(crate) struct Report {
     pub comparison: Vec<super::motor_prediction_view::ComparisonRow>,
 }
 
-/// "Total impulse" text: a lower bound ("≥") when a thrust load cell was
-/// over range above full scale.
 pub(crate) fn impulse_text(r: &Report) -> String {
-    let value = format!(
-        "{:.0} ± {:.0} N·s",
-        r.summary.total_impulse_ns, r.impulse_sigma_ns
-    );
-    if r.impulse_lower_bound {
-        format!("≥ {value} (lower bound: thrust load cell over range)")
-    } else {
-        value
-    }
+    let Some(impulse) = r.summary.total_impulse_ns else {
+        return String::new();
+    };
+    let bound = if r.impulse_lower_bound { "≥ " } else { "" };
+    let uncertainty = r
+        .impulse_sigma_ns
+        .map(|sigma| format!(" ± {sigma:.0}"))
+        .unwrap_or_default();
+    format!("{bound}{impulse:.0}{uncertainty} N·s")
 }
 
-/// The "ADC over range" row, when the thrust load cells left a gap.
 pub(crate) fn over_range_row(r: &Report) -> Option<(String, String)> {
     (r.over_range_gap_s > 0.0).then(|| {
         (
-            "ADC over range".to_owned(),
-            format!(
-                "{:.3} s with no thrust data (load cell beyond full scale)",
-                r.over_range_gap_s
-            ),
+            "Thrust data gap".into(),
+            format!("{:.3} s", r.over_range_gap_s),
         )
     })
 }
@@ -430,12 +295,23 @@ pub(crate) fn encode_segment(id: &str) -> String {
         .collect()
 }
 
-pub(crate) fn status_badge(status: &str) -> &'static str {
-    if status == "final" {
-        "FINAL"
-    } else {
-        "PROVISIONAL"
+pub(crate) fn status_badge(status: &str) -> Option<&'static str> {
+    match status {
+        "final" => Some("FINAL"),
+        "provisional" => Some("PROVISIONAL"),
+        _ => None,
     }
+}
+
+/// Keep the flag and its severity when the source caption repeats it verbatim.
+pub(super) fn distinct_caption(report: &Report) -> Option<&str> {
+    let label = report.measured_thrust_label.trim();
+    (!label.is_empty()
+        && !report
+            .quality_flags
+            .iter()
+            .any(|flag| flag.message.trim() == label))
+    .then_some(label)
 }
 
 pub(crate) fn severity_class(severity: &str) -> &'static str {
@@ -477,107 +353,6 @@ pub(crate) fn pt_source_name(source: &str) -> &str {
     }
 }
 
-/// "<used> (<reason>); <other> shown as secondary".
-fn source_text(source: &str, reason: &str, secondary: Option<&str>) -> String {
-    match secondary {
-        Some(other) => format!(
-            "{} ({reason}); {} shown as secondary",
-            pt_source_name(source),
-            pt_source_name(other)
-        ),
-        None => format!("{} ({reason})", pt_source_name(source)),
-    }
-}
-
-pub(crate) fn report_rows(r: &Report) -> Vec<(String, String)> {
-    let s = &r.summary;
-    let mut rows = vec![
-        ("Total impulse".to_owned(), impulse_text(r)),
-        (
-            "Burn time (5% of peak)".to_owned(),
-            format!("{:.2} s", s.burn_time_s),
-        ),
-        (
-            "Peak / average thrust".to_owned(),
-            format!("{:.0} N / {:.0} N", s.peak_thrust_n, r.average_thrust_n),
-        ),
-    ];
-    rows.extend(over_range_row(r));
-    if let Some(m) = r.fill_at_ignition_kg {
-        rows.push(("Fill at ignition".to_owned(), format!("{m:.2} kg")));
-    } else if r.kg50_absent {
-        rows.push((
-            "Fill at ignition".to_owned(),
-            "no KG50 (thrust from KG1000 alone)".to_owned(),
-        ));
-    }
-    rows.push((
-        "Propellant consumed".to_owned(),
-        r.propellant_consumed_kg
-            .map_or_else(|| "not measured".to_owned(), |m| format!("{m:.2} kg")),
-    ));
-    rows.push((
-        "Effective Isp".to_owned(),
-        r.isp_s
-            .map_or_else(|| "—".to_owned(), |v| format!("{v:.0} s")),
-    ));
-    rows.push((
-        "Chamber pressure".to_owned(),
-        match &r.chamber {
-            Some(c) if c.valid => format!("peak {:.0} psi, mean {:.0} psi", c.peak_psi, c.mean_psi),
-            _ => "not valid".to_owned(),
-        },
-    ));
-    if r.tank_psi_max.is_some() || r.tank_psi_at_ignition.is_some() {
-        rows.push((
-            "Tank pressure start / max".to_owned(),
-            format!(
-                "{} / {}",
-                opt(r.tank_psi_at_ignition, 0, "psi"),
-                opt(r.tank_psi_max, 0, "psi")
-            ),
-        ));
-    }
-    if let Some(t) = &r.tank_pressure_source {
-        rows.push((
-            "Tank pressure source".to_owned(),
-            source_text(&t.source, &t.reason, t.secondary.as_deref()),
-        ));
-    }
-    if let Some(c) = &r.chamber_pressure_source {
-        rows.push((
-            "Chamber pressure source".to_owned(),
-            source_text(&c.source, &c.reason, c.secondary.as_deref()),
-        ));
-    }
-    rows.extend(phase_rows(r.phases.as_ref()));
-    rows.extend(environment_rows(&r.environment));
-    let c = &r.coverage;
-    rows.push((
-        "Data".to_owned(),
-        format!(
-            "DAQ SD {} ({} rows), GS telemetry {} ({} rows){}",
-            if c.daq_sd { "yes" } else { "no" },
-            c.daq_rows,
-            if c.gs_telemetry { "yes" } else { "no" },
-            c.gs_rows,
-            if c.htfp_sd {
-                format!(", HTFP SD yes ({} rows)", c.htfp_rows)
-            } else {
-                String::new()
-            }
-        ) + &if c.htfp_live {
-            format!(", HTFP live yes ({} rows)", c.htfp_live_rows)
-        } else {
-            String::new()
-        },
-    ));
-    if let Some(text) = trace_sources_text(&r.trace_sources) {
-        rows.push(("Trace sources".to_owned(), text));
-    }
-    rows
-}
-
 #[component]
 pub(in crate::telemetry_dashboard) fn BurnReportsPanel(
     theme: super::layout::ThemeConfig,
@@ -611,6 +386,31 @@ pub(in crate::telemetry_dashboard) fn BurnReportsPanel(
     }
 }
 
+// A saved report choice has a variable-length name and may include several readings.
+// Its label must grow past the app's default fixed-height control at larger text sizes.
+const REPORT_CHOICE_CSS: &str = "
+.gs26-burn-reports .gs26-report-choices {
+    display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,18rem),1fr));
+    gap:var(--gs-space-2);min-width:0;padding:0;margin:0;list-style:none;align-items:stretch;
+}
+.gs26-report-choices>li {
+    min-width:0;max-inline-size:26rem;display:grid;grid-template-columns:minmax(0,1fr);
+}
+.gs26-burn-reports .gs26-saved-report {
+    min-width:0;width:100%;box-sizing:border-box;display:grid;grid-template-columns:minmax(0,1fr);
+    gap:var(--gs-space-3);padding:var(--gs-space-2);border:1px solid var(--gs-line);border-radius:var(--gs-radius);
+}
+.gs26-burn-reports button[data-burn-report-choice] {
+    display:grid;grid-template-columns:minmax(0,1fr);justify-items:start;align-content:start;
+    gap:var(--gs-space-1);width:100%;max-width:100%;height:auto!important;min-height:44px;
+    font-size:inherit!important;line-height:1.4!important;white-space:normal;text-align:left;
+}
+.gs26-burn-reports [data-burn-report-choice] > span {min-width:0;max-width:100%}
+.gs26-burn-reports [data-burn-choice-group] {
+    display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--gs-space-1) var(--gs-space-3);
+}
+";
+
 #[component]
 pub(super) fn BurnReportsView(
     theme: super::layout::ThemeConfig,
@@ -619,26 +419,55 @@ pub(super) fn BurnReportsView(
     selected: Option<String>,
     on_open: EventHandler<String>,
 ) -> Element {
+    // Older detail responses can omit a status already supplied by the index.
+    let detail = detail.map(|result| {
+        result.map(|mut report| {
+            if report.summary.burn_detected.is_none() {
+                report.summary.burn_detected = list
+                    .as_ref()
+                    .and_then(|r| r.as_ref().ok())
+                    .and_then(|l| l.reports.iter().find(|s| s.id == report.summary.id))
+                    .and_then(|s| s.burn_detected);
+            }
+            report
+        })
+    });
     rsx! {
-        section { class: "gs26-burn-reports", "data-burn-reports": "", style: "display:grid;gap:8px;min-width:0;",
+        section { class: "gs26-burn-reports", "data-burn-reports": "", style: "display:grid;grid-template-columns:minmax(0,1fr);gap:var(--gs-space-2);min-width:0;",
+            style { {REPORT_CHOICE_CSS} }
             crate::telemetry_dashboard::settings::info_modal::InfoHeading {
                 title: "Burn reports".to_string(),
                 info: "Thrust = KG1000 + KG50 unloading, measured after every burn.\n\nPROVISIONAL uses the station's telemetry; FINAL adds the DAQ SD launch file.".to_string(),
             }
             match list {
                 None => rsx! { p { role: "status", "Reading burn reports…" } },
-                Some(Err(e)) => rsx! { p { role: "status", class: "gs-notice gs-notice--warn", "Cannot read burn reports: {super::igt::refusal(&e)}" } },
+                Some(Err(e)) => rsx! { p { role: "status", class: "gs-notice gs-notice--warn", "{crate::telemetry_dashboard::review_details::read_problem(&e)}" } },
                 Some(Ok(l)) if l.reports.is_empty() => rsx! { p { role: "status", "No burns measured yet." } },
                 Some(Ok(l)) => rsx! {
-                    ul { style: "display:grid;gap:4px;padding:0;margin:0;list-style:none;",
-                        for r in l.reports.iter().cloned() {
-                            li { key: "{r.id}",
-                                button { r#type: "button", class: "gs-btn", "aria-pressed": selected.as_deref() == Some(r.id.as_str()),
-                                    style: "width:100%;text-align:left;",
+                    ul { class: "gs26-report-choices",
+                        for (report_key, r) in crate::telemetry_dashboard::list_keys::keyed(l.reports, |r| r.id.clone()) {
+                            li { key: "{report_key}",
+                                button { r#type: "button", class: "gs-btn", "data-burn-report-choice": "{r.id}",
+                                    "aria-pressed": selected.as_deref() == Some(r.id.as_str()),
                                     onclick: { let id = r.id.clone(); move |_| on_open.call(id.clone()) },
-                                    Badges { status: r.status.clone(), simulated: r.simulated }
-                                    " {r.capture_label} — {r.total_impulse_ns:.0} N·s, {r.burn_time_s:.2} s, peak {r.peak_thrust_n:.0} N"
-                                    if !r.flags.is_empty() { " ⚠ {r.flags.len()} flag(s)" }
+                                    span { "data-burn-choice-title": "",
+                                        if r.capture_label.trim().is_empty() { "Saved report" } else { "{r.capture_label}" }
+                                    }
+                                    if status_badge(&r.status).is_some() || r.simulated {
+                                        span { "data-burn-choice-group": "status",
+                                            Badges { status: r.status.clone(), simulated: r.simulated }
+                                        }
+                                    }
+                                    if r.burn_detected == Some(false) {
+                                        span { "No burn detected" }
+                                    } else if r.total_impulse_ns.is_some() || r.burn_time_s.is_some() || r.peak_thrust_n.is_some() || !r.flags.is_empty() {
+                                        span { "data-burn-choice-group": "readings",
+                                            if let Some(impulse) = r.total_impulse_ns { span { "Impulse {impulse:.0} N·s" } }
+                                            if let Some(time) = r.burn_time_s { span { "Burn time {time:.2} s" } }
+                                            if let Some(peak) = r.peak_thrust_n { span { "Peak {peak:.0} N" } }
+                                            if !r.flags.is_empty() { span { "{r.flags.len()} flag(s)" } }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -648,7 +477,7 @@ pub(super) fn BurnReportsView(
             if selected.is_some() {
                 match detail {
                     None => rsx! { p { role: "status", "Reading the report…" } },
-                    Some(Err(e)) => rsx! { p { role: "status", class: "gs-notice gs-notice--warn", "Cannot read the report: {super::igt::refusal(&e)}" } },
+                    Some(Err(e)) => rsx! { p { role: "status", class: "gs-notice gs-notice--warn", "Cannot read the report: {crate::telemetry_dashboard::review_details::read_problem(&e)}" } },
                     Some(Ok(report)) => rsx! { BurnReportDetail { theme: theme.clone(), report } },
                 }
             }
@@ -660,9 +489,11 @@ pub(super) fn BurnReportsView(
 fn Badges(status: String, simulated: bool) -> Element {
     let label = status_badge(&status);
     rsx! {
-        span { "data-burn-status": "{label}", style: "font-weight:800;padding:1px 6px;border-radius:6px;border:1px solid currentColor;margin-right:4px;", "{label}" }
+        if let Some(label) = label {
+            span { "data-burn-status": "{label}", class: "gs-badge", "{label}" }
+        }
         if simulated {
-            span { "data-burn-simulated": "", style: "font-weight:800;padding:1px 6px;border-radius:6px;border:1px dashed currentColor;margin-right:4px;", "SIMULATED" }
+            span { "data-burn-simulated": "", class: "gs-badge gs-badge--warn", "SIMULATED" }
         }
     }
 }
@@ -676,66 +507,82 @@ pub(super) fn ThrustPlot(
 ) -> Element {
     let (w, h) = (600.0, 220.0);
     let (points, t_max, f_max) = polyline(&curve, w, h);
-    let marks: Vec<(f64, String)> = markers
-        .into_iter()
-        .filter(|(t, _)| *t >= 0.0 && *t <= t_max)
-        .map(|(t, label)| (t / t_max * w, label))
-        .collect();
+    let marks = review_details::markers::layout(markers, 0.0, t_max, w);
     rsx! {
-        svg { "data-thrust-plot": "", view_box: "-50 -10 {w + 60.0} {h + 40.0}", width: "100%", role: "img",
-            "aria-label": "Thrust curve, peak {f_max:.0} N over {t_max:.1} s",
-            style: "max-width:720px;background:{theme.panel_background};",
-            line { x1: "0", y1: "{h}", x2: "{w}", y2: "{h}", stroke: "{theme.text_muted}", stroke_width: "1" }
-            line { x1: "0", y1: "0", x2: "0", y2: "{h}", stroke: "{theme.text_muted}", stroke_width: "1" }
-            for (i, (x, label)) in marks.iter().enumerate() {
-                g { key: "m{i}", "data-thrust-marker": "{label}",
-                    line { x1: "{x:.1}", y1: "0", x2: "{x:.1}", y2: "{h}", stroke: "{theme.text_muted}", stroke_width: "1", stroke_dasharray: "3 3" }
-                    text { x: "{x + 3.0:.1}", y: "{10.0 + (i % 4) as f64 * 12.0}", fill: "{theme.text_muted}", font_size: "11", "{label}" }
+        figure { style: "margin:0;min-width:0;width:100%;",
+            figcaption { "Thrust over time" }
+            div { "Thrust (N)" }
+            svg { "data-thrust-plot": "", view_box: "-50 -10 {w + 60.0} {h + 40.0}", width: "100%", role: "img",
+                "aria-label": "Thrust curve, peak {f_max:.0} N over {t_max:.1} s",
+                style: "display:block;width:100%;height:auto;background:{theme.panel_background};",
+                line { x1: "0", y1: "{h}", x2: "{w}", y2: "{h}", stroke: "{theme.text_muted}", stroke_width: "1" }
+                line { x1: "0", y1: "0", x2: "0", y2: "{h}", stroke: "{theme.text_muted}", stroke_width: "1" }
+                for (marker_key, mark) in crate::telemetry_dashboard::list_keys::keyed(&marks, |m| m.number.to_string()) {
+                    g { key: "{marker_key}", "data-thrust-marker": "{mark.label}",
+                        line { x1: "{mark.x:.1}", y1: "0", x2: "{mark.x:.1}", y2: "{h}", stroke: "{theme.text_muted}", stroke_width: "1", stroke_dasharray: "3 3" }
+                        if let Some(y) = mark.number_y {
+                            text { x: "{mark.number_x:.1}", y: "{y}", fill: "{theme.text_muted}", font_size: "var(--gs-text-sm)", text_anchor: "middle", "{mark.number}" }
+                        }
+                    }
                 }
+                polyline { points: "{points}", fill: "none", stroke: "{theme.info_accent}", stroke_width: "2" }
+                text { x: "0", y: "{h + 18.0}", fill: "{theme.text_muted}", font_size: "12", "0 s" }
+                text { x: "{w}", y: "{h + 18.0}", fill: "{theme.text_muted}", font_size: "12", text_anchor: "end", "{t_max:.1} s" }
+                text { x: "-6", y: "10", fill: "{theme.text_muted}", font_size: "12", text_anchor: "end", "{f_max:.0} N" }
             }
-            polyline { points: "{points}", fill: "none", stroke: "{theme.info_accent}", stroke_width: "2" }
-            text { x: "0", y: "{h + 18.0}", fill: "{theme.text_muted}", font_size: "12", "0 s" }
-            text { x: "{w}", y: "{h + 18.0}", fill: "{theme.text_muted}", font_size: "12", text_anchor: "end", "{t_max:.1} s" }
-            text { x: "-6", y: "10", fill: "{theme.text_muted}", font_size: "12", text_anchor: "end", "{f_max:.0} N" }
+            div { style: "text-align:center;", "Time (s)" }
+            {review_details::markers::captions(&marks)}
         }
     }
 }
 
 #[component]
 fn BurnReportDetail(theme: super::layout::ThemeConfig, report: Report) -> Element {
-    let rows = report_rows(&report);
-    let s = report.summary.clone();
+    let s = &report.summary;
+    if s.burn_detected == Some(false) {
+        return rsx! { article { "data-burn-report": "{s.id}", p { "No burn detected" } } };
+    }
+    let metrics = summary_metrics(&report);
+    let sections = presentation::sections(&report);
+    let has_flags = report
+        .quality_flags
+        .iter()
+        .any(|f| !f.message.trim().is_empty());
+    if metrics.is_empty()
+        && sections.is_empty()
+        && report.curve.is_empty()
+        && !has_flags
+        && !report
+            .comparison
+            .iter()
+            .any(|r| !super::motor_prediction_view::comparison_readings(r).is_empty())
+    {
+        return rsx! { article { "data-burn-report": "{s.id}", p { "No measurements were saved in this report." } } };
+    }
+    let mode = s.mode.replace('_', " ");
     rsx! {
-        article { "data-burn-report": "{s.id}", style: "display:grid;gap:6px;border:1px solid {theme.border_soft};border-radius:10px;padding:10px;min-width:0;",
-            h4 { style: "margin:0;", Badges { status: s.status.clone(), simulated: s.simulated } " {s.capture_label} ({s.mode})" }
-            if s.status != "final" {
-                p { role: "status", class: "gs-notice gs-notice--warn", style: "margin:0;", "Provisional: computed from the station's telemetry only. It is recomputed when the DAQ SD launch file arrives." }
+        article { "data-burn-report": "{s.id}", class: "gs26-saved-report",
+            h4 { style: "margin:0;",
+                Badges { status: s.status.clone(), simulated: s.simulated }
+                " {s.capture_label}"
+                if !mode.trim().is_empty() { " ({mode})" }
             }
-            if s.simulated {
-                p { role: "status", class: "gs-notice", style: "margin:0;", "Simulated data: excluded from the motor fit by default." }
+            {review_details::metrics(metrics)}
+            {presentation::render_sections(sections)}
+            if let Some(label) = distinct_caption(&report) {
+                p { "data-measured-label": "", style: "margin:0;max-width:80ch;", "{label}" }
             }
-            if !report.measured_thrust_label.is_empty() {
-                p { "data-measured-label": "", style: "margin:0;font-weight:700;", "{report.measured_thrust_label}" }
+            if !report.curve.is_empty() {
+                ThrustPlot { curve: report.curve.clone(), theme: theme.clone(), markers: phase_markers(report.phases.as_ref()) }
             }
-            ThrustPlot { curve: report.curve.clone(), theme: theme.clone(), markers: phase_markers(report.phases.as_ref()) }
             super::motor_prediction_view::ComparisonTable { rows: report.comparison.clone(), label: String::new(), theme: theme.clone() }
-            dl { style: "display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 12px;margin:0;",
-                for (label, value) in rows {
-                    div { key: "{label}", style: "display:contents;",
-                        dt { style: "font-weight:700;", "{label}" }
-                        dd { style: "margin:0;overflow-wrap:anywhere;", "{value}" }
+            {review_details::section("Review", Vec::new(), presentation::review_notes(&report))}
+            if has_flags {
+                ul { "data-burn-flags": "",
+                    for (flag_key, f) in crate::telemetry_dashboard::list_keys::keyed(report.quality_flags.iter().filter(|f| !f.message.trim().is_empty()), |f| f.code.clone()) {
+                        li { key: "{flag_key}", class: severity_class(&f.severity), "data-flag": "{f.code}", "{f.message}" }
                     }
                 }
-            }
-            if !report.quality_flags.is_empty() {
-                ul { "data-burn-flags": "", style: "margin:0;display:grid;gap:4px;",
-                    for (i, f) in report.quality_flags.iter().enumerate() {
-                        li { key: "{i}", class: severity_class(&f.severity), "data-flag": "{f.code}", "{f.message}" }
-                    }
-                }
-            }
-            if let Some(id) = report.archive_id.clone() {
-                p { style: "margin:0;color:{theme.text_muted};", "Fire archive record: {id} (review it under Recordings → Fire archive)." }
             }
         }
     }
@@ -765,32 +612,22 @@ mod tests {
     #[test]
     fn decodes_flattened_summary_and_formats() {
         let r = report("final", false);
-        assert_eq!(r.summary.total_impulse_ns, 9192.0);
+        assert_eq!(r.summary.total_impulse_ns, Some(9192.0));
         assert_eq!(r.curve.len(), 4);
-        let rows = report_rows(&r);
-        assert_eq!(rows[0].1, "9192 ± 900 N·s");
-        assert!(
-            rows.iter()
-                .any(|(k, v)| k == "Propellant consumed" && v == "not measured")
-        );
-        assert!(
-            !rows.iter().any(|(k, _)| k == "ADC over range"),
-            "older reports: no over-range row"
-        );
+        assert_eq!(impulse_text(&r), "9192 ± 900 N·s");
+        assert!(over_range_row(&r).is_none());
+        let page = render(List::default(), Some(r.clone()));
+        assert!(!page.contains("Propellant consumed") && !page.contains("not valid"));
         let mut over = r.clone();
         over.impulse_lower_bound = true;
         over.over_range_gap_s = 0.125;
-        let rows = report_rows(&over);
+        assert_eq!(impulse_text(&over), "≥ 9192 ± 900 N·s");
         assert_eq!(
-            rows[0].1,
-            "≥ 9192 ± 900 N·s (lower bound: thrust load cell over range)"
+            over_range_row(&over),
+            Some(("Thrust data gap".into(), "0.125 s".into()))
         );
-        assert!(rows.iter().any(|(k, v)| k == "ADC over range"
-            && v == "0.125 s with no thrust data (load cell beyond full scale)"));
-        assert!(
-            rows.iter()
-                .any(|(k, v)| k == "Chamber pressure" && v == "not valid")
-        );
+        let page = render(List::default(), Some(over));
+        assert!(page.contains("a lower bound because a thrust load cell exceeded its range"));
         let empty: Report = serde_json::from_value(json!({})).unwrap();
         // A live provisional report has no capture yet: the list still decodes.
         let live: List = serde_json::from_value(
@@ -806,8 +643,10 @@ mod tests {
             "{points}"
         );
         assert_eq!(detail_path("a b/c"), "/api/burn_reports/a%20b%2Fc");
-        assert_eq!(status_badge("final"), "FINAL");
-        assert_eq!(status_badge("provisional"), "PROVISIONAL");
+        assert_eq!(status_badge("final"), Some("FINAL"));
+        assert_eq!(status_badge("provisional"), Some("PROVISIONAL"));
+        assert_eq!(status_badge(""), None);
+        assert_eq!(status_badge("unknown"), None);
     }
 
     /// An HTFP-only fire without a KG50: the report says where each trace
@@ -822,29 +661,59 @@ mod tests {
                 "tank": ["valve_board_telemetry"], "chamber": ["htfp_live"]}
         }))
         .unwrap();
-        let rows = report_rows(&r);
-        let row = |key: &str| {
-            rows.iter()
-                .find(|(k, _)| k == key)
-                .map(|(_, v)| v.clone())
-                .unwrap_or_default()
-        };
-        assert_eq!(
-            row("Fill at ignition"),
-            "no KG50 (thrust from KG1000 alone)"
-        );
-        assert!(
-            row("Data").ends_with(", HTFP live yes (5000 rows)"),
-            "{}",
-            row("Data")
-        );
-        assert_eq!(
-            row("Trace sources"),
-            "KG1000 HTFP live stream; KG50 none; tank Valve Board telemetry; chamber HTFP live stream"
-        );
-        // Older reports carry no trace sources: no row.
+        let page = render(List::default(), Some(r));
+        for text in [
+            "No KG50 reading",
+            "HTFP live stream",
+            "5000 rows",
+            "KG1000 source",
+            "Valve Board telemetry",
+            "Chamber trace source",
+        ] {
+            assert!(page.contains(text), "{text} missing: {page}");
+        }
+        assert!(!page.contains("KG50 source") && !page.contains("Fill at ignition"));
         let old: Report = serde_json::from_value(json!({"id": "x"})).unwrap();
-        assert!(!report_rows(&old).iter().any(|(k, _)| k == "Trace sources"));
+        assert!(!render(List::default(), Some(old)).contains("Measurement sources"));
+    }
+
+    #[test]
+    fn sparse_coverage_preserves_counts_without_assuming_availability() {
+        let report: Report = serde_json::from_value(json!({"coverage": {
+            "daq_rows": 0,
+            "gs_rows": 1,
+            "htfp_sd": false, "htfp_rows": 12,
+            "htfp_live": true
+        }}))
+        .unwrap();
+        let sections = presentation::sections(&report);
+        let (_, rows, _) = sections
+            .iter()
+            .find(|(title, _, _)| *title == "Measurement sources")
+            .unwrap();
+        assert_eq!(
+            rows,
+            &[
+                ("DAQ SD file".into(), "0 rows".into()),
+                ("Station telemetry".into(), "1 row".into()),
+                ("HTFP live stream".into(), "Available".into()),
+            ]
+        );
+
+        let sparse: Report =
+            serde_json::from_value(json!({"coverage": {"htfp_rows": 12}})).unwrap();
+        let page = render(List::default(), Some(sparse));
+        assert!(page.contains("HTFP SD file") && page.contains("12 rows"));
+        for absent in [
+            "Station telemetry",
+            "DAQ SD file",
+            "HTFP live stream",
+            "Available",
+        ] {
+            assert!(!page.contains(absent), "{absent} in {page}");
+        }
+        let empty: Report = serde_json::from_value(json!({"coverage": {}})).unwrap();
+        assert!(!render(List::default(), Some(empty)).contains("Measurement sources"));
     }
 
     fn render(list: List, detail: Option<Report>) -> String {
@@ -904,21 +773,29 @@ mod tests {
         v["chamber_secondary_curve"] = json!([[0.0, 1.0], [0.1, 1.2]]);
         let r: Report = serde_json::from_value(v).unwrap();
         assert_eq!(r.chamber_secondary_curve.len(), 2);
-        let rows = report_rows(&r);
-        let get = |k: &str| rows.iter().find(|(l, _)| l == k).map(|(_, v)| v.clone());
-        assert_eq!(
-            get("Tank pressure source").as_deref(),
-            Some("Valve Board PT (Valve Board PT present and healthy)")
-        );
-        assert_eq!(
-            get("Chamber pressure source").as_deref(),
-            Some(
-                "HTFP PT (DAQ chamber PT no signal (no pressure rise in the burn); using the HTFP chamber PT); DAQ PT shown as secondary"
-            )
-        );
-        // Older reports carry neither.
-        let rows = report_rows(&report("final", false));
-        assert!(!rows.iter().any(|(k, _)| k.ends_with("pressure source")));
+        let page = render(List::default(), Some(r));
+        for text in [
+            "Tank pressure source",
+            "Valve Board PT",
+            "Chamber pressure source",
+            "HTFP PT",
+            "Chamber secondary source",
+            "DAQ PT",
+        ] {
+            assert!(page.contains(text), "{text} missing");
+        }
+        for note in [
+            "Valve Board PT present and healthy",
+            "DAQ chamber PT no signal (no pressure rise in the burn); using the HTFP chamber PT",
+        ] {
+            let (before, after) = page.split_once(note).expect("station reason");
+            assert!(
+                before.rfind("<p").unwrap() > before.rfind("<dd").unwrap()
+                    && after.starts_with("</p>")
+            );
+        }
+        let old = render(List::default(), Some(report("final", false)));
+        assert!(!old.contains("Tank pressure source") && !old.contains("Chamber pressure source"));
     }
 
     /// The station's burn phases: rows from its fields, its markers drawn on
@@ -939,30 +816,41 @@ mod tests {
             "notes": ["no chamber pressure"],
             "markers": [{"t_s": 2.83, "label": "liquid → vapour", "kind": "transition"}, {"t_s": 5.9, "label": "burnout", "kind": "burnout"}]});
         let r: Report = serde_json::from_value(v).unwrap();
-        let rows = report_rows(&r);
-        let get = |k: &str| {
-            rows.iter()
-                .find(|(l, _)| l == k)
-                .map(|(_, v)| v.clone())
-                .unwrap_or_default()
-        };
+        let rows = phase_rows(r.phases.as_ref());
+        for (label, value) in [
+            ("Liquid to vapour", "T+2.83 s ± 0.10 s"),
+            ("Transition confidence", "medium"),
+            ("Tank pressure at transition", "309 psi"),
+            ("Total burn time", "5.75 s"),
+            ("Liquid burn time", "2.68 s"),
+            ("Vapour burn time", "3.07 s"),
+            ("Liquid impulse", "6531 N·s"),
+            ("Vapour impulse", "2568 N·s"),
+            ("Liquid share of impulse", "72 %"),
+            ("Average liquid thrust", "2437 N"),
+            ("Average vapour thrust", "836 N"),
+        ] {
+            assert!(rows.contains(&(label.into(), value.into())), "{label}");
+        }
         assert_eq!(
-            get("Liquid → vapour"),
-            "T+2.83 s ± 0.10 s, medium confidence (tank), tank 309 psi"
+            phase_notes(r.phases.as_ref()),
+            vec!["no chamber pressure", "Transition based on tank."]
         );
         assert_eq!(
-            get("Burn time total / liquid / vapour"),
-            "5.75 s / 2.68 s / 3.07 s"
+            environment_rows(&r.environment),
+            vec![
+                ("Nitrous oxide at ignition".into(), "-3.1 °C".into()),
+                ("Ambient temperature".into(), "12.0 °C".into()),
+                ("Ambient pressure".into(), "98.0 kPa".into()),
+            ]
         );
         assert_eq!(
-            get("Impulse liquid / vapour"),
-            "6531 N·s / 2568 N·s (72 % liquid)"
+            environment_notes(&r.environment),
+            vec![
+                "Nitrous oxide temperature source: saturation.",
+                "Ambient conditions source: applied plan weather."
+            ]
         );
-        assert_eq!(get("Average thrust liquid / vapour"), "2437 N / 836 N");
-        assert_eq!(get("Tank pressure start / max"), "404 psi / 405 psi");
-        assert_eq!(get("N2O at ignition"), "-3.1 °C (saturation)");
-        assert_eq!(get("Ambient"), "12.0 °C, 98.0 kPa (applied plan weather)");
-        assert_eq!(get("Phase notes"), "no chamber pressure");
         let page = render(
             List {
                 reports: vec![r.summary.clone()],
@@ -976,7 +864,7 @@ mod tests {
         );
         // An older report (no phases): no phase rows, no markers.
         let old = report("final", false);
-        assert!(!report_rows(&old).iter().any(|(k, _)| k.contains("vapour")));
+        assert!(phase_rows(old.phases.as_ref()).is_empty());
         assert!(
             !render(
                 List {
@@ -986,15 +874,201 @@ mod tests {
             )
             .contains("data-thrust-marker")
         );
-        // No transition found: one row that says why.
+        // A missing transition does not erase other supplied phase readings or notes.
         let mut none = r.clone();
         none.phases.as_mut().unwrap().transition_s = None;
+        let rows = phase_rows(none.phases.as_ref());
+        assert!(!rows.iter().any(|(k, _)| k == "Liquid to vapour"));
+        assert!(rows.iter().any(|(k, _)| k == "Liquid burn time"));
         assert_eq!(
-            phase_rows(none.phases.as_ref()),
-            vec![(
-                "Liquid → vapour".to_owned(),
-                "not found (no chamber pressure)".to_owned()
-            )]
+            phase_notes(none.phases.as_ref()),
+            vec!["no chamber pressure"]
+        );
+    }
+
+    #[test]
+    fn explicit_no_burn_suppresses_all_detail_even_if_values_are_present() {
+        let mut r = report("final", true);
+        r.summary.burn_detected = Some(false);
+        assert!(summary_metrics(&r).is_empty());
+        let page = render(
+            List {
+                reports: vec![r.summary.clone()],
+            },
+            Some(r),
+        );
+        let detail = page
+            .split_once("data-burn-report=")
+            .unwrap()
+            .1
+            .split_once("</article>")
+            .unwrap()
+            .0;
+        assert!(detail.contains("No burn detected"));
+        for forbidden in [
+            "N·s",
+            "kgf",
+            "Thrust",
+            "data-thrust-plot",
+            "data-burn-flags",
+            "SIMULATED",
+            "<dl",
+            "<h4",
+        ] {
+            assert!(!detail.contains(forbidden), "{detail}");
+        }
+        assert!(
+            !page.contains("9192"),
+            "the list must also omit stale metrics"
+        );
+    }
+
+    #[test]
+    fn report_picker_allows_a_long_title_and_independent_wrapping_readings() {
+        let mut s = report("provisional", true).summary;
+        s.capture_label = "Saved sample with a long title for the narrow report list".into();
+        let page = render(List { reports: vec![s] }, None);
+        let button = page
+            .split_once("data-burn-report-choice=\"burn-1\"")
+            .unwrap()
+            .1
+            .split_once("</button>")
+            .unwrap()
+            .0;
+        assert!(button.contains("Saved sample with a long title"));
+        assert!(button.contains("data-burn-choice-group=\"status\""));
+        assert!(button.contains("data-burn-choice-group=\"readings\""));
+        for reading in ["Impulse 9192 N·s", "Burn time 5.65 s", "Peak 3295 N"] {
+            assert_eq!(button.matches(reading).count(), 1, "{reading}");
+        }
+        for rule in [
+            "height:auto!important",
+            "font-size:inherit!important",
+            "line-height:1.4!important",
+            "white-space:normal",
+            "flex-wrap:wrap",
+        ] {
+            assert!(REPORT_CHOICE_CSS.contains(rule), "{rule}");
+        }
+    }
+
+    #[test]
+    fn a_listed_no_burn_status_applies_to_the_same_older_detail() {
+        let report = report("final", false);
+        let mut listed = report.summary.clone();
+        listed.burn_detected = Some(false);
+        let page = render(
+            List {
+                reports: vec![listed.clone()],
+            },
+            Some(report.clone()),
+        );
+        assert!(page.contains("No burn detected") && !page.contains("data-thrust-plot"));
+        listed.id = "different".into();
+        let page = render(
+            List {
+                reports: vec![listed],
+            },
+            Some(report),
+        );
+        assert!(page.contains("data-thrust-plot"));
+    }
+
+    #[test]
+    fn repeated_caption_keeps_one_flag_and_its_severity() {
+        let mut sample = report("final", false);
+        sample.measured_thrust_label = "  One saved note. ".into();
+        sample.quality_flags[0].message = "One saved note.".into();
+        let page = render(List::default(), Some(sample.clone()));
+        assert_eq!(page.matches("One saved note.").count(), 1);
+        assert!(page.contains("gs-notice--danger") && page.contains("data-flag="));
+        assert!(!page.contains("data-measured-label"));
+        sample.measured_thrust_label = "A different source.".into();
+        let page = render(List::default(), Some(sample));
+        assert!(page.contains("A different source.") && page.contains("One saved note."));
+    }
+
+    #[test]
+    fn sparse_and_measured_zero_reports_are_distinct() {
+        let sparse: Report = serde_json::from_value(
+            json!({"capture_label":"Sparse","tank_psi_max":0,"chamber":{"valid":true}}),
+        )
+        .unwrap();
+        assert!(summary_metrics(&sparse).is_empty());
+        let page = render(List::default(), Some(sparse));
+        assert!(page.contains("Peak tank pressure") && page.contains("0 psi"));
+        for absent in [
+            "Peak thrust",
+            "Total impulse",
+            "Peak chamber pressure",
+            "Burn time",
+            "data-thrust-plot",
+            " ()",
+            "not measured",
+            "—",
+        ] {
+            assert!(!page.contains(absent), "{absent} in {page}");
+        }
+        let zero: Report = serde_json::from_value(
+            json!({"total_impulse_ns":0, "burn_time_s":0, "peak_thrust_n":0}),
+        )
+        .unwrap();
+        assert_eq!(
+            summary_metrics(&zero),
+            vec![
+                ("Peak thrust".into(), "0 N (0.0 kgf)".into()),
+                ("Total impulse".into(), "0 N·s".into()),
+                ("Burn time".into(), "0.00 s".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_empty_or_unrecognised_status_never_invents_a_provisional_report() {
+        for status in ["", "unrecognised", "final", "provisional"] {
+            let empty: Report = serde_json::from_value(
+                json!({"id":"empty","status":status,"comparison":[{"id":"blank"}]}),
+            )
+            .unwrap();
+            let page = render(
+                List {
+                    reports: vec![empty.summary.clone()],
+                },
+                Some(empty),
+            );
+            let article = page
+                .split_once("data-burn-report=\"empty\"")
+                .unwrap()
+                .1
+                .split_once("</article>")
+                .unwrap()
+                .0;
+            assert_eq!(article.matches("<p>").count(), 1);
+            assert!(article.contains("No measurements were saved in this report."));
+            assert_eq!(
+                page.contains("data-burn-status="),
+                status_badge(status).is_some()
+            );
+            assert!(
+                !article.contains("data-burn-status=") && !article.contains("data-review-metrics=")
+            );
+            assert!(!article.contains("<h4") && !article.contains("data-thrust-plot"));
+        }
+    }
+
+    #[test]
+    fn saved_summary_precedes_details_and_existing_chart_has_visible_axis_labels() {
+        let r = report("final", false);
+        let page = render(List::default(), Some(r));
+        let tile = page.find("Peak thrust").unwrap();
+        let section = page.find("Burn time is measured at").unwrap();
+        let chart = page.find("data-thrust-plot").unwrap();
+        assert!(tile < section && section < chart);
+        assert!(page.contains("kgf") && page.contains("Specific impulse (Isp)"));
+        assert!(page.contains("Thrust (N)") && page.contains("Time (s)"));
+        assert!(
+            !page.contains("max-width:720px")
+                && !page.contains("grid-template-columns:max-content")
         );
     }
 }
