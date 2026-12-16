@@ -80,6 +80,10 @@ html, body { font-family: var(--gs-font); -webkit-text-size-adjust: 100%; text-s
 /* ADC over range: a DAQ value that is not valid. Text, never a number. */
 .gs-ovr { display: inline-block; padding: 0 6px; border: 1px solid var(--gs-danger-line); border-radius: 6px; background: var(--gs-danger-bg); color: var(--gs-danger-text); font-weight: 800; letter-spacing: .04em; cursor: help; }
 
+/* The sign-in screen also appears outside the dashboard. Follow the
+   foreground of the field in either shell theme. */
+.gs26-sign-in input:focus-visible { outline: 3px solid var(--gs-field-focus, currentColor); outline-offset: 2px; }
+
 /* Form row: label above control on phones, beside it on wider screens. */
 .gs-form-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; align-items: center; min-width: 0; }
 .gs-form-row > label, .gs-form-row > .gs-form-label { font: 600 var(--gs-text-sm)/1.3 var(--gs-font); color: var(--gs-text-muted); }

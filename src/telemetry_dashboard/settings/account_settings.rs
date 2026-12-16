@@ -53,6 +53,7 @@ pub(in crate::telemetry_dashboard) fn AccountPanel(theme: ThemeConfig) -> Elemen
             section {
                 "aria-label": "{title}",
                 class: "gs-card gs-fit gs26-rail-account",
+                onmounted: move |_| js_eval(include_str!("account_space.js")),
                 onkeydown: move |event| {
                     if event.key() == Key::Escape {
                         event.stop_propagation();

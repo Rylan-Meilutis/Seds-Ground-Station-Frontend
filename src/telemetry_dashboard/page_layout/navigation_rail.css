@@ -142,8 +142,9 @@
   align-self: center;
   flex: 0 1 auto;
   width: min(100%, 36rem);
-  max-height: 72%;
+  max-height: min(72%, max(5rem, calc(var(--gs26-account-room, 100%) - var(--gs-space-2))));
   overflow: auto;
+  scroll-padding-block: var(--gs-space-1);
   overscroll-behavior: contain;
   margin-bottom: var(--gs-space-2);
 }

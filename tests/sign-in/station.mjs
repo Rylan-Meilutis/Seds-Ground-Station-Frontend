@@ -21,7 +21,7 @@ function session(role) {
         station_name:'Sample desk',operating_mode:responses.session_mode};
 }
 
-export async function openDesk(browser,bundle,{role='guest',theme='light',viewport,tab='state'}) {
+export async function openDesk(browser,bundle,{role='guest',theme='light',viewport,tab='state',closeSocket=false}) {
     const ctx = await browser.newContext({viewport,colorScheme:theme,isMobile:viewport.width<=900,hasTouch:viewport.width<=900,
         locale:'en-US',timezoneId:'UTC',serviceWorkers:'block'});
     const state = {role,hash:'same-layout',settingRows:[],reads:{},sessions:[],definitions:[],layoutRoles:[],translationReads:0,
@@ -42,8 +42,10 @@ export async function openDesk(browser,bundle,{role='guest',theme='light',viewpo
         if(url.host!==new URL(origin).host){state.external.push(url.origin);return socket.close();}
         if(url.pathname==='/_dioxus')return;
         if(url.pathname!=='/ws'){state.socketWrites.push('unexpected socket');return socket.close();}
-        state.sockets++;sockets.add(socket);socket.onClose(()=>sockets.delete(socket));
+        state.sockets++;
         socket.onMessage(msg=>{if(!/^(ping|pong)$/i.test(String(msg)))state.socketWrites.push('unexpected message');});
+        if(closeSocket)return socket.close({code:1000,reason:'Offline fixture'});
+        sockets.add(socket);socket.onClose(()=>sockets.delete(socket));
     });
     const timer=setInterval(()=>{for(const ws of sockets){state.ticks++;ws.send(JSON.stringify({ty:'NetworkTime',data:{timestamp_ms:Date.now()}}));}},250);
     await ctx.route('**/*',async route=>{
