@@ -571,9 +571,15 @@ While a test runs the station disables the other GSE sequence controls with
 the disabled reason "Fill and dump test running: ..." (shown like any other
 reason), and a dump-phase sensor fault (mass below the fault limit, or a
 frozen mass or pressure) arrives as `sensor_fault` and as the `prompt`; the
-app shows the station's text and decides nothing.
+app shows the station's text and decides nothing. When a run fails or is
+cancelled part way the station opens Dump and Vent once by itself (result
+`relief_opened`, and the `reason` ends "The station opened Dump and Vent
+once."); a run interrupted by a station restart sends nothing and its
+`reason` and `prompt` ask the operator to open Dump and Vent by hand. The app
+sends nothing for either.
 
 A result (`fill_dump_view.rs` `Summary`): `id`, `started_utc_ms`, `operator`,
+`relief_opened` (not shown separately; the `reason` says it),
 `station_mode`, `target_kg`, `state`, `state_label`, `terminal`, `reason`,
 `dump_by`, `times_utc_ms` (`closed`, `fill_started`, `full`, `dump`, `abort`,
 `ended`), `durations_s` (`fill`, `hold`, `dump`, `total`), `mass_kg`

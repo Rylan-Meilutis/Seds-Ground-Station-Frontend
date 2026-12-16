@@ -28,7 +28,7 @@ const psi=t=>t<604?745*t/604:t<904?745:Math.max(1,745-745*(t-904)/560);
 let savedTests=[
  result('fill_dump_'+start,start,'empty','Empty',true,{preview:curve(60)}),
  result('fill_dump_'+(start-86400000),start-86400000,'aborted_recording','Aborted: recording',true,{state:'ended',state_label:'Ended',preview:curve(40).slice(0,30),durations_s:{fill:610,hold:120,dump:null,total:900}}),
- result('fill_dump_'+(start-2*86400000),start-2*86400000,'failed','Failed',true,{reason:'Dump and Vent did not both report closed within 10 s; nothing else was sent',dump_by:null,durations_s:{},mass_kg:{},pressure_psi:{},fill_rate_kg_s:null,dump_rate_kg_s:null,preview:[]}),
+ result('fill_dump_'+(start-2*86400000),start-2*86400000,'failed','Failed',true,{reason:'Dump and Vent did not both report closed within 10 s; the fill was not begun. The station opened Dump and Vent once.',relief_opened:true,dump_by:null,durations_s:{},mass_kg:{},pressure_psi:{},fill_rate_kg_s:null,dump_rate_kg_s:null,preview:[]}),
 ];
 const detail=id=>{const s=savedTests.find(t=>t.id===id);return {...s,series:Array.from({length:301},(_,i)=>{const t=i*5;return {t_s:t,mass_kg:t<604?8*t/604:t<904?8:Math.max(0.05,8-8*(t-904)/600),pressure_psi:psi(t)};}),
  links:{recording_id:'fill_dump_test_20261215_120000',recording_url:'/api/recordings/fill_dump_test_20261215_120000/file',capture_status:'saved',
