@@ -237,9 +237,11 @@ beside the picker, or load the recording’s graphs, choose channels, a time
 window and a file format, then select **Export selected data**. Portable replay
 files and the selected recording’s SD files and diagnostics follow. Recordings
 and the fire archive retain their own sections. Under **Burn reports**, choose
-**Open reports** to browse the saved reports in **Motor & flight**. **Other exports**
+**Open reports** to browse the saved reports in **Motor & flight**. The
+summary button beneath a saved reading grows to fit larger text. **Other exports**
 contains recovery history, checklists and the date-range CSV. Preview graphs use
 fewer samples. The preview shows the selected recording’s name when supplied.
+If the name is missing, the full recording ID wraps to fit the available space.
 A channel with no numeric samples shows a short message. A single numeric sample,
 including zero, appears as a point. Downloads include the selected recorded data. Excel contains
 charts and data sheets. PDF contains graphs and full selected data tables.

@@ -17,6 +17,9 @@ const REPORT_STUDIO_CSS: &str = "
 }
 .gs26-recording-preview > * {min-inline-size:0; max-inline-size:100%; box-sizing:border-box}
 .gs26-recording-preview > :is(p,small) {max-inline-size:min(100%,80ch)}
+.gs26-recording-preview > .gs26-recording-caption {
+    white-space:normal; word-break:normal; overflow-wrap:anywhere;
+}
 .gs26-recording-preview label {min-inline-size:0; max-inline-size:100%}
 .gs26-recording-preview :is(input,select,pre) {max-inline-size:100%; box-sizing:border-box}
 .gs26-recording-preview input[type=datetime-local] {min-inline-size:0}
@@ -380,7 +383,7 @@ pub(super) fn ReportStudio(
     rsx! {section {class:"gs26-recording-preview",
         style { {REPORT_STUDIO_CSS} }
         InfoHeading { title: "2. Select data and export", info: PREVIEW_HELP.to_owned() }
-        p { "Recording: {caption}" }
+        p { class:"gs26-recording-caption", "Recording: {caption}" }
         div { style: "display:flex;flex-wrap:wrap;gap:var(--gs-space-3);min-width:0;",
             PreviewDateTime { caption: "Optional from (UTC)", draft: from }
             PreviewDateTime { caption: "to (UTC, exclusive)", draft: to }
