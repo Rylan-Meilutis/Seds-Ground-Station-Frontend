@@ -427,6 +427,7 @@ fn RunResult(
                 if let Some(s) = run["inputs_summary"].as_str().filter(|s| !s.is_empty()) {
                     p { "data-sim-inputs-summary": "", style: "margin:0;font-size:13px;", "{s}" }
                 }
+                if let Some(m) = sr::made_by(&run["motor_provider"]) { p { "data-sim-made-by": "", style: "margin:0;font-size:12px;color:{theme.text_muted};overflow-wrap:anywhere;", "{m}" } }
                 if let Some(n) = run["note"].as_str().filter(|n| !n.is_empty()) {
                     p { "data-sim-note": "", style: "margin:0;font-size:13px;font-style:italic;", "{n}" }
                 }
@@ -1085,6 +1086,7 @@ pub(in crate::telemetry_dashboard) fn SimRuns(theme: ThemeConfig) -> Element {
             }
             p { style: "margin:0;font-size:13px;color:{theme.text_muted};",
                 "Runs on the station's own models and never commands hardware. Station mode: {cat[\"run\"][\"station_mode\"].as_str().unwrap_or(\"—\")} · data: {cat[\"run\"][\"data_source\"].as_str().unwrap_or(\"—\").replace('_', \" \")}." }
+            if let Some((line, fallback)) = sr::model_line(&cat["model"]) { p { "data-sim-model": if fallback { "fallback" } else { "provider" }, role: "status", style: "margin:0;font-size:13px;overflow-wrap:anywhere;", if !fallback { strong { "{line}" } } else { "{line}" } } }
             if !presets.is_empty() {
                 label { style: "{label_style}", "Preset"
                     select { "data-sim-preset": "", style: "font:inherit;min-height:36px;max-width:100%;",

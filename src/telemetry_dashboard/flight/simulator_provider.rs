@@ -6,6 +6,55 @@ use dioxus::prelude::*;
 const PROVIDER_PATH: &str = "/api/station/simulator";
 const LEGACY_REASON: &str = "FlightForge availability was not reported.";
 
+/// The station's names for the one sidebar entry and its page (`label`, e.g.
+/// "FlightForge" when FlightForge runs the page; `title`, e.g. "Simulator ·
+/// FlightForge"), with the owner they were read for.
+static ENTRY_LABEL: GlobalSignal<Option<(String, Names)>> = Signal::global(|| None);
+
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Names {
+    label: Option<String>,
+    title: Option<String>,
+}
+
+/// The entry's name as the current station gives it, when it names one
+/// other than the plain default (which stays translated).
+pub(in crate::telemetry_dashboard) fn entry_label() -> Option<String> {
+    current_names().and_then(|n| n.label)
+}
+
+/// The Simulator page's title as the current station gives it, when other
+/// than the plain default.
+pub(in crate::telemetry_dashboard) fn entry_title() -> Option<String> {
+    current_names().and_then(|n| n.title)
+}
+
+fn current_names() -> Option<Names> {
+    let owner = current_owner();
+    ENTRY_LABEL
+        .read()
+        .as_ref()
+        .filter(|(source, _)| *source == owner && auth::can_view_data())
+        .map(|(_, names)| names.clone())
+}
+
+/// The response's `label` and `title`, each when it is a name other than the default.
+fn station_names(status: u16, body: &str) -> Names {
+    if !(200..300).contains(&status) {
+        return Names::default();
+    }
+    let value = serde_json::from_str::<serde_json::Value>(body.trim()).unwrap_or_default();
+    let name = |key: &str| {
+        let text = value.get(key)?.as_str()?.trim();
+        (!text.is_empty() && text != "Simulator" && text.chars().count() <= 60)
+            .then(|| text.to_owned())
+    };
+    Names {
+        label: name("label"),
+        title: name("title"),
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 enum Availability {
     Station(String),
@@ -143,20 +192,27 @@ pub(in crate::telemetry_dashboard) fn use_provider_selection() -> ProviderSelect
     let response = use_resource(move || {
         let source = current_owner();
         async move {
-            let selected = if !auth::can_view_data() || station_link::is_local() {
-                Availability::Unavailable("Station simulator details are unavailable.".into())
+            let (selected, label) = if !auth::can_view_data() || station_link::is_local() {
+                (
+                    Availability::Unavailable("Station simulator details are unavailable.".into()),
+                    Names::default(),
+                )
             } else {
                 read_provider().await
             };
+            *ENTRY_LABEL.write() = Some((source.clone(), label));
             (source, selected)
         }
     });
     ProviderSelection { response }
 }
 
-async fn read_provider() -> Availability {
+async fn read_provider() -> (Availability, Names) {
     let Ok(owner) = recording_download::ExportOwner::capture_observer_selected(|| true) else {
-        return Availability::Unavailable("The station connection changed.".into());
+        return (
+            Availability::Unavailable("The station connection changed.".into()),
+            Names::default(),
+        );
     };
     let request = recording_download::saved_response_captured(PROVIDER_PATH, owner, Ok(None));
     #[cfg(target_arch = "wasm32")]
@@ -168,14 +224,23 @@ async fn read_provider() -> Availability {
     {
         futures_util::future::Either::Left((result, _)) => result,
         futures_util::future::Either::Right(_) => {
-            return Availability::Unavailable("The station did not respond.".into());
+            return (
+                Availability::Unavailable("The station did not respond.".into()),
+                Names::default(),
+            );
         }
     };
     #[cfg(not(target_arch = "wasm32"))]
     let read = request.await;
     match read {
-        Ok(reply) => availability(reply.status, &reply.text),
-        Err(_) => Availability::Unavailable("Could not reach the station.".into()),
+        Ok(reply) => (
+            availability(reply.status, &reply.text),
+            station_names(reply.status, &reply.text),
+        ),
+        Err(_) => (
+            Availability::Unavailable("Could not reach the station.".into()),
+            Names::default(),
+        ),
     }
 }
 
@@ -275,6 +340,34 @@ mod tests {
             ),
             Availability::FlightForge(None)
         );
+    }
+
+    #[test]
+    fn the_entry_is_named_by_the_station() {
+        let body = r#"{"provider":"station","label":"Sample","title":"Simulator · Sample","model":{"provider":"sample"}}"#;
+        assert_eq!(
+            station_names(200, body),
+            Names {
+                label: Some("Sample".into()),
+                title: Some("Simulator · Sample".into())
+            }
+        );
+        // The plain default stays translated; absent, empty, refused or odd names name nothing.
+        for (status, body) in [
+            (
+                200,
+                r#"{"provider":"station","label":"Simulator","title":"Simulator"}"#,
+            ),
+            (200, r#"{"provider":"station"}"#),
+            (200, r#"{"provider":"station","label":"  "}"#),
+            (200, r#"{"provider":"station","label":7}"#),
+            (403, r#"{"label":"Sample"}"#),
+            (200, "<!doctype html>"),
+        ] {
+            assert_eq!(station_names(status, body), Names::default(), "{body}");
+        }
+        let long = format!(r#"{{"label":"{}"}}"#, "x".repeat(61));
+        assert_eq!(station_names(200, &long).label, None);
     }
 
     #[test]

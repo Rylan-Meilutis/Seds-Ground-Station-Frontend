@@ -476,10 +476,12 @@ pub(in crate::telemetry_dashboard) fn PreFireEstimate() -> Element {
 }
 
 fn page_header(theme: &ThemeConfig) -> Element {
+    // The station's title names the model its runs fly ("Simulator · FlightForge").
+    let title = super::simulator_provider::entry_title().unwrap_or_else(|| "Simulator".into());
     rsx! {
         header {style:"display:grid;gap:4px;",
             div {style:"display:flex;gap:8px;align-items:center;flex-wrap:wrap;",
-                h2 {style:"margin:0;","Simulator"}
+                h2 {style:"margin:0;","{title}"}
                 {super::sim_run_view::sim_badge(theme)}
             }
             p {style:"margin:0;font-size:13px;color:var(--gs-text-muted);","Simulations run on the station's own models and are kept apart from real data: every run, chart, export and replay says SIMULATION, and nothing here commands hardware."}

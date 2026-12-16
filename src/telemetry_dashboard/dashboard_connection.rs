@@ -135,7 +135,12 @@ pub(super) fn default_main_tab_label(tab: MainTab) -> String {
 
 /// Resolves the visible label for a dashboard tab from the loaded layout config.
 pub(super) fn main_tab_label(layout: &LayoutConfig, tab: MainTab) -> String {
-    if matches!(tab, MainTab::Simulator | MainTab::FlightForge) {
+    if tab == MainTab::Simulator {
+        // The station names the entry with the model its runs fly.
+        return flight::simulator_provider::entry_label()
+            .unwrap_or_else(|| default_main_tab_label(tab));
+    }
+    if tab == MainTab::FlightForge {
         return default_main_tab_label(tab);
     }
     layout

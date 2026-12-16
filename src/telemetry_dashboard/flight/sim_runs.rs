@@ -277,6 +277,43 @@ pub(crate) fn kind_label(kind: &str) -> &'static str {
     }
 }
 
+/// The model the page runs (`catalog.model`), as one line: the station's
+/// reason when it runs its fallback (`true`), else the model's label, version
+/// commit included. None when the station does not say.
+pub(crate) fn model_line(model: &Value) -> Option<(String, bool)> {
+    let text = |k: &str| model[k].as_str().map(str::trim).filter(|s| !s.is_empty());
+    if let Some(reason) = text("reason") {
+        return Some((reason.to_owned(), true));
+    }
+    let label = text("label")?;
+    Some((
+        match text("program_commit") {
+            Some(c) => format!("Motor model: {label} · commit {c}"),
+            None => format!("Motor model: {label}"),
+        },
+        false,
+    ))
+}
+
+/// What made a run's motor (`motor_provider`), as one line: the provider's
+/// label, motor file, grain and commit, or the model it chose.
+pub(crate) fn made_by(made: &Value) -> Option<String> {
+    let text = |v: &Value| {
+        v.as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    };
+    let mut parts = vec![text(&made["label"])?];
+    parts.extend(text(&made["motor_file"]["name"]));
+    parts.extend(text(&made["grain"]));
+    if made["motor_file"].is_null() {
+        parts.extend(text(&made["model"]));
+    }
+    parts.extend(text(&made["program_commit"]).map(|c| format!("commit {c}")));
+    Some(format!("Motor: {}", parts.join(" · ")))
+}
+
 /// Bytes as KB/MB.
 pub(crate) fn bytes_text(b: u64) -> String {
     if b >= 1 << 20 {
@@ -535,6 +572,32 @@ pub(crate) fn profile_events(run: &Value, bearing_deg: f64) -> Vec<(f64, f64, St
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn the_model_and_what_made_a_run_are_the_stations_words() {
+        let sample = json!({"provider": "sample", "label": "Sample model 1.0", "program_commit": "abc1234", "reason": null});
+        assert_eq!(
+            model_line(&sample),
+            Some((
+                "Motor model: Sample model 1.0 · commit abc1234".into(),
+                false
+            ))
+        );
+        let fallback = json!({"provider": "built-in", "label": "Built-in", "reason": "The sample model is absent here."});
+        assert_eq!(
+            model_line(&fallback),
+            Some(("The sample model is absent here.".into(), true))
+        );
+        assert_eq!(model_line(&Value::Null), None);
+        let made = json!({"label": "Sample model 1.0", "motor_file": {"name": "M"}, "grain": "g", "program_commit": "abc1234"});
+        assert_eq!(
+            made_by(&made).as_deref(),
+            Some("Motor: Sample model 1.0 · M · g · commit abc1234")
+        );
+        let built = json!({"label": "Built-in", "model": "curve", "reason": "x"});
+        assert_eq!(made_by(&built).as_deref(), Some("Motor: Built-in · curve"));
+        assert_eq!(made_by(&Value::Null), None);
+    }
 
     fn fixture(name: &str) -> Value {
         crate::backend_contract::fixture(name)

@@ -9,6 +9,11 @@ the built-in Simulator. A station can advertise `predict_burn` and identify
 FlightForge in `motor_provider.provider` while keeping its built-in page.
 The dashboard follows the top-level choice, including on older two-field
 responses. A missing route or legacy HTML shell opens Simulator.
+The top-level `label` names the entry (for example `FlightForge` when the
+station's Simulator runs fly FlightForge's burn) and `title` heads the page
+(`Simulator · FlightForge`); `Simulator` or no value keeps the translated name. The Simulator page shows `GET /api/sim/catalog`'s
+`model` once (the model, or the station's reason for its fallback) and each
+run's `motor_provider` as a "Motor: …" line.
 
 The built-in Simulator distinguishes a missing catalog, an access refusal, an unreadable reply and a station outage. Failed status reads replace the loading message. A long station reason opens in the explanation dialog.
 
