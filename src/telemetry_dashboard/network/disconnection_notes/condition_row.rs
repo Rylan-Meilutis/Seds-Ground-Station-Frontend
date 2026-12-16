@@ -47,10 +47,19 @@ pub(in crate::telemetry_dashboard) fn use_outage_report() -> OutageReport {
     }))
 }
 
+/// A row the station may list as a board outage: an active offline warning,
+/// or an error it names as that board's outage (also one restored as Unknown).
 fn is_offline(record: &Record) -> bool {
-    record.state == ConditionState::Active
-        && record.severity == Severity::Warning
-        && record.key.strip_prefix("board_offline:") == Some(record.source.as_str())
+    let board_cause = format!("board_offline:{}", record.source);
+    match record.severity {
+        Severity::Warning => record.state == ConditionState::Active && record.key == board_cause,
+        Severity::Error => {
+            matches!(
+                record.state,
+                ConditionState::Active | ConditionState::Unknown
+            ) && record.cause_id.as_deref() == Some(board_cause.as_str())
+        }
+    }
 }
 
 fn matching<'a>(report: &'a Report, record: &Record) -> Option<&'a Outage> {
@@ -190,7 +199,13 @@ pub(in crate::telemetry_dashboard) fn LocalOutageNotice(
     outage: Record,
     #[props(default)] linked: bool,
 ) -> Element {
-    let title = format!("{} not connected", outage.source);
+    // A restored error stands for itself: the station has not said the board is away.
+    let restored = outage.severity == Severity::Error && outage.state == ConditionState::Unknown;
+    let title = if restored {
+        "Not confirmed since the station restarted".to_owned()
+    } else {
+        format!("{} not connected", outage.source)
+    };
     let acknowledged = locally_acknowledged(&outage);
     let row_style = "display:flex;flex-wrap:wrap;align-items:center;gap:0.65rem;width:fit-content;max-width:100%;box-sizing:border-box;border:1px solid var(--gs26-border);overflow-wrap:anywhere;";
     rsx! {
@@ -210,9 +225,9 @@ pub(in crate::telemetry_dashboard) fn LocalOutageNotice(
                 button {
                     class: "gs-btn gs-btn--ghost", r#type: "button",
                     style: "white-space:normal;line-height:1.35;height:auto;min-height:44px;max-width:100%;",
-                    title: "Acknowledge on this device. The station keeps the condition active until the board reconnects.",
+                    title: if restored { "Acknowledge on this device. The station keeps the error until a reading clears it." } else { "Acknowledge on this device. The station keeps the condition active until the board reconnects." },
                     onclick: move |_| acknowledge_locally(&outage),
-                    if linked { "Acknowledge board outage" } else { "Acknowledge" }
+                    if linked && !restored { "Acknowledge board outage" } else { "Acknowledge" }
                 }
             }
         }

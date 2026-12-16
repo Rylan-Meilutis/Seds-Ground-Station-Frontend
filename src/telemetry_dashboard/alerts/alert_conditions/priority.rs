@@ -48,6 +48,33 @@ impl View {
             && self.evaluated.get(&record.key) == Some(&record.source)
     }
 
+    /// An error restored from before a station restart that no reading has
+    /// confirmed or cleared this session (state Unknown, this station's own).
+    fn restored_error(&self, record: &Record) -> bool {
+        self.connected
+            && !self.invalid
+            && record.severity == Severity::Error
+            && record.state == ConditionState::Unknown
+            && !record.key.starts_with("board_abort:")
+            && self
+                .snapshot()
+                .is_some_and(|s| s.authority == record.authority)
+    }
+
+    /// A row the station offers as a board outage to review: an active
+    /// `board_offline:<board>` warning, or an error the station names as that
+    /// board's outage (cause `board_offline:<board>`), active or restored.
+    pub fn reviewable_outage(&self, record: &Record) -> bool {
+        let board_cause = format!("board_offline:{}", record.source);
+        match record.severity {
+            Severity::Warning => record.key == board_cause && self.evaluated_active(record),
+            Severity::Error => {
+                record.cause_id.as_deref() == Some(board_cause.as_str())
+                    && (self.evaluated_active(record) || self.restored_error(record))
+            }
+        }
+    }
+
     /// A station that publishes neither a display selection nor outage links.
     pub fn without_station_links(&self) -> bool {
         self.snapshot().is_some_and(|s| {
@@ -81,7 +108,14 @@ impl View {
             return None;
         }
         if record.severity == Severity::Error {
-            return self.same_board_outage(record);
+            if let Some(outage) = self.same_board_outage(record) {
+                return Some(outage);
+            }
+            // A restored error has no outage row behind it: it is its own item
+            // to acknowledge on this device.
+            let index = self.by_occurrence.get(&record.occurrence_id)?;
+            let current = self.snapshot()?.records.get(*index)?;
+            return (current == record && self.restored_error(current)).then_some(current);
         }
         let index = self.by_occurrence.get(&record.occurrence_id)?;
         let current = self.snapshot()?.records.get(*index)?;
@@ -144,13 +178,12 @@ impl View {
         let snapshot = self.snapshot()?;
         let index = self.by_occurrence.get(&condition.occurrence_id)?;
         let current = snapshot.records.get(*index)?;
-        if current != condition || !self.evaluated_active(current) {
+        if current != condition
+            || !(self.evaluated_active(current) || self.reviewable_outage(current))
+        {
             return None;
         }
-        let is_outage = |r: &Record| {
-            r.severity == Severity::Warning
-                && r.key.strip_prefix("board_offline:") == Some(r.source.as_str())
-        };
+        let is_outage = |r: &Record| self.reviewable_outage(r);
         let Some(targets) = &snapshot.outage_ack_targets else {
             return is_outage(current).then_some(current);
         };
@@ -165,8 +198,7 @@ impl View {
         let outage = snapshot
             .records
             .get(*self.by_occurrence.get(&target.outage_occurrence_id)?)?;
-        (self.evaluated_active(outage)
-            && is_outage(outage)
+        (is_outage(outage)
             && target.source == outage.source
             && current.source == target.source
             && (is_outage(current) && current == outage || current.severity == Severity::Error))

@@ -163,3 +163,62 @@ fn warning_awaiting_its_own_evidence_stays_visible_in_a_partly_evaluated_snapsho
         "Keep a warning awaiting this exact source's evidence"
     );
 }
+
+/// The error a station restores from before its restart (state Unknown) with no
+/// board_offline row: the fixed station names it the board's outage and links it
+/// to itself; an older station says nothing, and this device offers its own review.
+#[test]
+fn a_restored_error_without_an_offline_row_can_be_acknowledged_on_both_stations() {
+    let mut fixed = serde_json::to_value(observation("desk", 1, Some(json!([])))).unwrap();
+    fixed["records"][1]["source"] = json!("VB");
+    fixed["records"][1]["key"] = json!("tank_overpressure_protection_degraded:VB");
+    fixed["records"][1]["state"] = json!("unknown");
+    fixed["records"][1]["cause_id"] = json!("board_offline:VB");
+    fixed["outage_ack_targets"] = json!([{"condition_authority":"desk","condition_occurrence_id":"desk:2",
+        "outage_authority":"desk","outage_occurrence_id":"desk:2","source":"VB"}]);
+    let ingest = |document: Value| {
+        let mut view = View::default();
+        let epoch = view.begin_connection();
+        assert_eq!(
+            view.ingest(epoch, serde_json::from_value(document).unwrap()),
+            Ingest::Accepted
+        );
+        view
+    };
+    let view = ingest(fixed.clone());
+    let error = view.snapshot().unwrap().records[1].clone();
+    assert_eq!(
+        view.board_outage_for(&error)
+            .map(|r| r.occurrence_id.as_str()),
+        Some("desk:2"),
+        "the self-linked restored error is the outage to review"
+    );
+    assert!(view.unlinked_outage(&error).is_none());
+    assert!(!view.lower_priority_warnings().contains("desk:2"));
+    // Another board's target or an abort never reviews it.
+    let mut other = fixed.clone();
+    other["outage_ack_targets"][0]["source"] = json!("FC");
+    assert!(ingest(other).board_outage_for(&error).is_none());
+
+    // The current station: no cause, no links, no display list.
+    let mut older = fixed.clone();
+    for field in ["outage_ack_targets", "active_display_occurrence_ids"] {
+        older.as_object_mut().unwrap().remove(field);
+    }
+    older["records"][1]["cause_id"] = Value::Null;
+    let view = ingest(older.clone());
+    let error = view.snapshot().unwrap().records[1].clone();
+    assert!(view.board_outage_for(&error).is_none());
+    assert_eq!(
+        view.unlinked_outage(&error)
+            .map(|r| r.occurrence_id.as_str()),
+        Some("desk:2"),
+        "the restored error is its own item to acknowledge on this device"
+    );
+    older["records"][1]["key"] = json!("board_abort:VB");
+    let view = ingest(older);
+    assert!(
+        view.unlinked_outage(&view.snapshot().unwrap().records[1])
+            .is_none()
+    );
+}
