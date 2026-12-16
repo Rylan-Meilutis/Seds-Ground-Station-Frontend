@@ -4,6 +4,7 @@
 //! is not shown at all, and a section left with none is not listed. An
 //! administrator sees everything. The station still refuses any write it
 //! does not allow; this only decides what is shown.
+use crate::app::session_view::{AccessStamp, access_stamp};
 use dioxus::prelude::*;
 use serde::Deserialize;
 
@@ -72,8 +73,56 @@ pub(crate) enum Known {
     Failed(String),
 }
 
-/// The latest list for the signed-in account (replaced when it changes).
-pub(crate) static ACCESS: GlobalSignal<Known> = Signal::global(|| Known::Loading);
+struct AccessRead {
+    stamp: AccessStamp,
+    scope: String,
+    known: Known,
+}
+
+#[derive(Default)]
+pub(super) struct AccessCache {
+    request: u64,
+    read: Option<AccessRead>,
+}
+
+impl AccessCache {
+    fn begin(&mut self, stamp: AccessStamp, scope: String) -> u64 {
+        self.request = self.request.wrapping_add(1);
+        self.read = Some(AccessRead {
+            stamp,
+            scope,
+            known: Known::Loading,
+        });
+        self.request
+    }
+
+    fn finish(&mut self, request: u64, reply: Result<Access, String>) {
+        if self.request == request
+            && let Some(read) = &mut self.read
+        {
+            read.known = match reply {
+                Ok(access) => Known::Loaded(access),
+                Err(reason) => Known::Failed(reason),
+            };
+        }
+    }
+
+    pub(super) fn for_scope(&self, stamp: AccessStamp, scope: Option<&str>) -> &Known {
+        self.read
+            .as_ref()
+            .filter(|read| {
+                read.stamp == stamp && scope.is_none_or(|key| key == read.scope.as_str())
+            })
+            .map_or(&Known::Loading, |read| &read.known)
+    }
+
+    // Hide a retired reply even before the replacement loader's effect runs.
+    fn current(&self) -> &Known {
+        self.for_scope(access_stamp(), None)
+    }
+}
+
+pub(super) static ACCESS: GlobalSignal<AccessCache> = Signal::global(AccessCache::default);
 
 /// `id` is shown: always for an administrator, else when the station says
 /// so. Nothing is shown while the list is unknown.
@@ -96,7 +145,11 @@ pub(super) fn site_reader_only(known: &Known, admin: bool, section: &str) -> boo
 
 /// Station text can decorate an existing form. Unknown source values cannot
 /// add a choice, change its order or change whether it is selectable.
-pub(super) fn presentation(known: &Known, id: &str) -> Option<Setting> {
+pub(super) fn presentation(cache: &AccessCache, id: &str) -> Option<Setting> {
+    presentation_for(cache.current(), id)
+}
+
+fn presentation_for(known: &Known, id: &str) -> Option<Setting> {
     let Known::Loaded(catalog) = known else {
         return None;
     };
@@ -147,19 +200,20 @@ fn admin() -> bool {
 
 /// [`shows`] for the current account.
 pub(in crate::telemetry_dashboard) fn can(id: &str) -> bool {
-    shows(&ACCESS.read(), admin(), id)
+    shows(ACCESS.read().current(), admin(), id)
 }
 
 /// Any of `ids` is shown (a card holding several settings).
 pub(in crate::telemetry_dashboard) fn can_any(ids: &[&str]) -> bool {
-    let known = ACCESS.read();
+    let cache = ACCESS.read();
+    let known = cache.current();
     let admin = admin();
-    ids.iter().any(|id| shows(&known, admin, id))
+    ids.iter().any(|id| shows(known, admin, id))
 }
 
 /// [`section_shown`] for the current account.
 pub(in crate::telemetry_dashboard) fn section(section: &str) -> bool {
-    section_shown(&ACCESS.read(), admin(), section)
+    section_shown(ACCESS.read().current(), admin(), section)
 }
 
 /// Who the list is for: a change re-reads it.
@@ -204,14 +258,12 @@ fn read_reply(status: u16, body: &str) -> Result<Access, String> {
         .unwrap_or_else(|| format!("Settings access unavailable (HTTP {status}).")))
 }
 
-/// Reads the list once when mounted; keyed by [`identity`] so a different
-/// account (or changed permissions) reads it again.
+/// The parent keys this read independently of its editable forms.
 #[component]
-pub(in crate::telemetry_dashboard) fn AccessLoader(reload: u64) -> Element {
+pub(super) fn AccessLoader(stamp: AccessStamp, scope: String) -> Element {
     let factory = super::station_settings_request::use_factory();
     use_effect(move || {
-        let _ = reload;
-        *ACCESS.write() = Known::Loading;
+        let request = ACCESS.write().begin(stamp, scope.clone());
         spawn(async move {
             // Keep the original ordinary read owner and route epoch. Read the HTTP
             // status and refusal before the general export transport formats them.
@@ -226,10 +278,8 @@ pub(in crate::telemetry_dashboard) fn AccessLoader(reload: u64) -> Element {
                 read_reply(reply.status, &reply.text)
             })
             .await;
-            match read {
-                Err(_) if !factory.current() => {}
-                Ok(access) => *ACCESS.write() = Known::Loaded(access),
-                Err(error) => *ACCESS.write() = Known::Failed(error),
+            if factory.current() && ACCESS.peek().request == request {
+                ACCESS.write().finish(request, read);
             }
         });
     });
@@ -268,6 +318,44 @@ mod tests {
 
     fn known(name: &str) -> Known {
         Known::Loaded(decode(&format!("settings-access/{name}")))
+    }
+
+    #[test]
+    fn access_is_hidden_immediately_on_a_new_login_grant_or_read_scope() {
+        let mut cache = AccessCache::default();
+        let stamp = AccessStamp { login: 4, grants: 7 };
+        let request = cache.begin(stamp, "original".into());
+        cache.finish(request, Ok(Access::default()));
+        assert!(matches!(cache.for_scope(stamp, None), Known::Loaded(_)));
+        assert_eq!(cache.for_scope(stamp, Some("retry")), &Known::Loading);
+        for replacement in [
+            AccessStamp { login: 5, ..stamp },
+            AccessStamp { grants: 8, ..stamp },
+        ] {
+            assert_eq!(cache.for_scope(replacement, None), &Known::Loading);
+        }
+    }
+
+    #[test]
+    fn an_earlier_access_reply_cannot_replace_a_newer_read_of_the_same_scope() {
+        let mut cache = AccessCache::default();
+        let stamp = AccessStamp::default();
+        let first = cache.begin(stamp, "same".into());
+        let second = cache.begin(stamp, "same".into());
+        cache.finish(first, Ok(Access::default()));
+        assert_eq!(cache.for_scope(stamp, None), &Known::Loading);
+        cache.finish(second, Ok(Access::default()));
+        cache.finish(first, Err("old refusal".into()));
+        assert_eq!(
+            cache.for_scope(stamp, None),
+            &Known::Loaded(Access::default())
+        );
+        let retry = cache.begin(stamp, "retry".into());
+        cache.finish(retry, Err("current refusal".into()));
+        assert_eq!(
+            cache.for_scope(stamp, None),
+            &Known::Failed("current refusal".into())
+        );
     }
 
     const SECTIONS: [&str; 8] = [
@@ -410,7 +498,7 @@ mod tests {
             {"value":"near","label":"Indoor <span>"}]
         }]});
         let known = Known::Loaded(serde_json::from_value(json).unwrap());
-        let copy = presentation(&known, "fixture_source").unwrap();
+        let copy = presentation_for(&known, "fixture_source").unwrap();
         assert_eq!(copy.help_text(), Some("Show values < 2 & > 0."));
         use super::super::form_controls::SelectOption;
         let mut options = vec![
@@ -435,14 +523,14 @@ mod tests {
         };
         let mut row =
             serde_json::json!({"id":"fixture_source","section":"network","label":"Room reference"});
-        assert!(presentation(&known(row.clone()), "fixture_source").is_none());
+        assert!(presentation_for(&known(row.clone()), "fixture_source").is_none());
         row["choices"] = serde_json::json!([{"value":"near","label":"First"},{"value":"near","label":"Second"},{"value":"far","label":" "}]);
         let mut options = vec![
             SelectOption::new("near", "Near"),
             SelectOption::new("far", "Far"),
         ];
         let before = options.clone();
-        presentation(&known(row), "fixture_source")
+        presentation_for(&known(row), "fixture_source")
             .unwrap()
             .describe_options(&mut options);
         assert_eq!(options, before);

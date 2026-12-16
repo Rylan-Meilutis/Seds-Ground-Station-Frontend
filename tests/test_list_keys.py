@@ -89,7 +89,7 @@ BEFORE = {
     "telemetry_dashboard/settings/paired_settings.rs": 2,
     "telemetry_dashboard/settings/station_parameters/tests.rs": 1,
     "telemetry_dashboard/settings/station_parameters.rs": 1,
-    "telemetry_dashboard/settings/station_settings.rs": 3,
+    "telemetry_dashboard/settings/station_settings.rs": 1,
     "telemetry_dashboard/version_page.rs": 1,
     "telemetry_dashboard/watch_companion/layout_target.rs": 4,
     "telemetry_dashboard/watch_companion/settings_section.rs": 3,

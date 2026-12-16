@@ -17,6 +17,7 @@ pub(in crate::telemetry_dashboard) fn GroundStationSettings(
     theme: ThemeConfig,
 ) -> Element {
     let mut revision = use_signal(|| 0_u64);
+    let stamp = crate::app::session_view::use_access_stamp();
     let admin = current_account_is_admin();
 
     // What this account may change, from the station; read again for a
@@ -24,17 +25,23 @@ pub(in crate::telemetry_dashboard) fn GroundStationSettings(
     let retired = use_signal(|| 0_u64);
     let mut retry_access = use_signal(|| 0_u64);
     let shared_scope = format!(
-        "{}#{}#{}",
-        super::settings_access::identity(),
+        "{}#{}#{}#{}",
+        stamp.login,
+        stamp.grants,
         revision(),
-        retired()
-    );
-    let access_key = format!("{}#{}", shared_scope, retry_access());
-    let known = super::settings_access::ACCESS.read().clone();
-    let scope = format!(
-        "{}|{}",
-        shared_scope,
         super::station_mode_observer::connection_view_key()
+    );
+    let policy_view_key = super::station_mode_observer::view_key();
+    let access_key = format!("{shared_scope}#{policy_view_key}#{}", retry_access());
+    let known = super::settings_access::ACCESS
+        .read()
+        .for_scope(stamp, Some(&access_key))
+        .clone();
+    let scope = format!("{shared_scope}#{}", retired());
+    let editor_key = format!(
+        "station-settings-{}-{}-{policy_view_key}",
+        stamp.login,
+        revision()
     );
     let choice_result = use_signal(|| None::<select_readout::Observation>);
     let can_read = crate::auth::can_view_data();
@@ -52,7 +59,7 @@ pub(in crate::telemetry_dashboard) fn GroundStationSettings(
     let has_section = |item: StationSection| {
         item.offered(
             choices.contains(item.key()),
-            super::settings_access::section(item.key()),
+            super::settings_access::section_shown(&known, admin, item.key()),
         )
     };
     let selected = *settings_navigation::SECTION.read();
@@ -79,7 +86,9 @@ pub(in crate::telemetry_dashboard) fn GroundStationSettings(
         !admin && !matches!(known, super::settings_access::Known::Loaded(_));
     rsx! {super::station_mode_settings::ModeRequestNotice {theme:theme.clone()}
         style {{STATION_SETTINGS_CSS}}
-        for key in [access_key] { super::settings_access::AccessLoader {key:"{key}",reload:revision()} }
+        for (read_key, request_scope) in super::list_keys::keyed([access_key], String::clone) {
+            super::settings_access::AccessLoader {key:"{read_key}",stamp,scope:request_scope}
+        }
         if can_read {
             for (owner_key, owner) in super::list_keys::keyed([scope], String::clone) {
                 select_readout::Loader {key:"{owner_key}",scope:owner.clone(),result:choice_result,retired}
@@ -142,13 +151,15 @@ pub(in crate::telemetry_dashboard) fn GroundStationSettings(
                 }
             }
             if section!=StationSection::Motor {
-                for (current_revision, policy_view_key) in [(revision(), super::station_mode_observer::view_key())] {
-                    if super::settings_access::site_reader_only(&known, admin, section.key()) {
+                if super::settings_access::site_reader_only(&known, admin, section.key()) {
+                    for (mount_key, context) in super::list_keys::keyed([editor_key.clone()], String::clone) {
                         super::station_parameters::StationParameterCards {
-                            context:format!("{current_revision}-{policy_view_key}"), section:section.key().to_owned(), theme:theme.clone(), site_only:true,
+                            key:"{mount_key}", context, section:section.key().to_owned(), theme:theme.clone(), site_only:true,
                         }
-                    } else if super::settings_access::section(section.key()) {
-                        StationSettingsBody {key:"station-settings-{current_revision}-{policy_view_key}",layout:layout.clone(),action_policy,fill_targets,calibration_context,abort_only_mode,theme:theme.clone(),
+                    }
+                } else if super::settings_access::section_shown(&known, admin, section.key()) {
+                    for (mount_key, _) in super::list_keys::keyed([editor_key], String::clone) {
+                        StationSettingsBody {key:"{mount_key}",layout:layout.clone(),action_policy,fill_targets,calibration_context,abort_only_mode,theme:theme.clone(),
                             on_reload:move |_|revision.set(revision().saturating_add(1)),
                         }
                     }

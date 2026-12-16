@@ -95,6 +95,7 @@ pub fn SettingsPage(
     #[props(default)] title: Option<String>,
     #[props(default)] station_settings: Option<Element>,
 ) -> Element {
+    let _access = crate::app::session_view::use_access_stamp();
     let settings_scope = &super::settings_navigation::SCOPE;
     let mut maintenance_status = use_signal(String::new);
     let mut confirm_reset = use_signal(|| false);

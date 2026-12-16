@@ -14,6 +14,10 @@ keeps the dashboard open and offers **Signed out — sign in again**. Changes
 to your permissions refresh the page list in place. A page that you can no
 longer view closes.
 
+An open Ground Station Settings page reloads the settings you can access.
+Signing in again starts a fresh editor. A delayed reply from an earlier
+login or retry cannot replace the current settings list.
+
 **Tools → Antenna aim** opens
 alignment. With voice access, **Tools → Mic controls** opens the existing voice
 panel below the header. Closing it keeps your voice connection.
