@@ -187,6 +187,10 @@ reports in **Motor & flight** show the station’s reason under the affected
 heading. At larger text sizes the recording chooser and export buttons wrap
 their captions.
 
+If the station refuses a recording list refresh, the picker clears its saved
+titles and selection. Refresh and select the recording again after access
+returns. During a temporary outage the current account keeps its last list.
+
 **Data Export** opens with the recording picker. Download the full recording CSV
 beside the picker, or load the recording’s graphs, choose channels, a time
 window and a file format, then select **Export selected data**. Portable replay

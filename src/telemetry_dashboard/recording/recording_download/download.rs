@@ -47,6 +47,17 @@ pub(super) fn choose_recording(records: &[Recording], current: &str) -> String {
     }
 }
 
+/// A missing replacement keeps the last successful list for this owner.
+/// A refusal supplies an empty replacement, withdrawing both titles and tools.
+pub(super) fn recording_refresh(
+    result: Result<Vec<Recording>, SavedJsonError>,
+) -> (Option<Vec<Recording>>, Option<String>) {
+    match result {
+        Ok(rows) => (Some(rows), None),
+        Err(error) => ((!error.transient).then(Vec::new), Some(error.message)),
+    }
+}
+
 #[cfg(target_arch = "wasm32")]
 pub(in crate::telemetry_dashboard) async fn download_csv_path_owned(
     path: &str,
