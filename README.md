@@ -199,6 +199,7 @@ and the fire archive retain their own sections. Under **Burn reports**, choose
 **Open reports** to browse the saved reports in **Motor & flight**. **Other exports**
 contains recovery history, checklists and the date-range CSV. Preview graphs use
 fewer samples. The preview shows the selected recording’s name when supplied.
+If the name is missing, the full recording ID wraps to fit the available space.
 A channel with no numeric samples shows a short message. A single numeric sample,
 including zero, appears as a point. Downloads include the selected recorded data. Excel contains
 charts and data sheets. PDF contains graphs and full selected data tables.
