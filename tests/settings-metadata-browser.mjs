@@ -1,14 +1,25 @@
-// Actual Settings pages with an isolated stationery example. Only existing reads are answered.
+// An isolated pair of invented positions. Only existing reads are answered.
 import assert from 'node:assert/strict';
 import {capture, launch, navigate, openStation, themes} from './lib/generic-settings-station.mjs';
 import {reportLayout} from './lib/report-layout.mjs';
 
-const title = 'The library notebook catalogue for the upstairs reading room and the downstairs stationery cupboard';
-const saved = (label, additional={})=>({selected_profile_id:'desk',profiles:[{id:'desk',label,...additional}]});
-const documents = {'mission/saved_flight_setup':{heads:[
-    {clock:{gs:2,rrls:1},value:saved(title,{wind_level:0})},
-    {clock:{gs:1,rrls:2},value:saved('Desk copy')},
-]}};
+const position=latitude=>({latitude,longitude:12.25,altitude_m:null,accuracy_m:null,source:'manual'});
+const versionsKey='mission/saved_station_positions';
+const revisions=[
+    {clock:{gs:2,rrls:1},value:{ground_station:position(0),rrls:null}},
+    {clock:{gs:1,rrls:2},value:{ground_station:position(1.25)}},
+];
+const documents = {[versionsKey]:{heads:revisions}};
+const summaries=[
+    [['GroundStation','0.000000, 12.250000'],['RRLS','Not saved']],
+    [['GroundStation','1.250000, 12.250000']],
+];
+
+async function checkRows(section, expected) {
+    await section.getByText(expected[0][1],{exact:true}).waitFor();
+    assert.deepEqual(await section.getByRole('term').allTextContents(),expected.map(row=>row[0]));
+    assert.deepEqual(await section.getByRole('definition').allTextContents(),expected.map(row=>row[1]));
+}
 const reply = async (request, endpoint)=>{
     if(request.method()!=='GET')return;
     switch(endpoint){
@@ -23,14 +34,25 @@ const reply = async (request, endpoint)=>{
     }
 };
 
-async function audit(page, group, state, theme) {
+async function audit(page, group, state, theme, card) {
+    const region=card ?? group;
     await group.waitFor();
     const terms=await group.getByRole('term').count();
     assert(terms>0);
     assert.equal(await group.getByRole('definition').count(),terms);
-    await group.evaluate((node,id)=>{node.dataset.metadataAudit=id;},state);
+    await region.evaluate((node,id)=>{node.dataset.metadataAudit=id;},state);
     const selector='[data-metadata-audit="'+state+'"]';
-    await capture(page,selector,state,theme,group,undefined,async frame=>{
+    await capture(page,selector,state,theme,region,undefined,async frame=>{
+        if(card){
+            const source=card.locator(':scope > strong');
+            const fits=await source.evaluate(el=>{
+                const ink=document.createRange();
+                ink.selectNodeContents(el);
+                const bounds=el.getBoundingClientRect();
+                return [...ink.getClientRects()].every(r=>r.left>=bounds.left-1 && r.right<=bounds.right+1);
+            });
+            assert(fits,'The source name fits the enlarged version card');
+        }
         const result=await group.evaluate(reportLayout);
         assert.equal(result.rows,terms);
         assert.deepEqual(result.issues,[],JSON.stringify({...frame,issues:result.issues}));
@@ -71,28 +93,25 @@ try {
             const versions=settings.locator('.paired-versions .paired-version');
             await versions.nth(1).waitFor();
             assert.equal(await versions.count(),2);
-            for(const [index,label] of [title,'Desk copy'].entries()){
+            for(const [index,expected] of summaries.entries()){
                 const version=versions.nth(index);
                 const details=version.locator('[data-review-details]');
                 const opener=version.getByRole('button',{name:'Inspect saved values',exact:true});
-                if(index===0){
-                    assert.equal(await details.getByText(label,{exact:true}).count(),0,'Keep the long value in the wide inspector');
-                    assert.equal(await opener.innerText(),'Profile details');
-                }else{
-                    await details.getByText(label,{exact:true}).waitFor();
-                }
+                const source=index===0?'GroundStation':'RRLS';
+                assert.equal(await version.locator(':scope > strong').innerText(),source);
+                assert.equal(await opener.innerText(),'Details');
+                await checkRows(details,expected);
                 await opener.focus();
                 await page.keyboard.press('Enter');
                 const inspector=page.getByRole('dialog',{name:'Saved values',exact:true});
-                const profile=inspector.locator('[data-review-details]');
-                await profile.getByText(label,{exact:true}).waitFor();
-                assert.equal(await profile.getByRole('term').innerText(),'Profile');
-                assert.equal(await profile.getByRole('definition').textContent(),label);
+                const summary=inspector.locator('[data-review-details]');
+                await checkRows(summary,expected);
+                assert.equal(await inspector.locator('h3').innerText(),'Saved station positions · '+source);
                 const raw=JSON.parse(await inspector.locator('pre').textContent());
-                assert.equal(raw.profiles.find(item=>item.id===raw.selected_profile_id)?.label,label);
-                assert(!(await inspector.innerText()).includes(index===0?'Desk copy':title));
-                const measured=await profile.evaluate(reportLayout);
-                assert.equal(measured.rows,1);
+                assert.deepEqual(raw,revisions[index].value);
+                assert.notDeepEqual(raw,revisions[1-index].value);
+                const measured=await summary.evaluate(reportLayout);
+                assert.equal(measured.rows,expected.length);
                 assert.deepEqual(measured.issues,[]);
                 const close=inspector.getByRole('button',{name:'Close',exact:true});
                 await close.waitFor();
@@ -101,11 +120,10 @@ try {
                 await inspector.waitFor({state:'detached'});
                 await opener.evaluate(node=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
                 assert(await opener.evaluate(node=>node===document.activeElement),'Restore the version that opened the inspector');
-                assert.equal(await details.getByText('Wind level',{exact:true}).count(),index===0?1:0);
-                if(index===0)await details.getByText('0',{exact:true}).waitFor();
+                await checkRows(details,expected);
                 assert.equal(await version.getByRole('button',{name:'Inspect saved values'}).count(),1);
                 assert.equal(await version.getByRole('button',{name:/^Use /}).count(),0);
-                await audit(page,details,'settings-conflict-'+index,theme);
+                await audit(page,details,'settings-conflict-'+index,theme,version);
             }
             station.assertIsolated();
             assert.deepEqual(station.puts,[]);

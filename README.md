@@ -428,7 +428,7 @@ The app uses WebSocket for:
 - Raw streams tab: every decoded stream with live values and rates, the external read-only feed's connection details and administrator-issued stream viewer tokens
 - Version shows the app build, packages, runtime and credits supplied by the station.
 - Detailed Info uses the same rows for app, session, network and cache readings. Map prefetch updates when you open Storage. Empty readings stay out of the list until a value arrives.
-- In Client Settings, Maintenance lists storage by category and About lists build and runtime details. On narrow screens each value sits below its label. Paired settings use the same rows for each saved version under its station name. Open **Profile details** to read a long saved profile name. Closing the dialog returns focus to the version you were inspecting.
+- In Client Settings, Maintenance lists storage by category and About lists build and runtime details. On narrow screens each value sits below its label. Paired settings use the same rows for each saved version under its station name. Open **Details** to see the selected version and its original saved data together. Closing the dialog returns focus to the version you were inspecting.
 - Localized UI support through translation catalog and on-demand translation routes
 - Ground Station / App wording in user-facing copy instead of internal `backend` / `frontend` terminology
 

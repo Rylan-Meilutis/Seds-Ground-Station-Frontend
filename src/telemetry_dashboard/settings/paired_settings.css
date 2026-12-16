@@ -37,3 +37,12 @@
   .paired-version { padding-inline: var(--gs-space-2, .5rem); }
   .paired-modal, .paired-modal-shade { padding-inline: var(--gs-space-2, .5rem); }
 }
+
+@media (max-width: 23rem) {
+  /* The settings dialog and its panel both reserve a gutter. Give paired
+     versions part of that space so enlarged source names fit in full. */
+  .gs26-settings .gs26-ground-station-settings > .gs26-paired-settings {
+    max-inline-size: none;
+    margin-inline: calc(-1 * var(--gs-space-5));
+  }
+}
