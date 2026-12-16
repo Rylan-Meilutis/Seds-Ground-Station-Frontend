@@ -1735,7 +1735,7 @@ On the existing Loadcells source field, the optional `help` and `choices:[{"valu
 
 The Settings page reads the station’s `GET /api/station/motor-prediction` select descriptors with its existing ViewData access. Choice labels, counts, reasons and configured status come from the response. Both Settings and Checklists use the same response. Settings displays the station’s ordered select descriptors, while Checklists reads file provenance from its separate `setup` field. Even a descriptor marked editable is read-only on these surfaces. The station’s separately authorized `PUT` is outside both readers.
 
-### Saved report index
+## Saved report index
 
 Motor & flight lists saved reports from `GET /api/burn_reports`, grouped by their
 station-published creation date in UTC. An undated entry remains reachable.
@@ -1754,3 +1754,7 @@ outcome hides the saved peak. When the index supplies
 Two to 32 finite samples with increasing times form a preview. An explicit
 negative outcome, missing samples or an unusable preview leaves the card
 without a chart. The list makes one read for all cards.
+
+The separate fire archive stays beside recordings in Data Export. Opening
+that page reads `GET /api/fire_archive` and leaves the saved report index
+unloaded until the user visits Motor & flight.

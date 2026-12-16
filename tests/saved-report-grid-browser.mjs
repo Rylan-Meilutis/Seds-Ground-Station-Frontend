@@ -13,6 +13,7 @@ const entries=[
 function archive({rows=entries,listCode=200,detailCode=200,listWait,detailWait}={}){
     return {async read(name){
         if(name==='/api/flight_review/live')return {json:{}};
+        if(name==='/api/fire_archive')return {json:{fires:[]}};
         if(name===listPath){if(listWait)await listWait;return listCode===200?{json:{reports:rows}}:{status:listCode,json:{reason:'Folder unavailable.'}};}
         if(name.startsWith(listPath+'/')){
             if(detailWait)await detailWait;
@@ -44,11 +45,17 @@ async function catalog(chromium,theme){
     await group(chromium,theme,{},async app=>{
         await app.tab('Data Export');
         await app.page.locator('.gs26-recording-store').waitFor();
+        const archivePanel=app.page.locator('[data-fire-archive]');
+        await archivePanel.getByText('No fires archived yet.',{exact:true}).waitFor();
+        assert.equal(await archivePanel.count(),1);
+        assert.equal(app.reads.filter(path=>path==='/api/fire_archive').length,1);
         assert.equal(await app.page.locator(reports).count(),0);
         assert.equal(app.reads.includes(listPath),false);
         await app.tab('Motor & flight');
         const region=app.page.locator(gallery);
         await region.waitFor();
+        assert.equal(await archivePanel.count(),0);
+        assert.equal(await app.page.locator(reports).count(),1);
         assert.deepEqual(await region.locator('[data-report-day]').allTextContents(),['2031-06-14 UTC','2031-06-13 UTC','Date unavailable']);
         assert.deepEqual(await region.locator('[data-archive-report-id]').evaluateAll(nodes=>nodes.map(node=>node.dataset.archiveReportId)),['a','b','c','d']);
         const checked=region.locator('[data-archive-report-id="c"]');
