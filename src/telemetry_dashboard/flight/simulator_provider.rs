@@ -77,6 +77,11 @@ pub(in crate::telemetry_dashboard) fn SimulatorPage(
     }
     rsx! {
         ProviderContent { title: "Simulator", selection,
+            flight_plans: Some(rsx! {
+                section { class: "gs-card", "data-flight-plans": "", style: "min-width:0;",
+                    super::flight_plans_view::FlightSimPanel { theme: theme.clone() }
+                }
+            }),
             simulator_page::SimulatorTab { theme }
         }
     }
@@ -184,6 +189,7 @@ fn SelectedSimulator(title: &'static str, children: Element) -> Element {
 fn ProviderContent(
     title: &'static str,
     mut selection: ProviderSelection,
+    flight_plans: Option<Element>,
     children: Element,
 ) -> Element {
     let value = selection.current();
@@ -197,6 +203,10 @@ fn ProviderContent(
                 if let Some(reason) = reason {
                     p { class: "gs-disabled-reason", "{reason}" }
                 }
+            }
+            // The station's flight plans run whichever simulator it uses.
+            if let Some(plans) = flight_plans {
+                {plans}
             }
         },
         other => rsx! {
