@@ -137,6 +137,20 @@ button.gs26-info-button.gs26-info-button{display:inline-flex;align-items:center;
 .gs-btn-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr)); gap: var(--gs-space-2); min-width: 0; align-items: stretch; }
 .gs-btn-row > :is(button, a, .gs-btn) { width: 100%; min-height: 44px; margin: 0; box-sizing: border-box; }
 
+/* Enlarging the permission prompt should move the retry button below the message. */
+.gs-btn-row:has(> [data-delete-denied]) {
+  grid-template-columns: repeat(auto-fit, minmax(min(10em, 100%), 1fr));
+}
+.gs-btn-row > :is([data-delete-denied], [data-delete-retry]) {
+  white-space: normal;
+  word-break: normal;
+  overflow-wrap: normal;
+}
+.gs-btn-row > .gs-btn[data-delete-retry] {
+  height: auto !important;
+  line-height: 1.4 !important;
+}
+
 /* A page that never moves sideways. A grid without columns has one "auto"
    column, which grows to its widest content (a select with long options, a
    nowrap badge) and takes every box around it along. On .gs-fit and in it that

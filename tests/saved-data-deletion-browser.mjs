@@ -10,7 +10,7 @@ const bundle=path.resolve(process.env.GS_UI_BUNDLE||'target/dx/groundstation_fro
 const output=process.env.GS_UI_ARTIFACTS;
 const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_BINARY});
 const widths=[[320,800],[375,812],[430,932],[768,1024],[1280,800]];
-const checks=[],frames=[],errors=[],network=[];
+const checks=[],frames=[],errors=[],network=[],permissionLayout=[];
 const modal='[data-delete-review]';
 const hook=name=>'[data-delete-'+name+']';
 const byId=(name,id)=>'[data-delete-'+name+'="'+id+'"]';
@@ -23,7 +23,51 @@ const refusalOnly=process.argv.includes('--delete-refusals-only');
 const outcomesOnly=process.env.GS_SAVED_DATA_REVIEW==='outcomes';
 assert([outcomesOnly,refusalOnly,followupOnly].filter(Boolean).length<=1,'Select one focused mode');
 
-async function matrix(d,region,state){
+// Measure the ink for each word, including punctuation attached to its last letter.
+function permissionText(row){
+    const findings=[];
+    function lines(element){
+        const box=element.getBoundingClientRect();
+        const walker=document.createTreeWalker(element,NodeFilter.SHOW_TEXT);
+        const byLine=new Map();
+        let outside=false;
+        while(walker.nextNode()){
+            const node=walker.currentNode;
+            for(const token of node.data.matchAll(/\S+/gu)){
+                const fragments=new Map();
+                const range=document.createRange();
+                let offset=token.index;
+                for(const char of token[0]){
+                    range.setStart(node,offset);
+                    offset+=char.length;
+                    range.setEnd(node,offset);
+                    const rect=range.getBoundingClientRect();
+                    if(!rect.width||!rect.height){outside=true;continue;}
+                    const top=Math.round(rect.top);
+                    fragments.set(top,(fragments.get(top)??'')+char);
+                    outside ||= rect.left<box.left-1||rect.right>box.right+1||rect.top<box.top-1||rect.bottom>box.bottom+1;
+                }
+                if(fragments.size>1)findings.push('Permission prompt word wraps: '+token[0]);
+                for(const [top,fragment] of fragments){
+                    const words=byLine.get(top)??[];
+                    words.push(fragment);
+                    byLine.set(top,words);
+                }
+            }
+        }
+        if(outside||!byLine.size)findings.push('Permission prompt text clipped: '+element.textContent.trim());
+        const result=[...byLine.values()].map(words=>words.join(' '));
+        for(const line of result)if(!/[\p{L}\p{N}]/u.test(line))findings.push('Permission prompt punctuation on its own line: '+line);
+        return result;
+    }
+    const notice=row.querySelector('[data-delete-denied]'),retry=row.querySelector('[data-delete-retry]');
+    const status=notice.getBoundingClientRect(),button=retry.getBoundingClientRect();
+    const sideBySide=button.left>=status.right-1&&button.top<status.bottom&&button.bottom>status.top;
+    if(!sideBySide&&button.top<status.bottom-1)findings.push('Permission prompt controls overlap or are out of order');
+    return {noticeLines:lines(notice),retryLines:lines(retry),findings};
+}
+
+async function matrix(d,region,state,readPermission=false){
     const page=d.page,root='[data-saved-data-frame]';
     await region.evaluate(el=>el.setAttribute('data-saved-data-frame',''));
     try{
@@ -66,6 +110,13 @@ async function matrix(d,region,state){
                 }
                 const view=await page.evaluate(()=>[innerWidth,innerHeight,matchMedia('(prefers-color-scheme: dark)').matches]);
                 assert.deepEqual(view,[width,height,d.theme==='dark']);
+                if(readPermission){
+                    const reading=await region.evaluate(permissionText);
+                    reading.findings.push(...layout.out,...text.overlaps,...text.walls);
+                    if(layout.doc>1||text.error)reading.findings.push('Permission prompt layout audit failed');
+                    permissionLayout.push({state,theme:d.theme,width,height,scale,...reading});
+                    continue;
+                }
                 const file=[state,d.theme,width,scale*100].join('-')+'.png';
                 if(output)await page.screenshot({path:path.join(output,file),animations:'disabled'});
                 frames.push({state,theme:d.theme,width,height,scale,file,layout,text,headerOverlap,inset});
@@ -75,6 +126,16 @@ async function matrix(d,region,state){
         await region.evaluate(el=>el.removeAttribute('data-saved-data-frame'));
         await page.setViewportSize({width:1280,height:800});
     }
+}
+
+async function measurePermission(d,state,message){
+    const notice=d.page.locator('.gs26-recording-store [data-delete-denied]');
+    assert.equal(await notice.innerText(),message);
+    const prompt=notice.locator('..');
+    assert(await prompt.getByRole('status').isVisible());
+    const retry=prompt.getByRole('button',{name:'Check permission again',exact:true});
+    assert(await retry.isVisible()&&await retry.isEnabled());
+    await matrix(d,prompt,state,true);
 }
 
 async function quiet(d){
@@ -313,6 +374,7 @@ async function losesAccess(d){
     await d.page.locator(modal).waitFor({state:'detached'});
     assert.equal(await control(d,item).count(),0,'Do not keep a revoked delete button');
     assert.equal(d.calls.length,1,'No preview or execution after losing permission');
+    await measurePermission(d,'permission-denied','No permission to delete.');
     await quiet(d);
 }
 
@@ -372,8 +434,7 @@ async function retryTransientAccess(d){
     await review.waitFor({state:'detached'});
     await quiet(d);
     assert.equal(await opener.count(),0,'An unavailable grant left Delete available');
-    const notice=d.page.locator('.gs26-recording-store [data-delete-denied]');
-    assert.equal(await notice.innerText(),"Couldn't check permission.");
+    await measurePermission(d,'permission-unavailable',"Couldn't check permission.");
     const retry=d.page.locator('.gs26-recording-store '+hook('retry'));
     assert(await retry.isVisible(),'A temporary grant read failure offered no retry');
     d.accessAvailable(true);
@@ -530,11 +591,17 @@ try{
     }
 }finally{
     await browser.close();
-    if(output)await fs.writeFile(path.join(output,'saved-data-deletion.json'),JSON.stringify({checks,frames,errors,network},null,2)+'\n');
+    if(output)await fs.writeFile(path.join(output,'saved-data-deletion.json'),JSON.stringify({checks,frames,errors,network,permissionLayout},null,2)+'\n');
 }
 const bad=frames.filter(f=>f.headerOverlap>1||f.layout.doc>1||f.layout.out.length||f.text.error||f.text.overlaps.length||f.text.walls.length);
 assert.deepEqual(errors,[],'Synthetic deletion scenarios');
 assert.equal(checks.length,outcomesOnly?4:refusalOnly?12:followupOnly?8:34);
 assert.equal(frames.length,outcomesOnly?40:refusalOnly||followupOnly?0:160);
 assert.deepEqual(bad.map(f=>({state:f.state,theme:f.theme,width:f.width,scale:f.scale,layout:f.layout.out,text:f.text})),[],'Deletion review layout');
+const states=outcomesOnly||refusalOnly?[]:followupOnly?['permission-unavailable']:['permission-denied','permission-unavailable'];
+const cells=permissionLayout.map(({state,theme,width,scale})=>[state,theme,width,scale].join('/'));
+const expected=states.flatMap(state=>['light','dark'].flatMap(theme=>widths.flatMap(([width])=>[1,2].map(scale=>[state,theme,width,scale].join('/')))));
+assert.deepEqual(cells.sort(),expected.sort(),'Permission prompt observations');
+assert.deepEqual(permissionLayout.filter(row=>row.findings.length).map(({state,theme,width,scale,findings})=>({state,theme,width,scale,findings})),
+    [],'Permission prompt readability');
 console.log(checks.length+' scenarios, '+frames.length+' frames, no layout findings.');

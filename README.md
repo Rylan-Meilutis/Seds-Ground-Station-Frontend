@@ -252,7 +252,8 @@ and clears the selection while the app checks access again, even when the
 same person stays signed in. If an individual item becomes unavailable at the final check,
 the review shows the station’s reason and stops before deleting any item.
 **Check permission again** reads access without reopening a review or
-submitting a deletion. If another device removes a selected run, clear the
+submitting a deletion. When space is tight, this button appears below the
+permission message. If another device removes a selected run, clear the
 selection before trying again. When a different run disappears above the
 focused checkbox, keyboard focus and the check mark stay on the same run.
 
