@@ -170,7 +170,10 @@ are no start/pause/stop buttons. Launches, aborts and every station sequence
 are also saved as protected event captures. Open the **Data Export** tab: the
 Recordings panel shows the rolling store, the captures grouped by event type
 (download, select for CSV/report/replay, administrators can delete) and the
-recording settings. Choose a recording and select **Download CSV**. Browsers
+recording settings. Choose a recording and select **Download CSV**. Every
+recording choice (Data Export, map replay, recorded broadcast) opens one dialog:
+event captures first, grouped by UTC day and kind, then other recordings and
+rolling segments (collapsed by day), newest first, with a search field. Browsers
 save through their download manager; native clients save to Downloads (or
 Documents) and display the path. The segment being written exports the rows
 committed when requested. Administrators can power off or reboot the connected
