@@ -323,6 +323,7 @@ pub(super) fn available_main_tabs(
     layout: &LayoutConfig,
     abort_only_mode: bool,
     calibration_has_sensors: Option<bool>,
+    access: auth::PageAccess,
 ) -> Vec<MainTab> {
     let mut tabs = Vec::new();
     for id in &layout.main_tabs {
@@ -371,7 +372,6 @@ pub(super) fn available_main_tabs(
     }
     // The station selects the simulator provider after filtering. Old layouts
     // may list both. Keep just the common entry.
-    let access = auth::PageAccess::current();
     tabs.retain(|tab| {
         !matches!(tab, MainTab::State | MainTab::FlightForge) && page_allowed(*tab, access)
     });
@@ -401,8 +401,9 @@ pub(super) fn _ordered_available_main_tabs(
     abort_only_mode: bool,
     calibration: Option<bool>,
     customization: &DashboardCustomization,
+    access: auth::PageAccess,
 ) -> Vec<MainTab> {
-    let mut tabs = available_main_tabs(layout, abort_only_mode, calibration);
+    let mut tabs = available_main_tabs(layout, abort_only_mode, calibration, access);
     tabs.sort_by_key(|tab| {
         (
             *tab != MainTab::State,
@@ -422,8 +423,9 @@ pub(super) fn configured_main_tabs(
     abort_only_mode: bool,
     calibration_has_sensors: Option<bool>,
     customization: &DashboardCustomization,
+    access: auth::PageAccess,
 ) -> Vec<MainTab> {
-    let available = available_main_tabs(layout, abort_only_mode, calibration_has_sensors);
+    let available = available_main_tabs(layout, abort_only_mode, calibration_has_sensors, access);
     let mut tabs = Vec::new();
     for id in &customization.order {
         let tab = main_tab_from_str(id);

@@ -30,7 +30,8 @@ pub(in crate::telemetry_dashboard) fn pages_target(
     calibration: Option<bool>,
     mut customization: Signal<DashboardCustomization>,
 ) -> LayoutTarget {
-    let available = available_main_tabs(layout, abort_only_mode, calibration);
+    let access = crate::auth::PageAccess::current();
+    let available = available_main_tabs(layout, abort_only_mode, calibration, access);
     let catalog: Vec<EditorItem> = available
         .iter()
         .map(|tab| {
@@ -53,12 +54,13 @@ pub(in crate::telemetry_dashboard) fn pages_target(
             .collect::<Vec<_>>()
     };
     let current = customization.read().clone();
-    let shown = configured_main_tabs(layout, abort_only_mode, calibration, &current);
+    let shown = configured_main_tabs(layout, abort_only_mode, calibration, &current, access);
     let defaults = configured_main_tabs(
         layout,
         abort_only_mode,
         calibration,
         &DashboardCustomization::default(),
+        access,
     );
     let labels = catalog.clone();
     LayoutTarget {

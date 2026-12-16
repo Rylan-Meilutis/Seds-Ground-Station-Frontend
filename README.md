@@ -291,6 +291,8 @@ is edited only from **Settings → Layout**: **Arrange pages** chooses which pag
 appear as tabs and their order. The sidebar groups available pages by section
 and the tab menu lists them in your order. Both use your current station access.
 If a saved tab or split pane loses access, the app shows an available page.
+The page menu and layout editor apply the current permissions to both station
+pages and built-in pages, even when the saved order still lists a hidden page.
 You can add back pages you hid while you still have access. **Arrange dashboard** adds cards, picks data/camera
 sources, resizes cards and changes their order and visibility. **Arrange data**
 orders and hides the charts of each Data tab view (charts a view gains appear

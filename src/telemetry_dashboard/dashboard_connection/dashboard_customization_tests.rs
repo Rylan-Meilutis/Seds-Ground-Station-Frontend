@@ -14,12 +14,13 @@ fn media_tabs_roundtrip_and_customization_hides_optional_tools() {
         hidden: vec!["crew-voice".into(), "media".into(), "state".into()],
         ..Default::default()
     };
-    let tabs = configured_main_tabs(&layout, false, None, &customization);
+    let viewer = auth::PageAccess::from_session(&viewer_session());
+    let tabs = configured_main_tabs(&layout, false, None, &customization, viewer);
     assert!(tabs[0] == MainTab::State);
     assert!(tabs[1] == MainTab::Mission);
     assert!(!tabs.contains(&MainTab::VoiceChat));
     assert!(!tabs.contains(&MainTab::Media));
-    let editor_tabs = _ordered_available_main_tabs(&layout, false, None, &customization);
+    let editor_tabs = _ordered_available_main_tabs(&layout, false, None, &customization, viewer);
     assert!(editor_tabs[0] == MainTab::State);
     assert!(editor_tabs[1] == MainTab::Mission);
     assert!(
@@ -264,6 +265,13 @@ fn layout_and_customization_cannot_add_an_ungranted_checklist() {
         "../../../docs/api-examples/layout.minimal.json"
     ))
     .unwrap();
+    let viewer = viewer_session();
+    let guest = auth::PageAccess::from_session(&auth::SessionStatus {
+        authenticated: false,
+        anonymous: true,
+        ..viewer.clone()
+    });
+    let viewer = auth::PageAccess::from_session(&viewer);
     let preferences = DashboardCustomization {
         order: vec!["checklists".into(), "checklists".into()],
         ..Default::default()
@@ -273,13 +281,20 @@ fn layout_and_customization_cannot_add_an_ungranted_checklist() {
         vec!["checklists".to_owned(), "checklists".to_owned()],
     ] {
         layout.main_tabs = ids;
-        let tabs = configured_main_tabs(&layout, false, None, &preferences);
-        assert!(!tabs.contains(&MainTab::Checklists));
-        assert!(!available_main_tabs(&layout, false, None).contains(&MainTab::Checklists));
-        assert!(
-            !_ordered_available_main_tabs(&layout, false, None, &preferences)
-                .contains(&MainTab::Checklists)
-        );
-        assert!(tabs.first() == Some(&MainTab::State));
+        // A grant arriving and then going away must take effect without a
+        // change to the saved layout or the user's preferences.
+        for (access, expected) in [(guest, 0), (viewer, 1), (guest, 0)] {
+            for tabs in [
+                configured_main_tabs(&layout, false, None, &preferences, access),
+                available_main_tabs(&layout, false, None, access),
+                _ordered_available_main_tabs(&layout, false, None, &preferences, access),
+            ] {
+                assert_eq!(
+                    tabs.iter().filter(|t| **t == MainTab::Checklists).count(),
+                    expected
+                );
+                assert!(tabs.first() == Some(&MainTab::State));
+            }
+        }
     }
 }

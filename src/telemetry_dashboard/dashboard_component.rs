@@ -265,12 +265,15 @@ pub(super) fn TelemetryDashboardInner() -> Element {
     // A local replay has no live dashboard session provider.
     let page_access = use_hook(try_consume_context::<Memo<auth::PageAccess>>);
     let visible_tabs = use_memo(move || {
-        if let Some(access) = page_access {
-            let _ = access.read();
-            if auth::current_status().station_role.as_deref() == Some("rrls") {
-                let _ = COMMAND_PROXY_STATUS.read();
-            }
-        }
+        // Derive both station-listed and fallback pages from one grant snapshot.
+        // The proxy can also change independently of the session poll.
+        let access = page_access.map(|access| access());
+        let access = if auth::current_status().station_role.as_deref() == Some("rrls") {
+            let _ = COMMAND_PROXY_STATUS.read();
+            auth::PageAccess::current()
+        } else {
+            access.unwrap_or_else(auth::PageAccess::current)
+        };
         let selected = simulator.tab();
         layout_config
             .read()
@@ -281,6 +284,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                     *abort_only_mode.read(),
                     *calibration_has_sensors.read(),
                     &dashboard_customization.read(),
+                    access,
                 )
                 .into_iter()
                 .map(|tab| {
