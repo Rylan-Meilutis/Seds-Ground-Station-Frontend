@@ -27,6 +27,11 @@ const REPORT_STUDIO_CSS: &str = "
     width:max(28px,1.75em)!important; min-width:max(28px,1.75em)!important;
     height:max(28px,1.75em)!important; min-height:max(28px,1.75em)!important; line-height:1.1!important;
 }
+.gs26-recording-preview .gs26-preview-trace {
+    display:block; inline-size:100%; block-size:110px; background:var(--gs-surface-2);
+}
+.gs26-recording-preview .gs26-preview-trace g {stroke:var(--gs-accent); fill:none}
+.gs26-recording-preview .gs26-preview-trace rect {fill:var(--gs-accent); opacity:0.2}
 .gs26-recording-preview .gs26-export-format {
     display:flex; align-items:center; gap:var(--gs-space-2); flex-wrap:wrap;
 }
@@ -182,36 +187,60 @@ fn utc(ms: i64) -> String {
         .map(|v| format!("{} UTC", v))
         .unwrap_or_else(|| ms.to_string())
 }
-fn trace(channel: &Channel, start: i64, end: i64) -> String {
+
+struct ChannelTrace {
+    lines: String,
+    dots: String,
+}
+
+fn trace(channel: &Channel, start: i64, end: i64) -> Option<ChannelTrace> {
     let values: Vec<f64> = channel
         .points
         .iter()
         .filter_map(|p| p.1)
         .filter(|v| v.is_finite())
         .collect();
+    if values.is_empty() {
+        return None;
+    }
     let lo = values.iter().copied().fold(f64::INFINITY, f64::min);
     let hi = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let span = (hi - lo).max(1e-12);
-    let mut out = String::new();
+    let mut lines = String::new();
+    let mut dots = String::new();
     let mut connected = false;
-    for (t, v) in &channel.points {
+    let duration = end.saturating_sub(start).max(1) as f64;
+    let mut points = channel.points.iter().peekable();
+    while let Some((t, v)) = points.next() {
         if let Some(v) = v.filter(|v| v.is_finite()) {
-            let x = (*t - start) as f64 / (end - start).max(1) as f64 * 1000.;
+            let x = t.saturating_sub(start) as f64 / duration * 1000.;
             let y = 95. - (v - lo) / span * 90.;
-            out.push_str(&format!(
-                "{} {x:.2} {y:.2} ",
-                if connected { "L" } else { "M" }
-            ));
+            if !connected
+                && !points
+                    .peek()
+                    .is_some_and(|(_, next)| next.is_some_and(f64::is_finite))
+            {
+                // A move alone paints nothing. A zero-length stroke with a round cap shows one sample.
+                dots.push_str(&format!("M {x:.2} {y:.2} h0 "));
+            } else {
+                lines.push_str(&format!(
+                    "{} {x:.2} {y:.2} ",
+                    if connected { "L" } else { "M" }
+                ));
+            }
             connected = true;
         } else {
             connected = false;
         }
     }
-    out
+    Some(ChannelTrace { lines, dots })
 }
 
 #[component]
-pub(super) fn ReportStudio(recording: String) -> Element {
+pub(super) fn ReportStudio(
+    recording: String,
+    #[props(default)] display_name: Option<String>,
+) -> Element {
     let mut preview = use_signal(|| None::<Preview>);
     let mut selected = use_signal(BTreeSet::<String>::new);
     let mut start = use_signal(|| 0i64);
@@ -346,11 +375,12 @@ pub(super) fn ReportStudio(recording: String) -> Element {
             busy.set(false);
         });
     };
+    let caption = display_name.unwrap_or_else(|| recording.clone());
     let replay_recording = recording.clone();
     rsx! {section {class:"gs26-recording-preview",
         style { {REPORT_STUDIO_CSS} }
         InfoHeading { title: "2. Select data and export", info: PREVIEW_HELP.to_owned() }
-        p { "Recording: {recording}" }
+        p { "Recording: {caption}" }
         div { style: "display:flex;flex-wrap:wrap;gap:var(--gs-space-3);min-width:0;",
             PreviewDateTime { caption: "Optional from (UTC)", draft: from }
             PreviewDateTime { caption: "to (UTC, exclusive)", draft: to }
@@ -381,11 +411,22 @@ pub(super) fn ReportStudio(recording: String) -> Element {
                     }
                     {review_details::section("Channel details", channel_rows(channel), vec![])}
                     if selected.read().contains(&channel.key) {
-                        svg {view_box:"0 0 1000 100",style:"width:100%;height:110px;background:#0f172a;",role:"img","aria-label":format!("Recorded channel {}",channel.key),
-                            path {d:trace(channel,data.start_ms,data.end_ms),stroke:"#38bdf8",stroke_width:"1",fill:"none"}
-                            if !all_time() {
-                                rect {x:"{(start()-data.start_ms) as f64/(data.end_ms-data.start_ms) as f64*1000.}",y:"0",width:"{(end()-start()) as f64/(data.end_ms-data.start_ms) as f64*1000.}",height:"100",fill:"#22c55e",opacity:"0.2"}
+                        if let Some(plot) = trace(channel, data.start_ms, data.end_ms) {
+                            svg {view_box:"0 0 1000 100",class: "gs26-preview-trace",role:"img","aria-label":format!("Recorded channel {}",channel.key),
+                                g {
+                                    if !plot.lines.is_empty() {
+                                        path { d:"{plot.lines}", stroke_width:"1", vector_effect:"non-scaling-stroke" }
+                                    }
+                                    if !plot.dots.is_empty() {
+                                        path { d:"{plot.dots}", stroke_width:"3", stroke_linecap:"round", vector_effect:"non-scaling-stroke" }
+                                    }
+                                }
+                                if !all_time() {
+                                    rect {x:"{(start()-data.start_ms) as f64/(data.end_ms-data.start_ms) as f64*1000.}",y:"0",width:"{(end()-start()) as f64/(data.end_ms-data.start_ms) as f64*1000.}",height:"100"}
+                                }
                             }
+                        } else {
+                            p { class: "gs-empty", "No numeric samples to plot." }
                         }
                         crate::telemetry_dashboard::RememberedDetails { section_id: "report_studio.provenance.{channel.key}", summary: rsx! {"Regression / calibration provenance"}, pre {style:"white-space:pre-wrap;", "{channel.regression}"}}
                     }
@@ -446,6 +487,7 @@ mod tests {
                 "{html}"
             );
         }
+        assert!(html.contains("Recording: Library desk"));
         assert!(html.contains("About file formats"));
         assert!(!html.contains("thirteen columns"));
         assert!(html.contains("About 2. Select data and export"));
@@ -483,6 +525,21 @@ mod tests {
         assert!(rows.contains(&("Data type".into(), "room count".into())));
         assert!(rows.contains(&("Value type".into(), "Saved state".into())));
         assert!(!rows.iter().any(|(label, _)| label == "Numeric values"));
+    }
+
+    #[test]
+    fn preview_plots_finite_readings_and_keeps_gaps_between_them() {
+        let mut channel: Channel = serde_json::from_value(serde_json::json!({
+            "key": "library-count", "count": 0, "points": [], "regression": {}
+        }))
+        .unwrap();
+        assert!(trace(&channel, 0, 10).is_none());
+        channel.points = vec![(0, None), (1, Some(f64::NAN)), (2, Some(f64::INFINITY))];
+        assert!(trace(&channel, 0, 10).is_none());
+        channel.points = vec![(1, Some(0.0)), (2, None), (5, Some(0.0)), (7, Some(2.0))];
+        let plot = trace(&channel, 0, 10).unwrap();
+        assert_eq!(plot.dots, "M 100.00 95.00 h0 ");
+        assert_eq!(plot.lines, "M 500.00 95.00 L 700.00 5.00 ");
     }
 
     #[test]

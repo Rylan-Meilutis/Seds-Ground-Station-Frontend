@@ -1,6 +1,8 @@
 //! Recording downloads page, range/clock selection and the system clock settings.
 use super::*;
-use crate::telemetry_dashboard::recording::recording_picker::{Choice, RecordingPicker};
+use crate::telemetry_dashboard::recording::recording_picker::{
+    Choice, RecordingPicker, recording_label,
+};
 
 pub(in crate::telemetry_dashboard) fn input_utc_ms(value: &str) -> Result<i64, String> {
     let format = time::macros::format_description!("[year]-[month]-[day]T[hour]:[minute]");
@@ -417,7 +419,10 @@ pub fn RecordingDownloads(theme: ThemeConfig, on_open_reports: EventHandler<()>)
             }
             if !selected.read().is_empty() {
                 div {key:"recording-tools-{selected}-{selection_epoch}",
-                    super::super::report_studio::ReportStudio {recording:selected()}
+                    super::super::report_studio::ReportStudio {
+                        recording: selected(),
+                        display_name: recording_label(&recordings.read(), &selected.read()),
+                    }
                     section { aria_label: "SD files and diagnostics",
                         header { class: "gs-section-header", h3 { "SD files and diagnostics" } }
                         super::super::sd_recording_import::SDRecordingImport {recording:selected(),onimport:move |id:String| {if id != selected() {downloading.set(false);selection_epoch.set(selection_epoch().saturating_add(1));selected.set(id);}refresh+=1;}}
