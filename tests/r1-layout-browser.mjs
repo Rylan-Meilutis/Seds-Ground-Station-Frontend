@@ -16,7 +16,7 @@ const browser=await chromium.launch({headless:true, executablePath:process.env.C
 const opened=[];
 const root='.gs26-replay-panes', panes='[data-replay-pane]', modal='dialog.gs26-replay-dialog[open]';
 const storage='gs26_replay_layouts_v1', title='Notebook split';
-const receipt={pin,theme,width:1280,frames:[],checks:[]};
+const receipt={pin,theme,width:1280,frames:[],checks:[],readings:[]};
 const button=(scope,name)=>scope.getByRole('button',{name,exact:true});
 const read=page=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)),storage);
 const check=(value,note)=>{assert.ok(value,note);receipt.checks.push(note);};
@@ -144,8 +144,60 @@ async function cameraMenu() {
     check(!JSON.stringify(await read(p)).includes('1.mp4'),'Camera layout preference omits file references');
 }
 
+// The archived diagram and the text-only pane both have to expose the value.
+// The initial viewport can contain only the banner on small phones at 200%.
+async function readingFrames(p,view){
+    const scope='[data-replay-workspace]';
+    const target=view==='overview'?'.gs26-recorded-art .pid-reading-value':'[data-replay-observations="sensors"] dd';
+    for(const width of [1280,768,430,375,320]){
+        receipt.width=width;
+        await p.setViewportSize({width,height:heights[width]});
+        const value=p.locator(target).filter({hasText:'17 cm'}).first();
+        await value.waitFor();
+        await capture(p,scope,'reading-'+view,receipt,out,async factor=>{
+            await p.evaluate(()=>document.fonts.ready);
+            await p.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+            const report=await value.evaluate(el=>{
+                const host=el.closest('.gs26-recorded-art');
+                const heading=host?.querySelector('.pid-reading-label');
+                const info=node=>{
+                    if(!node)return null;
+                    const r=node.getBoundingClientRect();
+                    return {top:r.top,bottom:r.bottom,x:r.x,w:r.width,h:r.height,visible:node.clientHeight,scroll:node.scrollHeight};
+                };
+                const art=info(host),label=info(heading),text=info(el);
+                return {art,label,text,entries:info(host?.nextElementSibling),pane:info(el.closest('[data-replay-pane]'))};
+            });
+            receipt.readings.push({view,width,factor,report});
+            if(view==='overview'){
+                const {art,label,text,entries}=report;
+                const contains=rect=>rect.top>=art.top-1 && rect.bottom<=art.bottom+1
+                    && rect.x>=art.x-1 && rect.x+rect.w<=art.x+art.w+1;
+                const note='The full drawing precedes its text readings at '+width+' '+factor+'×';
+                assert.ok(contains(label)&&contains(text)&&entries.top>=art.bottom-1,note+' '+JSON.stringify(report));
+                receipt.checks.push(note);
+            }
+            await value.evaluate(el=>el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'}));
+            const visible=await value.evaluate(el=>{
+                const r=el.getBoundingClientRect();
+                if(!(r.width>0&&r.height>0&&r.top>=-1&&r.bottom<=innerHeight+1&&r.left>=-1&&r.right<=innerWidth+1))return false;
+                for(let parent=el.parentElement;parent;parent=parent.parentElement){
+                    const bounds=parent.getBoundingClientRect(),css=getComputedStyle(parent);
+                    if(css.overflowY!=='visible'&&(r.top<bounds.top-1||r.bottom>bounds.bottom+1))return false;
+                    if(css.overflowX!=='visible'&&(r.left<bounds.left-1||r.right>bounds.right+1))return false;
+                }
+                return true;
+            });
+            check(visible,view+' reading is visible when scrolled into view at '+width+' '+factor+'×');
+        });
+    }
+    receipt.width=1280;
+    await p.setViewportSize({width:1280,height:800});
+}
+
 try{
     const primary=await openDesk(), p=primary.page;
+    await readingFrames(p,'overview');
     await choose(p,'Single view');await count(p,1);
     let dlg=await dialog(p,'Choose view for pane 1','Choose view');
     await option(dlg,'View','Sensors');await button(dlg,'Use view').click();
@@ -153,6 +205,7 @@ try{
     await p.evaluate(()=>new Promise(done=>requestAnimationFrame(done)));
     await waitFor(()=>button(p,'Choose view for pane 1').evaluate(el=>el===document.activeElement),
         'Closing the view picker restores focus before seeking');
+    await readingFrames(p,'sensors');
     const scrubber=p.locator('[data-r1-scrubber]');
     await scrubber.focus();
     const keyTarget=await p.evaluateHandle(()=>{

@@ -276,14 +276,23 @@ dialog.gs26-replay-dialog[open] { display:grid; gap:var(--gs-space-3); }
 .gs26-replay-observations .gs26-recorded-diagram > p {
     color: var(--gs-text-muted); font-size: var(--gs-text-sm);
 }
+/* Keep the drawing and both text baselines together. The enclosing pane
+   scrolls when a split is short. Horizontal panning stays in the drawing. */
+.gs26-replay-observations .gs26-recorded-art {
+    min-block-size: min-content;
+}
 .gs26-replay-observations .gs26-recorded-art svg.gs26-pid {
     max-height: none;
 }
 .gs26-replay-canvas[data-replay-stacked="false"] > .gs26-replay-pane:has([data-replay-observations="overview"]) {
     container-type: size;
+    grid-auto-rows: max-content;
 }
 .gs26-replay-canvas[data-replay-stacked="false"] .gs26-recorded-art svg.gs26-pid {
-    max-height: max(var(--recorded-readable-height, var(--pid-readable-h)), calc(100cqh - 4rem));
+    /* Small drawings keep their proportions without stretching a single
+       readout to the full width of a large display. */
+    --drawing-height: var(--recorded-readable-height, var(--pid-readable-h));
+    max-height: clamp(var(--drawing-height), calc(100cqh - 4rem), calc(2 * var(--drawing-height)));
 }
 .gs26-replay-observation-values {
     display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5em), 1fr));
