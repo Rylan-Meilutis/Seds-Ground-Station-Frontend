@@ -20,6 +20,8 @@ struct Group {
 #[serde(default)]
 struct Capture {
     id: String,
+    title: String,
+    capture_purpose: Option<String>,
     label: String,
     event_type: String,
     manifest: Manifest,
@@ -99,7 +101,7 @@ pub(super) struct Row {
     pub kind: Kind,
     pub time: Option<OffsetDateTime>,
     from_name: bool,
-    simulated: Option<bool>,
+    simulated: bool,
     pub duration: Option<i64>,
     pub detail: String,
     pub mode: String,
@@ -108,7 +110,7 @@ pub(super) struct Row {
 }
 impl Row {
     fn from_record(record: &Recording) -> Self {
-        let label = record.label.as_deref().filter(|s| !s.trim().is_empty());
+        let kind = Kind::from_metadata(record.event_type.as_deref().unwrap_or(""), "");
         let mut detail = super::super::recording_store_view::size_label(record.bytes);
         if record.active {
             detail.push_str(" · Being recorded");
@@ -118,16 +120,16 @@ impl Row {
         }
         Self {
             id: record.id.clone(),
-            title: label.unwrap_or(&record.id).into(),
+            title: record_name(record, kind).unwrap_or_else(|| record.id.clone()),
             section: match record.kind.as_deref() {
                 Some("rolling") => Section::Rolling,
                 Some("capture" | "attachment") => Section::Captures,
                 _ => Section::Other,
             },
-            kind: Kind::from_metadata(record.event_type.as_deref().unwrap_or(""), ""),
+            kind,
             time: record.start_ms.and_then(local_timestamp),
             from_name: false,
-            simulated: None,
+            simulated: false,
             duration: duration(record.start_ms, record.end_ms),
             detail,
             mode: String::new(),
@@ -143,7 +145,7 @@ impl Row {
                 let source = if self.from_name {
                     "from file name"
                 } else {
-                    "network time"
+                    "station time"
                 };
                 format!("{} ({source})", clock_label(v, clock_24h))
             })
@@ -184,21 +186,56 @@ fn clock_label(value: OffsetDateTime, clock_24h: bool) -> String {
     )
 }
 
-/// Keep chosen station names. Older stations used the same stock title for
-/// physical and simulated HITL captures, including their listed attachments.
-pub(super) fn hitl_title(label: &str, simulated: Option<bool>) -> String {
-    let (name, suffix) = label
-        .strip_suffix(" (attachment)")
-        .map_or((label, ""), |name| (name, " (attachment)"));
-    if name != "HITL run" {
+/// Saved names are independent of the capture classification. Older lists can
+/// still carry their stock HITL name after the store supplies a more specific title.
+fn capture_name(label: &str, title: &str, kind: Kind, attachment: bool) -> String {
+    let name = label.strip_suffix(" (attachment)").unwrap_or(label);
+    if !name.trim().is_empty()
+        && !(name == "HITL run" && matches!(kind, Kind::Hitl | Kind::TestFire))
+    {
         return label.to_owned();
     }
-    let name = match simulated {
-        Some(false) => "Test fire",
-        Some(true) => "Simulated run",
-        None => "HITL recording",
+    let display = if !title.trim().is_empty() && !(kind == Kind::TestFire && title == "HITL run") {
+        title
+    } else if kind == Kind::TestFire {
+        "Test fire"
+    } else {
+        name
     };
-    format!("{name}{suffix}")
+    if attachment && !display.is_empty() {
+        format!("{display} (attachment)")
+    } else {
+        display.to_owned()
+    }
+}
+
+pub(super) fn listed_title(records: &[Recording], flights: &Flights, id: &str) -> Option<String> {
+    if let Some(flight) = flights.flights.iter().find(|f| {
+        !f.label.trim().is_empty()
+            && (f.replay_id == id || f.alternatives.iter().any(|s| s.replay_id == id))
+    }) {
+        return Some(capture_name(
+            &flight.label,
+            "",
+            Kind::from_metadata(&flight.event_type, &flight.station_mode),
+            false,
+        ));
+    }
+    let record = records.iter().find(|r| r.id == id)?;
+    record_name(
+        record,
+        Kind::from_metadata(record.event_type.as_deref().unwrap_or(""), ""),
+    )
+}
+
+fn record_name(record: &Recording, kind: Kind) -> Option<String> {
+    let label = record.label.as_deref().filter(|s| !s.trim().is_empty())?;
+    Some(capture_name(
+        label,
+        "",
+        kind,
+        record.kind.as_deref() == Some("attachment"),
+    ))
 }
 
 fn run_kind(event: &str) -> bool {
@@ -233,12 +270,11 @@ pub(super) fn folders(
                 })
             });
             row.section = Section::Captures;
-            if !flight.label.is_empty() {
-                row.title.clone_from(&flight.label);
-            }
             row.kind = Kind::from_metadata(&flight.event_type, &flight.station_mode);
+            if !flight.label.trim().is_empty() {
+                row.title = capture_name(&flight.label, "", row.kind, false);
+            }
             row.mode.clone_from(&flight.station_mode);
-            row.simulated = flight.simulated;
             row.run |= row.id == flight.capture_id && run_kind(&flight.event_type);
             row.time = flight
                 .window_start_ms
@@ -246,12 +282,7 @@ pub(super) fn folders(
                 .or(row.time);
             row.duration = duration(flight.window_start_ms, flight.window_end_ms).or(row.duration);
             row.detail = source.data_source.label;
-            if flight.simulated == Some(true) {
-                if !row.detail.is_empty() {
-                    row.detail.push_str(" · ");
-                }
-                row.detail.push_str("Simulated");
-            }
+            row.simulated = flight.simulated == Some(true);
         }
     }
     for capture in store
@@ -273,13 +304,28 @@ pub(super) fn folders(
             if !manifest.station_mode.is_empty() {
                 row.mode.clone_from(&manifest.station_mode);
             }
+            if row.kind == Kind::Hitl
+                && (capture.capture_purpose.as_deref() == Some("test_fire")
+                    || matches!(capture.title.as_str(), "Test fire" | "Test fire (HITL)"))
+            {
+                row.kind = Kind::TestFire;
+            }
             row.simulated = match manifest.provenance.as_deref() {
-                Some("firmware_sim" | "internal_flight_sim") => Some(true),
-                Some("hardware") => Some(manifest.simulated.unwrap_or(false)),
-                _ => manifest.simulated.or(row.simulated),
+                Some("firmware_sim" | "internal_flight_sim") => true,
+                Some("hardware") => manifest.simulated.unwrap_or(false),
+                _ => manifest.simulated.unwrap_or(row.simulated),
             };
-            if id == &capture.id && !capture.label.trim().is_empty() {
-                row.title.clone_from(&capture.label);
+            let attachment = id != &capture.id;
+            let saved_name = if !attachment && !capture.label.trim().is_empty() {
+                &capture.label
+            } else if row.title == row.id {
+                ""
+            } else {
+                &row.title
+            };
+            let name = capture_name(saved_name, &capture.title, row.kind, attachment);
+            if !name.is_empty() {
+                row.title = name;
             }
             row.time = manifest
                 .event_start_ms
@@ -300,14 +346,11 @@ pub(super) fn folders(
             row.time = legacy_timestamp(&row.id);
             row.from_name = row.time.is_some();
         }
-        if row.kind == Kind::Hitl {
-            if row.simulated == Some(false) || (row.simulated.is_none() && row.title == "Test fire")
-            {
-                row.kind = Kind::TestFire;
+        if row.simulated {
+            if !row.detail.is_empty() {
+                row.detail.push_str(" · ");
             }
-            row.title = hitl_title(&row.title, row.simulated);
-        } else if row.kind == Kind::TestFire {
-            row.title = hitl_title(&row.title, Some(false));
+            row.detail.push_str("Simulated");
         }
         *names.entry(row.title.clone()).or_default() += 1;
     }

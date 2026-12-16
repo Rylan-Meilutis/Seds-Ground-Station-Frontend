@@ -27,7 +27,7 @@ fn named_events_precede_newer_rolling_and_unknown_dates_sort_last() {
     assert_eq!(
         row.time_line(true),
         format!(
-            "{:02}:{:02}:{:02} (network time) · 15 s",
+            "{:02}:{:02}:{:02} (station time) · 15 s",
             local.hour(),
             local.minute(),
             local.second()
@@ -133,34 +133,55 @@ fn exact_legacy_file_dates_fill_only_missing_metadata() {
 }
 
 #[test]
-fn explicit_saved_provenance_distinguishes_hardware_and_simulated_hitl_titles() {
-    let entries = [
-        ("one", "HITL run", "hardware", false),
-        ("two", "HITL run", "firmware_sim", true),
-        ("three", "Notebook", "hardware", false),
-    ];
-    let records: Vec<Recording> = entries
+fn station_classification_preserves_saved_names_and_keeps_unqualified_hardware_in_hitl() {
+    let captures = json!([
+        {"id":"fire", "event_type":"hitl", "label":"HITL run", "title":"Test fire (HITL)", "capture_purpose":"test_fire", "attachments":[{"id":"extra"}]},
+        {"id":"named", "event_type":"hitl", "label":"Library note", "capture_purpose":"test_fire"},
+        {"id":"title-only", "event_type":"hitl", "title":"Test fire (HITL)"},
+        {"id":"purpose-only", "event_type":"hitl", "capture_purpose":"test_fire"},
+        {"id":"ordinary", "event_type":"hitl", "title":"HITL run", "manifest":{"provenance":"hardware","simulated":false}},
+        {"id":"simulation", "event_type":"hitl", "label":"Simulation note", "manifest":{"provenance":"firmware_sim","simulated":true}},
+        {"id":"unknown", "event_type":"hitl", "capture_purpose":"other"},
+        {"id":"custom", "event_type":"hitl", "label":"Test fire"}
+    ]);
+    let mut records: Vec<_> = captures
+        .as_array()
+        .unwrap()
         .iter()
-        .map(|(id, label, _, _)| Recording {
-            id: id.to_string(),
-            label: Some(label.to_string()),
-            kind: Some("capture".into()),
+        .map(|entry| Recording {
+            id: entry["id"].as_str().unwrap().to_owned(),
+            label: Some("HITL run".into()),
             event_type: Some("hitl".into()),
+            kind: Some("capture".into()),
             ..Default::default()
         })
         .collect();
-    let captures: Vec<_> = entries.iter().map(|(id,label,provenance,simulated)| json!({
-        "id":id, "label":label, "event_type":"hitl", "manifest":{"station_mode":"hitl", "simulated":simulated, "provenance":provenance}
-    })).collect();
+    records.push(Recording {
+        id: "extra".into(),
+        label: Some("HITL run (attachment)".into()),
+        kind: Some("attachment".into()),
+        ..Default::default()
+    });
     let store: Store = serde_json::from_value(json!({"groups":[{"captures":captures}]})).unwrap();
     let all = folders(&records, &Flights::default(), Some(&store), "", false);
     let kinds = all[&Section::Captures].first_key_value().unwrap().1;
-    let physical: Vec<_> = kinds[&Kind::TestFire]
-        .iter()
-        .map(|r| r.title.as_str())
-        .collect();
-    assert_eq!(physical, ["Notebook", "Test fire"]);
-    assert_ne!(kinds[&Kind::Hitl][0].title, "Test fire");
+    let names = |kind: Kind| {
+        kinds[&kind]
+            .iter()
+            .map(|row| (row.id.as_str(), row.title.as_str()))
+            .collect::<std::collections::BTreeMap<_, _>>()
+    };
+    let fires = names(Kind::TestFire);
+    assert_eq!(fires["fire"], "Test fire (HITL)");
+    assert_eq!(fires["extra"], "Test fire (HITL) (attachment)");
+    assert_eq!(fires["named"], "Library note");
+    assert_eq!(fires["title-only"], "Test fire (HITL)");
+    assert_eq!(fires["purpose-only"], "Test fire");
+    let hitl = names(Kind::Hitl);
+    assert_eq!(hitl["ordinary"], "HITL run");
+    assert_eq!(hitl["simulation"], "Simulation note");
+    assert_eq!(hitl["unknown"], "HITL run");
+    assert_eq!(hitl["custom"], "Test fire");
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -191,18 +212,34 @@ fn a_reused_recording_id_does_not_inherit_another_connections_title() {
             },
         });
 
-        let previous = ChosenTitle::remember("same-id", "Reading room notebook".into()).unwrap();
+        let previous = ChosenTitle::remember(
+            "same-id",
+            "Reading room notebook".into(),
+            Some("Stock title".into()),
+        )
+        .unwrap();
         assert_eq!(
-            previous.for_recording("same-id").map(String::as_str),
+            previous
+                .for_recording("same-id", Some("Stock title"))
+                .map(String::as_str),
             Some("Reading room notebook")
         );
-        assert!(previous.for_recording("other-id").is_none());
+        assert!(
+            previous
+                .for_recording("other-id", Some("Stock title"))
+                .is_none()
+        );
 
+        assert!(previous.for_recording("same-id", Some("Renamed")).is_none());
         *dashboard::WS_EPOCH.write() += 1;
-        assert!(previous.for_recording("same-id").is_none());
-        let current = ChosenTitle::remember("same-id", "Reading room list".into()).unwrap();
+        assert!(
+            previous
+                .for_recording("same-id", Some("Stock title"))
+                .is_none()
+        );
+        let current = ChosenTitle::remember("same-id", "Reading room list".into(), None).unwrap();
         assert_eq!(
-            current.for_recording("same-id").map(String::as_str),
+            current.for_recording("same-id", None).map(String::as_str),
             Some("Reading room list")
         );
         match prior_session {

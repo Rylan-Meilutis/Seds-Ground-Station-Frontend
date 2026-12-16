@@ -34,7 +34,7 @@ export async function launch() {
     return chromium.launch({headless:true,executablePath:process.env.CHROME_BINARY});
 }
 
-export async function openStation(browser,{theme='light',allowed=false,canEditCalibration=false,recordPaths=[],username='Example reviewer',cachedLayouts={},reply}) {
+export async function openStation(browser,{theme='light',allowed=false,canEditCalibration=false,recordPaths=[],username='Example reviewer',cachedLayouts={},reply,onSocket}) {
     const session = {authenticated:true,anonymous:false,username,roles:[],
         permissions:{view_data:true,send_commands:allowed},can_view_calibration:true,can_edit_calibration:canEditCalibration,
         operating_mode:operatingMode,station_name:'Example bench'};
@@ -61,7 +61,12 @@ export async function openStation(browser,{theme='light',allowed=false,canEditCa
         });
         const timer=setInterval(()=>socket.send(JSON.stringify({ty:'NetworkTime',data:{timestamp_ms:Date.now()}})),800);
         timers.add(timer);
-        socket.onClose(()=>{clearInterval(timer);timers.delete(timer);});
+        const stopClock = () => {clearInterval(timer);timers.delete(timer);};
+        socket.onClose(stopClock);
+        onSocket?.(() => {
+            stopClock();
+            return socket.close({code:1000,reason:'Fixture reconnect'});
+        });
     });
     await context.route('**/*',async route=>{
         const request=route.request(),url=new URL(request.url()),name=url.pathname;

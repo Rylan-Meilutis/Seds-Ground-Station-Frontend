@@ -215,12 +215,12 @@ recording settings. Choose a recording and select **Download CSV**. Every
 recording choice (Data Export, map replay, recorded broadcast) opens one dialog:
 event captures first, grouped by local day and kind, then other recordings and
 rolling segments (collapsed by day), newest first, with a search field. The picker
-shows recorded network timestamps in the local time zone and the chosen 12- or
-24-hour clock. A legacy recording whose only time is in its file name shows
-“from file name”. Entries with no usable date stay under “Date unknown”.
-The picker keeps saved capture names and identifies a hardware HITL capture with
-the old generic title as “Test fire”. A selected title belongs to the station
-and sign-in that supplied it. Use **Full screen** to expand a Data chart
+shows the saved station time in the local time zone and the chosen 12- or
+24-hour clock. The recording catalogue has no historical network clock offset.
+A legacy recording whose only time is in its file name shows “from file name”. Entries with no usable date stay under “Date unknown”.
+The picker keeps saved names and groups HITL captures under Test fire when
+the station identifies that purpose. Other HITL captures keep their station
+label. A selected title belongs to the station and sign-in that supplied it. Use **Full screen** to expand a Data chart
 or its chart panel and **Exit full screen** to return. Browsers
 save through their download manager; native clients save to Downloads (or
 Documents) and display the path. The segment being written exports the rows

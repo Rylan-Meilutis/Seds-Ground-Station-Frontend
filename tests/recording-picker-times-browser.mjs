@@ -6,13 +6,16 @@ const time = Date.UTC(2025, 0, 15, 3, 45, 6);
 const file = 'groundstation_recording_2025-01-15_04-15-06_123.db';
 const rows = [
     {id: 'desk-event', kind: 'capture', event_type: 'hitl', label: 'HITL run', start_ms: time},
+    {id: 'desk-ordinary', kind: 'capture', event_type: 'hitl', label: 'HITL run', start_ms: time},
     {id: 'desk-sim', kind: 'capture', event_type: 'hitl', label: 'Simulation notes', start_ms: time},
     {id: 'summer', kind: 'legacy', label: 'Summer notes', start_ms: Date.UTC(2025, 6, 15, 3, 45, 6)},
     {id: file, kind: 'legacy', label: 'Desk notebook'},
     {id: 'undated', kind: 'legacy', label: 'Desk notebook'},
 ].map(row => ({bytes: 512, active: false, ...row}));
-const store = {groups: [{event_type: 'hitl', title: 'Saved captures', captures: rows.slice(0, 2).map(row => ({
-    id: row.id, label: row.label, title: 'HITL run', event_type: 'hitl', bytes: row.bytes, attachments: [],
+const store = {groups: [{event_type: 'hitl', title: 'Saved captures', captures: rows.slice(0, 3).map(row => ({
+    id: row.id, label: row.label, title: row.id === 'desk-event' ? 'Test fire (HITL)' : 'HITL run',
+    ...(row.id === 'desk-event' ? {capture_purpose: 'test_fire'} : {}),
+    event_type: 'hitl', bytes: row.bytes, attachments: [],
     manifest: {station_mode: 'hitl', event_start_ms: time, event_end_ms: time + 5000, window_start_ms: time,
         window_end_ms: time + 5000, provenance: row.id === 'desk-sim' ? 'firmware_sim' : 'hardware',
         simulated: row.id === 'desk-sim', label: row.label}
@@ -22,18 +25,36 @@ const browser = await launch();
 
 async function check(theme, clock24h, state) {
     const release = deferred();
+    let delayStore = false;
+    let disconnect;
+    const storeWithLabel = label => {
+        const copy = structuredClone(store);
+        copy.groups[0].captures[0].label = label;
+        return copy;
+    };
     const display = {newContext: async options => {
         const context = await browser.newContext({...options, timezoneId: 'America/New_York'});
         await context.addInitScript(value => localStorage.setItem('gs_clock_24h', value), clock24h ? 'on' : 'off');
         return context;
     }};
-    const app = await openStation(display, {theme, allowed: false, reply: async (_, url) => {
+    const app = await openStation(display, {theme, allowed: false, onSocket: close => {disconnect = close;}, reply: async (_, url) => {
         if (url === '/api/recordings') {
             if (state === 'loading') await release.promise;
+            if (state === 'refused') return {status: 403, json: {reason: 'Reading is refused.'}};
             if (state === 'unavailable') return {status: 503, json: {reason: 'Unavailable'}};
+            if (state === 'stale') return {json: rows.map(row => row.id === 'desk-event' ?
+                {...row, label:'Printed index'} : row)};
             return {json: state === 'empty' ? [] : rows};
         }
-        if (url === '/api/recordings/store') return {json: state === 'empty' ? {groups: []} : store};
+        if (url === '/api/recordings/store') {
+            if (delayStore) {
+                delayStore = false;
+                await release.promise;
+                return {json: storeWithLabel('Previous reading desk')};
+            }
+            if (state === 'stale') return {json: storeWithLabel('Current reading desk')};
+            return {json: state === 'empty' ? {groups: []} : store};
+        }
         if (url === '/api/recordings/flights') return {json: {flights: []}};
         return null;
     }});
@@ -47,12 +68,43 @@ async function check(theme, clock24h, state) {
             await capture(page, '#recording-picker-export', prefix, theme);
             return;
         }
-        await trigger.click();
         const dialog = page.getByRole('dialog', {name: 'Choose a recording'});
         const selector = 'dialog.gs26-recording-picker';
+        if (state === 'stale') {
+            assert.equal(typeof disconnect, 'function');
+            const pending = page.waitForRequest(req => new URL(req.url()).pathname === '/api/recordings/store');
+            delayStore = true;
+            await trigger.click();
+            const oldRequest = await pending;
+            const oldFinished = oldRequest.response().then(response => response?.finished());
+            const reconnect = page.waitForEvent('websocket', {
+                predicate: socket => new URL(socket.url()).pathname === '/ws', timeout: 20000
+            });
+            await disconnect();
+            await reconnect;
+            if (await dialog.isVisible()) await dialog.getByRole('button', {name:'Close', exact:true}).click();
+            await page.getByText('Station or login changed. Refresh recordings before exporting.', {exact:true}).waitFor();
+            await page.getByRole('button', {name:'Refresh recordings', exact:true}).click();
+            await trigger.click();
+            const current = dialog.locator('[data-recording-id="desk-event"] strong');
+            await dialog.getByText('Current reading desk', {exact:true}).waitFor();
+            release.resolve();
+            await oldFinished;
+            await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+            assert.equal(await current.innerText(), 'Current reading desk');
+            assert.equal(await dialog.getByText('Previous reading desk', {exact:true}).count(), 0);
+            await capture(page, selector, prefix, theme);
+            await dialog.locator('[data-recording-id="desk-event"]').click();
+            if (await trigger.innerText() !== 'Current reading desk') {
+                findings.push(theme + ': closed picker must keep the current store title');
+            }
+            return;
+        }
+        await trigger.click();
         if (state !== 'saved') {
-            const message = {empty: 'No saved recordings.', unavailable: 'The station’s recording list is unavailable.', loading: 'Loading recordings…'}[state];
+            const message = {empty: 'No saved recordings.', unavailable: 'The station’s recording list is unavailable.', refused: 'The station’s recording list is unavailable.', loading: 'Loading recordings…'}[state];
             await dialog.getByText(message, {exact: true}).waitFor();
+            if (state === 'refused') assert.equal(await dialog.locator('[data-recording-id]').count(), 0);
             await capture(page, selector, prefix, theme);
             return;
         }
@@ -60,7 +112,13 @@ async function check(theme, clock24h, state) {
         await record('desk-event').getByText(/Mode/).waitFor();
         const expected = (yes, text) => {if (!yes) {findings.push(`${theme} ${prefix}: ${text}`); console.error(findings.at(-1));}};
         const hardware = record('desk-event');
-        expected(await hardware.locator('strong').innerText() === 'Test fire', 'hardware capture title must be Test fire');
+        expected(await hardware.locator('strong').innerText() === 'Test fire (HITL)', 'use the station test fire title');
+        const ordinary = record('desk-ordinary');
+        expected(await ordinary.locator('strong').innerText() === 'HITL run', 'ordinary hardware keeps its saved HITL title');
+        const folder = el => el.closest('details')?.querySelector(':scope > summary')?.textContent.trim();
+        expected(await hardware.evaluate(folder) === 'Test fire', 'station-marked capture is in the test fire folder');
+        expected(await ordinary.evaluate(folder) === 'HITL', 'ordinary hardware stays in the HITL folder');
+        expected((await hardware.innerText()).includes('(station time)') && !(await hardware.innerText()).includes('(network time)'), 'capture timestamp reports its saved clock');
         expected(await hardware.innerText().then(text => text.includes(clock24h ? '22:45:06' : '10:45:06 PM')), 'metadata time across local midnight');
         expected(await record('desk-sim').locator('strong').innerText() === 'Simulation notes', 'preserve the named simulated capture');
         expected(await dialog.getByText('2025-01-14', {exact: true}).count() >= 1, 'group by local day');
@@ -82,7 +140,7 @@ async function check(theme, clock24h, state) {
         await search.fill('desk-event');
         await hardware.click();
         expected(await trigger.getAttribute('data-recording-picked') === 'desk-event', 'selection keeps the station ID');
-        expected(await trigger.innerText() === 'Test fire', 'the closed trigger keeps the same title as the selected row');
+        expected(await trigger.innerText() === 'Test fire (HITL)', 'the closed trigger keeps the same title as the selected row');
     } finally {
         release.resolve();
         app.assertIsolated();
@@ -94,7 +152,7 @@ async function check(theme, clock24h, state) {
 try {
     for (const theme of ['light', 'dark']) {
         for (const clock24h of [true, false]) await check(theme, clock24h, 'saved');
-        for (const state of ['loading', 'empty', 'unavailable']) await check(theme, true, state);
+        for (const state of ['loading', 'empty', 'unavailable', 'refused', 'stale']) await check(theme, true, state);
         const layout = await readJson('docs/api-examples/layout.full.json');
         layout.data_tab.tabs = [{id: 'TEMPERATURE', label: 'Temperature', channels: ['Room'], chart: {enabled: true}}];
         const app = await openStation(browser, {theme, reply: async (_, url) => url === '/api/layout' ? {json: layout} : null});
@@ -119,7 +177,7 @@ try {
         }
     }
     assert.deepEqual(findings, []);
-    console.log('10 read-only recording picker scenarios and 2 chart caption scenarios passed');
+    console.log('14 read-only recording picker scenarios and 2 chart caption scenarios passed');
 } finally {
     await browser.close();
 }

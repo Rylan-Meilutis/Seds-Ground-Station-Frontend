@@ -24,20 +24,23 @@ pub(in crate::telemetry_dashboard) enum Choice {
 struct ChosenTitle {
     id: String,
     title: String,
+    listed_title: Option<String>,
     owner: Rc<ExportOwner>,
 }
 
 impl ChosenTitle {
-    fn remember(id: &str, title: String) -> Option<Self> {
+    fn remember(id: &str, title: String, listed_title: Option<String>) -> Option<Self> {
         Some(Self {
             id: id.to_owned(),
             title,
+            listed_title,
             owner: ExportOwner::capture_observer_selected(|| true).ok()?,
         })
     }
 
-    fn for_recording(&self, id: &str) -> Option<&String> {
-        (self.id == id && self.owner.is_current()).then_some(&self.title)
+    fn for_recording(&self, id: &str, listed_title: Option<&str>) -> Option<&String> {
+        (self.id == id && self.listed_title.as_deref() == listed_title && self.owner.is_current())
+            .then_some(&self.title)
     }
 }
 
@@ -67,42 +70,14 @@ pub(in crate::telemetry_dashboard) fn RecordingPicker(
     } else if selected.is_empty() {
         "Choose a recording".into()
     } else {
-        let reported = flights
-            .flights
-            .iter()
-            .find_map(|f| {
-                (f.sources().iter().any(|s| s.replay_id == selected) && !f.label.trim().is_empty())
-                    .then(|| (f.label.clone(), f.event_type.as_str(), f.simulated))
-            })
-            .or_else(|| {
-                recordings.iter().find(|r| r.id == selected).and_then(|r| {
-                    r.label
-                        .as_ref()
-                        .filter(|s| !s.trim().is_empty())
-                        .map(|name| (name.clone(), r.event_type.as_deref().unwrap_or(""), None))
-                })
-            });
+        let listed = catalogue::listed_title(&recordings, &flights, &selected);
         let cached = chosen_title.read();
-        let cached = cached
+        cached
             .as_ref()
-            .and_then(|remembered| remembered.for_recording(&selected));
-        match reported {
-            Some((label, event, simulated)) => {
-                let title = match event {
-                    "hitl" => catalogue::hitl_title(&label, simulated),
-                    "test_fire" => catalogue::hitl_title(&label, Some(false)),
-                    _ => label.clone(),
-                };
-                // The open chooser can resolve the station's old generic title
-                // from its saved manifest. Keep an explicit station name first.
-                if event == "hitl" && simulated.is_none() && title != label {
-                    cached.cloned().unwrap_or(title)
-                } else {
-                    title
-                }
-            }
-            None => cached.cloned().unwrap_or_else(|| selected.clone()),
-        }
+            .and_then(|entry| entry.for_recording(&selected, listed.as_deref()))
+            .cloned()
+            .or(listed)
+            .unwrap_or_else(|| selected.clone())
     };
     let close = use_callback(move |_: ()| {
         open.set(false);
@@ -117,10 +92,10 @@ pub(in crate::telemetry_dashboard) fn RecordingPicker(
             aria_label:label, aria_haspopup:"dialog", title:"{title}",
             "data-recording-picked":"{selected}", onclick:move |_|open.set(true), "{title}" }
         if open() && !disabled {
-            PickerDialog { id, recordings, flights, selected:selected.clone(), clearable, runs_only, loading, unavailable, offer_live, live_selected,
+            PickerDialog { id, recordings:recordings.clone(), flights:flights.clone(), selected:selected.clone(), clearable, runs_only, loading, unavailable, offer_live, live_selected,
                 onclose:close, onchoice:move |(choice, title)|{
                     chosen_title.set(match &choice {
-                        Choice::Recording(id) if !id.is_empty() => ChosenTitle::remember(id, title),
+                        Choice::Recording(id) if !id.is_empty() => ChosenTitle::remember(id, title, catalogue::listed_title(&recordings, &flights, id)),
                         _ => None,
                     });
                     onchoice.call(choice);
