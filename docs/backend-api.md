@@ -25,6 +25,8 @@ fetches (phase, bytes fetched, message) shown in the Recordings panel. The
 
 ## Shared checklist lists
 
+When a checklist is open, File details reads `GET /api/station/motor-prediction` using the current station’s viewer session. The display uses `setup.grain`, `setup.grain_source`, `setup.motor.name` and `setup.motor.sha256`. Station program and worker API versions describe software separately. Both checklist views share one read, with another on explicit Refresh. A missing endpoint, old HTML shell or response without a setup field indicates an older interface. If the station returns broken JSON or a setup of the wrong type, File details reports that the data could not be read. A station-supplied setup refusal appears beside the available file fields when the grain is missing.
+
 The read-only view uses the same `GET /api/checklists` document as the progress view.
 It displays each list’s `id`, `title` and ordered `items`. Each item has an `id`, `text`
 and `checked` state. Progress conflicts come from `GET /api/checklists/sync`. Both reads
@@ -1722,3 +1724,7 @@ station's documentation: GroundStation26 `docs/apogee-planner.md`.
 The ordinary station parameter catalog may add numeric or whole-number controls under `site.*`. A row can declare a finite set of labeled numeric choices, including a 0/1 switch. Use its stable `id`, the original value revision and the opaque `schema_revision` in a `PUT /api/station/parameters` following an explicit user save. The matching request member is `expected_schema_revision`. Only the server's `editable` rows can be written. After success, read `GET /api/station/parameters` again. Display a returned refusal, schema problem or saved-value explanation as supplied. An app talking to an older station keeps its existing parameter forms. [Wire example](backend-contract.md#configured-station-preferences)
 
 On the existing Loadcells source field, the optional `help` and `choices:[{"value":"…","label":"…"}]` of the `fill_source` settings-access row supply plain display text. Stable existing values determine matching. The app preserves its original field and option names when descriptions are absent.
+
+### Station choice readout
+
+The Settings page reads the station’s `GET /api/station/motor-prediction` select descriptors with its existing ViewData access. Choice labels, counts, reasons and configured status come from the response. Both Settings and Checklists use the same response. Settings displays the station’s ordered select descriptors, while Checklists reads file provenance from its separate `setup` field. Even a descriptor marked editable is read-only on these surfaces. The station’s separately authorized `PUT` is outside both readers.

@@ -1,4 +1,5 @@
 //! GroundStation-owned checklist progress and administrator-managed templates.
+mod file_details;
 mod read_only;
 
 use super::{
@@ -212,6 +213,7 @@ pub(super) fn ChecklistsTab(theme: ThemeConfig) -> Element {
     let mut document = use_signal(Document::default);
     let mut read_status = use_signal(|| ReadStatus::Loading);
     let mut document_owner = use_signal(|| None::<Rc<ExportOwner>>);
+    let mut document_owner_generation = use_signal(|| 0_u64);
     let loaded = use_memo(move || matches!(*read_status.read(), ReadStatus::Current));
     let mut read_only = use_signal(|| false);
     let mut selected = use_signal(String::new);
@@ -250,6 +252,7 @@ pub(super) fn ChecklistsTab(theme: ThemeConfig) -> Element {
                         || value.revision >= document.read().revision
                     {
                         if !prior_is_current() {
+                            document_owner_generation += 1;
                             selected.set(String::new());
                             sync_state.set(SyncStatus::default());
                         }
@@ -291,6 +294,14 @@ pub(super) fn ChecklistsTab(theme: ThemeConfig) -> Element {
             .or_else(|| snapshot.checklists.first())
             .cloned()
     };
+    let show_file_details = current.is_some()
+        && draft.read().is_none()
+        && *loaded.read()
+        && document_owner
+            .read()
+            .as_ref()
+            .is_some_and(|owner| owner.is_current());
+
     let signoffs_supported = document.read().signoffs.is_some();
     let missing = document
         .read()
@@ -452,6 +463,7 @@ pub(super) fn ChecklistsTab(theme: ThemeConfig) -> Element {
        }
       }
       }
+      {file_details::for_owner(show_file_details.then(|| document_owner_generation()))}
      }
     }
 }

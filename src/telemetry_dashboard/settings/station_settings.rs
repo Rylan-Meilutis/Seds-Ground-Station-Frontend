@@ -5,6 +5,7 @@ use super::{
     layout::{ActionsTabLayout, ThemeConfig},
 };
 use dioxus::prelude::*;
+mod select_readout;
 
 #[component]
 pub(in crate::telemetry_dashboard) fn GroundStationSettings(
@@ -17,37 +18,91 @@ pub(in crate::telemetry_dashboard) fn GroundStationSettings(
 ) -> Element {
     let mut revision = use_signal(|| 0_u64);
     let admin = current_account_is_admin();
-    let section = visible_section(admin);
+
     // What this account may change, from the station; read again for a
     // different account or changed permissions, and on Reload.
-    let access_key = format!("{}#{}", super::settings_access::identity(), revision());
+    let retired = use_signal(|| 0_u64);
+    let mut retry_access = use_signal(|| 0_u64);
+    let shared_scope = format!(
+        "{}#{}#{}",
+        super::settings_access::identity(),
+        revision(),
+        retired()
+    );
+    let access_key = format!("{}#{}", shared_scope, retry_access());
     let known = super::settings_access::ACCESS.read().clone();
+    let scope = format!(
+        "{}|{}",
+        shared_scope,
+        super::station_mode_observer::connection_view_key()
+    );
+    let choice_result = use_signal(|| None::<select_readout::Observation>);
+    let can_read = crate::auth::can_view_data();
+    let choice_read = choice_result
+        .read()
+        .as_ref()
+        .filter(|_| can_read)
+        .and_then(|observation| observation.for_scope(&scope))
+        .cloned()
+        .unwrap_or(select_readout::Read::Loading);
+    let choices = match &choice_read {
+        select_readout::Read::Loaded(list) => list.clone(),
+        _ => Default::default(),
+    };
+    let has_section = |item: StationSection| {
+        super::settings_access::section(item.key()) || choices.contains(item.key())
+    };
+    let selected = *settings_navigation::SECTION.read();
+    let section = if has_section(selected) {
+        selected
+    } else {
+        StationSection::ALL
+            .into_iter()
+            .find(|item| has_section(*item))
+            .unwrap_or(StationSection::Mission)
+    };
     // A key replaces a scope through Dioxus's keyed-iterator diff. A single
     // component key alone memoizes the same body and retains its old Factory.
     // Ordinary policy retirement refreshes only ordinary drafts. The section
     // chips and the separately owned mode control live outside that body, so
     // explicit backend repair stays reachable while it is closed.
     let open = *settings_navigation::SECTION_OPEN.read();
+    let has_known_section = StationSection::ALL.iter().any(|item| has_section(*item));
+    let access_pending_or_failed =
+        !admin && !matches!(known, super::settings_access::Known::Loaded(_));
     rsx! {super::station_mode_settings::ModeRequestNotice {theme:theme.clone()}
         style {{STATION_SETTINGS_CSS}}
         for key in [access_key] { super::settings_access::AccessLoader {key:"{key}",reload:revision()} }
-        if !admin && known == super::settings_access::Known::Loading {
-            p {role:"status","data-settings-access":"loading","Reading which settings this account may change…"}
-        } else if let (false, super::settings_access::Known::Failed(error)) = (admin, &known) {
-            section {role:"status",class:"gs-card gs26-station-card","data-settings-access":"failed",
-                p {style:"margin:0;","Cannot read which settings this account may change: {super::igt::refusal(error)}"}
-                button {r#type:"button",class:"gs-btn",onclick:move |_|revision.set(revision().saturating_add(1)),"Try again"}
+        if can_read {
+            for (owner_key, owner) in super::list_keys::keyed([scope], String::clone) {
+                select_readout::Loader {key:"{owner_key}",scope:owner.clone(),result:choice_result,retired}
             }
-        } else if !StationSection::ALL.iter().any(|item|super::settings_access::section(item.key())) {
-            p {role:"status","data-settings-access":"none","This account cannot change any Ground Station settings."}
-        } else if !open {
+            match &choice_read {
+                select_readout::Read::Loading=>rsx!{p { role:"status","data-station-select-status":"loading","Reading station choices…" }},
+                select_readout::Read::Unavailable(reason)=>rsx! {p { role:"status",class:"gs-disabled-reason","data-station-select-status":"unavailable","{reason}" }},
+                select_readout::Read::Loaded(_)=>rsx!{},
+            }
+        }
+        if !admin && known == super::settings_access::Known::Loading {
+            p {role:"status","data-settings-access":"loading","Reading settings access…"}
+        } else if let (false,super::settings_access::Known::Failed(error))=(admin,&known) {
+            section {role:"status",class:"gs-card gs26-station-card","data-settings-access":"failed",
+                p {style:"margin:0;","{error}"}
+                button {r#type:"button",class:"gs-btn",onclick:move |_|retry_access.set(retry_access().saturating_add(1)),"Try again"}
+            }
+        }
+        if access_pending_or_failed && choices.is_empty() {
+            // The independent access status above remains visible.
+        } else if !has_known_section && choices.is_empty() {
+            p {role:"status","data-settings-access":"none","No editable settings."}
+        } else if !open || !has_known_section {
             // One row per category, as in Client settings; each opens its
             // own page.
-            nav {class:"gs26-settings-sections gs26-station-sections",aria_label:"Ground Station settings sections",
+            if has_known_section { nav {class:"gs26-settings-sections gs26-station-sections",aria_label:"Ground Station settings sections",
                 for item in StationSection::ALL {
                     // Only the sections holding a setting this account may
                     // change (an administrator: all of them).
-                    if super::settings_access::section(item.key()) {
+                    if has_section(item) {
                         button {key:"{item.key()}",r#type:"button","data-station-section":item.key(),"aria-label":item.label(),
                             onclick:move |_|settings_navigation::select_section(item),
                             svg {view_box:"0 0 24 24","aria-hidden":"true",path {d:item.icon()}}
@@ -56,12 +111,16 @@ pub(in crate::telemetry_dashboard) fn GroundStationSettings(
                         }
                     }
                 }
+            }}
+            for (section_key, (_,name)) in super::list_keys::keyed(choices.extra_sections(),|(id,_)|id.to_string()) {
+                select_readout::Cards {key:"{section_key}",catalog:choices.clone(),section:name.to_owned()}
             }
         } else {
             div {class:"gs26-settings-subhead gs26-station-subhead",
                 button {r#type:"button","aria-label":"Back to all Ground Station settings",onclick:move |_|settings_navigation::close_section(),"‹ All station settings"}
                 h2 {"{section.label()}"}
             }
+            if choices.contains(section.key()) {select_readout::Cards {catalog:choices.clone(),section:section.key().to_owned()}}
             if section==StationSection::Mode {
                 // A mode change is station configuration with its own server
                 // checks and typed confirmation, not an output action: Actions
@@ -78,7 +137,7 @@ pub(in crate::telemetry_dashboard) fn GroundStationSettings(
                     super::station_parameters::StationParameterCards {
                         context:format!("{current_revision}-{policy_view_key}"), section:section.key().to_owned(), theme:theme.clone(), site_only:true,
                     }
-                } else {
+                } else if super::settings_access::section(section.key()) {
                 StationSettingsBody {key:"station-settings-{current_revision}-{policy_view_key}",layout:layout.clone(),action_policy,fill_targets,calibration_context,abort_only_mode,theme:theme.clone(),
                     on_reload:move |_|revision.set(revision().saturating_add(1)),
                 }
@@ -286,15 +345,19 @@ fn AdminCard(children: Element) -> Element {
 /// Layout shared by the station settings sections: compact section chips,
 /// one card per block, buttons sized to their label.
 const STATION_SETTINGS_CSS: &str = r#"
-.gs26-station-subhead button{width:auto!important}
+.gs26-settings .gs26-station-subhead>button{width:auto!important;height:auto!important;max-width:100%;white-space:normal;line-height:1.5!important}
 .gs26-settings .gs26-station-card h3{text-transform:none;letter-spacing:normal}
 .gs26-station-card label{text-transform:none!important;letter-spacing:normal!important}
 .gs26-station-card{gap:10px}
 .gs26-settings [data-site-preference-group]{display:grid;gap:var(--gs-space-3);min-inline-size:0}
+.gs26-settings [data-station-select-id] .gs-btn[aria-pressed],
 .gs26-settings [data-site-preferences] .gs-btn{height:auto!important;line-height:1.3!important;white-space:normal;overflow-wrap:anywhere;padding-block:var(--gs-space-2)!important}
 .gs26-settings [data-site-preferences] select[data-setting-select]{width:100%;max-width:100%;box-sizing:border-box}
 @media(max-width:375px){
+  .gs26-settings .gs-card[data-station-select-group]{padding-inline:var(--gs-space-1)!important}
+  .gs26-settings [data-station-select-group] .gs26-readout-caption{padding-inline:var(--gs-space-1) var(--gs-space-4)}
   .gs26-settings .gs-card[data-site-preferences]{padding-inline:var(--gs-space-2)!important}
+  .gs26-settings [data-station-select-id] .gs-btn[aria-pressed],
   .gs26-settings [data-site-preferences] .gs-btn{padding-inline:var(--gs-space-2)!important}
   .gs26-settings [data-site-preferences] select[data-setting-select]{padding-inline:var(--gs-space-1)!important}
 }

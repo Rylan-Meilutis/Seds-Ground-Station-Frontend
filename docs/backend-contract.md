@@ -1005,6 +1005,9 @@ and `drogue_delay_s`.
 
 ### 5.9 Station settings, modes, system and administration
 
+Ground Station Settings reads the optional ViewData route `GET /api/station/motor-prediction` for its ordered `settings[]` select descriptors. The readout uses each row’s `section`, `group`, `id`, `label`, `configured`, `value`, `help`, and the ordered `options[{value,label,disabled,reason}]`. A saved value is matched by exact option value. A null unconfigured choice displays **Not set**. An unmatched configured value displays **Saved choice unavailable**. The page never sends an update from these rows, including when the response grants editing. An older station can omit the route or serve its HTML shell. Malformed station JSON or an explicit access refusal produces an unavailable state. Valid station sections outside the built-in navigation appear on the Ground Station overview under their supplied group headings. An ordinary-settings access failure retains its separate retry while the read-only catalogue stays visible. Each response belongs to its original connection and login, including when the same username signs in again.
+
+
 | Method | Path | Body / response | Used by | Permission | On failure |
 | --- | --- | --- | --- | --- | --- |
 | GET | `/api/station_mode` | → mode status (`effective_mode`, `synchronized`, ..., `mode_profile`: what the effective mode means, below) | header mode label (`station_mode.rs`), Actions sections (`action_sections.rs`), ground-test presentation (`igt.rs`, `igt_view.rs`), HITL interlocks (`board_abort_readiness.rs`) | view_data | H |
@@ -2636,6 +2639,8 @@ section 5. WebSocket upgrades are listed as `GET`.
 - `GET /api/checklists/sync`
 - `GET /api/checklists/export`
 - `GET /api/checklists/export.csv`
+
+The Checklists page also displays optional read-only provenance from `GET /api/station/motor-prediction` (ViewData). Its `setup` object can contain a `grain`, `grain_source` (`record`, `setting`, `motor_file_default`) and `motor` with `name` and optional `sha256`. A 64-digit hexadecimal digest identifies that file version. Missing names, sources or digests remain unknown. When the grain is missing, the station may explain it in its optional `setup.refusal` string. The checklist document has no pre-fire role discriminator, so opening any named checklist shows the same station configuration alongside the selected list. This separate viewer read has no effect on completion or sign-off.
 
 5.5 Commands, action policy and RRLS
 

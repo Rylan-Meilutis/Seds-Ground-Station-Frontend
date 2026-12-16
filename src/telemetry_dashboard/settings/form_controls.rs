@@ -16,6 +16,10 @@ pub(in crate::telemetry_dashboard) const SETTINGS_FORM_CSS: &str = r#"
 .gs26-settings .gs26-setting-field{display:flex;flex-direction:column;gap:6px;min-width:0;max-width:100%}
 .gs26-settings .gs26-setting-field>span:first-child{font-size:13px;color:var(--gs26-text-muted,#94a3b8)}
 .gs26-settings select.gs26-setting-select{width:min(100%,22rem);cursor:pointer}
+.gs26-settings .gs26-readout-field.gs26-setting-field{display:grid;grid-template-columns:minmax(0,1fr);max-width:min(100%,22rem)}
+.gs26-settings .gs26-readout-field>select,.gs26-settings .gs26-readout-field>.gs26-readout-caption{grid-area:1/1}
+.gs26-settings .gs26-readout-field>select:disabled{width:100%;height:100%;cursor:default;-webkit-text-fill-color:transparent;text-indent:-100vw}
+.gs26-settings .gs26-readout-caption{z-index:1;align-self:center;pointer-events:none;padding:var(--gs-space-2) var(--gs-space-5) var(--gs-space-2) var(--gs-space-3);color:var(--gs-text-muted);line-height:1.35;overflow-wrap:anywhere}
 .gs26-settings .gs26-number-unit{display:inline-flex;align-items:center;gap:8px;flex-wrap:nowrap;max-width:100%;min-width:0}
 .gs26-settings .gs26-number-unit input{align-self:center!important;width:8rem!important;min-width:0;flex:0 1 auto!important}
 .gs26-settings .gs26-number-unit-suffix{flex:none;white-space:nowrap;font-size:14px;color:var(--gs26-text-muted,#94a3b8)}
@@ -83,12 +87,22 @@ pub(in crate::telemetry_dashboard) fn SettingSelect(
     value: String,
     options: Vec<SelectOption>,
     #[props(default)] disabled: bool,
+    /// A read-only field can wrap its caption while keeping the native option
+    /// and its full description available to assistive technology.
+    #[props(default)]
+    readout_caption: Option<String>,
     onchange: EventHandler<String>,
 ) -> Element {
     let name = aria_label.unwrap_or_else(|| label.clone());
     let test_id = test_id.unwrap_or_default();
+    let caption = readout_caption.filter(|_| disabled && label.is_empty());
+    let field_class = if caption.is_some() {
+        "gs26-setting-field gs26-readout-field"
+    } else {
+        "gs26-setting-field"
+    };
     rsx! {
-        label { class: "gs26-setting-field",
+        label { class: field_class,
             if !label.is_empty() { span { "{label}" } }
             select {
                 id: id.clone(),
@@ -107,6 +121,9 @@ pub(in crate::telemetry_dashboard) fn SettingSelect(
                         "{option.label}"
                     }
                 }
+            }
+            if let Some(text) = caption {
+                span { class: "gs26-readout-caption", aria_hidden: "true", "{text}" }
             }
         }
     }

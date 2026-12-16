@@ -524,7 +524,7 @@ async fn send_owned_policy<T: DeserializeOwned>(
     serde_json::from_str(text).map_err(|e| e.to_string())
 }
 
-async fn bounded<T>(
+pub(in crate::telemetry_dashboard) async fn bounded<T>(
     future: impl std::future::Future<Output = Result<T, String>>,
 ) -> Result<T, String> {
     #[cfg(not(target_arch = "wasm32"))]

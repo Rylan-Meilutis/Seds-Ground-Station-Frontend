@@ -169,6 +169,31 @@ pub(in crate::telemetry_dashboard) fn identity() -> String {
     )
 }
 
+pub(super) fn response_reason(body: &str) -> Option<String> {
+    let parsed = serde_json::from_str::<serde_json::Value>(body);
+    let reason = match &parsed {
+        Ok(value) => ["reason", "message", "error"]
+            .iter()
+            .find_map(|key| value[key].as_str().filter(|text| !text.trim().is_empty()))
+            .or_else(|| value.as_str()),
+        Err(_) => {
+            let text = body.trim();
+            (!text.starts_with(['<', '{', '['])).then_some(text)
+        }
+    };
+    reason
+        .filter(|text| !text.trim().is_empty())
+        .map(str::to_owned)
+}
+
+fn read_reply(status: u16, body: &str) -> Result<Access, String> {
+    if (200..300).contains(&status) {
+        return serde_json::from_str(body).map_err(|_| "Unreadable settings access.".into());
+    }
+    Err(response_reason(body)
+        .unwrap_or_else(|| format!("Settings access unavailable (HTTP {status}).")))
+}
+
 /// Reads the list once when mounted; keyed by [`identity`] so a different
 /// account (or changed permissions) reads it again.
 #[component]
@@ -178,7 +203,20 @@ pub(in crate::telemetry_dashboard) fn AccessLoader(reload: u64) -> Element {
         let _ = reload;
         *ACCESS.write() = Known::Loading;
         spawn(async move {
-            match factory.get::<Access>(PATH).await {
+            // Keep the original ordinary read owner and route epoch. Read the HTTP
+            // status and refusal before the general export transport formats them.
+            let read = super::station_settings_request::bounded(async {
+                let owner = factory.capture()?;
+                let context =
+                    super::incoming_epoch::context_for_path(PATH, owner.has_ordinary_policy());
+                let reply =
+                    super::recording_download::saved_response_captured(PATH, owner, context)
+                        .await
+                        .map_err(|_| "Could not read settings access.".to_owned())?;
+                read_reply(reply.status, &reply.text)
+            })
+            .await;
+            match read {
                 Err(_) if !factory.current() => {}
                 Ok(access) => *ACCESS.write() = Known::Loaded(access),
                 Err(error) => *ACCESS.write() = Known::Failed(error),
@@ -192,6 +230,31 @@ pub(in crate::telemetry_dashboard) fn AccessLoader(reload: u64) -> Element {
 mod tests {
     use super::*;
     use crate::backend_contract::decode;
+
+    #[test]
+    fn access_refusal_shows_the_station_reason_without_the_transport_body() {
+        assert_eq!(
+            response_reason("Desk access is paused."),
+            Some("Desk access is paused.".into())
+        );
+        assert_eq!(response_reason("<html>unavailable</html>"), None);
+        assert_eq!(
+            read_reply(
+                503,
+                r#"{"reason":"Desk permissions unavailable.","private_detail":"invented fixture"}"#
+            ),
+            Err("Desk permissions unavailable.".into())
+        );
+        assert_eq!(
+            read_reply(403, r#"{"reason":null}"#),
+            Err("Settings access unavailable (HTTP 403).".into())
+        );
+        assert_eq!(
+            read_reply(200, "unreadable"),
+            Err("Unreadable settings access.".into())
+        );
+        assert_eq!(read_reply(200, r#"{"settings":[]}"#), Ok(Access::default()));
+    }
 
     fn known(name: &str) -> Known {
         Known::Loaded(decode(&format!("settings-access/{name}")))

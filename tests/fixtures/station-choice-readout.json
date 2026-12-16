@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "revision": 3,
+  "provider": {
+    "id": "flightforge",
+    "label": "Example predictor",
+    "inactive_reason": "Only the selected provider supplies results.",
+    "program_version": "0.1.0-example",
+    "api_version": 1,
+    "unavailable": null
+  },
+  "settings": [
+    {
+      "id": "flightforge_motor",
+      "label": "Catalogue",
+      "options": [
+        {
+          "value": "sample-catalogue",
+          "label": "Sample catalogue",
+          "disabled": false,
+          "reason": null
+        },
+        {
+          "value": "notes",
+          "label": "Desk notes",
+          "disabled": true,
+          "reason": "The desk is closed."
+        }
+      ],
+      "value": "sample-catalogue",
+      "section": "mission",
+      "group": "Notebook entries",
+      "type": "select",
+      "default": null,
+      "configured": true,
+      "help": "Example stationery record.",
+      "edit_permission": "send_commands",
+      "editable": true,
+      "updated_at_ms": 12000,
+      "updated_by": "Example reviewer"
+    },
+    {
+      "id": "motor_grain",
+      "label": "Paper entry",
+      "options": [
+        {
+          "value": "First entry",
+          "label": "Draft",
+          "disabled": false,
+          "reason": null
+        },
+        {
+          "value": "Sample entry",
+          "label": "Filed",
+          "disabled": false,
+          "reason": null
+        }
+      ],
+      "value": "Sample entry",
+      "section": "mission",
+      "group": "Notebook entries",
+      "type": "select",
+      "default": null,
+      "configured": true,
+      "help": "Example stationery record.",
+      "edit_permission": "send_commands",
+      "editable": true,
+      "updated_at_ms": 12000,
+      "updated_by": "Example reviewer"
+    }
+  ],
+  "setup": {
+    "provider": "flightforge",
+    "provider_label": "Example predictor",
+    "motor": {
+      "name": "sample-catalogue.txt",
+      "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    },
+    "grain": "Sample entry",
+    "grain_source": "setting",
+    "refusal": null
+  }
+}

@@ -187,7 +187,7 @@ function selectedOptionWidth(field) {
     } finally {probe.remove();}
 }
 
-export async function capture(page,selector,state,theme,focus,selectedOption) {
+export async function capture(page,selector,state,theme,focus,selectedOption,checkFrame) {
     const region=page.locator(selector);
     await region.waitFor({state:'visible'});
     if(shots)await fs.mkdir(shots,{recursive:true});
@@ -220,6 +220,7 @@ export async function capture(page,selector,state,theme,focus,selectedOption) {
                 process.exitCode=1;
             }
             if(shots && focus)await focus.evaluate(node=>node.scrollIntoView({block:'center',inline:'nearest'}));
+            if(checkFrame)await checkFrame({state,theme,width,scale});
             if(shots)await page.screenshot({path:path.join(shots,[state,theme,width,scale+'x'].join('-')+'.png'),animations:'disabled'});
         }
     }

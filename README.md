@@ -25,6 +25,8 @@ The DAQ input selector is no longer duplicated in Data or Calibration. Loadcells
 shows one input control per setting the station lists in `GET /api/calibration/inputs`
 (today the 50 kg and the 1000 kg input), with the station's labels and choices.
 
+Ground Station also shows station-described choices in their listed categories. These read-only rows identify the saved choice, an unset value, or a saved choice no longer offered. Long selection labels wrap within choice buttons and dropdown fields. A disabled selection shows the station’s reason below the field. The options information button lists the captions and reasons for all choices.
+
 Both scopes open at a list of categories (icon, title, one-line summary), each
 opening its own page with **‹ All station settings** (or **‹ All settings**) to
 go back; choosing the Ground Station scope again returns to its list. The
@@ -87,6 +89,8 @@ that cannot actually switch modes displays its current mode with disabled change
 controls; selecting a label never changes hardware policy.
 
 ## Checklists
+
+**File details** shows the station’s grain, its reported source, the motor filename and its SHA-256 version. Open any checklist to read the current station configuration, or use **Refresh** to read it again. Each missing field says **Not provided**. When the grain is missing, a station note can explain why. This applies to a pre-fire list regardless of its name. The panel is independent of checklist progress and sign-off.
 
 In **Checklists**, choose **Read only** to browse the station’s lists without changing them.
 Choose a list to see its items in the station’s order with their recorded status. If two
