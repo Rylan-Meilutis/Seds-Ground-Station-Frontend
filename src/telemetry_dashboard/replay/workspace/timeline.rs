@@ -121,9 +121,7 @@ pub(super) fn Timeline(
     ));
     let close = use_callback(move |_: ()| {
         open.set(false);
-        js_eval(&format!(
-            "requestAnimationFrame(()=>document.getElementById('r1-events-{id}')?.focus())"
-        ));
+        super::restore_focus(&format!("#r1-events-{id}"), None);
     });
     let Some(bounds) = Interval::new(start_ms, end_ms) else {
         return rsx! { p { "No recorded time interval is available." } };

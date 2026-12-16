@@ -31,9 +31,7 @@ pub(super) fn PaneDialog(
     let show = dialog_id.clone();
     let fallback = format!("{root}-edit");
     use_drop(move || {
-        document::eval(&format!(
-            "requestAnimationFrame(()=>(document.getElementById('{opener}')??document.getElementById('{fallback}'))?.focus())"
-        ));
+        super::super::restore_focus(&format!("#{opener}"), Some(&format!("#{fallback}")));
     });
     rsx! {
         dialog { id:dialog_id, class:"gs26-info-dialog gs26-recording-picker gs26-replay-dialog",

@@ -199,8 +199,23 @@ try{
     await button(dlg,'Top / bottom').click();
     await dlg.getByLabel('Layout name',{exact:true}).fill(title);
     await matched(p,'editor',modal);
+    // Move focus as soon as the destination exists, before the next paint.
+    // A delayed return to the opener must not steal the first divider key.
+    await dlg.evaluate(dialog=>{
+        const observer=new MutationObserver(()=>{
+            if(dialog.isConnected)return;
+            const next=document.querySelector('[data-replay-divider][aria-orientation="vertical"]');
+            if(!next)return;
+            observer.disconnect();
+            next.focus();
+        });
+        observer.observe(document.body,{childList:true,subtree:true});
+    });
     await button(dlg,'Save layout').click();
     await count(p,3);
+    await p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+    check(await p.evaluate(()=>document.activeElement?.matches('[data-replay-divider][aria-orientation="vertical"]')),
+        'Closing the editor respects a new focus choice before the return frame');
     const ids=()=>p.locator(panes).evaluateAll(rows=>rows.map(row=>row.dataset.replayPane));
     const original=await ids();
     await p.locator(panes).first().evaluate(el=>el.dataset.continuity='observed');

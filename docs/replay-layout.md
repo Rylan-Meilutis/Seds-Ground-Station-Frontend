@@ -10,6 +10,8 @@ Open a saved recording, then choose a layout above the panes. Each pane has a vi
 
 On first use, a recording with flight and overview opens with that pair. A static recording with available video and report graphs can open with Cameras + graphs. Otherwise Replay starts with an available view. A restored pane whose source is missing shows the reason and keeps its picker.
 
+Closing a picker returns focus to the button that opened it. If you have already moved to another control, focus stays there. A divider can be adjusted right after saving.
+
 ## Edit a layout
 
 Choose **Edit layout** and select a pane in the diagram. Change its view or split it left/right or top/bottom. Either child can be split again. To remove the selected pane, choose **Remove pane**. Its sibling keeps its contents and fills the space. **Cancel**, **Close** and Escape discard the draft.

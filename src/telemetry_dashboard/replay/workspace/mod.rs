@@ -20,6 +20,19 @@ use serde::{Deserialize, Serialize};
 use std::rc::Rc;
 pub(super) use timeline::clock_label;
 
+/// A closing dialog yields to a user who has already moved on. Only use
+/// these internal selectors from the rendered controls, never archive data.
+fn restore_focus(selector: &str, fallback: Option<&str>) {
+    let fallback = fallback.unwrap_or(selector);
+    crate::telemetry_dashboard::js_eval(&format!(
+        "requestAnimationFrame(()=>{{
+            const active=document.activeElement;
+            if(active&&active!==document.body&&active!==document.documentElement)return;
+            (document.querySelector('{selector}')??document.querySelector('{fallback}'))?.focus();
+        }})"
+    ));
+}
+
 const CSS: &str = include_str!("../replay_view.css");
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -261,7 +274,7 @@ pub(in crate::telemetry_dashboard) fn ReplayPage() -> Element {
                         on_cancel:move |_|{
                             ticket.with_mut(|n|*n+=1);
                             picking.set(false);
-                            crate::telemetry_dashboard::js_eval("requestAnimationFrame(()=>document.querySelector('[data-replay-choose]')?.focus())");
+                            restore_focus("[data-replay-choose]", None);
                         },
                         on_open_file:move |file:FileData|{
                             picking.set(false);
