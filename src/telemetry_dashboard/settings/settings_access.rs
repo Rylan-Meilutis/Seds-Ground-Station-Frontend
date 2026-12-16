@@ -323,7 +323,10 @@ mod tests {
     #[test]
     fn access_is_hidden_immediately_on_a_new_login_grant_or_read_scope() {
         let mut cache = AccessCache::default();
-        let stamp = AccessStamp { login: 4, grants: 7 };
+        let stamp = AccessStamp {
+            login: 4,
+            grants: 7,
+        };
         let request = cache.begin(stamp, "original".into());
         cache.finish(request, Ok(Access::default()));
         assert!(matches!(cache.for_scope(stamp, None), Known::Loaded(_)));

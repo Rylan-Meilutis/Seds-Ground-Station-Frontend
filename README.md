@@ -9,6 +9,9 @@ the header. Close it to keep browsing. Choose **Account** to sign out. Both
 are also available under **Settings → Client → Account**. A station that requires
 sign-in to view its data opens the sign-in screen first.
 
+If a sign-in fails, the previous session stays active until the station reports
+otherwise. Changing stations discards outstanding replies from the prior station.
+
 When a session expires, the app checks guest access again. A public station
 keeps the dashboard open and offers **Signed out — sign in again**. Changes
 to your permissions refresh the page list in place. A page that you can no

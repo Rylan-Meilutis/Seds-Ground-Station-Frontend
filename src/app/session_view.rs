@@ -110,6 +110,11 @@ impl SessionView {
         }
     }
 
+    pub(super) fn note_expiry(mut self) {
+        self.expired.set(true);
+        self.account_open.set(false);
+    }
+
     pub(super) fn accept(mut self, next: AuthSessionStatus, change: Change) {
         let old = self
             .state
@@ -123,8 +128,7 @@ impl SessionView {
             return;
         }
         if show_expiry(old.as_ref(), &next, change) {
-            self.expired.set(true);
-            self.account_open.set(false);
+            self.note_expiry();
         } else if signed_in(&next) || matches!(change, Change::SignIn | Change::SignOut) {
             self.expired.set(false);
         }
@@ -143,29 +147,41 @@ impl SessionView {
         }
     }
 
-    async fn refresh(mut self) {
+    async fn refresh(mut self, station_hint: bool) {
         if *self.signing_out.peek() || self.state.peek().is_none() {
             return;
         }
         let base = UrlConfig::base_http();
-        let previous = auth::login_generation();
-        let status = auth::fetch_session_status(&base, UrlConfig::_skip_tls_verify()).await;
-        if UrlConfig::base_http() != base || *self.signing_out.peek() {
+        let Ok(mut check) = auth::SessionCheck::start(&base) else {
+            return;
+        };
+        let status = check.read(UrlConfig::_skip_tls_verify()).await;
+        if UrlConfig::base_http() != base || *self.signing_out.peek() || !check.is_current() {
             return;
         }
+        let expired = check.lost_login()
+            || (self.signed_in()
+                && self.stamp.peek().login != auth::login_generation()
+                && !auth::current_status().authenticated);
+        if expired {
+            self.note_expiry();
+        }
         match status {
-            Ok(next) => self.accept(next, Change::Refresh),
-            // A 401 followed by an unsuccessful guest read has retired the
-            // login. Ordinary connectivity loss keeps the existing dashboard.
-            Err(error)
-                if previous != auth::login_generation()
-                    && !auth::current_status().authenticated
-                    && self.signed_in() =>
-            {
-                self.expired.set(true);
-                self.account_open.set(false);
-                self.state.set(Some(Err(error)));
+            Ok(next) => {
+                let before = *self.stamp.peek();
+                self.accept(next, Change::Refresh);
+                // A saved per-setting grant may change while the public
+                // session fields stay identical. Invalidate only the readers
+                // in this case. Keep the existing socket and page mounted.
+                if station_hint && *self.stamp.peek() == before && self.signed_in() {
+                    self.stamp.set(AccessStamp {
+                        grants: before.grants.saturating_add(1),
+                        ..before
+                    });
+                }
             }
+            // The rejected credential was retired even if the guest request failed.
+            Err(error) if expired => self.state.set(Some(Err(error))),
             Err(_) => {}
         }
     }
@@ -217,27 +233,33 @@ pub(super) fn use_session_view(state: SessionState) -> SessionView {
     let mut last = use_signal(|| *SESSION_CHANGED.peek());
     let mut reading = use_signal(|| false);
     let mut pending = use_signal(|| false);
-    use_effect(move || {
-        let event = *SESSION_CHANGED.read();
-        if event == *last.peek() {
-            return;
-        }
-        last.set(event);
+    let mut refresh = move |station_hint: bool| {
         if *reading.peek() {
-            pending.set(true);
+            if station_hint {
+                pending.set(true);
+            }
             return;
         }
         reading.set(true);
         spawn(async move {
+            let mut pushed = station_hint;
             loop {
+                pushed |= *pending.peek();
                 pending.set(false);
-                view.refresh().await;
+                view.refresh(pushed).await;
                 if !*pending.peek() {
                     break;
                 }
             }
             reading.set(false);
         });
+    };
+    use_effect(move || {
+        let event = *SESSION_CHANGED.read();
+        if event != *last.peek() {
+            last.set(event);
+            refresh(true);
+        }
     });
     use_future(move || async move {
         loop {
@@ -245,9 +267,7 @@ pub(super) fn use_session_view(state: SessionState) -> SessionView {
             gloo_timers::future::TimeoutFuture::new(5000).await;
             #[cfg(not(target_arch = "wasm32"))]
             tokio::time::sleep(std::time::Duration::from_secs(5)).await;
-            if !*reading.peek() {
-                session_changed();
-            }
+            refresh(false);
         }
     });
     view
@@ -323,5 +343,31 @@ mod tests {
         assert!(!show_expiry(None, &guest, Change::Initial));
         assert!(!show_expiry(Some(&guest), &guest, Change::Refresh));
         assert!(!show_expiry(Some(&viewer), &viewer, Change::Refresh));
+    }
+
+    #[test]
+    fn expiry_notice_survives_a_failed_guest_read_and_a_successful_retry() {
+        fn probe() -> Element {
+            let view = SessionView {
+                state: use_signal(|| Some(Err("guest unavailable".to_string()))),
+                stamp: use_signal(AccessStamp::current),
+                account_open: use_signal(|| true),
+                expired: use_signal(|| false),
+                signing_out: use_signal(|| false),
+                sign_out_failed: use_signal(|| false),
+            };
+            view.note_expiry();
+            let guest = AuthSessionStatus {
+                anonymous: true,
+                ..Default::default()
+            };
+            view.accept(guest.clone(), Change::Initial);
+            assert!(*view.expired.peek());
+            assert!(!*view.account_open.peek());
+            view.accept(guest, Change::Refresh);
+            assert!(*view.expired.peek());
+            rsx! {}
+        }
+        VirtualDom::new(probe).rebuild_in_place();
     }
 }

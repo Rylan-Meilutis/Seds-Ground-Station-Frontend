@@ -210,3 +210,142 @@ async fn login_during_anonymous_retry_discards_the_guest_reply() {
     assert!(result.is_err());
     assert_eq!(current_status().username.as_deref(), Some("second"));
 }
+
+#[test]
+fn rejected_sign_in_preserves_the_established_login_and_pending_page_read() {
+    let _fixture = Fixture::enter();
+    set_current_session(synthetic_session("first"));
+    let login = login_generation();
+    let page = request_identity().unwrap();
+    let pending = capture_session_request("", Purpose::Read).unwrap();
+    let attempt = capture_session_request("", Purpose::ChangeLogin).unwrap();
+    let denied = finish_login_reply(&attempt, Err(RequestError::http(401, "denied".into())));
+    assert_eq!(denied.unwrap_err(), "denied");
+    assert_eq!(current_status().username.as_deref(), Some("first"));
+    assert_eq!(login_generation(), login);
+    assert!(request_identity_is_current(&page));
+    assert!(with_current(&pending, |_| ()).is_ok());
+}
+
+#[test]
+fn delayed_remembered_session_cannot_undo_a_return_to_the_previous_station() {
+    let _fixture = Fixture::enter();
+    restore_for_host("fixture-a".into(), |_| {
+        assert!(CURRENT_SESSION.try_lock().is_ok());
+        assert!(CURRENT_STATUS.try_lock().is_ok());
+        assert!(CURRENT_HOST_SCOPE.try_lock().is_ok());
+        restore_for_host(String::new(), |_| None);
+        Some(synthetic_session("obsolete"))
+    });
+    assert_eq!(current_host_scope(), "");
+    assert!(current_session().is_none());
+    assert!(!current_status().authenticated);
+}
+
+#[test]
+fn late_restore_cannot_replace_a_new_login_at_the_same_address() {
+    let _fixture = Fixture::enter();
+    // Only an empty host is used for session installation. Restore is injected.
+    restore_for_host("fixture-a".into(), |_| None);
+    restore_for_host(String::new(), |_| {
+        let mut slot = CURRENT_SESSION.lock().unwrap();
+        let replacement = synthetic_session("new");
+        REQUEST_REVISION.invalidate();
+        LOGIN_GENERATION.invalidate();
+        *CURRENT_STATUS.lock().unwrap() = replacement.session.clone();
+        *slot = Some(replacement);
+        Some(synthetic_session("obsolete"))
+    });
+    assert_eq!(current_status().username.as_deref(), Some("new"));
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn old_failure_cannot_publish_or_discover_with_a_newer_refresh_at_the_same_address() {
+    let _fixture = Fixture::enter();
+    set_current_session(synthetic_session("first"));
+    let mut initial = SessionCheck::start("").unwrap();
+    let mut newer = None;
+    let result = read_owned_status(&mut initial.owner, &mut initial.lost_login, async |_| {
+        newer = Some(SessionCheck::start("").unwrap());
+        Err(RequestError::unreadable(502))
+    })
+    .await;
+    assert!(result.is_err());
+    assert!(newer.unwrap().is_current());
+    assert!(!initial.is_current());
+    assert!(initial.paired_session().is_none());
+    assert!(
+        initial
+            .accept_paired_address("", SessionStatus::default())
+            .is_none()
+    );
+    assert_eq!(current_host_scope(), "");
+    assert_eq!(current_status().username.as_deref(), Some("first"));
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn guest_failure_after_a_truncated_rejection_belongs_to_the_expired_login() {
+    let _fixture = Fixture::enter();
+    set_current_session(synthetic_session("first"));
+    let mut initial = SessionCheck::start("").unwrap();
+    let mut sent = Vec::new();
+    let result = read_owned_status(&mut initial.owner, &mut initial.lost_login, async |token| {
+        sent.push(token.is_some());
+        Err(RequestError::unreadable(if token.is_some() {
+            401
+        } else {
+            502
+        }))
+    })
+    .await;
+    assert!(result.is_err());
+    assert_eq!(sent, [true, false]);
+    assert!(initial.is_current());
+    assert!(initial.lost_login());
+    assert!(initial.paired_session().is_none());
+    let mut retry = SessionCheck::start("").unwrap();
+    let next = read_owned_status(&mut retry.owner, &mut retry.lost_login, async |_| {
+        Ok(r#"{"anonymous":true}"#.into())
+    })
+    .await
+    .unwrap();
+    assert!(next.anonymous && retry.is_current());
+    assert!(!initial.is_current());
+}
+
+#[test]
+fn recovery_exposes_the_same_normalized_grants_as_the_next_session_read() {
+    let _fixture = Fixture::enter();
+    set_current_session(synthetic_session("first"));
+    let mut check = SessionCheck::start("").unwrap();
+    let mut received = current_status();
+    received.roles = vec!["admin".into()];
+    received.permissions = Default::default();
+    received.flightforge_grants = None;
+    let expected = received.clone().with_station_grants().with_role_authority();
+    let installed = check.accept_paired_address("", received).unwrap();
+    assert_eq!(installed, expected);
+    assert_eq!(installed, current_status());
+    assert_eq!(installed, current_session().unwrap().session);
+    assert!(installed.permissions.view_data);
+    assert!(check.is_current());
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn initial_check_keeps_ownership_of_its_own_grant_update() {
+    let _fixture = Fixture::enter();
+    set_current_session(synthetic_session("first"));
+    let mut check = SessionCheck::start("").unwrap();
+    let before = request_identity().unwrap();
+    let mut next = current_status();
+    next.permissions.view_data = true;
+    let json = serde_json::to_string(&next).unwrap();
+    read_owned_status(&mut check.owner, &mut check.lost_login, async |_| {
+        Ok(json.clone())
+    })
+    .await
+    .unwrap();
+    assert!(!request_identity_is_current(&before));
+    assert!(check.is_current());
+    assert!(!check.lost_login());
+}

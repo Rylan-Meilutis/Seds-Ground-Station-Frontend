@@ -79,38 +79,66 @@ permission_set! {
 }
 
 pub fn init_from_storage(base: &str) {
-    let host_scope = host_scope_for_base(base);
-    // A native sidecar lock may wait on another process. Do not keep
-    // in-memory session reads waiting for that file. Check the scope again
-    // under the mutation lock before adopting a saved snapshot.
-    if CURRENT_HOST_SCOPE.lock().ok().as_deref() == Some(&Some(host_scope.clone())) {
-        return;
-    }
+    restore_for_host(host_scope_for_base(base), read_storage_session);
+}
+
+fn restore_for_host(host_scope: String, read: impl FnOnce(&str) -> Option<StoredAuthSession>) {
+    // A concurrent caller for the same host can also complete its restore.
+    // All accesses to the pending revision are under CURRENT_SESSION.
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static PENDING: AtomicU64 = AtomicU64::new(0);
+    // Select the host before persistence can block. An older restore must
+    // never switch back, even when the user returns to the original address.
+    let selected = {
+        let Ok(mut slot) = CURRENT_SESSION.lock() else {
+            return;
+        };
+        let Ok(mut host) = CURRENT_HOST_SCOPE.lock() else {
+            return;
+        };
+        if host.as_ref() == Some(&host_scope) {
+            if PENDING.load(Ordering::Relaxed) != REQUEST_REVISION.value() {
+                return;
+            }
+        } else {
+            let Ok(mut status) = CURRENT_STATUS.lock() else {
+                return;
+            };
+            REQUEST_REVISION.invalidate();
+            LOGIN_GENERATION.invalidate();
+            *slot = None;
+            *status = SessionStatus::default();
+            *host = Some(host_scope.clone());
+            PENDING.store(REQUEST_REVISION.value(), Ordering::Relaxed);
+        }
+        REQUEST_REVISION.value()
+    };
+    // The native sidecar lock and all storage access are outside auth locks.
     let restored = if host_scope == crate::telemetry_dashboard::station_link::LOCAL_BASE {
         None
     } else {
-        read_storage_session(&host_scope)
+        read(&host_scope)
     };
     let Ok(mut slot) = CURRENT_SESSION.lock() else {
         return;
     };
-    let Ok(mut current_host) = CURRENT_HOST_SCOPE.lock() else {
-        return;
-    };
-    if current_host.as_ref() == Some(&host_scope) {
+    if selected == u64::MAX
+        || selected != REQUEST_REVISION.value()
+        || PENDING.load(Ordering::Relaxed) != selected
+    {
         return;
     }
+    PENDING.store(0, Ordering::Relaxed);
+    let Some(restored) = restored else { return };
     let Ok(mut status) = CURRENT_STATUS.lock() else {
         return;
     };
     REQUEST_REVISION.invalidate();
-    LOGIN_GENERATION.invalidate();
-    *status = restored
-        .as_ref()
-        .map(|session| session.session.clone())
-        .unwrap_or_default();
-    *slot = restored;
-    *current_host = Some(host_scope);
+    if restored.session.authenticated && !restored.session.anonymous {
+        LOGIN_GENERATION.invalidate();
+    }
+    *status = restored.session.clone();
+    *slot = Some(restored);
 }
 
 #[cfg(test)]

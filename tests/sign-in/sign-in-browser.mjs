@@ -221,7 +221,7 @@ await scenario('session-switch',{role:'guest',theme:'light',viewport:size.deskto
     check('session-switch/no-unauthorized-checklists',await page.locator(rail+' a[aria-label="Checklists"]').count(),0);
     await noFalseReload(page,state,'session-switch');
 });
-await scenario('station-settings',{role:'reader',theme:'light',viewport:size.desktop,tab:'state'},async({page,state})=>{
+await scenario('station-settings',{role:'reader',theme:'light',viewport:size.desktop,tab:'state'},async({page,state,notify})=>{
     const endpoint='/api/station/settings/access';await page.locator(rail).getByRole('link',{name:'Settings',exact:true}).click();
     await page.getByRole('navigation',{name:'Settings scope'}).getByRole('button',{name:'Ground Station',exact:true}).click();
     const section=page.locator('.gs26-ground-station-settings');await section.waitFor();
@@ -229,6 +229,22 @@ await scenario('station-settings',{role:'reader',theme:'light',viewport:size.des
     const reads=state.reads[endpoint];const ref=await section.elementHandle();await transition(state,'reviewer');
     check('station-settings/stays-open',await section.isVisible());check('station-settings/access-reread',state.reads[endpoint]>reads);
     observations.push({id:'station-settings',sameRegion:await page.evaluate(el=>el.isConnected,ref),initialReads:reads,afterReads:state.reads[endpoint]});
+    // A per-setting change may leave the account and all session fields equal.
+    // An ordinary poll should be quiet. A genuine station hint should renew the
+    // open settings and layout, with the same page and socket.
+    const quietReads=state.reads[endpoint], signed=state.sessions.length;
+    await until(()=>state.sessions.length>signed,'no scheduled session check');
+    await sleep(250);
+    check('station-settings/unchanged-poll-keeps-catalogue',state.reads[endpoint],quietReads);
+    state.settingRows=[{id:'sample',label:'Sample setting',section:'sample',editable:false}];
+    const old={...state.reads},sockets=state.sockets,layouts=state.layoutRoles.length;
+    const before=await marker(page);notify({ty:'SessionChanged'});
+    const deadline=Date.now()+2200;
+    while(Date.now()<deadline && (state.reads[endpoint]===old[endpoint]||state.layoutRoles.length===layouts))await sleep(50);
+    check('station-settings/same-role-rereads-catalogue',state.reads[endpoint]>old[endpoint]);
+    check('station-settings/same-role-rereads-layout',state.layoutRoles.length>layouts);
+    check('station-settings/same-role-keeps-socket',state.sockets,sockets);
+    check('station-settings/same-role-keeps-page',(await preserved(page,before)).pane && await section.isVisible());
     await noFalseReload(page,state,'station-settings');
 });
 await scenario('paused-replay',{role:'reader',theme:'light',viewport:size.desktop,tab:'data-export'},async({page,state})=>{

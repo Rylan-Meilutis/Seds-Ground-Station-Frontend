@@ -649,28 +649,43 @@ pub fn Dashboard() -> Element {
         attempt.set(current);
         auth_state.set(None);
         let skip_tls = UrlConfig::_skip_tls_verify();
-        #[cfg(not(target_arch = "wasm32"))]
-        let initial_owner = auth::request_identity();
+        let mut check = match auth::SessionCheck::start(&base) {
+            Ok(check) => check,
+            Err(error) => {
+                auth_state.set(Some(Err(error)));
+                return;
+            }
+        };
         spawn(async move {
-            let result = auth::fetch_session_status(&base, skip_tls).await;
-            if *attempt.peek() != current || UrlConfig::base_http() != base {
+            let result = check.read(skip_tls).await;
+            let pending = || *attempt.peek() == current && auth_state.peek().is_none();
+            let selected = || pending() && UrlConfig::base_http() == base;
+            if !selected() {
                 return;
             }
             #[cfg(not(target_arch = "wasm32"))]
-            let result = if result.is_err()
-                && initial_owner
-                    .as_ref()
-                    .is_some_and(auth::request_identity_is_current)
-            {
-                recover_paired_station(&base, skip_tls)
+            let result = if result.is_err() && check.is_current() {
+                recover_paired_station(&mut check, skip_tls, selected)
                     .await
                     .map(Ok)
                     .unwrap_or(result)
             } else {
                 result
             };
-            if *attempt.peek() != current || (result.is_err() && UrlConfig::base_http() != base) {
+            if !pending() || (result.is_err() && UrlConfig::base_http() != base) {
                 return;
+            }
+            if !check.is_current() {
+                // A competing login attempt can end without publishing a
+                // session. Recheck only if this screen is still waiting.
+                if selected() {
+                    let next = retry.peek().wrapping_add(1);
+                    retry.set(next);
+                }
+                return;
+            }
+            if check.lost_login() {
+                view.note_expiry();
             }
             match result {
                 Ok(status) => view.accept(status, Change::Initial),

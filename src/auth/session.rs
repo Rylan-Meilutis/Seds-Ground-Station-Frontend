@@ -183,7 +183,10 @@ pub fn clear_all_stored_sessions() {
     write_storage_store(&StoredAuthSessionStore::default());
 }
 
-fn install_status(owner: &SessionRequest, status: SessionStatus) -> Result<SessionStatus, String> {
+fn install_status(
+    owner: &SessionRequest,
+    status: SessionStatus,
+) -> Result<(SessionRequest, SessionStatus, bool), String> {
     with_current(owner, |slot| {
         // Some stations represent expiry as a successful guest response.
         let expired = slot.as_ref().is_some_and(|s| signed_in(&s.session)) && !signed_in(&status);
@@ -208,14 +211,17 @@ fn install_status(owner: &SessionRequest, status: SessionStatus) -> Result<Sessi
         }
         #[cfg(target_arch = "wasm32")]
         configure_browser_discovery(status.station_pairing.as_ref());
-        Ok(status)
+        owner
+            .after_change(&REQUEST_REVISION, slot.as_ref().map(|s| s.token.clone()))
+            .map(|next| (next, status, expired))
+            .ok_or_else(|| SESSION_CHANGED.to_string())
     })?
 }
 
 fn expire_for_anonymous_retry(owner: &SessionRequest) -> Result<SessionRequest, String> {
     with_current(owner, |slot| {
         clear_session(slot);
-        owner.anonymous_retry(&REQUEST_REVISION)
+        owner.after_change(&REQUEST_REVISION, None)
     })?
     .ok_or_else(|| SESSION_CHANGED.into())
 }
@@ -224,39 +230,123 @@ pub async fn fetch_session_status(
     base: &str,
     skip_tls_verify: bool,
 ) -> Result<SessionStatus, String> {
-    use crate::telemetry_dashboard::station_link;
-    if base == station_link::LOCAL_BASE && station_link::is_local() {
-        init_from_storage(base);
-    }
-    let url = build_url(base, "/api/auth/session")?;
-    let owner = capture_session_request(base, Purpose::Refresh)?;
-    let had_credential = owner.token().is_some();
-    read_session_status(owner, async |token: Option<&str>| {
-        if had_credential && token.is_none() {
-            debug_log::append("[auth] saved session rejected; checking again without it");
-        }
-        auth_request("GET", &url, None, token, skip_tls_verify).await
-    })
-    .await
+    SessionCheck::start(base)?.read(skip_tls_verify).await
 }
 
+/// One dashboard read owns its reply and any paired-station discovery.
+/// Keep this owner across awaits, including the optional anonymous retry.
+pub(crate) struct SessionCheck {
+    owner: SessionRequest,
+    url: String,
+    lost_login: bool,
+}
+
+impl SessionCheck {
+    pub(crate) fn start(base: &str) -> Result<Self, String> {
+        use crate::telemetry_dashboard::station_link;
+        if base == station_link::LOCAL_BASE && station_link::is_local() {
+            init_from_storage(base);
+        }
+        Ok(Self {
+            url: build_url(base, "/api/auth/session")?,
+            owner: capture_session_request(base, Purpose::Refresh)?,
+            lost_login: false,
+        })
+    }
+
+    pub(crate) fn is_current(&self) -> bool {
+        with_current(&self.owner, |_| ()).is_ok()
+    }
+
+    pub(crate) fn lost_login(&self) -> bool {
+        self.lost_login
+    }
+
+    pub(crate) async fn read(&mut self, skip_tls_verify: bool) -> Result<SessionStatus, String> {
+        let had_credential = self.owner.token().is_some();
+        let url = &self.url;
+        read_owned_status(
+            &mut self.owner,
+            &mut self.lost_login,
+            async |token: Option<&str>| {
+                if had_credential && token.is_none() {
+                    debug_log::append("[auth] saved session rejected; checking again without it");
+                }
+                auth_request("GET", url, None, token, skip_tls_verify).await
+            },
+        )
+        .await
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn paired_session(&self) -> Option<StoredAuthSession> {
+        with_current(&self.owner, |slot| slot.clone())
+            .ok()
+            .flatten()
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn accept_paired_address(
+        &mut self,
+        base: &str,
+        status: SessionStatus,
+    ) -> Option<SessionStatus> {
+        // Match the ordinary session reader. Capture the station's actual
+        // grants before applying compatibility defaults for older stations.
+        let status = status.with_station_grants().with_role_authority();
+        let updated = with_current(&self.owner, |slot| {
+            let mut session = slot.clone()?;
+            let changed = {
+                let mut host = CURRENT_HOST_SCOPE.lock().ok()?;
+                let next = host_scope_for_base(base);
+                let changed = host.as_ref() != Some(&next);
+                *host = Some(next);
+                changed
+            };
+            session.session = status.clone();
+            install_session(slot, session, changed);
+            self.owner
+                .after_change(&REQUEST_REVISION, slot.as_ref().map(|s| s.token.clone()))
+        });
+        self.owner = updated.ok()??;
+        Some(status)
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
 async fn read_session_status(
     mut owner: SessionRequest,
+    read: impl AsyncFnMut(Option<&str>) -> Result<String, RequestError>,
+) -> Result<SessionStatus, String> {
+    read_owned_status(&mut owner, &mut false, read).await
+}
+
+async fn read_owned_status(
+    owner: &mut SessionRequest,
+    lost_login: &mut bool,
     mut read: impl AsyncFnMut(Option<&str>) -> Result<String, RequestError>,
 ) -> Result<SessionStatus, String> {
+    with_current(owner, |_| ())?;
     let mut reply = read(owner.token()).await;
     if reply.as_ref().is_err_and(|error| error.unauthorized) && owner.token().is_some() {
-        owner = expire_for_anonymous_retry(&owner)?;
-        with_current(&owner, |_| ())?;
+        let was_signed_in = with_current(owner, |slot| {
+            slot.as_ref().is_some_and(|s| signed_in(&s.session))
+        })?;
+        *owner = expire_for_anonymous_retry(owner)?;
+        *lost_login = was_signed_in;
+        with_current(owner, |_| ())?;
         reply = read(None).await;
     }
-    with_current(&owner, |_| ())?;
+    with_current(owner, |_| ())?;
     let text = reply.map_err(|error| error.message)?;
     let status = serde_json::from_str::<SessionStatus>(&text)
         .map_err(|e| format!("invalid auth JSON: {e}"))?
         .with_station_grants()
         .with_role_authority();
-    install_status(&owner, status)
+    let (next, status, expired) = install_status(owner, status)?;
+    *lost_login |= expired;
+    *owner = next;
+    Ok(status)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -386,10 +476,9 @@ pub async fn fetch_logged_out_session_status(
 ) -> Result<SessionStatus, String> {
     let url = build_url(base, "/api/auth/session")?;
     let owner = capture_session_request(base, Purpose::Read)?;
-    let text = auth_request("GET", &url, None, None, skip_tls_verify)
-        .await
-        .map_err(|e| e.message)?;
+    let reply = auth_request("GET", &url, None, None, skip_tls_verify).await;
     with_current(&owner, |_| ())?;
+    let text = reply.map_err(|error| error.message)?;
     serde_json::from_str::<SessionStatus>(&text).map_err(|e| format!("invalid auth JSON: {e}"))
 }
 
@@ -401,15 +490,17 @@ async fn post_login(
 ) -> Result<String, String> {
     with_current(owner, |_| ())?;
     let reply = auth_request("POST", url, Some(body), owner.token(), skip_tls_verify).await;
-    with_current(owner, |slot| match reply {
-        Err(error) => {
-            if error.unauthorized && owner.token().is_some() {
-                clear_session(slot);
-            }
-            Err(error.message)
-        }
-        Ok(text) => Ok(text),
-    })?
+    finish_login_reply(owner, reply)
+}
+
+fn finish_login_reply(
+    owner: &SessionRequest,
+    reply: Result<String, RequestError>,
+) -> Result<String, String> {
+    // A challenge or proof denial rejects the proposed login. The status
+    // endpoint remains authoritative about the established credential.
+    with_current(owner, |_| ())?;
+    reply.map_err(|error| error.message)
 }
 
 pub async fn login(

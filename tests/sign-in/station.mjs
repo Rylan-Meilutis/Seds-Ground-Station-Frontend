@@ -24,7 +24,7 @@ function session(role) {
 export async function openDesk(browser,bundle,{role='guest',theme='light',viewport,tab='state'}) {
     const ctx = await browser.newContext({viewport,colorScheme:theme,isMobile:viewport.width<=900,hasTouch:viewport.width<=900,
         locale:'en-US',timezoneId:'UTC',serviceWorkers:'block'});
-    const state = {role,hash:'same-layout',reads:{},sessions:[],definitions:[],layoutRoles:[],translationReads:0,
+    const state = {role,hash:'same-layout',settingRows:[],reads:{},sessions:[],definitions:[],layoutRoles:[],translationReads:0,
         sockets:0,ticks:0,writes:[],external:[],socketWrites:[],errors:[],changeMessages:[]};
     await ctx.addInitScript(({scope,origin,theme,tab,initial})=>{
         if(location.origin!==origin)return;
@@ -69,7 +69,7 @@ export async function openDesk(browser,bundle,{role='guest',theme='light',viewpo
                 route.fulfill({status:403,json:{reason:'Sign in to view these checklists.'}});
             const data = {...responses,'/api/recordings':[clip],'/api/recordings/desk-clip/replay/context':replay,
                 '/api/recordings/desk-clip/replay/samples':{rows:[],seeds:[]},'/api/stream/raw/catalog':{streams:[]},'/api/station/simulator':{provider:'station'},
-                '/api/station/settings/access':{version:1,settings:[]},'/api/checklists/sync':{enabled:false,ready:true},
+                '/api/station/settings/access':{version:1,settings:state.settingRows},'/api/checklists/sync':{enabled:false,ready:true},
                 '/api/network_time':{timestamp_ms:1600000000000}};
             return route.fulfill({json:data[name]??[]});
         }

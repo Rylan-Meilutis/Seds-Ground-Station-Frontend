@@ -61,11 +61,11 @@ impl SessionRequest {
             && self.login.is_none_or(|seq| seq == logins.value())
     }
 
-    /// The caller has matched and cleared this request's rejected credential
-    /// under the session mutex. Keep the original refresh's place in line.
-    pub(super) fn anonymous_retry(&self, revision: &Revision) -> Option<Self> {
+    /// The caller matched this request and changed its session under the
+    /// mutation mutex. Preserve its place among polls and login attempts.
+    pub(super) fn after_change(&self, revision: &Revision, token: Option<String>) -> Option<Self> {
         Some(Self {
-            identity: revision.capture(None)?,
+            identity: revision.capture(token)?,
             refresh: self.refresh,
             login: self.login,
         })

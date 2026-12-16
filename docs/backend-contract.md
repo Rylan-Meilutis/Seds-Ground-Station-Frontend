@@ -196,8 +196,10 @@ A WebSocket `{"ty":"SessionChanged"}` message asks the app to refresh
 `GET /api/auth/session`. The message contains no permissions. The existing
 five-second session check also covers older stations and missed messages.
 When permissions change, the app refreshes the station layout and resource
-subscriptions with the new session. An unchanged layout version on a grant
-refresh does not imply a change to station definitions.
+subscriptions with the new session. After a station hint, a successful read
+also invalidates the signed-in account’s layout and settings access when
+the session fields are unchanged. An unchanged periodic read has no such
+effect. Neither check implies that the station definitions changed.
 
 ### 3.1 Session and roles
 
