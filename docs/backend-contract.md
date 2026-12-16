@@ -2661,7 +2661,9 @@ section 5. WebSocket upgrades are listed as `GET`.
 - `GET /api/checklists/export`
 - `GET /api/checklists/export.csv`
 
-The app reads optional file details from `GET /api/station/motor-prediction` with ViewData permission. Its `setup` object can contain a `grain`, `grain_source` (`record`, `setting`, `motor_file_default`) and `motor` with `name` and optional `sha256`. A 64-digit hexadecimal digest identifies that file version. Missing names, sources or digests remain unknown. If the grain is missing, **Station note** in Settings shows any explanation from `setup.refusal`.
+The app reads optional file details from `GET /api/station/motor-prediction` with ViewData permission. Its `setup` object can contain a `grain`, `grain_source` (`record`, `setting`, `motor_file_default`) and `motor` with `name` and optional `sha256`. A 64-digit hexadecimal digest identifies that file version. Settings omits empty rows. The panel shows a nonempty `setup.refusal` as text above any supplied fields, even when a grain or file is present. The Motor prediction button only focuses an existing setting on that page. A reader retains read-only access.
+
+The Motor model row uses the settings response’s `provider.label` and `program_version`, with `setup.provider_label` as a fallback for the name. The optional `program_release` and abbreviated `program_commit` identify the provider build separately from the file digest. The app can complete these from the same station and session’s cached `GET /api/station/simulator` response under `motor_provider` (older stations use `model`). Provider identifiers and any versions shared by the two responses must agree. The simulator sidebar name never supplies a build identity.
 
 A selected checklist marked `required_before_launch` shows a short summary with a link to the file details in Settings when available. Editing the checklist hides the summary. Reading these details leaves checklist progress and sign-off unchanged.
 

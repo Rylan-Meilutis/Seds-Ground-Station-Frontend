@@ -108,15 +108,38 @@ try {
                 if (name !== 'configured' && name !== 'replacement') return;
                 for (const problem of await panel.evaluate(metadataFit,name)) fitFindings.push({theme,name,width,scale,problem});
             });
-            const field = async(label,value)=>{
+            const fieldText = async label=>{
                 const term=panel.getByText(label,{exact:true});
                 assert.equal(await term.count(),1,label);
                 assert.equal(await term.evaluate(el=>el.tagName),'DT',label);
-                assert.equal((await term.locator('xpath=following-sibling::*[1][self::dd]').textContent()).trim(),value,label);
+                return (await term.locator('xpath=following-sibling::*[1][self::dd]').textContent()).trim();
+            };
+            const field = async(label,value)=>assert.equal(await fieldText(label),value,label);
+            const missingFields = async (...labels)=>{
+                for (const label of labels) assert.equal(await panel.getByText(label,{exact:true}).count(),0,label);
+                assert.equal(await panel.getByText('Not provided',{exact:true}).count(),0);
+            };
+            const refusalStatus = panel.locator('[data-file-refusal][role="status"]');
+            const settingsLink = panel.locator('[data-file-settings-link]');
+            const verifyRefusal = async (message,hasSetting)=>{
+                await refusalStatus.waitFor({state:'visible'});
+                const reason=panel.getByText(message,{exact:true});
+                assert.ok(await reason.isVisible(),'the station reason is visible without opening anything');
+                assert.ok(await reason.evaluate(el=>Boolean(el.closest('[data-file-refusal][role="status"]'))));
+                assert.ok(await refusalStatus.evaluate(node=>[...node.closest('[data-station-file-details]').querySelectorAll('dt')]
+                    .every(term=>Boolean(node.compareDocumentPosition(term)&Node.DOCUMENT_POSITION_FOLLOWING))),
+                    'the refusal precedes all file details');
+                assert.equal(await panel.getByRole('button',{name:'About Station note',exact:true}).count(),0);
+                assert.equal(await settingsLink.count(),hasSetting?1:0);
+                if(hasSetting)assert.ok(await settingsLink.and(panel.getByRole('button',{name:'Motor prediction',exact:true})).isVisible());
             };
             await panel.getByText('Sample entry',{exact:true}).waitFor();
             await field('Grain','Sample entry');await field('Grain source','Station setting');
             await field('Motor file','sample-catalogue.txt');await field('File version (SHA-256)',digest.slice(0,12));
+            const provider=await fieldText('Motor model');
+            assert.ok(provider.includes(example.provider.label) && provider.includes(example.provider.program_version));
+            assert.ok(!provider.includes(digest.slice(0,12)),'the provider build and file digest are separate');
+            assert.equal(await refusalStatus.count(),0);
             const copy=panel.getByRole('button',{name:'Copy full hash',exact:true});
             assert.ok(!(await panel.innerText()).includes(digest));
             await copy.click();
@@ -126,7 +149,7 @@ try {
             assert.equal(await disclosure.getAttribute('aria-expanded'),'true');
             await disclosure.click();await panel.getByText(digest,{exact:true}).waitFor({state:'detached'});
             assert.equal(await disclosure.getAttribute('aria-expanded'),'false');
-            assert.doesNotMatch(await panel.innerText(),/0\.1\.0-example|Notebook entries|Filed/);
+            assert.doesNotMatch(await panel.innerText(),/Notebook entries|Filed/);
             await picture('configured');
             assert.equal(reads(),2,'Mission settings used its single catalogue GET for rows and metadata');
             // Keep the underlying dashboard free of checklist reads during the owner checks.
@@ -155,13 +178,16 @@ try {
                 assert.equal(reads(),expected,'file identity uses the same read as the settings rows');
             };
             await refresh({json:input('Recorded entry','record',{name:'plain.txt',sha256:null})},async()=>{
-                await panel.getByText('Recorded entry',{exact:true}).waitFor();await field('Grain source','Record');await field('File version (SHA-256)','Not provided');
+                await panel.getByText('Recorded entry',{exact:true}).waitFor();await field('Grain source','Record');await field('Motor file','plain.txt');
+                await missingFields('File version (SHA-256)');
             });await picture('recorded');
             await refresh({json:input('Default entry','motor_file_default',null)},async()=>{
-                await panel.getByText('Default entry',{exact:true}).waitFor();await field('Grain source','Motor file default');await field('Motor file','Not provided');
+                await panel.getByText('Default entry',{exact:true}).waitFor();await field('Grain source','Motor file default');
+                await missingFields('Motor file','File version (SHA-256)');
             });await picture('file-default');
             await refresh({json:input(null,null,{name:'retained.txt',sha256:'invalid'})},async()=>{
-                await panel.getByText('retained.txt',{exact:true}).waitFor();await field('Grain','Not provided');await field('Grain source','Not provided');await field('File version (SHA-256)','Not provided');
+                await panel.getByText('retained.txt',{exact:true}).waitFor();await field('Motor file','retained.txt');
+                await missingFields('Grain','Grain source','File version (SHA-256)');
                 assert.equal(await copy.count(),0);assert.equal(await disclosure.count(),0);
             });await picture('partial');
             const absent=async()=>{
@@ -173,7 +199,7 @@ try {
             await refresh({status:404,body:'Missing route'},absent,false);
             await capture(page,'[data-settings-access="none"]','older-station',theme);
             await refresh({json:{settings:[]}},absent,false);
-            const {setup:unusedSetup,...choicesOnly}=example;
+            const {setup:unusedSetup,provider:unusedProvider,...choicesOnly}=example;
             await refresh({json:choicesOnly},async()=>{
                 await page.locator('[data-station-select-group]').getByRole('heading',{name:'Notebook entries'}).waitFor();
                 assert.equal(await panel.count(),0,'offered settings alone do not establish file identity');
@@ -191,35 +217,27 @@ try {
                 assert(lines>0 && lines<=3,
                     `Unreadable status uses ${lines} lines at ${width}px and ${scale}× text`);
             });
-            const noteButton=panel.getByRole('button',{name:'About Station note',exact:true});
-            const note=page.getByRole('dialog',{name:'Station note',exact:true});
-            const verifyNote=async message=>{
-                await noteButton.click();
-                assert.equal(await note.getByText(message,{exact:true}).innerText(),message);
-                await note.getByRole('button',{name:'Close',exact:true}).click();
-                await note.waitFor({state:'detached'});
-            };
             const refusal='The sample entry has no recorded source.';
             await refresh({json:{version:1,settings:[],setup:{grain:null,refusal,motor:{name:'notes.txt',sha256:null}}}},async()=>{
-                await noteButton.waitFor();await field('Grain','Not provided');
-                await field('Motor file','notes.txt');await field('File version (SHA-256)','Not provided');
+                await verifyRefusal(refusal,false);await field('Motor file','notes.txt');
+                await missingFields('Motor model','Grain','Grain source','File version (SHA-256)');
             });
-            await capture(page,region,'station-note',theme,panel,undefined,async ({width,scale})=>{
-                const aligned = await noteButton.evaluate(button=>{
-                    const title = button.parentElement.querySelector('h4').getBoundingClientRect();
-                    const info = button.getBoundingClientRect();
-                    return info.left >= title.right-1 && info.top < title.bottom && info.bottom > title.top;
-                });
-                if (!aligned) fitFindings.push({theme,name:'station-note',width,scale,problem:'Info button wraps below its heading'});
-                if (width===320 && scale===2) await verifyNote(refusal);
-            });
-            await verifyNote(refusal);
+            // Preserve the original capture name for comparison with the former popover.
+            await capture(page,region,'station-note',theme,panel,undefined,()=>verifyRefusal(refusal,false));
             const longReason='This sample was archived before the catalogue supplied an entry for this page.';
-            await refresh({json:{...example,setup:{refusal:longReason}}},()=>noteButton.waitFor());
-            await verifyNote(longReason);
-            await refresh({status:403,json:{reason:'Archive access denied.'}},async()=>{
+            await refresh({json:{...example,setup:{grain:'Retained entry',grain_source:'future_source',refusal:longReason}}},async()=>{
+                await verifyRefusal(longReason,true);
+                await field('Grain','Retained entry');await field('Grain source','Source not identified');
+                await missingFields('Motor file','File version (SHA-256)');
+                assert.ok(!(await panel.innerText()).includes('future_source'));
+            });
+            const unrelated={...example.settings[0],id:'document_format'};
+            await refresh({json:{settings:[unrelated],setup:{refusal}}},()=>verifyRefusal(refusal,false));
+            await refresh({status:403,json:{reason:'Archive access denied.',setup:{refusal:longReason}}},async()=>{
                 await page.locator(status).filter({hasText:'Archive access denied.'}).waitFor();
                 assert.equal(await panel.count(),0);
+                assert.equal(await page.locator('[data-file-refusal],[data-file-settings-link]').count(),0);
+                assert.equal(await page.getByText(longReason,{exact:true}).count(),0);
                 assert.equal(await page.getByText('retained.txt',{exact:true}).count(),0);
             },false);
             await capture(page,status,'denied',theme);

@@ -15,6 +15,44 @@ static ENTRY_LABEL: GlobalSignal<Option<(String, Names)>> = Signal::global(|| No
 struct Names {
     label: Option<String>,
     title: Option<String>,
+    model: Option<ProgramIdentity>,
+}
+
+/// Public build fields only. The top-level simulator provider names the
+/// sidebar entry and can differ from the provider in Motor prediction.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(in crate::telemetry_dashboard) struct ProgramIdentity {
+    pub id: String,
+    pub version: Option<String>,
+    pub release: Option<String>,
+    pub commit: Option<String>,
+}
+
+impl ProgramIdentity {
+    pub fn read(value: &serde_json::Value, id_key: &str) -> Option<Self> {
+        let token = |key: &str| {
+            let s = value.get(key)?.as_str()?.trim();
+            (!s.is_empty()
+                && s.len() <= 80
+                && s.bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || b"._+-".contains(&c)))
+            .then(|| s.to_owned())
+        };
+        let id = token(id_key)?;
+        Some(Self {
+            id,
+            version: token("program_version"),
+            release: token("program_release"),
+            commit: token("program_commit").filter(|s| {
+                (7..=64).contains(&s.len()) && s.bytes().all(|c| c.is_ascii_hexdigit())
+            }),
+        })
+    }
+}
+
+/// Same cached response and station/account lifetime as the sidebar names.
+pub(in crate::telemetry_dashboard) fn current_program() -> Option<ProgramIdentity> {
+    current_names().and_then(|names| names.model)
 }
 
 /// The entry's name as the current station gives it, when it names one
@@ -52,6 +90,8 @@ fn station_names(status: u16, body: &str) -> Names {
     Names {
         label: name("label"),
         title: name("title"),
+        model: ProgramIdentity::read(&value["motor_provider"], "provider")
+            .or_else(|| ProgramIdentity::read(&value["model"], "provider")),
     }
 }
 
@@ -343,13 +383,45 @@ mod tests {
     }
 
     #[test]
+    fn model_identity_is_independent_of_the_sidebar_and_omits_diagnostics() {
+        let body = r#"{"provider":"station","motor_provider":{"provider":"sample","program_version":"1.4.0","program_release":"v1.4.0","program_commit":"a1b2c3d4","reason":"not for a build label"},"model":{"provider":"other"}}"#;
+        assert_eq!(
+            station_names(200, body).model,
+            Some(ProgramIdentity {
+                id: "sample".into(),
+                version: Some("1.4.0".into()),
+                release: Some("v1.4.0".into()),
+                commit: Some("a1b2c3d4".into()),
+            })
+        );
+        assert!(station_names(403, body).model.is_none());
+        assert!(
+            station_names(200, r#"{"provider":"station"}"#)
+                .model
+                .is_none()
+        );
+        let unsafe_fields = r#"{"motor_provider":{"provider":"sample","program_release":"/example/path","program_commit":"html?token","program_version":true}}"#;
+        assert_eq!(
+            station_names(200, unsafe_fields).model,
+            Some(ProgramIdentity {
+                id: "sample".into(),
+                ..Default::default()
+            })
+        );
+    }
+
+    #[test]
     fn the_entry_is_named_by_the_station() {
         let body = r#"{"provider":"station","label":"Sample","title":"Simulator · Sample","model":{"provider":"sample"}}"#;
         assert_eq!(
             station_names(200, body),
             Names {
                 label: Some("Sample".into()),
-                title: Some("Simulator · Sample".into())
+                title: Some("Simulator · Sample".into()),
+                model: Some(ProgramIdentity {
+                    id: "sample".into(),
+                    ..Default::default()
+                }),
             }
         );
         // The plain default stays translated; absent, empty, refused or odd names name nothing.

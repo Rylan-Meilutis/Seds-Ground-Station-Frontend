@@ -1,13 +1,13 @@
 //! Read-only file provenance from the selected station. Checklist progress has its own owner.
 use super::{ExportOwner, Rc};
 use crate::telemetry_dashboard::{
-    incoming_epoch, recording_download, settings_navigation, station_settings_request,
+    flight::simulator_provider::ProgramIdentity, incoming_epoch, recording_download,
+    settings_navigation, station_settings_request,
 };
 use dioxus::prelude::*;
 use serde_json::Value;
 
 const PATH: &str = "/api/station/motor-prediction";
-const NOT_PROVIDED: &str = "Not provided";
 const NO_DETAILS: &str = "This station does not provide file details.";
 const UNREADABLE: &str = "Could not read file details.";
 
@@ -20,6 +20,43 @@ pub(in crate::telemetry_dashboard) enum FileMetadata {
 }
 
 impl FileMetadata {
+    pub(in crate::telemetry_dashboard) fn from_catalog(body: &Value) -> Self {
+        let metadata = Self::from_setup(body.get("setup"));
+        let Some(provider) = body.get("provider").filter(|p| p.is_object()) else {
+            return metadata;
+        };
+        let mut details = match metadata {
+            Self::Provided(details) => details,
+            Self::NotProvided if text(&provider["label"]).is_some() => Details::default(),
+            other => return other,
+        };
+        let id = text(&provider["id"]);
+        let setup = body.get("setup");
+        if let (Some(actual), Some(expected)) = (id, setup.and_then(|v| text(&v["provider"])))
+            && actual != expected
+        {
+            return Self::Provided(details);
+        }
+        if let Some(name) = text(&provider["label"]) {
+            details.provider = Some(name.trim().to_owned());
+        }
+        details.program = ProgramIdentity::read(provider, "id");
+        Self::Provided(details)
+    }
+
+    // Never use a cached sidebar name or a file hash to name a program build.
+    pub(in crate::telemetry_dashboard) fn for_display(
+        mut self,
+        current: Option<&ProgramIdentity>,
+    ) -> Self {
+        if let Self::Provided(details) = &mut self
+            && let (Some(label), Some(program)) = (&details.provider, &details.program)
+        {
+            details.provider = Some(provider_caption(label, program, current));
+        }
+        self
+    }
+
     /// Use the setup from this catalogue response, never an earlier read or a setting's draft.
     pub(in crate::telemetry_dashboard) fn from_setup(setup: Option<&Value>) -> Self {
         match parse_setup(setup) {
@@ -61,6 +98,7 @@ impl GrainSource {
 #[derive(Clone, Default, PartialEq, Debug)]
 pub(in crate::telemetry_dashboard) struct Details {
     provider: Option<String>,
+    program: Option<ProgramIdentity>,
     grain: Option<String>,
     source: Option<GrainSource>,
     file: Option<String>,
@@ -72,6 +110,75 @@ fn text(value: &Value) -> Option<&str> {
     value
         .as_str()
         .filter(|text| !text.trim().is_empty() && !text.chars().any(char::is_control))
+}
+
+fn tag(version: &str) -> &str {
+    version.strip_prefix(['v', 'V']).unwrap_or(version)
+}
+
+fn provider_caption(
+    label: &str,
+    program: &ProgramIdentity,
+    cached: Option<&ProgramIdentity>,
+) -> String {
+    let cached = cached.filter(|other| {
+        program.id == other.id
+            && program
+                .version
+                .as_deref()
+                .zip(other.version.as_deref())
+                .is_none_or(|(a, b)| tag(a) == tag(b))
+            && program
+                .release
+                .as_deref()
+                .zip(other.release.as_deref())
+                .is_none_or(|(a, b)| tag(a) == tag(b))
+            && program
+                .commit
+                .as_ref()
+                .zip(other.commit.as_ref())
+                .is_none_or(|(a, b)| a.starts_with(b) || b.starts_with(a))
+    });
+    let version = program
+        .version
+        .as_deref()
+        .or_else(|| cached?.version.as_deref());
+    let release = program
+        .release
+        .as_deref()
+        .or_else(|| cached?.release.as_deref());
+    let commit = program
+        .commit
+        .as_deref()
+        .or_else(|| cached?.commit.as_deref());
+    let mut caption = label.trim().to_owned();
+    let mut extra = Vec::new();
+    if let Some(value) = version
+        && !caption
+            .split_whitespace()
+            .any(|token| tag(token) == tag(value))
+    {
+        if value.starts_with(|c: char| c.is_ascii_digit()) {
+            caption.push_str(" v");
+        } else {
+            caption.push(' ');
+        }
+        caption.push_str(value);
+    }
+    if let Some(value) = release
+        && !caption
+            .split_whitespace()
+            .any(|token| tag(token) == tag(value))
+    {
+        extra.push(value);
+    }
+    if let Some(value) = commit {
+        extra.push(&value[..value.len().min(8)]);
+    }
+    if !extra.is_empty() {
+        caption.push_str(&format!(" ({})", extra.join(", ")));
+    }
+    caption
 }
 
 impl Details {
@@ -98,18 +205,34 @@ impl Details {
         };
         Self {
             provider: provider.map(str::to_owned),
+            program: setup
+                .get("provider")
+                .and_then(text)
+                .map(|id| ProgramIdentity {
+                    id: id.to_owned(),
+                    ..Default::default()
+                }),
             grain: grain.map(str::to_owned),
             source,
             file: motor
                 .and_then(|file| text(&file["label"]).or_else(|| text(&file["name"])))
                 .map(str::to_owned),
             version: version.map(str::to_owned),
-            refusal: if grain.is_none() {
-                setup.get("refusal").and_then(text).map(str::to_owned)
-            } else {
-                None
-            },
+            refusal: setup
+                .get("refusal")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned),
         }
+    }
+
+    fn has_rows(&self) -> bool {
+        self.provider.is_some()
+            || self.grain.is_some()
+            || self.source.is_some()
+            || self.file.is_some()
+            || self.version.is_some()
     }
 
     fn summary(&self) -> String {
@@ -228,7 +351,10 @@ fn ChecklistFileSummary() -> Element {
 }
 
 #[component]
-pub(in crate::telemetry_dashboard) fn FileDetailsSection(metadata: FileMetadata) -> Element {
+pub(in crate::telemetry_dashboard) fn FileDetailsSection(
+    metadata: FileMetadata,
+    on_setting: Option<EventHandler<()>>,
+) -> Element {
     rsx! {
         section {id:"station-file-details", "aria-label":"File details", "data-station-file-details":"", tabindex:"-1",
             onmounted:move |event| async move {
@@ -243,24 +369,39 @@ pub(in crate::telemetry_dashboard) fn FileDetailsSection(metadata: FileMetadata)
                 FileMetadata::NotProvided => rsx! { p { role:"status", "{NO_DETAILS}" } },
                 FileMetadata::Unavailable(reason) => rsx! { p { role:"status", "{reason}" } },
                 FileMetadata::Provided(details) => rsx! {
-                    dl {
-                        if let Some(provider) = &details.provider {
-                            dt {"Motor model"} dd {"{provider}"}
+                    if let Some(reason) = &details.refusal {
+                        div { class:"gs26-file-refusal",
+                            p { "data-file-refusal":"", role:"status", "{reason}" }
+                            if let Some(open) = on_setting {
+                                button { r#type:"button", class:"gs-btn gs-btn--ghost",
+                                    "data-file-settings-link":"", onclick:move |_|open.call(()), "Motor prediction" }
+                            }
                         }
-                        dt {"Grain"} dd {{details.grain.as_deref().unwrap_or(NOT_PROVIDED)}}
-                        dt {"Grain source"} dd {{details.source.map_or(NOT_PROVIDED, |source| source.words().0)}}
-                        dt {"Motor file"} dd {{details.file.as_deref().unwrap_or(NOT_PROVIDED)}}
-                        dt {"File version (SHA-256)"} dd {
+                    }
+                    if details.has_rows() {
+                        dl {
+                            if let Some(provider) = &details.provider {
+                                dt {"Motor model"} dd {"{provider}"}
+                            }
+                            if let Some(grain) = &details.grain {
+                                dt {"Grain"} dd {"{grain}"}
+                            }
+                            if let Some(source) = &details.source {
+                                dt {"Grain source"} dd {{source.words().0}}
+                            }
+                            if let Some(file) = &details.file {
+                                dt {"Motor file"} dd {"{file}"}
+                            }
                             if let Some(version) = &details.version {
-                                code {"data-file-short-hash":"", {&version[..12]}}
-                            } else {{NOT_PROVIDED}}
+                                dt {"File version (SHA-256)"}
+                                dd { code {"data-file-short-hash":"", {&version[..12]}} }
+                            }
                         }
+                    } else if details.refusal.is_none() {
+                        p { role:"status", "{NO_DETAILS}" }
                     }
                     for (version_key, version) in crate::telemetry_dashboard::list_keys::keyed(details.version, String::clone) {
                         div {key:"{version_key}", class:"gs26-file-version", HashDetails {version:version.clone()}}
-                    }
-                    if let Some(reason) = details.refusal {
-                        crate::telemetry_dashboard::info_modal::InfoHeading {title:"Station note".to_owned(),info:reason,level:4}
                     }
                 },
             }
@@ -503,6 +644,85 @@ mod tests {
     }
 
     #[test]
+    fn refusal_precedes_the_matching_provider_and_absent_rows_are_omitted() {
+        let body = json!({
+            "provider":{"id":"flightforge","label":"FlightForge","program_version":"1.4.0"},
+            "setup":{"provider":"flightforge","grain":null,"grain_source":null,"motor":null,
+                     "refusal":"Choose the sample in Settings."}
+        });
+        let cache = ProgramIdentity {
+            id: "flightforge".into(),
+            version: Some("v1.4.0".into()),
+            release: Some("v1.4.0".into()),
+            commit: Some("a1b2c3d4abcd".into()),
+        };
+        let metadata = FileMetadata::from_catalog(&body).for_display(Some(&cache));
+        let html = dioxus::ssr::render_element(rsx! {FileDetailsSection {metadata}});
+        assert!(
+            html.find("Choose the sample in Settings.").unwrap()
+                < html.find("Motor model").unwrap()
+        );
+        assert!(html.contains("FlightForge v1.4.0 (a1b2c3d4)"));
+        assert_eq!(html.matches("<dt>").count(), 1);
+        for absent in [
+            "Station note",
+            "Not provided",
+            "Grain source",
+            "File version",
+            "data-file-copy",
+            "data-file-settings-link",
+        ] {
+            assert!(!html.contains(absent), "{absent}");
+        }
+    }
+
+    #[test]
+    fn only_compatible_builds_can_supplement_the_current_catalogue() {
+        let supplied = ProgramIdentity {
+            id: "example".into(),
+            version: Some("1.4.0".into()),
+            ..Default::default()
+        };
+        let mut other = ProgramIdentity {
+            id: "different".into(),
+            version: Some("1.4.0".into()),
+            release: Some("preview".into()),
+            commit: Some("ab0123456789".into()),
+        };
+        let caption =
+            |build: &ProgramIdentity| provider_caption("Desk v1.4.0", &supplied, Some(build));
+        assert_eq!(caption(&other), "Desk v1.4.0");
+        other.id = "example".into();
+        other.version = Some("1.3.0".into());
+        assert_eq!(caption(&other), "Desk v1.4.0");
+        other.version = Some("1.4.0".into());
+        assert_eq!(caption(&other), "Desk v1.4.0 (preview, ab012345)");
+        let metadata = FileMetadata::from_catalog(&json!({"provider":{
+            "id":"sample","label":"Desk","program_version":"v2.0.0",
+            "program_release":"v2.0.0","program_commit":"cafe0011","api_version":"unrelated"
+        }}))
+        .for_display(None);
+        let html = dioxus::ssr::render_element(rsx! { FileDetailsSection {metadata} });
+        assert!(html.contains("Desk v2.0.0 (cafe0011)"));
+        assert!(!html.contains("unrelated"));
+        assert!(!html.contains("data-file-short-hash"));
+    }
+
+    #[test]
+    fn a_missing_or_partial_setup_does_not_show_an_empty_table() {
+        let metadata = FileMetadata::from_catalog(&json!({"setup":{"refusal":"  "}}));
+        let html = dioxus::ssr::render_element(rsx! { FileDetailsSection {metadata} });
+        assert!(html.contains(NO_DETAILS));
+        assert!(!html.contains("<dl"));
+        assert!(!html.contains("data-file-refusal"));
+        let metadata = FileMetadata::from_catalog(&json!({"setup":{"refusal":"<b>No entry</b>"}}));
+        let html = dioxus::ssr::render_element(rsx! { FileDetailsSection {metadata} });
+        assert!(html.contains("No entry"));
+        assert!(!html.contains("<b>"));
+        assert!(!html.contains("<dl"));
+    }
+
+    #[test]
     fn a_station_refusal_preserves_independent_file_identity_and_absent_values() {
         let mut value = json!({"setup":{"refusal":"No sample entry on file.","motor":{"name":"Sample.txt","sha256":null}}});
         let result = details(&value).unwrap();
@@ -513,6 +733,6 @@ mod tests {
             (None, None, None)
         );
         value["setup"]["grain"] = json!("Station sample");
-        assert!(details(&value).unwrap().refusal.is_none());
+        assert_eq!(details(&value).unwrap().refusal, result.refusal);
     }
 }
