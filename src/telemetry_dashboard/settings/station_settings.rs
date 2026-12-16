@@ -362,7 +362,7 @@ const STATION_SETTINGS_CSS: &str = r#"
 .gs26-settings .gs26-file-algorithm,.gs26-settings .gs26-file-build{display:inline-block;inline-size:max-content;max-inline-size:100%;vertical-align:baseline}
 .gs26-settings .gs26-file-build{font-size:var(--gs-text-sm)}
 .gs26-settings .gs26-file-refusal{display:flex;align-items:center;gap:var(--gs-space-2);flex-wrap:wrap;margin-block:var(--gs-space-2);overflow-wrap:break-word}
-.gs26-settings .gs26-file-refusal>p{flex:1 1 25em;min-width:0;margin:0;line-height:1.4}
+.gs26-settings .gs26-file-refusal>.gs-lead{flex:1 1 25em;min-width:0;color:var(--gs-text)}
 .gs26-settings .gs26-file-refusal>.gs-btn{flex:none;min-height:44px}
 .gs26-settings [data-station-select-id][tabindex]{scroll-margin:var(--gs-space-3)}
 .gs26-settings [data-station-select-id][tabindex]:focus{outline:2px solid var(--gs-accent);outline-offset:2px;border-radius:var(--gs-radius-sm)}

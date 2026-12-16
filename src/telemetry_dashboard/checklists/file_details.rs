@@ -375,7 +375,7 @@ pub(in crate::telemetry_dashboard) fn FileDetailsSection(
                 FileMetadata::Provided(details) => rsx! {
                     if let Some(reason) = &details.refusal {
                         div { class:"gs26-file-refusal",
-                            p { "data-file-refusal":"", role:"status", "{reason}" }
+                            p { class:"gs-lead", "data-file-refusal":"", role:"status", "{reason}" }
                             if let Some(open) = on_setting {
                                 button { r#type:"button", class:"gs-btn gs-btn--ghost",
                                     "data-file-settings-link":"", onclick:move |_|open.call(()), "Motor prediction" }
