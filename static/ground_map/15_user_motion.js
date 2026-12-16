@@ -168,3 +168,18 @@ function userHeadingStep(current, target, dtMs, tauMs = USER_HEADING_TAU_MS) {
     if (Math.abs(left) < USER_HEADING_SETTLE_DEG) return {deg: t, settled: true};
     return {deg: next, settled: false};
 }
+
+// A reader can keep the map still while holding a device. Ignore sub-degree compass jitter,
+// then ease along the short arc. A long pause cannot cause a one-frame camera jump.
+const USER_CAMERA_DEADBAND_DEG = 0.8;
+const USER_CAMERA_TURN_DEG_PER_S = 170;
+function userCameraHeadingStep(current, target, dtMs) {
+    if (!Number.isFinite(target)) return {deg: current, settled: true};
+    if (!Number.isFinite(current)) return {deg: target, settled: true};
+    const diff = userHeadingTurnDeg(current, target);
+    if (Math.abs(diff) <= USER_CAMERA_DEADBAND_DEG) return {deg: current, settled: true};
+    const elapsed = Math.max(0, Math.min(80, Number(dtMs) || 0));
+    const eased = Math.abs(diff) * -Math.expm1(-elapsed / 110);
+    const step = Math.min(eased, USER_CAMERA_TURN_DEG_PER_S * elapsed / 1000);
+    return {deg: (current + Math.sign(diff) * step + 360) % 360, settled: Math.abs(diff) - step <= USER_CAMERA_DEADBAND_DEG};
+}

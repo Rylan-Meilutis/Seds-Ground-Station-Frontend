@@ -185,3 +185,4 @@ no-tiles base under its overlays: the themed grid and a scale bar.
 Both views request station imagery through the same source-scoped byte store. The 3D renderer also retains a small encoded-image LRU. DEM heightmaps use a separate versioned terrain cache with their own keys. A 2D/3D toggle keeps both rendering surfaces and the MapLibre style. Leaving the Map tab releases the graphics contexts and textures.
 
 With tile prefetch enabled, a settled visible viewport can warm up to nine neighbouring imagery tiles at each of two levels. Two shared reads can run at once. A camera change replaces the queued area and the optional warmer yields when the page is hidden. The request sends the usual imagery tile address.
+In heading-up mode, both the flat and 3D map follow the viewer’s device compass. Small changes leave the camera steady. Larger turns ease around north on the shorter arc; panning or leaving heading-up restores manual control.

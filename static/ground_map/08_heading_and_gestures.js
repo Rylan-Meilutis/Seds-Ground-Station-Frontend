@@ -86,8 +86,8 @@ function scheduleHeadingAnimation() {
                 userHeadingCameraDeg = currentBearing;
             }
             const cameraDiff = shortestAngleDiff(userHeadingCameraDeg, nextBearing);
-            if (pendingUserUpRealign || Math.abs(cameraDiff) >= USER_ORIENTATION_CAMERA_SETTLE_DEG) {
-                userHeadingCameraDeg = userHeadingStep(userHeadingCameraDeg, nextBearing, dtMs, USER_ORIENTATION_CAMERA_CATCHUP_MS).deg;
+            if (pendingUserUpRealign || Math.abs(cameraDiff) > USER_CAMERA_DEADBAND_DEG) {
+                userHeadingCameraDeg = userCameraHeadingStep(userHeadingCameraDeg, nextBearing, dtMs).deg;
                 mapBearingDeg = userHeadingCameraDeg;
                 pendingUserUpRealign = false;
                 mapChanged = true;
@@ -103,7 +103,7 @@ function scheduleHeadingAnimation() {
             updateUserMarkerRotationThrottled();
         }
 
-        const bearingSettled = orientationMode !== "user" || !followUserEnabled || !Number.isFinite(userHeadingDisplayDeg) || (Number.isFinite(userHeadingCameraDeg) && Math.abs(shortestAngleDiff(userHeadingCameraDeg, userHeadingDisplayDeg)) < USER_ORIENTATION_CAMERA_SETTLE_DEG);
+        const bearingSettled = orientationMode !== "user" || !followUserEnabled || !Number.isFinite(userHeadingDisplayDeg) || (Number.isFinite(userHeadingCameraDeg) && Math.abs(shortestAngleDiff(userHeadingCameraDeg, userHeadingDisplayDeg)) <= USER_CAMERA_DEADBAND_DEG);
 
         if (!(arrowSettled && bearingSettled)) {
             headingAnimationFrame = requestAnimationFrame(step);
@@ -152,9 +152,10 @@ function applyMapOrientation(options = {}) {
 /** Hands the heading to the 3D map (whole-degree changes only). */
 function publishUserHeading(target) {
     try {
-        const previous = Number(window.__gs26_user_heading_deg);
+        const previous = window.__gs26_user_heading_deg;
+        window.__gs26_user_camera_heading_step = userCameraHeadingStep;
+        if (Number.isFinite(previous) && Math.abs(userHeadingTurnDeg(previous, target)) < 1.0) return;
         window.__gs26_user_heading_deg = target;
-        if (Number.isFinite(previous) && Math.abs(shortestAngleDiff(previous, target)) < 1.0) return;
         window.dispatchEvent(new CustomEvent("gs26-user-heading"));
     } catch (e) {
     }
@@ -170,7 +171,7 @@ function applyFusedHeading() {
     if (headingAnimationFrame == null && Number.isFinite(userHeadingArrowDeg)
         && Math.abs(shortestAngleDiff(userHeadingArrowDeg, target)) < USER_HEADING_SETTLE_DEG
         && (orientationMode !== "user" || !followUserEnabled || (Number.isFinite(userHeadingCameraDeg)
-            && Math.abs(shortestAngleDiff(userHeadingCameraDeg, target)) < USER_ORIENTATION_CAMERA_SETTLE_DEG))) {
+            && Math.abs(shortestAngleDiff(userHeadingCameraDeg, target)) <= USER_CAMERA_DEADBAND_DEG))) {
         return;
     }
 

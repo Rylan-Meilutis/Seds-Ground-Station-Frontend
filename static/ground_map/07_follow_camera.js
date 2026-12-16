@@ -413,10 +413,15 @@ function releaseDetachedGroundMap() {
 // A 3D overlay can stay on screen while this specific camera's 2D tiles arrive.
 window.gs26GroundMapFrameReady = function () {
     if (usingRasterFallback()) {
-        const images = document.getElementById("ground-map")?.querySelectorAll("img");
-        return !images?.length || Array.from(images).some(img => img.complete && img.naturalWidth > 0);
+        const layers = document.getElementById("ground-map")?.__gs26RasterLayers;
+        const tiles = layers?.levels.get(layers.currentLevel)?.tiles;
+        // Only the current raster level can finish the handoff. An empty source or a
+        // terminal error can show the existing no-data background after loading ends.
+        return !!tiles && Array.from(tiles.values()).every(img => img.complete);
     }
-    return !groundMap || (groundMap.loaded() && groundMap.areTilesLoaded());
+    if (!groundMap) return false;
+    if (groundMap.getSource(TILE_SOURCE_ID)) return groundMap.isSourceLoaded(TILE_SOURCE_ID);
+    return groundMap.loaded() && groundMap.areTilesLoaded();
 };
 
 function setGroundMapCovered(covered) {

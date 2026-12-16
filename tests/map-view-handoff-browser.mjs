@@ -55,9 +55,16 @@ try {
         const terrain=await import('/engine/terrain.js');
         window.__gs26_tile_cache_enabled=true;
         currentTilesUrl=location.origin+'/tiles/{z}/{x}/{y}.png';window.__gs26_tiles_url=currentTilesUrl;
+        const readBytes = readCachedTileArrayBuffer;
+        const sharedReads = {hits:0, misses:0};
+        readCachedTileArrayBuffer = async (...args) => {
+            const bytes = await readBytes(...args);
+            sharedReads[bytes ? 'hits' : 'misses']++;
+            return bytes;
+        };
         ensureMapProtocolOnce();
         const map=groundMap=new maplibregl.Map({container:underlay,center:[lon,lat],zoom:12,attributionControl:false,
-            style:{version:8,sources:{sample:{type:'raster',tiles:[tileProtocolTemplate()],tileSize:256,maxzoom:14}},layers:[{id:'sample',source:'sample',type:'raster',paint:{'raster-fade-duration':0}}]}});
+            style:{version:8,sources:{[TILE_SOURCE_ID]:{type:'raster',tiles:[tileProtocolTemplate()],tileSize:256,maxzoom:14}},layers:[{id:'sample',source:TILE_SOURCE_ID,type:'raster',paint:{'raster-fade-duration':0}}]}});
         window.__gs26_ground_map=map;
         setGroundMapRuntimeActive(true);
         const size=17,values=new Uint8Array(2*size*size);
@@ -76,7 +83,28 @@ try {
                 v.invalidate();
             },
             map,overlay,canvas,seen,cache:terrain.tileCache,state:()=>({views:seen.size,disposed:[...seen].filter(v=>v.disposed).length,
-                same2d:map===groundMap&&map.getCanvas()===canvas,styles:styleLoads,reads,cache:terrain.tileCache.stats()}),
+                same2d:map===groundMap&&map.getCanvas()===canvas,styles:styleLoads,reads,sharedReads:{...sharedReads},cache:terrain.tileCache.stats()}),
+            async fallbackCoverage(){
+                const marker = new Image();
+                marker.src = document.createElement('canvas').toDataURL();
+                await marker.decode();
+                underlay.append(marker);
+                const tile = {complete:false};
+                try {
+                    rasterFallbackActive = true;
+                    underlay.__gs26RasterLayers = {currentLevel:12,levels:new Map([[12,{tiles:new Map([['invented',tile]])}]])};
+                    const whilePending = window.gs26GroundMapFrameReady();
+                    tile.complete = true;
+                    return [whilePending,window.gs26GroundMapFrameReady()];
+                } finally {
+                    rasterFallbackActive = false;
+                    delete underlay.__gs26RasterLayers;
+                    marker.remove();
+                }
+            },
+            explicitCamera(){
+                return module.setMapViewMode(overlay,'3d',{map2d:underlay,viewState:{lat,lon,zoom:12,bearing:0,follow:'idle',tilt:.74}})?.phi;
+            },
             switch(mode){
                 const v=module.setMapViewMode(overlay,mode,{map2d:underlay,extent_m:12000,maxTextureSize:256,lowPower:false,clipLevels:2});
                 if(mode==='3d'&&v?.renderer){seen.add(v);v.setOrigin([lat,lon,10]);v.setTerrain(dem,status,[lat,lon]);}
@@ -165,6 +193,10 @@ try {
     if(output)await fs.writeFile(path.join(output,'measurements.json'),JSON.stringify(results,null,2)+'\n');
     console.log(JSON.stringify({requests:results.totalRequests,unique:results.uniqueRequests,scenes:scenes.map(({family,to,observedBlankMs,firstDestinationSampleMs,requests})=>({family,to,observedBlankMs,firstDestinationSampleMs,requests})),final,errors}));
     assert.deepEqual(errors,[]);assert.ok(final.same2d);
+    if (!reference) {
+        assert.deepEqual(await page.evaluate(()=>fixture.fallbackCoverage()),[false,true],'a marker cannot finish the raster tile handoff');
+        assert.equal(await page.evaluate(()=>fixture.explicitCamera()),.74,'a caller-supplied camera tilt wins over the last interactive view');
+    }
     if(!reference){assert.equal(final.views,1,'retain the same 3D renderer between toggles');assert.equal(final.disposed,0,'a toggle must keep its textures');assert.equal(final.styles,1,'the MapLibre style must load once');
         assert.ok(scenes.every(scene=>scene.observedBlankMs===0),'existing imagery remains visible throughout each sampled switch');}
 } finally {await context.close();await browser.close();}

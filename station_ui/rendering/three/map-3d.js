@@ -58,7 +58,7 @@
 // No attribution or status text is drawn on the map: the station's credits (GET /api/credits) and
 // its offline coverage (GET /api/terrain/status) are on the About page.
 import * as T from './three.module.js';
-import {switchMapSurface, gpsToLocal, validGps, validLatLon, attachMapGestures, EARTH_RADIUS_M, framePacer, whenVisible, pageHidden, PHONE_FRAME_MS} from './replay-scene.js';
+import {switchMapSurface, gpsToLocal, validGps, validLatLon, attachMapGestures, EARTH_RADIUS_M, framePacer, whenMapShown, pageHidden, PHONE_FRAME_MS} from './replay-scene.js';
 // The gestures' constants and pure helpers and the locate button's icons live in replay-scene.js,
 // shared with the replay views; they are this module's API too.
 import {ORBIT_RAD_PER_PX, TILT_RAD_PER_PX, GESTURE_DECIDE_PX, ROTATE_WEIGHT, ROTATE_JOIN_PX, ZOOM_JOIN_LOG2, TAP_SLOP_PX, TAP_MAX_MS, DOUBLE_TAP_MS, DOUBLE_TAP_PX, TAP_DRAG_PX_PER_LEVEL, ZOOM_EASE_MS, WHEEL_PX_PER_LEVEL, PINCH_WHEEL_PX_PER_LEVEL, WHEEL_ROTATE_DEG_PER_PX, FLING, fingerPair, twoFingerMotion, isTiltSlide, classifyTwoFinger, twoFingerJoins, gestureSettled, isDoubleTap, wheelZoomFactor, tapDragZoomFactor, releaseVelocity, flingOffset, flingMoving, rayGround, LOCATE_ICON_IDLE, LOCATE_ICON_FOLLOW, LOCATE_ICON_USER_UP, LOCATE_ICONS, LOCATE_ACTIVE_BACKGROUND, LOCATE_ACTIVE_TEXT, LOCATE_ACTIVE_RING} from './replay-scene.js';
@@ -98,8 +98,8 @@ export function guideLineStyle(doc = globalThis.document) {
 }
 // The ground's and the buildings' light (terrain.js TERRAIN_LIGHT, shared with the 3D flight replay).
 export {TERRAIN_LIGHT};
-import {PHI_MIN, PHI_MAX, normalizeDeg, bearingOfTheta, thetaOfBearing, clampPhi, orbitAngles, tiltAngle, clampDistance, nextFollowMode, locateLabel, metresPerPixel, distanceForZoom, zoomForDistance, normalizeViewState} from './replay-scene.js';
-export {PHI_MIN, PHI_MAX, normalizeDeg, bearingOfTheta, thetaOfBearing, clampPhi, orbitAngles, tiltAngle, clampDistance, nextFollowMode, locateLabel, metresPerPixel, distanceForZoom, zoomForDistance, normalizeViewState};
+import {PHI_MIN, PHI_MAX, normalizeDeg, bearingOfTheta, thetaOfBearing, advanceDeviceCameraHeading, clampPhi, orbitAngles, tiltAngle, clampDistance, nextFollowMode, locateLabel, metresPerPixel, distanceForZoom, zoomForDistance, normalizeViewState} from './replay-scene.js';
+export {PHI_MIN, PHI_MAX, normalizeDeg, bearingOfTheta, thetaOfBearing, advanceDeviceCameraHeading, clampPhi, orbitAngles, tiltAngle, clampDistance, nextFollowMode, locateLabel, metresPerPixel, distanceForZoom, zoomForDistance, normalizeViewState};
 const STATION_NAMES = Object.freeze({gs: 'GS', rrls: 'RRLS', pad: 'Pad'});
 /** The top of each station's model (m, buildings.js stationModel): its badge sits just above it on screen (STATION_BADGE_GAP_PX). */
 const STATION_TOPS = Object.freeze({pad: 18, gs: 8, rrls: 9.5, other: 18}), STATION_BADGE_GAP_PX = 8;
@@ -599,13 +599,6 @@ export class Map3dView {
     if (this.follow === 'user-up') this.follow = 'follow';
     this.northAnim = {from: this.bearing, t0: performance.now(), ms: 300};this.updateControls();this.invalidate();
   }
-  async whenMapShown() {
-    if (this.suspended && !this.disposed) {
-      this.mapTileWait ||= new Promise(resolve => {this.resumeMapTiles = () => {this.mapTileWait = null;this.resumeMapTiles = null;resolve();};});
-      await this.mapTileWait;
-    }
-    return whenVisible(this.life.signal);
-  }
   zoomButton(factor) {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return this.zoomBy(factor);
     const r = this.host.getBoundingClientRect();
@@ -697,7 +690,7 @@ export class Map3dView {
         maxTriangles: this.opts.lowPower ? 30000 : 60000,
         // The ground shown now: the new one starts from its imagery (never empty while tiles load).
         previousImagery: this.terrain?.imagerySources?.() || [],
-        onUpdate: () => this.invalidate(), signal: this.life.signal, gate: () => this.whenMapShown(), imageryFlushMs: this.opts.lowPower ? 1000 : undefined,
+        onUpdate: () => this.invalidate(), signal: this.life.signal, gate: () => whenMapShown(this), imageryFlushMs: this.opts.lowPower ? 1000 : undefined,
       });
       clearTimeout(slow);
       if (generation !== this.generation || this.disposed) {terrain.dispose();return;}
@@ -822,7 +815,7 @@ export class Map3dView {
    * else the ground texture's under that point. {zoom, clip, base, distance} or null off the ground.
    */
   imageryZoomAt(sx, sy) {
-    if (!this.terrain?.group || !this.camera) return null;
+    if (!this.origin || !this.terrain?.group || !this.camera) return null;
     this.placeCamera();
     const [w, h] = this.hostSize || [this.host.clientWidth, this.host.clientHeight];
     const ray = new T.Raycaster();ray.setFromCamera(new T.Vector2(sx / w * 2 - 1, 1 - sy / h * 2), this.camera);
@@ -1294,7 +1287,7 @@ export class Map3dView {
     if (!this.renderer || this.disposed || this.suspended) return;
     const [cw, ch] = this.hostSize || [this.host.clientWidth, this.host.clientHeight], w = Math.round(cw) || 1, h = Math.round(ch) || 1;
     if (this.size !== `${w}x${h}`) {this.size = `${w}x${h}`;this.renderer.setSize(w, h, false);this.camera.aspect = w / h;this.camera.updateProjectionMatrix();}
-    let again = false;
+    let again = advanceDeviceCameraHeading(this, this.clock(), window.__gs26_user_camera_heading_step);
     if (this.northAnim) {
       const a = this.northAnim, t = Math.min(1, (performance.now() - a.t0) / a.ms), e = 1 - (1 - t) ** 3;
       const delta = ((0 - a.from + 540) % 360) - 180;this.bearing = a.from + delta * e;
@@ -1303,7 +1296,6 @@ export class Map3dView {
     if (this.follow !== 'idle') {
       const u = this.userPosition();
       if (u) this.target.set(u[0], u[1], u[2]);
-      if (this.follow === 'user-up' && Number.isFinite(this.heading)) this.bearing = this.heading;
       if (u && this.frameNearbyPending && this.frameNearby()) this.frameNearbyPending = false;
     }
     if (this.replayFollow && this.replay) {const r = this.rocketPosition();if (r) this.target.set(r.position[0], r.position[1], r.position[2]);}
@@ -1487,7 +1479,8 @@ export function setMapViewMode(container, mode, opts = {}) {
     if (state) lastTilt = state.tilt;
   }
   return switchMapSurface(container, mode === '3d' ? '3d' : '2d', opts, mountMap3d, given => {
-    const state = given !== undefined ? given : window.getGroundMapViewState?.();
+    if (given !== undefined) return given;
+    const state = window.getGroundMapViewState?.();
     if (!state) return null;
     if (Number.isFinite(state.pitch) && state.pitch >= 1) return {...state, tilt:clampPhi(rad(state.pitch))};
     return Number.isFinite(lastTilt) ? {...state, tilt:lastTilt} : state;
