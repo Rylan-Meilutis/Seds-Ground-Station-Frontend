@@ -16,10 +16,11 @@ fixture=fixture.replace("const dashboardLayout=example('layout.full');",String.r
 const runKey={backend_instance:'1'.repeat(32),reset_epoch:'2'.repeat(16)};
 const gse=[['ValveSelfTest','Valve self-test'],['NitrogenTest','Nitrogen test'],['StartFill','Start fill'],['PauseFill','Pause fill'],['CancelFill','Cancel fill'],['StartFillDumpTest','Fill and dump test'],['OpenDumpForTest','Open Dump and Vent'],['EndFillDumpTest','End fill and dump test']];
 dashboardLayout.actions_tab.actions=gse.map(([cmd,label])=>({label,cmd,group:'GSE sequence actions',section:'sequences',border:'#53657c',bg:'#142033',fg:'#ffffff'}));
-const reasons={StartFillDumpTest:'A fill and dump test is already running',StartFill:'A GSE sequence is running',PauseFill:'A GSE sequence is running',CancelFill:null};
+const running='Fill and dump test running: other GSE sequences are refused until the test ends';
+const reasons={ValveSelfTest:running,NitrogenTest:running,StartFillDumpTest:'A fill and dump test is already running',StartFill:'A GSE sequence is running',PauseFill:'A GSE sequence is running',CancelFill:null};
 actionPolicy={key_enabled:true,software_buttons_enabled:true,controls:gse.map(([cmd])=>({cmd,enabled:!reasons[cmd],disabled_reason:reasons[cmd]??null,blink:cmd==='OpenDumpForTest'?'slow':'none',actuated:cmd==='StartFillDumpTest'}))};
 const start=Date.UTC(2026,11,15,12,0,0);
-const result=(id,t0,state,label,terminal,extra={})=>({version:1,id,started_utc_ms:t0,operator:'ui-test',station_mode:'test_fire',target_kg:8,empty_rule:{mass_kg:0.1,pressure_psi:5,hold_ms:10000},state,state_label:label,terminal,reason:null,dump_by:'operator',aborted_from:null,
+const result=(id,t0,state,label,terminal,extra={})=>({version:1,id,started_utc_ms:t0,operator:'ui-test',station_mode:'test_fire',target_kg:8,empty_rule:{mass_kg:0.1,pressure_psi:5,hold_ms:10000,fault_mass_kg:-0.5},state,state_label:label,terminal,reason:null,dump_by:'operator',aborted_from:null,
  times_utc_ms:{closed:t0+2000,fill_started:t0+4000,full:t0+604000,dump:t0+904000,abort:null,ended:t0+1504000},durations_s:{fill:600,hold:300,dump:600,total:1504},
  mass_kg:{at_fill_start:0.02,at_full:8.01,at_dump:7.98,peak:8.04,final:0.06},pressure_psi:{at_full:745,peak:752,final:2},fill_rate_kg_s:0.0133,fill_rate_source:'fill_dump_test_average',dump_rate_kg_s:0.0132,warnings:[],capture:{kind:'fill_dump_test',key:id},daq_file:'DAQ_FILLDUMP_20261215_120000Z.CSV',...extra});
 const curve=n=>Array.from({length:n},(_,i)=>{const t=i*1504/(n-1);return [t,t<604?8*t/604:t<904?8:Math.max(0,8-8*(t-904)/600)];});
@@ -57,6 +58,7 @@ fixture+=String.raw`try {
   const fits=async width=>assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'fits '+width);
   await page.goto(origin+'/dashboard');await tab('Actions');
   const card=page.locator('[data-fill-dump-live="hold_full"]');await card.waitFor();
+  for(const cmd of ['ValveSelfTest','NitrogenTest'])assert(await page.locator('button[data-dispatch-command="'+cmd+'"]').isDisabled(),cmd+' refused while the test runs');
   for(const cmd of ['StartFillDumpTest','OpenDumpForTest','EndFillDumpTest'])assert.equal(await page.locator('button[data-dispatch-command="'+cmd+'"]').count(),1,cmd+' shown once');
   const text=await card.innerText();
   for(const want of ['Fill and dump test','Holding full','press Open Dump and Vent','8.02 kg of 8.00 kg','744 psi','closed / closed','10 min 00 s'])assert(text.toLowerCase().includes(want.toLowerCase()),want+' in '+text);

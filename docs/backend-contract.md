@@ -567,6 +567,11 @@ fields below). The Actions GSE sequence panel shows it as the live card
 (`FillDumpLive`): the station's state label and prompt, its 20-minute warning,
 mass against the target ("unavailable" when stale), tank pressure, Dump and
 Vent, and the fill, hold and dump times.
+While a test runs the station disables the other GSE sequence controls with
+the disabled reason "Fill and dump test running: ..." (shown like any other
+reason), and a dump-phase sensor fault (mass below the fault limit, or a
+frozen mass or pressure) arrives as `sensor_fault` and as the `prompt`; the
+app shows the station's text and decides nothing.
 
 A result (`fill_dump_view.rs` `Summary`): `id`, `started_utc_ms`, `operator`,
 `station_mode`, `target_kg`, `state`, `state_label`, `terminal`, `reason`,
