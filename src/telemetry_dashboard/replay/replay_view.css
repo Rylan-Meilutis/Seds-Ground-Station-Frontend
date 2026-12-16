@@ -443,8 +443,8 @@ dialog.gs26-replay-dialog[open] { display:grid; gap:var(--gs-space-3); }
 .gs26-r1-readout strong, .gs26-r1-elapsed { font-variant-numeric: tabular-nums; }
 .gs26-r1-readout > * { max-width: 100%; }
 .gs26-r1-timeline-actions { display: contents; }
-.gs26-r1-timeline-actions [data-r1-play], .gs26-r1-timeline-actions [data-r1-speed] { order: -1; }
-.gs26-r1-timeline .gs26-r1-timeline-actions > :is(button.gs-btn, select) {
+.gs26-r1-timeline-actions [data-r1-play], .gs26-r1-timeline-actions .gs26-r1-speed { order: -1; }
+.gs26-r1-timeline .gs26-r1-timeline-actions :is(button.gs-btn, select) {
     flex: none;
     box-sizing: border-box;
     width: auto;
@@ -456,6 +456,28 @@ dialog.gs26-replay-dialog[open] { display:grid; gap:var(--gs-space-3); }
     font-size: var(--gs-text-sm);
     white-space: normal;
     line-height: 1.3;
+}
+/* The native WebKit menu skin can use a dark system fill in a light app.
+   Keep the native picker and keyboard handling, painting the closed face. */
+.gs26-r1-speed { display: inline-grid; position: relative; max-width: 100%; }
+.gs26-r1-speed select[data-r1-speed] {
+    appearance: none;
+    padding-inline: var(--gs-space-2) calc(var(--gs-space-4) + var(--gs-space-2));
+    color: var(--gs-field-text, var(--gs-text));
+    background: var(--gs-field-bg, var(--gs-surface-2));
+    border: 1px solid var(--gs-control-border, var(--gs-line));
+    border-radius: var(--gs-radius-sm);
+}
+.gs26-r1-speed::after {
+    content: ""; position: absolute; pointer-events: none;
+    inset-inline-end: var(--gs-space-2); top: 50%;
+    width: var(--gs-space-2); height: var(--gs-space-2);
+    border: solid var(--gs-field-text, var(--gs-text)); border-width: 0 2px 2px 0;
+    transform: translateY(-70%) rotate(45deg);
+}
+@media (forced-colors: active) {
+    .gs26-r1-speed select[data-r1-speed] { appearance: auto; padding-inline: var(--gs-space-1); }
+    .gs26-r1-speed::after { display: none; }
 }
 .gs26-r1-timeline .gs26-r1-timeline-actions button.gs-btn { padding-inline: var(--gs-space-3); }
 .gs26-r1-source { color: var(--gs-text-muted); }

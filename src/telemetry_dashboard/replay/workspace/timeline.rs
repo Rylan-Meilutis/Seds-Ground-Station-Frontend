@@ -175,15 +175,17 @@ pub(super) fn Timeline(
                 div { class:"gs26-r1-timeline-actions",
                     button { r#type:"button", class:"gs-btn gs-btn--primary", disabled:instant,
                         "data-r1-play":"", onclick:move |_|on_play.call(!playing), "{button}" }
-                    select { aria_label:"Playback speed", "data-r1-speed":"", value:"{speed}", disabled:instant,
-                        onchange:move |event| {
-                            if let Ok(rate) = event.value().parse::<f64>()
-                                && SPEEDS.contains(&rate) {
-                                on_speed.call(rate);
+                    span { class:"gs26-r1-speed",
+                        select { aria_label:"Playback speed", "data-r1-speed":"", value:"{speed}", disabled:instant,
+                            onchange:move |event| {
+                                if let Ok(rate) = event.value().parse::<f64>()
+                                    && SPEEDS.contains(&rate) {
+                                    on_speed.call(rate);
+                                }
+                            },
+                            for rate in SPEEDS {
+                                option { value:"{rate}", selected:rate==speed, "{rate}×" }
                             }
-                        },
-                        for rate in SPEEDS {
-                            option { value:"{rate}", selected:rate==speed, "{rate}×" }
                         }
                     }
                     button { r#type:"button", id:"r1-events-{id}", class:"gs-btn gs-btn--ghost",

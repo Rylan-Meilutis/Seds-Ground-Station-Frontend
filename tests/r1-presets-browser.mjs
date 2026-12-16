@@ -294,6 +294,21 @@ async function paintedGround(page) {
 }
 
 async function reachableControls(workspace) {
+    const speed=await workspace.locator('[data-r1-speed]').evaluate(el=>{
+        const css=getComputedStyle(el);
+        const luminance=value=>value.match(/[.0-9]+/g).slice(0,3)
+            .map(x=>Number(x)/255).map(x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4)
+            .reduce((sum,x,i)=>sum+x*[.2126,.7152,.0722][i],0);
+        const pair=[css.color,css.backgroundColor].map(luminance).sort((a,b)=>a-b);
+        const context=document.createElement('canvas').getContext('2d');
+        context.font=css.fontWeight+' '+css.fontSize+' '+css.fontFamily;
+        const widest=Math.max(...[...el.options].map(o=>context.measureText(o.text).width));
+        return {appearance:css.appearance,contrast:(pair[1]+.05)/(pair[0]+.05),
+            available:el.clientWidth-parseFloat(css.paddingLeft)-parseFloat(css.paddingRight),widest};
+    });
+    assert.equal(speed.appearance,'none','A platform menu skin must not replace the themed field');
+    assert.ok(speed.contrast>=4.5 && speed.available+1>=speed.widest,
+        'All speed labels fit with normal text contrast '+JSON.stringify(speed));
     const controls=workspace.locator('[data-r1-timeline] :is(button,select,input[type=range])');
     const positions=[];
     for(const control of await controls.all()){

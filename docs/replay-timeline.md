@@ -1,6 +1,6 @@
 # Recorded timeline
 
-The time beneath the Replay panes is the selected recording’s network timestamp. Drag the slider to seek. With the slider focused, the arrows step one second and Home and End jump to the first or last recorded instant. Play and the playback speed apply to the same cursor. A one-instant recording shows its observed time and any recorded events.
+The time beneath the Replay panes is the selected recording’s network timestamp. Drag the slider to seek. With the slider focused, the arrows step one second and Home and End jump to the first or last recorded instant. Play and the playback speed apply to the same cursor. The speed picker follows the app theme and uses the system control in forced colors. A one-instant recording shows its observed time and any recorded events.
 
 Open **Events** to see the full recorded names, times and supplied sources. Entries are ordered by recorded timestamp. Two entries at the same millisecond each have a Jump button. Jump moves the cursor to that millisecond and returns focus to Events. Close or Escape returns without seeking. The timeline keeps a mark for every listed entry and shows the captions that fit.
 
