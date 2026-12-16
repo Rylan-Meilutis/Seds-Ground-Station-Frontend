@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {auditText} from './lib/text-audit.mjs';
 import {checklistEditControls} from './lib/checklist-read-state.mjs';
+import {large} from './lib/phone-width.mjs';
 
 const {chromium} = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const root = path.resolve(process.env.GS_UI_BUNDLE || 'target/dx/groundstation_frontend/debug/web/public');
@@ -35,6 +36,58 @@ const sync = {
         ]},
     },
 };
+
+async function enlargedCaptions(page, main) {
+    const scope='main[aria-label="Shared checklists"]';
+    const original=await main.evaluate(el=>parseFloat(getComputedStyle(el).fontSize));
+    await large(page,scope,true,2);
+    try {
+        await page.evaluate(()=>document.fonts.ready);
+        return await main.evaluate((el,expected)=>{
+            const issues=[];
+            if (parseFloat(getComputedStyle(el).fontSize)!==expected) issues.push('Text did not double');
+            const section=el.querySelector('[aria-label="Checklist items"]');
+            const page=el.getBoundingClientRect(), card=section.getBoundingClientRect();
+            const controls=section.querySelectorAll('[aria-label="Checklist"] button, li > .gs-badge, .gs26-checklist-caption');
+            for (const control of controls) {
+                const box=control.getBoundingClientRect(), lines=[];
+                const walker=document.createTreeWalker(control,NodeFilter.SHOW_TEXT);
+                for (let node=walker.nextNode();node;node=walker.nextNode()) {
+                    if (!node.textContent.trim()) continue;
+                    const range=document.createRange();range.selectNodeContents(node);
+                    lines.push(...[...range.getClientRects()].filter(r=>r.width>0&&r.height>0));
+                }
+                if (!lines.length || lines.some(r=>r.left<Math.max(box.left,card.left,page.left)-1 ||
+                    r.right>Math.min(box.right,card.right,page.right)+1 ||
+                    r.top<box.top-1 || r.bottom>box.bottom+1))
+                    issues.push('Clipped: '+control.innerText);
+                if (lines.some((r,i)=>lines.slice(i+1).some(other=>
+                    Math.min(r.right,other.right)-Math.max(r.left,other.left)>1 &&
+                    Math.min(r.bottom,other.bottom)-Math.max(r.top,other.top)>1)))
+                    issues.push('Overlapping lines: '+control.innerText);
+            }
+            const select=section.querySelector('select');
+            if(select){
+                const value=select.selectedOptions[0].textContent;
+                const caption=section.querySelector('.gs26-checklist-caption');
+                if(caption){
+                    const box=caption.getBoundingClientRect(),target=select.getBoundingClientRect();
+                    if(caption.innerText!==value || !caption.checkVisibility() ||
+                        caption.getAttribute('aria-hidden')!=='true' || getComputedStyle(caption).pointerEvents!=='none' ||
+                        box.left<target.left-1 || box.right>target.right+1 || box.top<target.top-1 || box.bottom>target.bottom+1)
+                        issues.push('The native selection and its visible caption disagree: '+value);
+                }else{
+                    const style=getComputedStyle(select),ctx=document.createElement('canvas').getContext('2d');
+                    ctx.font=[style.fontWeight,style.fontSize,style.fontFamily].join(' ');
+                    const space=select.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight)-
+                        (style.appearance==='none'?0:16);
+                    if(ctx.measureText(value).width>space+1)issues.push('Clipped native selection: '+value);
+                }
+            }
+            return issues;
+        },2*original);
+    }finally{await large(page,scope,false);}
+}
 
 async function run(browser, width, height, findings) {
     const context = await browser.newContext({viewport: {width, height}, serviceWorkers: 'block'});
@@ -144,6 +197,9 @@ async function run(browser, width, height, findings) {
             assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true, state);
             assert.equal(await items.evaluate(panel => panel.scrollWidth <= panel.clientWidth + 1), true, state + ' card width');
             assert.deepEqual(await page.evaluate(auditText, {root: 'main[aria-label="Shared checklists"]'}), {walls: [], overlaps: []}, state);
+            if(['duplicate-items-conflict','second-list','reordered-lists','stale'].includes(state)){
+                for(const issue of await enlargedCaptions(page,main))findings.push({width,height,state,issue});
+            }
             await savePicture(state);
         }
 
@@ -180,6 +236,10 @@ async function run(browser, width, height, findings) {
         assert.equal(await selector.inputValue(), second.id);
         await rows.getByText('Verify the label').waitFor();
         await capture('reordered-lists');
+        await selector.selectOption(first.id);
+        await rows.getByText('Conflicting updates', {exact: true}).waitFor();
+        assert.equal(await selector.inputValue(),first.id);
+        for(const issue of await enlargedCaptions(page,main))findings.push({width,height,state:'longest-selected-caption',issue});
         await selector.selectOption(blank.id);
         await items.getByText('No items in this checklist.').waitFor();
         await capture('empty-list');
@@ -251,7 +311,7 @@ try {
     const findings = [];
     for (const [width, height] of [[430, 932], [1280, 800], [320, 800]]) total += await run(browser, width, height, findings);
     for (const finding of findings) console.error('FAIL checklist availability', JSON.stringify(finding));
-    assert.deepEqual(findings, [], 'Non-current checklists show only readable content and status.');
+    assert.deepEqual(findings, [], 'Checklist availability and enlarged captions');
     console.log(`${total} read-only checklist state checks passed.`);
 } finally {
     await browser.close();

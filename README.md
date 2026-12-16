@@ -161,8 +161,9 @@ saving edits. Signing out or losing access clears the draft.
 
 In **Checklists**, choose **Read only** to browse the station’s lists without changing them.
 Choose a list to see its items in the station’s order with their recorded status. If two
-lists share a name, the picker includes their IDs. List buttons wrap onto another row
-when their words need more space. **Update progress** returns to the
+lists share a name, the picker includes their IDs. When the text is large or
+the screen is narrow, the list buttons, selected name and conflict status wrap onto more lines.
+**Update progress** returns to the
 existing check, sign-off and administration controls. The two mode buttons appear
 when the station supplies a current checklist document, including an empty one.
 A temporary outage can leave the last received items available to read. A refusal

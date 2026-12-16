@@ -76,12 +76,15 @@ pub(super) fn view(
                 if let Some(list) = current {
                     if lists.len() > 3 {
                         label { class: "gs-form-row", "Checklist"
-                            select { value: list.id.clone(), onchange: move |event| selected.set(event.value()),
-                                for (list_key, choice) in crate::telemetry_dashboard::list_keys::keyed(lists, |list| list.id.clone()) {
-                                    option { key: "{list_key}", value: choice.id.clone(), selected: choice.id == list.id,
-                                        {list_label(choice, lists)}
+                            span { class: "gs26-checklist-select",
+                                select { value: list.id.clone(), onchange: move |event| selected.set(event.value()),
+                                    for (list_key, choice) in crate::telemetry_dashboard::list_keys::keyed(lists, |list| list.id.clone()) {
+                                        option { key: "{list_key}", value: choice.id.clone(), selected: choice.id == list.id,
+                                            {list_label(choice, lists)}
+                                        }
                                     }
                                 }
+                                span { class: "gs26-checklist-caption", aria_hidden: "true", {list_label(list, lists)} }
                             }
                         }
                     } else if lists.len() > 1 {
