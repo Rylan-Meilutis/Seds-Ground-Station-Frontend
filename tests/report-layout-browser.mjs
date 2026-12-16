@@ -45,6 +45,8 @@ async function frame(page,scope,view,theme,width,height,scale){
         if(view.startsWith('replay-format-')){
             const focus=await focusRings(page,scope);
             layout.focusRings=focus.rings;
+            const choices=await region.locator('button[data-replay-format]:visible').count();
+            if(focus.rings<choices)layout.issues.push({kind:'missing-replay-choice-focus',choices,rings:focus.rings});
             for(const label of focus.out)layout.issues.push({kind:'replay-choice-focus',label});
             await region.evaluate(el=>el.scrollIntoView({block:'start',behavior:'instant'}));
             await waitPaint(page);

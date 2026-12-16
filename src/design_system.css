@@ -205,8 +205,15 @@ button.gs26-info-button.gs26-info-button{display:inline-flex;align-items:center;
   }
 }
 @media (max-width: 22rem) {
-  .gs26-export-scroll > section, .gs26-burn-reports .gs26-saved-report,
-  [data-recording-review], [data-review-section] { padding-inline: 0 !important; }
+  /* The scroller clips focus outlines. Keep the controls inside its gutter.
+     Only the saved sheets and the archive grid extend to the panel edges. */
+  .gs26-export-scroll [data-fire-archive] > .gs26-fire-grid,
+  .gs26-export-scroll [data-burn-reports] > .gs26-saved-report,
+  .gs26-export-scroll > section > [data-recording-review] {
+    width: auto; justify-self: stretch; margin-inline: calc(-1 * var(--gs-space-1));
+  }
+  .gs26-burn-reports .gs26-saved-report, [data-recording-review],
+  [data-review-section] { padding-inline: 0 !important; }
   :is([data-burn-flags], [data-review-flags]) > li.gs-notice {
     padding-inline: calc(var(--gs-space-1) / 2) !important;
   }

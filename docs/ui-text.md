@@ -119,6 +119,10 @@ the value. Keep words intact even with larger text. A numbered mark on a
 plot refers to the time and full label below it. Several events can share a
 time, so keep each caption even when all the numbers cannot fit on the plot.
 
+When a report fills the width of a phone, keep a gutter for focus outlines
+around the controls in the scroll area. Check both replay file choices with
+the keyboard at 320 px, including when the choices wrap onto separate lines.
+
 ## The audit
 
 `tests/lib/text-audit.mjs` (`auditText`, run in the page) reports blocks of
