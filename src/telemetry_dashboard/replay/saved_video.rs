@@ -118,7 +118,7 @@ fn VideoIndex(recording: String, at_ms: i64, playing: bool, speed: f64) -> Eleme
                     if tracks.is_empty() {p{class:"gs-empty","No saved video from {utc_label(index.start_ms)} to {utc_label(index.end_ms)}."}}
                     if !tracks.is_empty() {
                         div {class:"gs-btn-row",role:"group","aria-label":"Video sources",
-                            for (track_key,track) in super::list_keys::keyed(tracks.clone(),|(role,stream)|format!("{role}/{stream}")) {
+                            for (track_key, track) in super::list_keys::keyed(tracks.clone(), |(role, stream)| format!("{role}/{stream}")) {
                                 label {key:"{track_key}", class:"gs-form-label",
                                     input {r#type:"checkbox",checked:chosen.contains(&track),
                                         onchange:{let track=track.clone();let mut next=chosen.clone();move |e|{
@@ -130,7 +130,7 @@ fn VideoIndex(recording: String, at_ms: i64, playing: bool, speed: f64) -> Eleme
                             }
                         }
                         div {class:"gs-replay-video-grid",
-                            for (track_key,track) in super::list_keys::keyed(chosen.iter(),|(role,stream)|format!("{role}/{stream}")) {
+                            for (track_key, track) in super::list_keys::keyed(chosen.iter(), |(role, stream)| format!("{role}/{stream}")) {
                                 {
                                     let clips:Vec<_>=index.clips.iter().filter(|c|c.track()==*track).collect();
                                     let current=clips.iter().rev().find(|c|c.covers(at_ms)).copied();
