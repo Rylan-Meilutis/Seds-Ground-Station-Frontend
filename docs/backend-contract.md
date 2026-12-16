@@ -1266,6 +1266,9 @@ GroundStation26 `docs/frontend/api.md` ("Firmware OTA endpoints") and
 | POST | `/api/video/streams/{id}/stop` | no body → `CameraRunning {id, running: false}` ([fixture](../tests/fixtures/backend-contract/cameras/stop.json)); disconnects the camera | same | `can_manage_stream` | card shows the error |
 | GET | `/api/studio` | → `StudioView`: `revision`, `program_url`, `program_scene_id`, `on_air`, `transition {kind: cut\|fade, duration_ms}`, `take_seq`, `layouts[]`, `scenes[]`, `sources[]`, `presets[]`, `limits` ([fixture](../tests/fixtures/backend-contract/studio/view.json), section 5.12.1) | Stream manager (`stream_switcher.rs`), polled every 2 s | `can_manage_stream` | H (status line) |
 | POST | `/api/studio/layouts` | `{revision, layouts}` → `StudioView`; 409 on a stale revision, 400 when a scene still fills a removed layout/slot | Stream manager layout editor | `can_manage_stream` | M (draft kept) |
+| GET | `/api/studio/main-stream` | Current `live`, `revision`, `instance_id` and optional `last_change` | Main stream publication status | `can_manage_stream` | H |
+| POST | `/api/studio/main-stream` | `{live,expected_instance,expected_revision}` → updated status, or 409 on a stale request | Explicit manager confirmation | `can_manage_stream` | M |
+| GET | `/api/studio/main-stream/history` | Newest first, up to 100 entries with `revision`, `live`, `by` and `at_ms`. Optional `before` revision for the next page | Stream history | `can_manage_stream` | H |
 | POST | `/api/studio/scenes` | `{revision, scenes}` → `StudioView`; 409 stale, 400 invalid (unknown source, two diagrams, deleting the Program scene) | Stream manager scene editor | `can_manage_stream` | M (draft kept) |
 | POST | `/api/studio/take` | `{scene_id, transition}` → `StudioView` ([request](../tests/fixtures/backend-contract/studio/take.request.json)); no revision, always applies; sets `broadcast.layout = "studio"` | Cut / Fade, hotkeys | `can_manage_stream` | M |
 | GET | `/api/dashboard_status` | → the programme telemetry snapshot (`stats`, `t_clock`, ...) | Stream manager live thumbnails | view_data | thumbnails show no value |
@@ -1303,6 +1306,8 @@ request is its start, and a stream manager's Stop ends it.
 ([fixture](../tests/fixtures/backend-contract/cameras/streams.json)).
 
 #### 5.12.1 Stream manager: layouts, scenes and sources
+
+Stream managers and administrators can manage a durable OBS Browser Source independently of the signed-in Program and Preview monitors. `GET /api/studio/obs-key` returns `{"key_id":null}` or the active ID. `POST /api/studio/obs-key` with `{}` creates a source. With `{"replace_key_id":"<current ID>"}` it replaces that source. Both return HTTP 201 with `key_id` and a one-time station-relative `program_url`. `DELETE /api/studio/obs-key/{key_id}` revokes the source and returns `{"key_id":null}`. A stale revision returns HTTP 409 with `code` and a displayable `reason`. A status refresh never returns the credential. The app keeps an issued address only for copying from the current panel.
 
 Generic: the UI lists whatever the station sends and draws a source by its
 `view`; nothing in the UI names a camera, diagram or scene.
@@ -2933,6 +2938,9 @@ A lost response must never trigger an automatic repeat.
 - `POST /api/video/streams/{id}/stop`
 - `GET /api/studio`
 - `POST /api/studio/layouts`
+- `GET /api/studio/main-stream`
+- `POST /api/studio/main-stream`
+- `GET /api/studio/main-stream/history`
 - `POST /api/studio/scenes`
 - `POST /api/studio/take`
 - `GET /api/dashboard_status`
@@ -3057,3 +3065,9 @@ click handler), so Enter, Space or a keyboard shortcut never confirm. After
 the station accepts the change the app posts
 `/api/station/settings/confirmations`. Tests fail when a setting the app asks
 about, or a served row, has no declared level.
+
+## Main stream
+
+Stream Manager reads `GET /api/studio/main-stream`. A supported station supplies the current `live` value, its process `instance_id`, the latest numeric `revision`, and the last recorded change with the operator and station time. The manager confirms Start or Stop before the app posts the intended state and both original stamps. Opening the manager or its audience link only reads the station.
+
+The audience page stays at the same programme address. While stopped it displays “Stream coming soon” and the station’s optional programme logo. It stops its video, data-scene and audio presentation. A station refusing or losing the session shows an unavailable state. An older station can continue to supply its existing programme. The receiving application never starts an external broadcast on its own.
