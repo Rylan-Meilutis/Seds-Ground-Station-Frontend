@@ -354,17 +354,19 @@ fn Review(controls: Controls, turn: u64, on_finished: EventHandler<Vec<String>>)
                                 p {"The station will check the files again before deletion. Deletion is permanent."}
                             }
                             {plan_view::rows(&plan.items)}
-                            if plan.items.iter().any(|row|row.accepted_fire) && eligible(plan) {
-                                label {class:"gs26-delete-accepted",
-                                    input {r#type:"checkbox", "data-delete-accepted":"",checked:accepted(),
-                                        onchange:move |e|accepted.set(e.checked())}
-                                    "I understand how this affects the accepted fire."
-                                }
-                            }
                         }
                     }
                 }
                 footer { class:"gs-btn-row",
+                    if let Step::Review(plan)|Step::Protected(plan)=&current {
+                        if plan.items.iter().any(|row|row.accepted_fire) && eligible(plan) {
+                            label {class:"gs26-delete-accepted",
+                                input {r#type:"checkbox", "data-delete-accepted":"",checked:accepted(),
+                                    onchange:move |e|accepted.set(e.checked())}
+                                "I understand how this affects the accepted fire."
+                            }
+                        }
+                    }
                     if finished {
                         button {class:"gs-btn gs-btn--ghost",r#type:"button","data-delete-close":"",
                             onmounted:move |_|js_eval(&format!("document.getElementById('{dom_id}')?.querySelector('[data-delete-close]')?.focus()")),

@@ -190,7 +190,8 @@ Selecting records here leaves the current download and replay unchanged.
 The station must grant permission to delete saved data. Review the file names,
 sizes, linked items and anything the station will keep. A protected record
 needs a second confirmation. For an accepted fire, read and acknowledge the
-effect the station describes. **Cancel** has focus when the review opens.
+effect the station describes. The acknowledgement stays beside the buttons
+as you scroll the list of files. **Cancel** has focus when the review opens.
 The review keeps the station header accessible and takes the covered lists
 out of both keyboard and screen reader navigation. Closing the review restores
 the collection’s previous accessibility settings.

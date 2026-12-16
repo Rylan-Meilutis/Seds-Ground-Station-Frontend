@@ -47,6 +47,22 @@ async function matrix(d,region,state){
                 });
                 if(inset&&!(inset.gutter>0&&Math.min(inset.left,inset.right)>=inset.gutter-0.5))
                     layout.out.push('Review outside its phone gutter: '+JSON.stringify(inset));
+                if(state==='accepted-preview'||state==='accepted-extra-confirmation'){
+                    const info=await region.evaluate(el=>{
+                        const box=el.querySelector('[data-delete-accepted]');
+                        const label=box?.closest('label');
+                        const content=el.querySelector('[data-delete-content]');
+                        const rect=label?.getBoundingClientRect(), panel=content?.getBoundingClientRect();
+                        return {
+                            visible:!!rect && !!panel && rect.top>=panel.bottom-1 && rect.bottom<=innerHeight &&
+                                rect.left>=0 && rect.right<=innerWidth && rect.height>=44 && panel.height>0,
+                            inFooter:!!box?.closest('footer'),
+                            checked:box?.checked,
+                        };
+                    });
+                    assert.deepEqual(info,{visible:true,inFooter:true,checked:state==='accepted-extra-confirmation'},
+                        'Keep the acknowledgement visible beside the disabled action at '+width+' × '+scale);
+                }
                 const view=await page.evaluate(()=>[innerWidth,innerHeight,matchMedia('(prefers-color-scheme: dark)').matches]);
                 assert.deepEqual(view,[width,height,d.theme==='dark']);
                 const file=[state,d.theme,width,scale*100].join('-')+'.png';

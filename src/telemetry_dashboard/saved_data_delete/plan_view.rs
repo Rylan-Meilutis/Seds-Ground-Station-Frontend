@@ -49,6 +49,9 @@ pub(super) fn rows(plans: &[Plan]) -> Element {
             for (plan_key, plan) in list_keys::keyed(plans, |p|p.id.clone()) {
                 article { key:"{plan_key}", "data-delete-plan":"{plan.id}",
                     h3 { if !plan.label.trim().is_empty() {"{plan.label}"} else {"{plan.id}"} }
+                    if let Some(consequence)=&plan.consequence {
+                        p { class:"gs-notice gs-notice--warn", strong {"Accepted fire. "} "{consequence}" }
+                    }
                     {review_details::section("", vec![
                         ("Status".to_owned(),display_status(plan).to_owned()),
                         ("ID".to_owned(),plan.id.clone()),
@@ -59,9 +62,6 @@ pub(super) fn rows(plans: &[Plan]) -> Element {
                     }
                     if let Some(reason)=&plan.protected_reason {
                         p { strong {"Protected. "} "{reason}" }
-                    }
-                    if let Some(consequence)=&plan.consequence {
-                        p { class:"gs-notice gs-notice--warn", strong {"Accepted fire. "} "{consequence}" }
                     }
                     if !plan.files.is_empty() {
                         h4 {"Files"}
