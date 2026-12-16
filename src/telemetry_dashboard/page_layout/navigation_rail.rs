@@ -157,6 +157,28 @@ fn end_popout_session() {
     document::eval("window.__gs26NavPopoutEnd?.('closed');");
 }
 
+/// The drawer sets focus without scrolling the page. A shorter sidebar can
+/// also clip a link that already has focus. Move only the page list in either case.
+fn reveal_keyboard_focused_link() {
+    document::eval(
+        r#"
+        const link = document.querySelector('#gs26-sidebar-navigation nav a:focus-visible');
+        if (link && document.documentElement.dataset.gsInput !== 'pointer') {
+            const list = link.closest('nav');
+            const viewport = list.getBoundingClientRect();
+            const row = link.getBoundingClientRect();
+            if (viewport.height > 0) {
+                if (row.top < viewport.top || row.height > viewport.height) {
+                    list.scrollTop += row.top - viewport.top;
+                } else if (row.bottom > viewport.bottom) {
+                    list.scrollTop += row.bottom - viewport.bottom;
+                }
+            }
+        }
+        "#,
+    );
+}
+
 /// The sidebar's sections, in display order.
 pub(in crate::telemetry_dashboard) const GROUPS: [&str; 5] = [
     "Mission",
@@ -283,7 +305,7 @@ pub(in crate::telemetry_dashboard) fn NavigationRail(
       button {class:"gs26-rail-toggle",title:if collapsed {"Expand sidebar"}else{"Collapse sidebar"},"aria-label":if collapsed {"Expand sidebar"}else{"Collapse sidebar"},"aria-expanded":(!collapsed).to_string(),onclick:move |_|{sidebar.toggle_column();},
        svg {view_box:"0 0 24 24","aria-hidden":"true",path {d:if collapsed {"M9 5l7 7-7 7"}else{"M15 5l-7 7 7 7"}}}
       }
-      nav {"aria-label":"Mission navigation",
+      nav {"aria-label":"Mission navigation",onfocusin:move |_|reveal_keyboard_focused_link(),onresize:move |_|reveal_keyboard_focused_link(),
        for category in GROUPS {
         if items.iter().any(|item|group(&item.id)==category) {
          div {class:"gs26-navigation-group",p {"{category}"}

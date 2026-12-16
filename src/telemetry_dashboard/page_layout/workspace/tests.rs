@@ -19,6 +19,19 @@ fn distinct_configured_views_and_mobile_single_pane() {
     );
 }
 #[test]
+fn losing_a_checklist_grant_blocks_both_saved_panes_on_resize() {
+    let available = [MainTab::State, MainTab::Data];
+    for wide in [false, true] {
+        let primary = resolve(MainTab::Checklists, "data", &available, wide);
+        assert!(primary[0] == MainTab::State);
+        assert!(!primary.contains(&MainTab::Checklists));
+        let secondary = resolve(MainTab::Data, "checklists", &available, wide);
+        assert!(secondary[0] == MainTab::Data);
+        assert!(!secondary.contains(&MainTab::Checklists));
+    }
+}
+
+#[test]
 fn permission_or_configuration_removal_never_mounts_retired_secondary() {
     assert_eq!(
         ids(resolve(

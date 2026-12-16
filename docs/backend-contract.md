@@ -207,7 +207,8 @@ schema: [backend-api.md](backend-api.md#get-apiauthsession).
 | `station_pairing` | object? | Paired failover discovery key (`installation_id`, `station_id`, `verify_key`, `peers[]`) |
 | `operating_mode` | any | Shown in RRLS mode labels |
 
-Client gates (`src/auth.rs`): `can_view_data`, `can_view_actions`
+Client gates (`src/auth.rs`): `can_view_data`, `can_view_checklists` (a signed-in
+data viewer), `can_view_actions`
 (`send_commands`), `can_send_command(cmd)`, `can_view_calibration`,
 `can_edit_calibration`, `can_edit_simulator_settings`, `can_manage_stream`, `can_publish_camera`,
 `can_join_voice`, `is_admin`. The Settings "Administration" section and the
@@ -520,12 +521,12 @@ GroundStation26 detail: `docs/backend/station-positions.md`,
 | POST | `/api/igt/prepare` | `{action}` (`enter`, `enter_thrust`; entering fires the recovery pyros, so the station asks an admin for the typed `required_confirmation`) → `Prepared` (challenge) | same | send_commands | M |
 | POST | `/api/igt/confirm` | confirm request (typed text) → any | same | send_commands | M |
 | PUT | `/api/igt/settings` | settings update → any | same | admin per backend | M |
-| GET | `/api/checklists` | → `Document` (revision, checklists, items) | Checklists, including the read-only list ([checklist-signoff.md](checklist-signoff.md)) | view_data | M |
+| GET | `/api/checklists` | → `Document` (revision, checklists, items) | Checklists, including the read-only list ([checklist-signoff.md](checklist-signoff.md)) | signed-in view_data | M |
 | POST | `/api/checklists` | `Document` (edit) → `Document` | Checklists editor | admin per backend | M |
-| POST | `/api/checklists/check` | `Check` → `Document` | Checklists | view_data | M |
+| POST | `/api/checklists/check` | `Check` → `Document` | Checklists | signed-in view_data | M |
 | POST | `/api/checklists/sign` | `{checklist_id, revision}` → `Document` | Checklists | `sign_checklists` | M |
-| POST | `/api/checklists/resolve` | `Resolve` → `Document` | paired conflict resolve | view_data | M |
-| GET | `/api/checklists/sync` | → `SyncStatus` | Checklists | view_data | K |
+| POST | `/api/checklists/resolve` | `Resolve` → `Document` | paired conflict resolve | admin | M |
+| GET | `/api/checklists/sync` | → `SyncStatus` | Checklists | signed-in view_data | K |
 | GET | `/api/checklists/export` | JSON file | Recordings → exports | view_data | M |
 | GET | `/api/checklists/export.csv` | CSV file | Recordings → exports | view_data | M |
 

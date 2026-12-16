@@ -53,10 +53,17 @@ fetches (phase, bytes fetched, message) shown in the Recordings panel. The
 
 When a checklist is open, File details reads `GET /api/station/motor-prediction` using the current station’s viewer session. The display uses `setup.grain`, `setup.grain_source`, `setup.motor.name` and `setup.motor.sha256`. Station program and worker API versions describe software separately. Both checklist views share one read, with another on explicit Refresh. A missing endpoint, old HTML shell or response without a setup field indicates an older interface. If the station returns broken JSON or a setup of the wrong type, File details reports that the data could not be read. A station-supplied setup refusal appears beside the available file fields when the grain is missing.
 
+The station session must report `authenticated: true`, `anonymous: false` and
+`permissions.view_data: true` for checklist reads and progress. A guest with
+public telemetry access sees no checklist page. A saved selection or a
+request from another view cannot restore it or start polling. Sign-off
+requires `permissions.sign_checklists`. Editing templates and resolving
+paired conflicts require admin access.
+
 The read-only view uses the same `GET /api/checklists` document as the progress view.
 It displays each list’s `id`, `title` and ordered `items`. Each item has an `id`, `text`
 and `checked` state. Progress conflicts come from `GET /api/checklists/sync`. Both reads
-require access to view data. Selecting a list is local to the open page.
+use the signed-in viewer session. Selecting a list is local to the open page.
 
 A temporary read failure labels the last document from the same station and session.
 A refused read clears the document. Both checklist views show the station’s reason, or the HTTP

@@ -216,8 +216,39 @@ pub(super) fn actions_tab_has_visible_actions(
     auth::can_view_actions() && !layout.actions_tab.actions.is_empty()
 }
 
-pub(super) fn calibration_tab_visible(calibration_has_sensors: Option<bool>) -> bool {
-    auth::can_view_calibration() && calibration_has_sensors.unwrap_or(true)
+// Apply the same permission to a station-listed page, a compatibility entry
+// and a direct request. Layout availability and personal hiding are separate.
+fn page_allowed(tab: MainTab, access: auth::PageAccess) -> bool {
+    match tab {
+        MainTab::Checklists => access.checklists,
+        MainTab::Actions => access.commands,
+        MainTab::FirmwareUpdate => access.firmware,
+        MainTab::Calibration => access.calibration,
+        MainTab::VoiceChat => access.voice,
+        MainTab::Media => access.camera || access.manage_stream,
+        MainTab::StreamManager => access.manage_stream,
+        MainTab::LiveDiagrams
+        | MainTab::RawStreams
+        | MainTab::SequenceHistory
+        | MainTab::FlightReview
+        | MainTab::Simulator
+        | MainTab::FlightForge => access.data,
+        // Public dashboard views are already behind the station data gate.
+        // Offline previews also use this list without a live user session.
+        MainTab::State
+        | MainTab::Mission
+        | MainTab::ConnectionStatus
+        | MainTab::Detailed
+        | MainTab::NetworkTopology
+        | MainTab::Map
+        | MainTab::Vehicle
+        | MainTab::Messages
+        | MainTab::Notifications
+        | MainTab::Warnings
+        | MainTab::Errors
+        | MainTab::Data
+        | MainTab::DataExport => true,
+    }
 }
 
 /// The viewer's page layout for one station: page order and which pages are
@@ -302,10 +333,7 @@ pub(super) fn available_main_tabs(
         if tab == MainTab::Actions && !actions_tab_has_visible_actions(layout, abort_only_mode) {
             continue;
         }
-        if tab == MainTab::FirmwareUpdate && !auth::can_send_command("FirmwareUpdate") {
-            continue;
-        }
-        if tab == MainTab::Calibration && !calibration_tab_visible(calibration_has_sensors) {
+        if tab == MainTab::Calibration && calibration_has_sensors == Some(false) {
             continue;
         }
         tabs.push(tab);
@@ -326,52 +354,26 @@ pub(super) fn available_main_tabs(
             tabs.push(tab);
         }
     }
-    tabs.retain(|tab| {
-        *tab != MainTab::State
-            && (*tab != MainTab::VoiceChat || auth::can_join_voice())
-            && (*tab != MainTab::Media || (auth::can_publish_camera() || auth::can_manage_stream()))
-    });
-    if auth::can_manage_stream() && !tabs.contains(&MainTab::StreamManager) {
+    if !tabs.contains(&MainTab::StreamManager) {
         tabs.push(MainTab::StreamManager);
     }
-    tabs.retain(|tab| *tab != MainTab::StreamManager || auth::can_manage_stream());
-    // Older layouts must expose recording export without a server config migration.
-    if !tabs.contains(&MainTab::DataExport) {
-        tabs.push(MainTab::DataExport);
-    }
-    // Sequence history is a client view of observed sequence progress.
-    if auth::can_view_data() && !tabs.contains(&MainTab::SequenceHistory) {
-        tabs.push(MainTab::SequenceHistory);
-    }
-    // System overview and the raw stream list are read-only views of telemetry
-    // the session may already see (docs/live-diagrams.md).
-    // The motor and flight summary reads recorded and live telemetry the
-    // session may already see (GroundStation26 backend/src/flight_review.rs).
     for tab in [
+        MainTab::DataExport,
+        MainTab::SequenceHistory,
         MainTab::LiveDiagrams,
         MainTab::RawStreams,
         MainTab::FlightReview,
+        MainTab::Simulator,
     ] {
-        if auth::can_view_data() && !tabs.contains(&tab) {
+        if !tabs.contains(&tab) {
             tabs.push(tab);
         }
     }
-    // The Simulator: everyone who sees the station's data follows a simulated
-    // run there (read-only); the station decides who may start or stop one.
-    if auth::can_view_data() && !tabs.contains(&MainTab::Simulator) {
-        tabs.push(MainTab::Simulator);
-    }
-    // A station has one simulator. Old layouts may still list FlightForge separately.
-    tabs.retain(|tab| *tab != MainTab::FlightForge);
+    // The station selects the simulator provider after filtering. Old layouts
+    // may list both. Keep just the common entry.
+    let access = auth::PageAccess::current();
     tabs.retain(|tab| {
-        !matches!(
-            tab,
-            MainTab::LiveDiagrams
-                | MainTab::RawStreams
-                | MainTab::FlightReview
-                | MainTab::Simulator
-                | MainTab::FlightForge
-        ) || auth::can_view_data()
+        !matches!(tab, MainTab::State | MainTab::FlightForge) && page_allowed(*tab, access)
     });
     tabs.insert(0, MainTab::State);
     tabs
@@ -382,6 +384,9 @@ pub(super) fn open_dashboard_tool(
     mut active: Signal<MainTab>,
     mut customization: Signal<DashboardCustomization>,
 ) {
+    if !page_allowed(tab, auth::PageAccess::current()) {
+        return;
+    }
     let mut next = customization.read().clone();
     if next.is_hidden(tab) {
         next.show(tab);
@@ -438,11 +443,7 @@ pub(super) fn configured_main_tabs(
         tabs.insert(notifications_idx, MainTab::Messages);
     }
     // The primary dashboard stays reachable regardless of old tab customization.
-    tabs.retain(|tab| {
-        *tab != MainTab::State
-            && (*tab != MainTab::VoiceChat || auth::can_join_voice())
-            && (*tab != MainTab::Media || (auth::can_publish_camera() || auth::can_manage_stream()))
-    });
+    tabs.retain(|tab| *tab != MainTab::State);
     tabs.insert(0, MainTab::State);
     tabs
 }

@@ -213,12 +213,21 @@ fn id() -> Result<String, String> {
 }
 #[component]
 pub(super) fn ChecklistsTab(theme: ThemeConfig) -> Element {
+    if crate::auth::can_view_checklists() {
+        rsx! { ChecklistViews { theme } }
+    } else {
+        rsx! {}
+    }
+}
+
+#[component]
+fn ChecklistViews(theme: ThemeConfig) -> Element {
     let requests = super::station_settings_request::use_factory();
     let mut document = use_signal(Document::default);
     let mut read_status = use_signal(|| ReadStatus::Loading);
     let mut document_owner = use_signal(|| None::<Rc<ExportOwner>>);
     let mut document_owner_generation = use_signal(|| 0_u64);
-    let loaded = use_memo(move || matches!(*read_status.read(), ReadStatus::Current));
+    let loaded = use_memo(move || read_status.read().is_current());
     let mut read_only = use_signal(|| false);
     let mut selected = use_signal(String::new);
     let mut message = use_signal(String::new);
@@ -301,15 +310,16 @@ pub(super) fn ChecklistsTab(theme: ThemeConfig) -> Element {
             .or_else(|| snapshot.checklists.first())
             .cloned()
     };
-    let show_file_details = show_file_summary(
-        current.as_ref(),
-        draft.read().is_some(),
-        *loaded.read()
-            && document_owner
-                .read()
-                .as_ref()
-                .is_some_and(|owner| owner.is_current()),
-    );
+    let current_owner = document_owner
+        .read()
+        .as_ref()
+        .is_some_and(|owner| owner.is_current());
+    let status = read_status.read();
+    let visible_status = status.for_owner(current_owner);
+    let current_document = visible_status.is_current();
+    let show_progress = !read_only() && current_document;
+    let show_file_details =
+        show_file_summary(current.as_ref(), draft.read().is_some(), current_document);
 
     let signoffs_supported = document.read().signoffs.is_some();
     let missing = document
@@ -328,8 +338,8 @@ pub(super) fn ChecklistsTab(theme: ThemeConfig) -> Element {
     rsx! {
      style {{include_str!("checklists.css")}}
      main {class:"gs26-checklists",style:"color:{theme.text_primary};--checklist-panel:{theme.panel_background};--checklist-border:{theme.button_border};","aria-label":"Shared checklists",
-      header {div {h2 {"Checklists"}if !read_only() {p {role:"status",if !*loaded.read(){{format!("Connecting to {}…", crate::auth::station_name())}}else if document.read().enforce_before_launch{if missing==0{if signoffs_supported{"Required checklists complete and signed off"}else{"Required checklists complete"}}else{if signoffs_supported{"{missing} required checklists incomplete or unsigned — launch locked"}else{"{missing} required checklists incomplete — launch locked"}}}else{"Shared progress · launch enforcement off"}}}}
-       if !read_only() && admin && draft.read().is_none(){button {disabled:!*loaded.read(),onclick:move |_|{draft.set(Some(document.read().clone()));message.set(String::new());},"Manage checklists"}}
+      header {div {h2 {"Checklists"}if show_progress {p {role:"status",if document.read().enforce_before_launch{if missing==0{if signoffs_supported{"Required checklists complete and signed off"}else{"Required checklists complete"}}else{if signoffs_supported{"{missing} required checklists incomplete or unsigned — launch locked"}else{"{missing} required checklists incomplete — launch locked"}}}else{"Shared progress · launch enforcement off"}}}}
+       if show_progress && admin && draft.read().is_none(){button {disabled:!*loaded.read(),onclick:move |_|{draft.set(Some(document.read().clone()));message.set(String::new());},"Manage checklists"}}
       }
       if draft.read().is_none() {
        div { class:"gs-btn-row", role:"group", "aria-label":"Checklist view",
@@ -337,13 +347,9 @@ pub(super) fn ChecklistsTab(theme: ThemeConfig) -> Element {
         button { class:if read_only() {"gs-btn gs-btn--primary"} else {"gs-btn gs-btn--ghost"}, "aria-pressed":read_only().to_string(), onclick:move |_| read_only.set(true), "Read only" }
        }
       }
-      if read_only() {
-       {let status = read_status.read();
-        let current_owner = document_owner.read().as_ref().is_some_and(|owner| owner.is_current());
-        let visible_status = if status.has_document() && !current_owner { &ReadStatus::Loading } else { &*status };
-        read_only::view(&document.read(), &sync_state.read(), visible_status, selected)}
+      if !show_progress {
+       {read_only::view(&document.read(), &sync_state.read(), visible_status, selected)}
       } else {
-      if let Some(error)=read_status.read().reason(){p {role:"status","{error}"}}
       if !message.read().is_empty(){p {role:"status","{message}"}}
       if sync_state.read().enabled {
        section {class:"gs26-checklist-sync","aria-label":"Paired checklist synchronization",
@@ -417,6 +423,8 @@ pub(super) fn ChecklistsTab(theme: ThemeConfig) -> Element {
          button {disabled:*busy.read(),onclick:move |_|{draft.set(None);message.set(String::new());},"Cancel"}
         }
        }
+      }else if document.read().checklists.is_empty(){
+       p {class:"gs-empty","No checklists available."}
       }else{
        div {class:"gs26-checklist-layout",
         nav {"aria-label":"Checklists",
@@ -448,18 +456,21 @@ pub(super) fn ChecklistsTab(theme: ThemeConfig) -> Element {
           }
           if signoffs_supported {
           section {class:"gs26-checklist-signoff","aria-label":"Checklist sign-off",
-           h4 {"Sign-off"}
+           super::settings::info_modal::InfoHeading {
+            title:"Sign-off",level:4,
+            info:"Complete all items, then an administrator or authorized reviewer must approve this checklist."
+           }
            if let Some(signature)=active_signoff(&document.read(), &list) {
             p {{format!("Signed off by {} · {}", signature.signed_by, utc(signature.signed_at_ms))}}
            }else{
-            p {"Not signed off. Complete all items, then an administrator or authorized reviewer must approve this checklist."}
-            if can_sign {
-             {let list_id=list.id.clone();let complete=!list.items.is_empty()&&list.items.iter().all(|item|item_complete(&sync_state.read(),&list.id,item));rsx!{
+            {let list_id=list.id.clone();let complete=!list.items.is_empty()&&list.items.iter().all(|item|item_complete(&sync_state.read(),&list.id,item));rsx!{
+             p {if complete {"Awaiting sign-off."}else{"Complete all items for sign-off."}}
+             if can_sign {
               button {disabled:*busy.read()||!*loaded.read()||!complete||(sync_state.read().enabled&&(!sync_state.read().ready||sync_state.read().durability_pending||sync_state.read().definition_pending||sync_state.read().conflict_count>0)),onclick:move |_|{
                let request=Sign{checklist_id:list_id.clone(),revision:document.read().revision};busy.set(true);spawn(async move{let result=requests.post::<Sign,Document>("/api/checklists/sign",&request).await; if !requests.current(){return;} match result {Ok(value)=>{document.set(value);message.set("Checklist signed off".into());},Err(error)=>message.set(error)}busy.set(false);});
               },"Sign off checklist"}
-             }}
-            }
+             }
+            }}
            }
            for signature in document.read().signoffs.iter().flatten().filter(|s|s.checklist_id==list.id&&s.invalidated_at_ms.is_some()) {
             p {class:"gs26-checklist-note",{format!("Previous sign-off by {} at {}; invalidated at {} when the checklist changed.", signature.signed_by, utc(signature.signed_at_ms), utc(signature.invalidated_at_ms.unwrap()))}}

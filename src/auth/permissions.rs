@@ -201,6 +201,49 @@ pub fn can_view_data() -> bool {
     is_admin() || current_status().permissions.view_data
 }
 
+fn checklist_permission(status: &SessionStatus) -> bool {
+    status.authenticated && !status.anonymous && status.permissions.view_data
+}
+
+/// The same signed-in data grant covers both checklist views. Sign-off is separate.
+pub(crate) fn can_view_checklists() -> bool {
+    checklist_permission(&current_status())
+}
+
+/// The page picker, split view and restored routes use one snapshot of station
+/// grants. It carries no session credentials and grants no request authority.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct PageAccess {
+    pub data: bool,
+    pub checklists: bool,
+    pub commands: bool,
+    pub firmware: bool,
+    pub calibration: bool,
+    pub voice: bool,
+    pub camera: bool,
+    pub manage_stream: bool,
+}
+
+impl PageAccess {
+    pub(crate) fn current() -> Self {
+        Self::from_session(&current_status())
+    }
+
+    /// Live and restored sessions already have station role defaults applied.
+    pub(crate) fn from_session(status: &SessionStatus) -> Self {
+        Self {
+            data: status.permissions.view_data,
+            checklists: checklist_permission(status),
+            commands: status.permissions.send_commands,
+            firmware: can_send_command_for_status(status, "FirmwareUpdate"),
+            calibration: status.can_view_calibration.unwrap_or(false),
+            voice: voice_permission(status),
+            camera: camera_permission(status),
+            manage_stream: stream_permission(status),
+        }
+    }
+}
+
 /// May upload board SD files (`upload_board_data`).
 pub fn can_upload_board_data() -> bool {
     is_admin() || current_status().permissions.upload_board_data
@@ -220,7 +263,10 @@ pub fn can_edit_calibration() -> bool {
 
 #[allow(dead_code)]
 pub fn can_manage_stream() -> bool {
-    let status = current_status();
+    stream_permission(&current_status())
+}
+
+fn stream_permission(status: &SessionStatus) -> bool {
     if status.roles.iter().any(|r| r == "stream_viewer")
         && !status
             .roles

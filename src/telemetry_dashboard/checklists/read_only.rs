@@ -3,7 +3,7 @@ use super::{Checklist, Document, SyncStatus, item_conflicted};
 use crate::telemetry_dashboard::recording_download::SavedJsonError;
 use dioxus::prelude::*;
 
-#[derive(Clone, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(super) enum ReadStatus {
     Loading,
     Current,
@@ -12,14 +12,19 @@ pub(super) enum ReadStatus {
 }
 
 impl ReadStatus {
+    pub(super) fn is_current(&self) -> bool {
+        matches!(self, Self::Current)
+    }
+
     pub(super) fn has_document(&self) -> bool {
         matches!(self, Self::Current | Self::Stale(_))
     }
 
-    pub(super) fn reason(&self) -> Option<&str> {
-        match self {
-            Self::Stale(message) | Self::Unavailable(message) => Some(message),
-            _ => None,
+    pub(super) fn for_owner(&self, current_owner: bool) -> &Self {
+        if self.has_document() && !current_owner {
+            &Self::Loading
+        } else {
+            self
         }
     }
 
@@ -146,9 +151,40 @@ mod tests {
                 .has_document()
         );
         let refusal = ReadStatus::Current.after_error(true, failure(false));
-        assert_eq!(refusal.reason(), Some("Station response"));
+        assert_eq!(refusal, ReadStatus::Unavailable("Station response".into()));
         assert!(!refusal.has_document());
         assert!(!refusal.after_error(true, failure(true)).has_document());
+    }
+
+    #[test]
+    fn stale_or_current_documents_are_visible_only_to_their_current_owner() {
+        for status in [
+            ReadStatus::Current,
+            ReadStatus::Stale("Read interrupted".into()),
+        ] {
+            assert_eq!(status.for_owner(true), &status);
+            assert_eq!(status.for_owner(false), &ReadStatus::Loading);
+        }
+        for status in [
+            ReadStatus::Loading,
+            ReadStatus::Unavailable("Access refused".into()),
+        ] {
+            assert_eq!(status.for_owner(false), &status);
+            assert_eq!(status.for_owner(true), &status);
+        }
+    }
+
+    #[test]
+    fn only_a_current_checklist_supports_progress() {
+        assert!(ReadStatus::Current.for_owner(true).is_current());
+        assert!(!ReadStatus::Current.for_owner(false).is_current());
+        for status in [
+            ReadStatus::Loading,
+            ReadStatus::Stale("Temporary read failure".into()),
+            ReadStatus::Unavailable("Station refused the read".into()),
+        ] {
+            assert!(!status.for_owner(true).is_current());
+        }
     }
 
     #[test]

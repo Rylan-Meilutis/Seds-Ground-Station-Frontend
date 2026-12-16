@@ -262,7 +262,15 @@ pub(super) fn TelemetryDashboardInner() -> Element {
 
     let mut active_main_tab = use_signal(|| main_tab_from_str(st_main_tab.read().as_str()));
     let simulator = flight::simulator_provider::use_provider_selection();
+    // A local replay has no live dashboard session provider.
+    let page_access = use_hook(try_consume_context::<Memo<auth::PageAccess>>);
     let visible_tabs = use_memo(move || {
+        if let Some(access) = page_access {
+            let _ = access.read();
+            if auth::current_status().station_role.as_deref() == Some("rrls") {
+                let _ = COMMAND_PROXY_STATUS.read();
+            }
+        }
         let selected = simulator.tab();
         layout_config
             .read()

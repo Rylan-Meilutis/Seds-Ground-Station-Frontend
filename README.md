@@ -132,6 +132,10 @@ grain summary. When file information is available, **View file details**
 opens the Motor section in Ground Station settings. Following this link
 preserves checklist progress and the saved station choices.
 
+Checklists is available when you sign in with permission to view station data.
+This covers reading lists and updating progress. Signing a checklist requires
+separate permission. Only an administrator can edit templates or resolve conflicts.
+
 In **Checklists**, choose **Read only** to browse the station’s lists without changing them.
 Choose a list to see its items in the station’s order with their recorded status. If two
 lists share a name, the picker includes their IDs. List buttons wrap onto another row
@@ -284,9 +288,10 @@ its ring only. Only the look changes (`--gs-paint-*` in
 
 Dashboard opens on a customizable telemetry and live-camera card layout. Layout
 is edited only from **Settings → Layout**: **Arrange pages** chooses which pages
-appear as tabs and their order. Every page starts on; the sidebar lists them
-grouped by section and the tab menu lists them in your order. Pages taken off are
-hidden until added back. **Arrange dashboard** adds cards, picks data/camera
+appear as tabs and their order. The sidebar groups available pages by section
+and the tab menu lists them in your order. Both use your current station access.
+If a saved tab or split pane loses access, the app shows an available page.
+You can add back pages you hid while you still have access. **Arrange dashboard** adds cards, picks data/camera
 sources, resizes cards and changes their order and visibility. **Arrange data**
 orders and hides the charts of each Data tab view (charts a view gains appear
 there automatically). The editor shows a
@@ -299,8 +304,10 @@ button/gesture closes it too, staying on the current page. Choosing a page or
 Settings closes it at once, and it is always closed when the app starts,
 reconnects or is turned to a wide view. On a wider screen the sidebar is a column
 beside the page: it stays expanded or compact as you left it, also when you
-choose a page and after a restart. The header and the sidebar outline the focused
-control for keyboard users only, not after a tap or click. Telemetry values can be
+choose a page and after a restart. Opening the phone menu with the keyboard or
+making the window shorter keeps the focused link visible above Settings.
+The header and the sidebar outline the focused control for keyboard users only,
+not after a tap or click. Telemetry values can be
 pinned to the centered status bar.
 On a phone (860 px wide or less) the status card is two rows on one left edge:
 **Status** with its Errors, Warnings and Clear warnings buttons (small pills

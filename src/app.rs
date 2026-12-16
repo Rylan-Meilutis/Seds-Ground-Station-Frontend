@@ -716,6 +716,17 @@ pub fn Dashboard() -> Element {
     auth::init_from_storage(&base);
     let nav = use_navigator();
     let mut auth_state = use_signal(|| None::<Result<AuthSessionStatus, String>>);
+    // Some station grants are top-level session fields. Their changes must
+    // update the workspace even when the username and role list stay equal.
+    let page_access = use_memo(move || {
+        auth_state
+            .read()
+            .as_ref()
+            .and_then(|result| result.as_ref().ok())
+            .map(auth::PageAccess::from_session)
+            .unwrap_or_default()
+    });
+    use_context_provider(move || page_access);
     let mut auth_state_base = use_signal(String::new);
     // A persisted login/address is not proof that this station is reachable on
     // the current Wi-Fi. Verify the origin before mounting dashboard workers.
@@ -770,7 +781,8 @@ pub fn Dashboard() -> Element {
                     .as_ref()
                     .and_then(|value| value.as_ref().ok())
                     .and_then(|old| serde_json::to_value(old).ok())
-                    != serde_json::to_value(&status).ok();
+                    != serde_json::to_value(&status).ok()
+                    || *page_access.peek() != auth::PageAccess::from_session(&status);
                 if changed {
                     auth_state.set(Some(Ok(status)));
                 }
