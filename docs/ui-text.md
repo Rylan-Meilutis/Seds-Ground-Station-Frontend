@@ -137,6 +137,11 @@ option uses its id. Station defaults restores the same local form as Reset.
 
 The export preview places date and time in separate fields so the native
 controls fit on a phone. Their combined timestamp and time zone are unchanged.
+When a date field is narrower than the browser’s preferred width, check each
+visible segment against the same value in an unconstrained native control.
+The calendar icon must fit beside the complete date. The Recordings layout
+test also scrolls to both checklist export buttons and checks each visible
+line inside the button padding at normal size and at 200% text.
 
 Use `tests/simulator-controls-browser.mjs` for the option counts and focus
 clearance, and `tests/control-overflow-browser.mjs` for the page matrix. Check

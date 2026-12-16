@@ -6,6 +6,8 @@ import {cases, openReports} from './fixtures/report-layout/desk.mjs';
 import {large} from './lib/phone-width.mjs';
 import {auditText} from './lib/text-audit.mjs';
 
+import {checklistExportGeometry} from './lib/recordings-control-fit.mjs';
+
 const {chromium} = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const bundle = path.resolve(process.env.GS_UI_BUNDLE || 'target/dx/groundstation_frontend/debug/web/public');
 const output = process.env.GS_UI_ARTIFACTS;
@@ -27,8 +29,9 @@ async function before(first, second) {
 
 async function measure(page, selector, name, theme) {
     const region = page.locator(selector);
-    for (const width of [320, 430, 1280]) {
-        await page.setViewportSize({width, height: width === 430 ? 932 : 800});
+    const widths = name === 'checklist-exports' ? [320, 375, 430, 768, 1280] : [320, 430, 1280];
+    for (const width of widths) {
+        await page.setViewportSize({width, height: ({375: 812, 430: 932, 768: 1024})[width] ?? 800});
         for (const scale of [1, 2]) {
             if (scale === 2) await large(page, selector, true, scale);
             try {
@@ -54,9 +57,11 @@ async function measure(page, selector, name, theme) {
                 });
                 const frame = [name, theme, width, scale * 100].join('-');
                 const text = await page.evaluate(auditText, {root: selector});
-                evidence.push({frame, width, ...geometry, ...text});
+                const checklist = name === 'checklist-exports' ? await checklistExportGeometry(region) : [];
+                evidence.push({frame, width, ...geometry, ...text, checklist});
                 if (!baseline) {
                     assert(geometry.left >= -1 && geometry.right <= width + 1, frame);
+                    assert.deepEqual(checklist.filter(item => !item.fits), [], frame);
                     assert.deepEqual(geometry.clipped, [], frame);
                     assert.deepEqual(text, {walls: [], overlaps: []}, frame);
                 }
@@ -101,6 +106,9 @@ try {
             for (const label of ['Recovery history', 'Checklists']) {
                 assert.equal(await other.getByRole('heading', {name: label, exact: true}).count(), 1);
             }
+            const checklist = other.getByRole('heading', {name: 'Checklists', exact: true}).locator('xpath=..');
+            await checklist.evaluate(el => el.setAttribute('data-measure-checklist-exports', ''));
+            await measure(page, pane + ' [data-measure-checklist-exports]', 'checklist-exports', theme);
             if (output) {
                 const title = page.locator(pane).getByRole('heading', {name: 'Data Export', exact: true});
                 for (const width of [320, 430, 1280]) {
