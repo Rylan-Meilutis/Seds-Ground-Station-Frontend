@@ -525,7 +525,17 @@ fn BurnReportDetail(theme: super::layout::ThemeConfig, report: Report) -> Elemen
             .iter()
             .any(|r| !super::motor_prediction_view::comparison_readings(r).is_empty())
     {
-        return rsx! { article { "data-burn-report": "{s.id}", p { "No measurements were saved in this report." } } };
+        // Opening a report replaces the card grid. Keep the selection's own
+        // metadata visible even if the saved report contains no measurements.
+        return rsx! {
+            if !s.capture_label.trim().is_empty() || status_badge(&s.status).is_some() || s.simulated {
+                div { class: "gs26-saved-report", "data-report-selection": "{s.id}",
+                    if !s.capture_label.trim().is_empty() { strong { "{s.capture_label}" } }
+                    Badges { status: s.status.clone(), simulated: s.simulated }
+                }
+            }
+            article { "data-burn-report": "{s.id}", p { "No measurements were saved in this report." } }
+        };
     }
     let mode = s.mode.replace('_', " ");
     rsx! {
@@ -1010,6 +1020,29 @@ mod tests {
                 ("Burn time".into(), "0.00 s".into()),
             ]
         );
+    }
+
+    #[test]
+    fn empty_detail_keeps_its_selection_name_and_supplied_badges_outside_the_measurement_area() {
+        let empty: Report = serde_json::from_value(json!({
+            "id":"empty", "status":"final", "simulated":true, "capture_label":"Sample record",
+        }))
+        .unwrap();
+        let page = render(
+            List {
+                reports: vec![listed_card(&empty.summary)],
+            },
+            Some(empty),
+        );
+        let (selection, report) = page.split_once("data-burn-report=\"empty\"").unwrap();
+        assert!(selection.contains("data-report-selection=\"empty\""));
+        assert!(selection.contains("Sample record"));
+        assert!(selection.contains("data-burn-status=\"FINAL\""));
+        assert!(selection.contains("data-burn-simulated"));
+        assert!(!selection.contains("data-archive-report-id"));
+        assert_eq!(page.matches("data-burn-status=").count(), 1);
+        assert!(report.contains("No measurements were saved in this report."));
+        assert!(!report.contains("data-thrust-plot"));
     }
 
     #[test]
