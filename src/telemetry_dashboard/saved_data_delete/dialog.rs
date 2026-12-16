@@ -111,7 +111,7 @@ impl Request {
         });
     }
 
-    fn cancel(mut self) {
+    fn cancel(self) {
         if self.active() && !matches!(*self.step.peek(), Step::Waiting) {
             self.controls.close();
         }
@@ -256,6 +256,7 @@ fn Review(controls: Controls, turn: u64, on_finished: EventHandler<Vec<String>>)
         _ => "Review deletion",
     };
     let setup = include_str!("dialog.js").replace("__IDENTIFIER__", &id);
+    let protected_id = id.clone();
     let dom_next = id.clone();
     let dom_id = id.clone();
     rsx! {
@@ -314,7 +315,7 @@ fn Review(controls: Controls, turn: u64, on_finished: EventHandler<Vec<String>>)
                             if protected {
                                 button { class:"gs-btn gs-btn--danger", r#type:"button","data-delete-protected":"",
                                     disabled:plan.items.iter().any(|row|row.accepted_fire)&&!accepted(),
-                                    onclick:move |_|request.advance(true,&id), "Delete permanently"
+                                    onclick:move |_|request.advance(true,&protected_id), "Delete permanently"
                                 }
                             } else {
                                 button { class:"gs-btn gs-btn--danger", r#type:"button",
