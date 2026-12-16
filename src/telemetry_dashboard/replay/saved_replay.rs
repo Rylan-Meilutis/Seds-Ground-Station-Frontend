@@ -1043,7 +1043,7 @@ pub(in crate::telemetry_dashboard) fn SavedReplayView(
                     }
                 }
                 ReplayStage { ctx: c.clone(), view: current_view.clone(), tab: tab(), frame, labels: labels(), overlay: overlay(), alerts: alerts(), theme: theme.clone() }
-                if !inside_file {
+                if super::station_link::local().is_none_or(|station| station.session.is_demo()) {
                     for (recording_key, recording) in super::list_keys::keyed([recording.clone()], String::clone) {
                         super::saved_video::VideoPanel {
                             key: "{recording_key}",
