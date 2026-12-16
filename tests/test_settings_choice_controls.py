@@ -46,6 +46,12 @@ CHECKLIST_SOURCES = [
     "src/telemetry_dashboard/checklists.rs",
     "src/telemetry_dashboard/checklists/read_only.rs",
 ]
+# Dynamic catalogues use the shared threshold in RunChoice before emitting buttons.
+SIMULATOR_SOURCES = [
+    "src/telemetry_dashboard/flight/simulator_page.rs",
+    "src/telemetry_dashboard/flight/sim_run_view.rs",
+    "src/telemetry_dashboard/flight/flight_plans_view.rs",
+]
 SETTINGS_SOURCES = CLIENT_SETTINGS + STATION_SETTINGS + FLIGHTFORGE_SOURCES + CHECKLIST_SOURCES
 # Literal iterables known to have at most three entries.
 SHORT_CONSTANTS = {"Mode::ALL": 3}
@@ -117,6 +123,30 @@ class SettingsChoiceControlsTest(unittest.TestCase):
                 if length is None or length > MAX_BUTTON_CHOICES:
                     too_many.append(f"{rel}:{text.count(chr(10), 0, loop.start()) + 1}: {loop.group(1).strip()}")
         self.assertEqual(too_many, [], "use a select for more than three options")
+
+    def test_simulator_choices_share_the_button_limit_and_render_complete_labels(self):
+        page, runs, plans = [(ROOT / f).read_text() for f in SIMULATOR_SOURCES]
+        self.assertIn("fn RunChoice(", page)
+        choice = page.split("fn RunChoice(", 1)[1].split("fn page_header(", 1)[0]
+        self.assertIn("(1..=MAX_BUTTON_CHOICES).contains(&options.len())", choice)
+        self.assertIn("aria_pressed:", choice)
+        self.assertIn("choice_chip_style(", choice)
+        self.assertIn("gs26-sim-caption", choice)
+        self.assertIn("select {", choice)
+        for form, fields in ((runs, ("motor_model", "fill_by", "preset")),
+                             (plans, ("kind", "motor_model", "fill_mode", "weather_source"))):
+            for field in fields:
+                with self.subTest(field=field):
+                    self.assertRegex(form, rf'RunChoice\s*\{{[^{{}}]*field:\s*"{field}"')
+
+    def test_simulation_labels_stay_on_data_and_off_the_two_form_headings(self):
+        page, runs, _ = [(ROOT / f).read_text() for f in SIMULATOR_SOURCES]
+        header = page.split("fn page_header(", 1)[1].split("#[component]", 1)[0]
+        self.assertNotIn("sim_badge(", header)
+        self.assertNotRegex(runs, r'"Run a simulation"\s*}\s*\{sim_badge\(')
+        self.assertIn('"data-sim-label"', runs)
+        self.assertIn('"{sr::LABEL}"', runs)
+        self.assertIn("sim_badge(&", runs)
 
     def test_ground_station_pages_use_the_shared_controls(self):
         # The station's own choice and number fields are the shared SettingSelect /

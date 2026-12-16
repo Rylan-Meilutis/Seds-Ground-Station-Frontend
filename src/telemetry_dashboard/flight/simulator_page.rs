@@ -344,6 +344,17 @@ const SIMULATOR_CSS: &str = ".gs26-dashboard-shell .gs26-simulator-page button:i
 .gs26-simulator-page .gs26-sim-num-table th:first-child,.gs26-simulator-page .gs26-sim-num-table td:first-child{padding-left:0}
 .gs26-simulator-page .gs26-sim-num{font-variant-numeric:tabular-nums;white-space:nowrap}
 .gs26-simulator-page .gs26-sim-form-grid{display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(min(100%,150px),1fr));align-items:end}
+.gs26-sim-run-form .gs26-sim-model-row{grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));align-items:start}
+.gs26-sim-run-form .gs26-sim-choice{display:grid;gap:var(--gs-space-2);min-width:0;font-size:var(--gs-text-sm);font-weight:600}
+.gs26-sim-run-form label{row-gap:var(--gs-space-2)!important}
+.gs26-sim-run-form .gs26-sim-options{grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr))}
+.gs26-sim-run-form .gs26-sim-fill-by{grid-column:1/-1}
+.gs26-sim-run-form .gs26-sim-select{display:grid;grid-template-columns:minmax(0,1fr);min-width:0}
+.gs26-sim-run-form .gs26-sim-select > *{grid-area:1/1}
+.gs26-sim-run-form .gs26-sim-select > select{width:100%;height:100%;min-height:44px;font:inherit;color:transparent;-webkit-text-fill-color:transparent}
+.gs26-sim-run-form .gs26-sim-select option{color:var(--gs-field-text,var(--gs-text));-webkit-text-fill-color:currentColor}
+.gs26-sim-run-form .gs26-sim-caption{z-index:1;pointer-events:none;align-self:center;min-width:0;padding-block:var(--gs-space-2);padding-inline:var(--gs-space-3) 2em;line-height:1.4;color:var(--gs-field-text,var(--gs-text));overflow-wrap:anywhere}
+.gs26-dashboard-shell .gs26-sim-run-form .gs-btn,.gs26-dashboard-shell .gs26-simulator-page [data-sim-compare]{height:auto!important;line-height:1.4!important;white-space:normal;overflow-wrap:anywhere}
 .gs26-simulator-page .gs26-sim-runs > .gs26-sim-form-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,15em),1fr))}
 .gs26-simulator-page [data-sim-run-list]{grid-template-columns:repeat(auto-fill,minmax(min(100%,18rem),1fr));align-items:start}
 .gs26-simulator-page [data-sim-run-list] > .gs26-sim-row{box-sizing:border-box;max-inline-size:24rem;width:100%}
@@ -475,16 +486,82 @@ pub(in crate::telemetry_dashboard) fn PreFireEstimate() -> Element {
     }
 }
 
-fn page_header(theme: &ThemeConfig) -> Element {
+/// The form remembers its preset name, but the picker sends the catalogue id.
+pub(super) fn preset_choices(presets: &[Value], name: &str) -> (String, Vec<(String, String)>) {
+    let mut selected = String::new();
+    let mut options = vec![(String::new(), "Station defaults".to_owned())];
+    for preset in presets {
+        let (Some(id), Some(label)) = (preset["id"].as_str(), preset["name"].as_str()) else {
+            continue;
+        };
+        if !id.is_empty() && !label.is_empty() {
+            if !name.is_empty() && name == label {
+                selected = id.to_owned();
+            }
+            options.push((id.to_owned(), label.to_owned()));
+        }
+    }
+    (selected, options)
+}
+
+/// Short lists use the same pressed choices as Settings. Longer lists retain the
+/// platform picker while the complete station caption can wrap on its face.
+#[component]
+pub(super) fn RunChoice(
+    label: &'static str,
+    field: &'static str,
+    #[props(default)] plan: bool,
+    options: Vec<(String, String)>,
+    value: String,
+    theme: ThemeConfig,
+    onchange: EventHandler<String>,
+) -> Element {
+    use crate::telemetry_dashboard::settings::form_controls::{
+        MAX_BUTTON_CHOICES, choice_chip_style,
+    };
+    if (1..=MAX_BUTTON_CHOICES).contains(&options.len()) {
+        return rsx! {
+            div { class: "gs26-sim-choice", role: "group", aria_label: label, "data-sim-field": (!plan && field != "preset").then_some(field), "data-field": plan.then_some(field), "data-sim-preset": (field == "preset").then_some(""),
+                span { "{label}" }
+                div { class: "gs-btn-row gs26-sim-options",
+                    for (id, caption) in options {
+                        button { key: "{id}", r#type: "button", class: "gs-btn", value: "{id}",
+                            aria_pressed: (id == value).to_string(), style: choice_chip_style(&theme, id == value),
+                            onclick: { let id = id.clone(); move |_| onchange.call(id.clone()) }, "{caption}"
+                        }
+                    }
+                }
+            }
+        };
+    }
+    let caption = options
+        .iter()
+        .find(|(id, _)| id == &value)
+        .or_else(|| options.first())
+        .map(|(_, label)| label.clone())
+        .unwrap_or_default();
+    rsx! {
+        label { class: "gs26-sim-choice",
+            span { "{label}" }
+            span { class: "gs26-sim-select",
+                select { "data-sim-field": (!plan && field != "preset").then_some(field), "data-field": plan.then_some(field), "data-sim-preset": (field == "preset").then_some(""), aria_label: label, onchange: move |event| onchange.call(event.value()),
+                    for (id, caption) in options {
+                        option { key: "{id}", value: "{id}", selected: id == value, "{caption}" }
+                    }
+                }
+                span { class: "gs26-sim-caption", aria_hidden: "true", "{caption}" }
+            }
+        }
+    }
+}
+
+fn page_header() -> Element {
     // The station's title names the model its runs fly ("Simulator · FlightForge").
     let title = super::simulator_provider::entry_title().unwrap_or_else(|| "Simulator".into());
     rsx! {
         header {style:"display:grid;gap:4px;",
-            div {style:"display:flex;gap:8px;align-items:center;flex-wrap:wrap;",
-                h2 {style:"margin:0;","{title}"}
-                {super::sim_run_view::sim_badge(theme)}
-            }
-            p {style:"margin:0;font-size:13px;color:var(--gs-text-muted);","Simulations run on the station's own models and are kept apart from real data: every run, chart, export and replay says SIMULATION, and nothing here commands hardware."}
+            h2 {style:"margin:0;","{title}"}
+            p {style:"margin:0;font-size:13px;color:var(--gs-text-muted);","Simulations run on the station without controlling hardware."}
         }
     }
 }
@@ -498,7 +575,7 @@ pub(in crate::telemetry_dashboard) fn SimulatorTab(theme: ThemeConfig) -> Elemen
     let Some(s) = status else {
         return rsx! { LivePredictionRuntime {unavailable: Some(unavailable)} style {{SIMULATOR_CSS}}
         div {class:"gs26-simulator-page gs-fit","data-simulator-page":"",style:"display:grid;gap:var(--gs-space-3);padding:var(--gs-space-3);max-width:1100px;margin:0 auto;min-width:0;box-sizing:border-box;color:{theme.text_primary};",
-            {page_header(&theme)}
+            {page_header()}
             super::sim_run_view::SimRuns { theme: theme.clone() }
             section { class: "gs-card", "data-flight-plans": "", style: "min-width:0;", super::flight_plans_view::FlightSimPanel { theme: theme.clone() } }
             if let Some(reason) = failure { super::simulator_read_status::ReadNotice {reason} } else { p {role:"status","Reading the station's predictor…"} } } };
@@ -552,7 +629,7 @@ pub(in crate::telemetry_dashboard) fn SimulatorTab(theme: ThemeConfig) -> Elemen
         LivePredictionRuntime {unavailable: Some(unavailable)}
         style {{SIMULATOR_CSS}}
         div {class:"gs26-simulator-page gs-fit","data-simulator-page":"",style:"display:grid;gap:var(--gs-space-3);padding:var(--gs-space-3);max-width:1100px;margin:0 auto;min-width:0;box-sizing:border-box;color:{theme.text_primary};overflow-wrap:anywhere;",
-            {page_header(&theme)}
+            {page_header()}
             super::sim_run_view::SimRuns { theme: theme.clone() }
             section { class: "gs-card", "data-flight-plans": "", style: "min-width:0;", super::flight_plans_view::FlightSimPanel { theme: theme.clone() } }
             header {"data-sim-predictor":"",style:"display:grid;gap:4px;",
@@ -668,6 +745,82 @@ pub(in crate::telemetry_dashboard) fn SimulatorTab(theme: ThemeConfig) -> Elemen
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn choice_html(count: usize, plan: bool) -> String {
+        #[derive(Props, PartialEq, Clone)]
+        struct Case {
+            count: usize,
+            plan: bool,
+        }
+        fn app(case: Case) -> Element {
+            let options = (0..case.count)
+                .map(|id| {
+                    (
+                        id.to_string(),
+                        format!("Library opening hours for weekday {id}"),
+                    )
+                })
+                .collect::<Vec<_>>();
+            rsx! {
+                {page_header()}
+                RunChoice {
+                    label: "Hours", field: "hours", plan: case.plan,
+                    theme: ThemeConfig::default(), value: "0".to_owned(), options,
+                    onchange: move |_| {},
+                }
+            }
+        }
+        let mut dom = VirtualDom::new_with_props(app, Case { count, plan });
+        dom.rebuild_in_place();
+        dioxus::ssr::render(&dom)
+    }
+
+    #[test]
+    fn short_choices_are_named_pressed_groups_with_one_current_option() {
+        for count in 1..=3 {
+            let html = choice_html(count, true);
+            assert!(html.contains(r#"role="group""#));
+            assert!(html.contains(r#"aria-label="Hours""#));
+            assert!(html.contains(r#"data-field="hours""#));
+            assert!(!html.contains("data-sim-field"));
+            assert_eq!(html.matches("<button").count(), count);
+            assert_eq!(html.matches(r#"aria-pressed="true""#).count(), 1);
+            assert_eq!(html.matches(r#"aria-pressed="false""#).count(), count - 1);
+            assert!(!html.contains("<select"));
+            assert!(!html.contains("data-sim-label"));
+        }
+    }
+
+    #[test]
+    fn large_choices_keep_the_native_control_and_wrapping_label() {
+        let html = choice_html(4, false);
+        assert_eq!(html.matches("<select").count(), 1);
+        assert_eq!(html.matches("<option").count(), 4);
+        assert!(html.contains(r#"data-sim-field="hours""#));
+        assert!(!html.contains("data-field="));
+        assert!(!html.contains("<button"));
+        assert!(html.contains("gs26-sim-caption"));
+        assert_eq!(
+            html.matches("Library opening hours for weekday 0").count(),
+            2
+        );
+    }
+
+    #[test]
+    fn preset_caption_uses_the_saved_name_but_the_selection_keeps_the_id() {
+        let presets = serde_json::json!([
+            {"id":"one","name":"Tuesday"},
+            {"id":"two","name":"Wednesday"},
+            {"id":""}, {"name": "No id"}
+        ]);
+        let presets = presets.as_array().unwrap();
+        let (id, choices) = preset_choices(presets, "Wednesday");
+        assert_eq!(id, "two");
+        assert_eq!(choices.len(), 3);
+        assert_eq!(choices[0], (String::new(), "Station defaults".to_owned()));
+        assert_eq!(choices[2], (id, "Wednesday".to_owned()));
+        assert!(preset_choices(presets, "").0.is_empty());
+    }
 
     fn fixture(name: &str) -> Value {
         crate::backend_contract::fixture(name)
