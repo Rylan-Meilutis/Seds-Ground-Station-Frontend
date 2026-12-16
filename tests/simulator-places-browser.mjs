@@ -65,6 +65,9 @@ async function examine(browser, phase, provider, theme, subset) {
                     }
                 }
                 lines.sort((a, b) => a.top - b.top);
+                // Keep the actual gap in the receipt. A button can fit all of its
+                // content while the typographic bounds of two lines intersect.
+                const gaps = lines.slice(1).map((line, i) => line.top - lines[i].bottom);
                 const issues = [];
                 const top = rect.top + el.clientTop;
                 if (lines.some(line => line.top < top - 1 || line.bottom > top + el.clientHeight + 1))
@@ -76,6 +79,7 @@ async function examine(browser, phase, provider, theme, subset) {
                 if (el.scrollHeight > el.clientHeight + 2) issues.push('content taller than button');
                 return {label: el.getAttribute('aria-label') || el.textContent.trim(), fontSize,
                         lineHeight: Number.isFinite(lineHeight) ? lineHeight : null, lines: lines.length,
+                        smallestGapPx: gaps.length ? Math.min(...gaps) : null,
                         available: el.clientHeight, required: el.scrollHeight, issues};
             }));
         for (const name of ['Zoom out', 'Zoom in', 'Use station GPS', 'Use current pad', 'Save place'])
@@ -360,6 +364,11 @@ async function examine(browser, phase, provider, theme, subset) {
             const buttonIssues = cases.flatMap(c => c.pickerButtons.filter(b => b.issues.length)
                 .map(button => ({file: c.file, ...button})));
             assert.deepEqual(buttonIssues, [], 'Picker button captions must fit vertically with distinct lines');
+            if (subset === 'matrix') {
+                const largeButtons = cases.filter(c => c.file.endsWith('-200.png')).flatMap(c => c.pickerButtons);
+                assert(largeButtons.some(b => b.lines > 1 && b.smallestGapPx !== null),
+                       'The enlarged place picker must exercise a wrapped caption');
+            }
             const clipped = cases.filter(
                 entry => entry.box.doc > 1 || entry.box.out.length || entry.text.overlaps.length);
             assert.deepEqual(
