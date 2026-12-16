@@ -18,7 +18,8 @@ try {
  page.on('websocket',s=>ws.push(s.url()));
  await page.goto(base+'/preview');
  await page.getByText('Demo mode — no station connected',{exact:true}).waitFor();
- const stored=await page.evaluate(()=>JSON.stringify({...localStorage}));
+ const storedPreferences = () => page.evaluate(() => JSON.stringify({...localStorage}));
+ const stored = await storedPreferences();
  const nav=page.locator('nav[aria-label="Mission navigation"]');
  const open=async(label,needles=[])=>{await nav.locator(`a[aria-label="${label}"]`).click();
   for(const n of needles)await page.getByText(n).first().waitFor({state:'attached',timeout:20000});
@@ -69,6 +70,7 @@ try {
  assert(Date.now()-popupShownAt<5000,'the demo popup was pending when replaced');
  await page.waitForTimeout(6000);
  assert.deepEqual(errors, [], 'unmounting the demo retires delayed UI updates');
+ assert.equal(await storedPreferences(), stored, 'demo teardown leaves browser storage intact during file playback');
  assert.equal(await cursor.inputValue(), String(firstTime), 'the file opens paused');
  await cursor.press('End');
  await page.waitForFunction(end => document.querySelector('[data-r1-scrubber]')?.value === String(end), lastTime);
@@ -84,7 +86,7 @@ try {
  await page.locator('[data-replay-close]').click();
  await page.getByText('Demo mode — no station connected',{exact:true}).waitFor();
  await open('Dashboard');
- assert.equal(await page.evaluate(()=>JSON.stringify({...localStorage})),stored,'demo and replays do not change stored preferences');
+ assert.equal(await storedPreferences(),stored,'demo and replays do not change stored preferences');
  assert.deepEqual(requests,[],'no network requests');assert.deepEqual(ws.filter(u=>new URL(u).pathname!=='/_dioxus'),[],'no WebSocket');
  assert.deepEqual(errors,[]);
  console.log('PASS: demo dashboard, file handoff, paused cursor, file replacement and return to demo at two widths with zero network and unchanged storage');

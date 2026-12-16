@@ -252,6 +252,21 @@ function readingArtwork(svg,expected) {
     return issues;
 }
 
+// Measure the archived rectangle and the fitted text in the rectangle's own SVG units.
+// Glyph bounds are local to their text element; the value and its group can both move.
+function freeFrameGeometry(svg) {
+    const frame=svg.querySelector('rect.pid-frame');
+    const archived=['x','y','width','height'].map(name=>Number(frame.getAttribute(name)));
+    const {x,y,width,height}=frame.getBBox();
+    const toFrame=frame.getScreenCTM().inverse();
+    const bottoms=[...svg.querySelectorAll('[data-reading] text')].map(text=>{
+        const box=text.getBBox();
+        const point=new DOMPoint(box.x,box.y+box.height);
+        return point.matrixTransform(text.getScreenCTM()).matrixTransform(toFrame).y;
+    });
+    return {archived,fitted:[x,y,width,height],readingBottom:Math.max(...bottoms)};
+}
+
 async function crowdedFrameCheck(page,width) {
     await button(page,'Close replay').click();
     await page.locator('[data-replay-file]').waitFor({state:'attached'});
@@ -435,6 +450,7 @@ async function reachableControls(workspace) {
 async function photograph(page,width,layout,label,subject) {
     const local={theme,width,frames:[]};
     const measured=[];
+    let regularFrameHeight;
     await capture(page,root,label,local,out,async factor=>{
         const workspace=page.locator(root);
         await waitFor(async()=>Number(await workspace.getAttribute('data-at-ms'))===millis(notebook.anchor),'Paused observation time');
@@ -462,13 +478,20 @@ async function photograph(page,width,layout,label,subject) {
             id:s.id,label:s.label,value:atAnchor(s),
         }))):[];
         assert.deepEqual(artworkIssues,[],'The drawing keeps its labels inside their own shapes');
-        if(await svg.count()){
-            const height=await svg.locator('rect.pid-frame').evaluate(frame=>frame.getBBox().height);
-            if(factor===1)assert.equal(height,235,'The regular drawing retains its recorded frame');
-            else assert.ok(height>235,'Free space accommodates the enlarged Marsh readings');
+        const frame=await svg.count()?await svg.evaluate(freeFrameGeometry):null;
+        if(frame){
+            assert.deepEqual(frame.archived,[5,4,550,235],'The archived Marsh rectangle is intact');
+            assert.deepEqual(frame.fitted.slice(0,3),frame.archived.slice(0,3),'Only the lower border can move');
+            const height=frame.fitted[3];
+            // A frame with free space may grow just enough for the three-unit
+            // reading margin, even at regular size with fractional font metrics.
+            const required=Math.max(frame.archived[3],frame.readingBottom+3-frame.archived[1]);
+            assert.ok(Math.abs(height-required)<1/64,'Fitted Marsh border follows the last reading '+JSON.stringify(frame));
+            if(factor===1)regularFrameHeight=height;
+            else assert.ok(height>regularFrameHeight,'Free space accommodates the enlarged Marsh readings');
         }
         const splitSensorWords=await sensorList.count()?await sensorList.evaluate(brokenWords):[];
-        measured.push({...result,controls,artworkIssues,splitSensorWords,subject:subject||'[data-replay-banner]',viewportSubject:view,map,
+        measured.push({...result,controls,artworkIssues,frame,splitSensorWords,subject:subject||'[data-replay-banner]',viewportSubject:view,map,
             banner:await workspace.locator('[data-replay-banner]').evaluate(visiblePart),
             timeline:await workspace.locator('[data-r1-timeline]').evaluate(visiblePart)});
     });

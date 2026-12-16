@@ -200,8 +200,10 @@ sent.").
 
 - Preferences and caches the dashboard writes while a local station is
   selected go to a scratch overlay (native: `persist`; browser: a
-  `localStorage` overlay in page memory). Saved station addresses,
-  credentials, layouts, calibration and checklists are untouched.
+  `localStorage` overlay in page memory). The browser keeps demo diagnostics in
+  that overlay through the final dashboard reset when opening a file or leaving
+  the demo. Saved station addresses, credentials, layouts, calibration and
+  checklists are untouched.
 - A file replay draws its track against the map data included in the file.
   Missing ground coverage shows a labelled wireframe. The demo dashboard’s
   native tile handler stays on the device.

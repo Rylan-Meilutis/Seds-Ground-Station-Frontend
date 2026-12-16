@@ -38,10 +38,11 @@ function watchTerrainLayout(canvas, changed) {
                 const outer = getComputedStyle(pane), inset = getComputedStyle(bar);
                 const above = frameBox.top - paneBox.top + pane.scrollTop;
                 const hud = bar.getBoundingClientRect().height + parseFloat(inset.marginTop) + parseFloat(inset.marginBottom);
+                const mapMinimum = parseFloat(getComputedStyle(frame).minBlockSize) || 0;
                 const below = root.getBoundingClientRect().bottom - frameBox.bottom +
                     parseFloat(outer.paddingBottom) + parseFloat(outer.borderBottomWidth);
                 // Leave spare map area out: shrinking text or removing a credit restores the split.
-                result.push([Number(pane.dataset.replayPane), Math.ceil(above + hud + below) / unit]);
+                result.push([Number(pane.dataset.replayPane), Math.ceil(above + Math.max(mapMinimum, hud) + below) / unit]);
             }
             return result;
         },

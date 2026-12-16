@@ -305,8 +305,12 @@ fn DemoDashboard(
     {
         let selected = selected.clone();
         use_drop(move || {
-            selected.borrow_mut().take();
+            let Some(selection) = selected.borrow_mut().take() else {
+                return;
+            };
+            // The final reset logs a seed change. Keep it in the demo's scratch storage.
             super::reset_dashboard_for_new_station();
+            drop(selection);
         });
     }
     let mut ready = use_signal(|| 0u64);

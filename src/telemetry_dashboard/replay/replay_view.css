@@ -597,6 +597,11 @@ dialog.gs26-r1-event-dialog {
     position:relative; isolation:isolate; display:grid; flex:1 1 auto; min-block-size:min-content;
     border-radius:var(--gs-radius-sm); background:var(--gs-surface-2);
 }
+/* The canvas is positioned out of flow. Keep space for the map itself
+   when a desktop split also has a status line or wrapped credits. */
+.gs26-replay-canvas[data-replay-stacked="false"] [data-terrain-frame] {
+    min-block-size:10rem;
+}
 [data-terrain-surface] {
     position:absolute; inset:0; overflow:hidden; border-radius:inherit;
 }
