@@ -121,7 +121,7 @@ async function scale(region, factor){
         }
     },factor);
 }
-export async function capture(page,selector,label,theme,scaleSelector=selector){
+export async function capture(page,selector,label,theme,scaleSelector=selector,inspect){
     const region=page.locator(selector);
     const scaleRegion=page.locator(scaleSelector);
     await region.waitFor();
@@ -130,6 +130,7 @@ export async function capture(page,selector,label,theme,scaleSelector=selector){
         await page.setViewportSize({width,height});
         for(const factor of [1,2]){
             await scale(scaleRegion,factor);await region.scrollIntoViewIfNeeded();
+            if(inspect)await inspect(page,width,factor);
             const bounds=await region.boundingBox();
             const splitWords = await region.locator('dt, dd').evaluateAll(fields => {
                 const split = [];

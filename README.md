@@ -757,7 +757,7 @@ derived from DAQ channels (load-cell weight and fill percent, chamber pressure,
   the plot. Over-range samples never move the autoscale.
 - A live capture on the Calibration page stops with an error if the channel goes
   over range; the calibration is not changed.
-- The saved recording player has one replay banner. Its System overview follows the recording cursor and shows available historical observations.
+- The saved recording player has one replay banner. If the station refuses a recording, the player shows its reason. Its System overview follows the recording cursor and shows available historical observations.
 - On Motor & flight, **Choose run** opens the recording picker. Choosing a recording replaces the live summary with its read-only player. Choose another recording to switch, or use **Close replay** to return.
 - Motor & flight groups saved report cards by UTC date. The cards display the station’s recorded peak values in their supplied units and a small recorded curve when the index includes its samples. “No burn detected” cards omit performance values. Select a card to open the full report. Its title includes the mode when the station supplies one. On narrow displays or with larger text, readings appear below their labels. The Data reading lists each source and its row count separately.
 - Burn reports and the Motor & flight tab show the total impulse as a lower bound

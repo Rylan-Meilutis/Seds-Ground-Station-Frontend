@@ -23,10 +23,11 @@ function peer({list=rows, listCode=200, listWait, contextCode=200, contextWait, 
             if(path===prefix+'context'){
                 if(contextWait)await contextWait;
                 if(contextCode!==200)return {status:contextCode,json:{reason:'Archive unavailable.'}};
-                return {json:{recording:wrongIdentity?'other-ledger':row.id,replay:true,read_only:true,recorded_mode:'hitl',configuration_id:row.id===ids[1]?'Register revision B':null,default_view:'normal',view_options:['normal','test_fire'],start_ms:row.start_ms,end_ms:row.end_ms,upper_id:2,diagram_catalog:diagram,
+                return {json:{recording:wrongIdentity?'other-ledger':row.id,replay:true,read_only:true,recorded_mode:'hitl',configuration_id:row.id===ids[1]?'Register revision B':null,hitl:true,mode_source:'manifest',default_view:'normal',view_options:['normal','test_fire'],
+                    view_profiles:[{id:'normal',label:'Journal',tabs:['overview']},{id:'test_fire',label:'Shelf',tabs:['overview']}],start_ms:row.start_ms,end_ms:row.end_ms,upper_id:2,diagram_catalog:diagram,
                     series:[{data_type:'LEVEL',sender_id:'West',rows:2}]}};
             }
-            if(path===prefix+'layout')return {json:{main_tabs:['state','data'],connection_tab:{sections:[]},actions_tab:{actions:[]},state_tab:{states:[]},data_tab:{tabs:[]}}};
+            if(path===prefix+'layout')return {json:{version:1,main_tabs:['state','data'],connection_tab:{sections:[]},actions_tab:{actions:[]},state_tab:{states:[]},data_tab:{tabs:[]}}};
             if(path===prefix+'overlays')return {json:{}};
             if(path===prefix+'alerts')return {json:[]};
             if(path===prefix+'window')return {json:{rows:[1,2].map((id,i)=>({
@@ -40,6 +41,16 @@ async function choose(page,id){
     const dialog=page.getByRole('dialog',{name:'Choose a saved run'});
     await dialog.getByRole('searchbox').fill(id);
     await dialog.locator('[data-recording-id="'+id+'"]').click();
+}
+async function readingGeometry(page,width,factor){
+    const field=page.locator('[data-reading="meter"]');
+    const label=await field.locator('.pid-reading-label').filter({hasText:'Meter'}).boundingBox();
+    const value=await field.locator('.pid-reading-value').filter({hasText:'cm'}).boundingBox();
+    assert.ok(label && value && label.y+label.height<=value.y+1,
+        `Archived label meets its value at ${width}px and ${factor*100}%`);
+    const choice=await page.getByRole('combobox',{name:/Replay view/}).boundingBox();
+    assert.ok(choice && choice.x>=-1 && choice.x+choice.width<=width+1,
+        `Recorded view choice exceeds ${width}px at ${factor*100}%`);
 }
 function gate(){
     let release;
@@ -79,8 +90,8 @@ async function replayStates(chrome,theme){
     const loading=gate();
     for(const [id,options,pattern] of [
         ['loading',{contextWait:loading.pending},/Loading the recorded context/],
-        ['denied',{contextCode:403},/Replay unavailable/],
-        ['wrong-source',{wrongIdentity:true},/different recording/]
+        ['denied',{contextCode:403},/^Archive unavailable\.$/],
+        ['wrong-source',{wrongIdentity:true},/^Wrong recording or playback status\.$/]
     ]){
         const app=await openApp(chrome,peer(options),theme);
         try{
@@ -114,7 +125,7 @@ try{
                 continue;
             }
             await trigger.waitFor();assert.equal(await trigger.innerText(),'Choose run');
-            await capture(app.page,'#saved-run-picker','choose-run',theme);
+            await capture(app.page,'#saved-run-picker','choose-run',theme,'[data-saved-run-view]');
             await trigger.click();
             const dialog=app.page.getByRole('dialog',{name:'Choose a saved run'});
             await dialog.getByRole('searchbox').fill('register');
@@ -128,13 +139,14 @@ try{
             assert.equal(await header.count(),1);
             await app.page.locator('[data-recorded-configuration]').filter({hasText:/^Not recorded$/}).waitFor();
             assert.equal(await app.page.locator('[data-flight-review]').count(),0);
-            await capture(app.page,'[data-replay-header]','selected-run',theme);
+            await capture(app.page,'[data-replay-header]','selected-run',theme,replaySelector);
             const previous=app.reads.filter(path=>path==='/api/flight_review/live').length;
             await choose(app.page,'ledger-summer');
             await header.getByText('ledger-summer',{exact:true}).waitFor();
             const slider=app.page.getByRole('slider',{name:'Replay position'});
             await slider.waitFor();
             await app.page.locator('[data-recorded-configuration]').filter({hasText:/^Register revision B$/}).waitFor();
+            assert.equal(await app.page.getByText(/Layout unavailable/).count(),0);
             assert.equal(await app.page.getByText('ledger-winter',{exact:true}).count(),0);
             assert.equal(app.reads.filter(path=>path==='/api/flight_review/live').length,previous);
             assert.equal(await app.page.locator('[data-replay-banner]').count(),1);
@@ -143,7 +155,11 @@ try{
             await meter.filter({hasText:'17 cm'}).waitFor();
             await slider.focus();await slider.press('End');
             await meter.filter({hasText:'28 cm'}).waitFor();
-            await capture(app.page,'[data-recorded-id="meter"]','later-reading',theme,replaySelector);
+            const view=app.page.getByRole('combobox',{name:/Replay view/});
+            await view.selectOption('test_fire');assert.equal(await slider.inputValue(),'10000');
+            await app.page.getByRole('button',{name:'System overview',exact:true}).click();
+            await meter.filter({hasText:'28 cm'}).waitFor();
+            await capture(app.page,'[data-recorded-id="meter"]','later-reading',theme,replaySelector,readingGeometry);
             await slider.press('Home');await meter.filter({hasText:'17 cm'}).waitFor();
             await header.getByRole('button',{name:'Close replay'}).click();
             await trigger.waitFor();

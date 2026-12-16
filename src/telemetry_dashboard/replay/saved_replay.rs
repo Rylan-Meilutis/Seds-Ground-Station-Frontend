@@ -11,7 +11,7 @@
 //! replay is drawn. Each view's name, tabs and body split come from the
 //! station's `view_profiles`; a view id is only an opaque key.
 use super::layout::{LayoutConfig, ThemeConfig};
-use super::recording_download::{ExportOwner, saved_json};
+use super::recording_download::{ExportOwner, ReadFailureText, saved_json, saved_json_classified};
 use super::recording_store_view::{duration_label, utc_label};
 use crate::telemetry_dashboard::sleep_ms;
 use dioxus::prelude::*;
@@ -789,11 +789,16 @@ pub(in crate::telemetry_dashboard) fn SavedReplayView(
             };
         let rec = id.peek().clone();
         spawn(async move {
-            let result = saved_json::<ReplayContext>(
+            let result = saved_json_classified::<ReplayContext>(
                 &format!("/api/recordings/{}/replay/context", encoded(&rec)),
                 owner.clone(),
+                Some(ReadFailureText {
+                    http: super::station_settings_request::archive_read_error,
+                    invalid_json: Some("Cannot read this recording."),
+                }),
             )
-            .await;
+            .await
+            .map_err(|error| error.message);
             if !owner.is_current() {
                 return;
             }
@@ -801,9 +806,7 @@ pub(in crate::telemetry_dashboard) fn SavedReplayView(
                 .as_ref()
                 .is_ok_and(|c| c.recording != rec || !c.replay || !c.read_only)
             {
-                ctx.set(Some(Err(
-                    "Station returned a different recording or replay context.".into(),
-                )));
+                ctx.set(Some(Err("Wrong recording or playback status.".into())));
                 return;
             }
             if let Ok(c) = &result {
@@ -947,7 +950,7 @@ pub(in crate::telemetry_dashboard) fn SavedReplayView(
     let state = ctx.read().clone();
     let content = match state {
         None => rsx! { p { role: "status", "Loading the recorded context…" } },
-        Some(Err(e)) => rsx! { p { role: "status", "Replay unavailable: {e}" } },
+        Some(Err(e)) => rsx! { p { role: "status", class:"gs-notice gs-notice--warn", "{e}" } },
         Some(Ok(c)) => {
             let span = match (c.start_ms, c.end_ms) {
                 (Some(a), Some(b)) => (b - a).max(0),
@@ -980,8 +983,8 @@ pub(in crate::telemetry_dashboard) fn SavedReplayView(
                             for s in ["0.25", "0.5", "1", "2", "4", "8"] { option { key: "{s}", value: "{s}", "{s}×" } }
                         }
                     }
-                    label { if c.hitl { "HITL view " } else { "View " }
-                        select { "aria-label": "Replay view (changes only this replay, never the station mode)", value: "{current_view}",
+                    label { style:"min-width:0;max-width:100%;", if c.hitl { "HITL view " } else { "View " }
+                        select { style:"max-width:100%;box-sizing:border-box;", "aria-label": "Replay view (changes only this replay, never the station mode)", value: "{current_view}",
                             onchange: move |e| { let v = e.value(); if offered.contains(&v) { view.set(v); tab.set("overview".into()); buffer.set(None); } },
                             for v in options.iter() { option { key: "{v}", value: "{v}", "{c.view_label(v)}" if *v == c.default_view { " (recorded)" } } }
                         }
@@ -1003,14 +1006,14 @@ pub(in crate::telemetry_dashboard) fn SavedReplayView(
     };
     rsx! {
         section { class: "gs26-saved-replay", "data-replay": "true", "aria-label": "Saved-data replay (not live)",
-            style: "border:3px dashed #f59e0b;border-radius:10px;padding:10px;margin:8px 0;background:{theme.panel_background};color:{theme.text_primary};",
+            style: "min-width:0;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere;border:1px solid var(--gs-line);border-radius:var(--gs-radius);padding:var(--gs-space-3);margin:var(--gs-space-2) 0;background:{theme.panel_background};color:{theme.text_primary};",
             SavedReplayHeader {recording:recording.clone(),inside_file,on_close}
             if let Some(action)=header_action { {action} }
             {content}
             if !message.read().is_empty() { p { role: "status", "{message}" } }
             // The recording's computed motor values and flight summary (any
             // recorded mode), with its motor / flight exports.
-            button { r#type: "button", "data-replay-review": "", "aria-expanded": show_review(), onclick: move |_| show_review.set(!show_review()),
+            button { r#type: "button", class: "gs-btn gs-btn--ghost", style:"max-width:100%;height:auto;line-height:1.3;white-space:normal;", "data-replay-review": "", "aria-expanded": show_review(), onclick: move |_| show_review.set(!show_review()),
                 if show_review() { "Hide the motor & flight summary" } else { "Motor & flight summary / export" } }
             if show_review() {
                 super::flight_review_view::RecordingReviewPanel { key: "{recording}", theme: theme.clone(), recording: recording.clone(), on_close: move |_| show_review.set(false) }

@@ -601,7 +601,7 @@ pub(in crate::telemetry_dashboard) async fn bounded<T>(
     }
 }
 
-fn archive_read_error(status: u16, body: &str) -> String {
+pub(in crate::telemetry_dashboard) fn archive_read_error(status: u16, body: &str) -> String {
     let body = body.trim();
     let reason = match serde_json::from_str::<serde_json::Value>(body) {
         Ok(serde_json::Value::Object(fields)) => ["reason", "error", "message"]

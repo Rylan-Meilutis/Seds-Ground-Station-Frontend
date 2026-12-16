@@ -31,6 +31,9 @@ pub(crate) const CSS: &str = r#"
 .gs26-recorded-diagram p { margin:var(--gs-space-1) 0 var(--gs-space-2); }
 .gs26-recorded-art { max-width:100%; overflow:auto; }
 .gs26-recorded-art svg.gs26-pid { display:block; width:100%; height:auto; }
+/* Larger type needs extra space around the reading's two fixed SVG baselines. */
+.gs26-recorded-art .pid-reading-label { transform:translateY(min(0px, calc(11px - 1em))); }
+.gs26-recorded-art .pid-reading-value { transform:translateY(max(0px, calc(1em - 17px))); }
 .gs26-recorded-values { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr)); gap:var(--gs-space-2) var(--gs-space-4); margin:var(--gs-space-2) 0 0; }
 .gs26-recorded-values dd { margin:0; font-variant-numeric:tabular-nums; font-weight:600; }
 .gs26-recorded-values dt { font-size:var(--gs-text-sm); }
