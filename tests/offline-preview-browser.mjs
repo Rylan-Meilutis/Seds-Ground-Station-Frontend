@@ -31,7 +31,14 @@ try {
  await open('System overview',['Flight: fill system and vehicle on the pad']);
  await open('Connection Status',['Healthy']);
  await open('Checklists',['Pad checks (demo)']);
- await open('Data Export',['Demo flight (this scenario)']);
+ await open('Data Export');
+ await page.getByRole('button', {name: 'Recording to download', exact: true}).click();
+ const recordingPicker = page.getByRole('dialog', {name: 'Choose a recording', exact: true});
+ await recordingPicker.getByRole('searchbox', {name: 'Search recordings'}).fill('demo-flight.db');
+ const demoRecording = recordingPicker.locator('[data-recording-id="demo-flight.db"]');
+ await demoRecording.getByText('Demo flight (this scenario)', {exact: true}).waitFor({state: 'visible'});
+ await recordingPicker.getByRole('button', {name: 'Close', exact: true}).click();
+ await recordingPicker.waitFor({state: 'hidden'});
  await open('Replay');
  await open('Map');
  // Firmware: read-only, the recorded builds and health; flashing needs a station.
