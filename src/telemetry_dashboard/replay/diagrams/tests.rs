@@ -29,6 +29,45 @@ fn sparse_verified_drawings_survive_unrelated_malformed_catalog_members() {
 }
 
 #[test]
+fn recorded_vehicle_slot_draws_only_an_archive_supplied_outline() {
+    let mut catalog = Catalog::read(
+        &json!({"diagrams":[{
+            "schema":1,"id":"notebook","title":"Notebook drawing","view_box":[0,0,300,200],
+            "frames":[{"id":"sample","label":"Sample","x":5,"y":5,"w":100,"h":100,
+                "vehicle":{"x":20,"y":20,"w":50,"h":50}}]
+        }]}),
+        "capture",
+    );
+    let render = |catalog| {
+        let mut dom = VirtualDom::new_with_props(
+            Panel,
+            PanelProps {
+                catalog,
+                frame: Frame::default(),
+                theme: ThemeConfig::default(),
+                igt: false,
+                preferred: "notebook".into(),
+            },
+        );
+        dom.rebuild_in_place();
+        dioxus::ssr::render(&dom)
+    };
+    let missing = render(catalog.clone());
+    assert!(missing.contains("data-diagram=\"notebook\""));
+    assert!(!missing.contains("data-vehicle="));
+    let value = json!({"schema":"gs26.vehicle_geometry","version":1,
+        "source":{"kind":"notebook","rocket":"Notebook outline"},
+        "length_m":1,"diameter_m":0.5,"profile":[[0,0.25],[1,0.25]]});
+    catalog.geometry = Some(Rc::new(
+        crate::telemetry_dashboard::vehicle_geometry::parse(&value.to_string()).unwrap(),
+    ));
+    let supplied = render(catalog);
+    assert!(supplied.contains("data-vehicle=\"sample\""));
+    assert!(supplied.contains("data-vehicle-source=\"notebook\""));
+    assert!(supplied.contains("Notebook outline"));
+}
+
+#[test]
 fn unobserved_bindings_and_template_defaults_stay_unknown() {
     let catalog = Catalog::read(
         &json!({"diagrams":[{"schema":1,"id":"indoor","title":"Utility","view_box":[0,0,100,100],

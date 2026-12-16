@@ -78,7 +78,7 @@ pub(crate) fn open(file_name: &str, text: &str) -> Result<Session, String> {
     let file: Value =
         serde_json::from_str(text).map_err(|e| format!("Not a JSON replay file: {e}"))?;
     if file["format"] != "seds-replay" {
-        return Err("Not a SEDS replay file (expected \"format\": \"seds-replay\"). Export one from Data → Recordings or Replay.".into());
+        return Err("Not a SEDS replay file (expected \"format\": \"seds-replay\"). Export a file from Recordings.".into());
     }
     let version = file["version"].as_u64().unwrap_or(1);
     if version > 1 {
@@ -215,6 +215,10 @@ pub(crate) fn open(file_name: &str, text: &str) -> Result<Session, String> {
         notes,
         epoch_ms: 0,
     });
+    session.file_mode = file["mode"]
+        .as_str()
+        .filter(|mode| !mode.trim().is_empty())
+        .map(str::to_owned);
     if file["predicted"].as_bool() == Some(true) {
         session.mark_predicted(file["label"].as_str());
     }

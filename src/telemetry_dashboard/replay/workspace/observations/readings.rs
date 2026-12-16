@@ -8,7 +8,7 @@ use crate::telemetry_dashboard::{
 use std::collections::BTreeSet;
 
 pub(super) struct Row {
-    pub key: String,
+    pub row_id: String,
     pub label: String,
     pub text: String,
     pub quality: &'static str,
@@ -88,7 +88,7 @@ pub(super) fn rows(
                        text: String,
                        quality: &'static str| {
             let mut row = Row {
-                key: format!("layout-{id}"),
+                row_id: format!("layout-{id}"),
                 label: label.to_string(),
                 text,
                 quality,
@@ -215,7 +215,7 @@ pub(super) fn rows(
                 },
             };
             result.push(Row {
-                key: format!("series-{}-{}-{}-{index}", key.0.len(), key.0, key.1),
+                row_id: format!("series-{}-{}-{}-{index}", key.0.len(), key.0, key.1),
                 label,
                 text,
                 quality,

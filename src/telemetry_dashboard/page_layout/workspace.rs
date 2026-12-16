@@ -28,11 +28,9 @@ impl Default for Preference {
 }
 
 fn secondary_allowed(tab: MainTab, primary: MainTab) -> bool {
-    // Replay uses the map from the Map page: the one map can show only one of them.
-    if matches!(
-        (tab, primary),
-        (MainTab::Map, MainTab::Vehicle) | (MainTab::Vehicle, MainTab::Map)
-    ) {
+    // Saved panes share their own recorded clock. Never mix a live page
+    // into that layout, including a split restored from an older build.
+    if primary == MainTab::Vehicle || tab == MainTab::Vehicle {
         return false;
     }
     match tab {
@@ -47,7 +45,6 @@ fn secondary_allowed(tab: MainTab, primary: MainTab) -> bool {
                 | MainTab::Detailed
                 | MainTab::NetworkTopology
                 | MainTab::Map
-                | MainTab::Vehicle
                 | MainTab::Messages
                 | MainTab::Notifications
                 | MainTab::Warnings
@@ -62,7 +59,6 @@ fn secondary_allowed(tab: MainTab, primary: MainTab) -> bool {
         | MainTab::Detailed
         | MainTab::NetworkTopology
         | MainTab::Map
-        | MainTab::Vehicle
         | MainTab::Messages
         | MainTab::Notifications
         | MainTab::Warnings
@@ -167,7 +163,11 @@ fn restore_primary(current: MainTab, saved: &str, available: &[MainTab]) -> Opti
 fn split_primary(primary: MainTab) -> bool {
     !matches!(
         primary,
-        MainTab::Mission | MainTab::StreamManager | MainTab::VoiceChat | MainTab::Media
+        MainTab::Mission
+            | MainTab::StreamManager
+            | MainTab::VoiceChat
+            | MainTab::Media
+            | MainTab::Vehicle
     )
 }
 

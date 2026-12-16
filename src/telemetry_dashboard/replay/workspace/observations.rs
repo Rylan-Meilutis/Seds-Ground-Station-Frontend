@@ -74,11 +74,11 @@ pub(super) fn Observations(
                         if valves {"No recorded valve labels are available."} else {"No recorded sensor labels are available."}
                     }
                 } else {
-                    if rows.iter().any(|r|r.key.starts_with("layout-")) {
+                    if rows.iter().any(|r|r.row_id.starts_with("layout-")) {
                         small {class:"gs26-replay-layout-origin","{catalog.origin}"}
                     }
                     dl {class:"gs26-replay-observation-values",
-                        for (sample_key, row) in crate::telemetry_dashboard::list_keys::keyed(rows, |row|row.key.clone()) {
+                        for (sample_key, row) in crate::telemetry_dashboard::list_keys::keyed(rows, |row|row.row_id.clone()) {
                             div {key:"{sample_key}","data-replay-reading-state":row.quality,
                                 dt {"{row.label}"}
                                 dd {span {class:if valves {

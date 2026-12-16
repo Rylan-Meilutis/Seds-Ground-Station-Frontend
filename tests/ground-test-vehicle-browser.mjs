@@ -11,20 +11,11 @@
 //   (GS_UI_ARTIFACTS=dir saves a screenshot of each size)
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {fileURLToPath} from 'node:url';
+import {expectFile, notebook} from './r1-portable-fixtures.mjs';
 const {chromium} = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const base = (process.env.GS_PREVIEW_URL || 'http://127.0.0.1:19096').replace(/\/$/, '');
 const shots = process.env.GS_UI_ARTIFACTS;
 if (shots) fs.mkdirSync(shots, {recursive: true});
-const fixture = (name) => fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url));
-
-// The portable replay file recorded in another mode (its layout without live_diagram).
-function replayFile(mode) {
-  const file = JSON.parse(fs.readFileSync(fixture('backend-contract/replay-export/flight.json'), 'utf8'));
-  file.mode = mode; if (file.replay_context) file.replay_context.recorded_mode = mode;
-  file.layout.test_fire_mode = false; delete file.layout.live_diagram; delete file.layout.live_diagrams;
-  return Buffer.from(JSON.stringify(file));
-}
 
 // What the vehicle side must show: nodes (boards, sensors, pyro channels,
 // the bus) and readings (the FC's data, the estimator, pyro, power, links).
@@ -61,14 +52,12 @@ async function showGroundTest(page) {
   await page.locator('[role=toolbar][aria-label=Diagram] button[data-view="ground_test"]').click();
   await page.locator('#gs26-pid-panel[data-diagram-panel="ground_test"]').waitFor({timeout: 30000});
 }
-const text = (page, id) => panel(page).locator(`[data-reading="${id}"]`).first().textContent();
-async function expectVehicle(page, where) {
-  for (const id of NODES) assert.equal(await panel(page).locator(`[data-node="${id}"]`).count(), 1, `${where}: node ${id}`);
-  for (const id of READINGS) assert.equal(await panel(page).locator(`[data-reading="${id}"]`).count(), 1, `${where}: reading ${id}`);
-  assert(await panel(page).locator('[data-vehicle]').count() >= 1, `${where}: the rocket is drawn`);
+async function expectVehicle(diagram, where) {
+  for (const id of NODES) assert.equal(await diagram.locator(`[data-node="${id}"]`).count(), 1, `${where}: node ${id}`);
+  for (const id of READINGS) assert.equal(await diagram.locator(`[data-reading="${id}"]`).count(), 1, `${where}: reading ${id}`);
   // The stand stays: KG1000 and the chamber PT.
-  for (const id of ['kg1000_kg', 'chamber_pt']) assert.equal(await panel(page).locator(`[data-reading="${id}"]`).count(), 1, `${where}: ${id}`);
-  const all = await panel(page).innerText();
+  for (const id of ['kg1000_kg', 'chamber_pt']) assert.equal(await diagram.locator(`[data-reading="${id}"]`).count(), 1, `${where}: ${id}`);
+  const all = await diagram.textContent();
   assert(!/\bNaN\b|undefined/.test(all), `${where}: no NaN/undefined`);
 }
 // Live: the demo's AV bay values are numbers and move in place.
@@ -94,7 +83,8 @@ try {
     await page.getByText('Demo mode — no station connected', {exact: true}).waitFor();
     await openTab(page);
     await showGroundTest(page);
-    await expectVehicle(page, where);
+    await expectVehicle(panel(page), where);
+    assert(await panel(page).locator('[data-vehicle]').count() >= 1, `${where}: the rocket is drawn`);
     // Outside a ground test the frames are not labelled SIMULATED.
     await panel(page).getByText('Rocket on the ground', {exact: true}).waitFor({state: 'attached'});
     await panel(page).getByText('Rocket: AV bay', {exact: true}).waitFor({state: 'attached'});
@@ -106,14 +96,36 @@ try {
     if (!isMobile) {
       // A recording made in an integrated ground test: the mode's view, with
       // the rocket and its AV bay labelled SIMULATED (the station's IGT flag).
-      await page.getByLabel('Open replay file').setInputFiles({name: 'ground-test.json', mimeType: 'application/json', buffer: replayFile('integrated_ground_test')});
-      await page.getByText('Replay: ground-test.json', {exact: true}).waitFor();
-      await openTab(page);
-      await page.locator('#gs26-pid-panel[data-diagram-panel="ground_test"]').waitFor({timeout: 30000});
-      await expectVehicle(page, `${where} IGT`);
-      await panel(page).getByText('Rocket on the ground (FC replaying: SIMULATED)').waitFor({state: 'attached'});
-      await panel(page).getByText(/FC flying a replayed flight: SIMULATED/).first().waitFor({state: 'attached'});
-      assert.equal(await panel(page).locator('[data-reading="sim_alt"]').count(), 1, 'IGT: simulated altitude');
+      const title = 'Ground test notebook';
+      const file = notebook(title);
+      // Older exports name the recorded mode at the top level.
+      delete file.replay_context.recorded_mode;
+      file.mode = 'integrated_ground_test';
+      // An invented rectangular outline identifies the source drawn in this pane.
+      file.vehicle_geometry = {
+        schema: 'gs26.vehicle_geometry', version: 1, source: {kind: 'notebook'},
+        length_m: 1, diameter_m: 0.5, profile: [[0, 0.25], [1, 0.25]],
+      };
+      await page.getByLabel('Open replay file').setInputFiles({
+        name: 'ground-test.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(file)),
+      });
+      await expectFile(page, title);
+      const workspace = page.locator('[data-replay-workspace][data-replay-source="file"]');
+      const firstPane = workspace.locator('[data-replay-pane]').filter({
+        has: page.getByRole('button', {name: 'Choose view for pane 1', exact: true}),
+      });
+      await firstPane.getByRole('button', {name: 'Choose view for pane 1', exact: true}).click();
+      const picker = page.getByRole('dialog', {name: 'Choose view', exact: true});
+      await picker.getByLabel('View', {exact: true}).selectOption({label: 'System overview'});
+      await picker.getByRole('button', {name: 'Use view', exact: true}).click();
+      const diagram = firstPane.locator('[data-replay-observations="overview"] svg[data-diagram="ground_test"]');
+      await diagram.waitFor();
+      await expectVehicle(diagram, `${where} IGT`);
+      await diagram.getByText('Rocket on the ground (FC replaying: SIMULATED)').waitFor({state: 'attached'});
+      await diagram.getByText(/FC flying a replayed flight: SIMULATED/).first().waitFor({state: 'attached'});
+      assert.equal(await diagram.locator('[data-reading="sim_alt"]').count(), 1, 'IGT: simulated altitude');
+      assert(await diagram.locator('[data-vehicle][data-vehicle-source="notebook"]').count() >= 1,
+        'The recorded diagram draws the vehicle outline supplied by this notebook');
       if (shots) await page.screenshot({path: `${shots}/ground-test-vehicle-igt-${where}.png`});
     }
     await context.close();

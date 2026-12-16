@@ -169,10 +169,10 @@ fn ViewSelect(
             }
         }
         if reason_count > 0 {
-            details {
-                summary { "Unavailable views ({reason_count})" }
-                for c in choices.iter().filter(|c|c.unavailable.is_some()) {
-                    p { class:"gs-disabled-reason", "{c.label}. {c.unavailable.as_deref().unwrap_or_default()}" }
+            crate::telemetry_dashboard::remembered_details::RememberedDetails {
+                section_id:"replay.unavailable_views", summary:rsx!{"Unavailable views ({reason_count})"},
+                for (reason_key, c) in crate::telemetry_dashboard::list_keys::keyed(choices.iter().filter(|c|c.unavailable.is_some()), |item|item.label.clone()) {
+                    p { key:"{reason_key}",class:"gs-disabled-reason", "{c.label}. {c.unavailable.as_deref().unwrap_or_default()}" }
                 }
             }
         }

@@ -1,7 +1,7 @@
 //! The transport owns one monotonic clock. Panes only receive its current position.
 use super::{
     super::{
-        diagrams,
+        diagrams, recorded_media_view,
         saved_replay::{Frame, RecordedDetails},
     },
     Choice, View,
@@ -289,8 +289,8 @@ pub(super) fn Player(
         changed: monotonic_now_ms(),
     });
     let mut profile = use_signal(|| doc.context.default_view.clone());
-    let details =
-        crate::telemetry_dashboard::remembered_details::is_open("replay.recorded-details", false);
+    let show_metadata =
+        crate::telemetry_dashboard::remembered_details::is_open("replay.recorded_details", false);
     let availability = data.clone();
     let choices = use_memo(move || views(&availability.0));
     let coarse_revision = use_hook(|| Rc::new(std::cell::Cell::new(0u64)));
@@ -375,6 +375,9 @@ pub(super) fn Player(
             if let Some(note)=doc.event_note {small {class:"gs-lead","{note}"}}
             if let Some(reason)=status {small {role:"status",class:"gs-lead","{reason}"}}
             panes::Panes{choices:choices(),render:draw,revision,camera_ranges:doc.cameras.ranges()}
+            if let Some(media) = doc.file.as_ref().and_then(|file| file.media.as_ref()).filter(|m|recorded_media_view::has_file_voice(m)) {
+                recorded_media_view::FileVoice { media:media.clone(), at_ms:at, playing, speed }
+            }
             div {class:"gs26-r1-transport",
                 timeline::Timeline {
                     start_ms:start,end_ms:end,at_ms:at,playing,speed,events:doc.events.clone(),
@@ -399,8 +402,8 @@ pub(super) fn Player(
                 }
             }
             crate::telemetry_dashboard::RememberedDetails {
-                section_id:"replay.recorded-details", class:"gs-card gs26-r1-details", summary:rsx!{"Recorded details"},
-                if details {
+                section_id:"replay.recorded_details", class:"gs-card gs26-r1-details", summary:rsx!{"Recorded details"},
+                if show_metadata {
                     RecordedDetails {ctx:ctx.clone(),view:profile_id,frame:(*frame).clone(),labels:doc.labels.clone(),overlay:doc.overlay.as_ref().clone(),
                     alerts:doc.events.iter().filter(|e|matches!(e.kind.as_str(),"alert"|"warning"|"error"))
                        .map(|e|serde_json::json!({"timestamp_ms":e.timestamp_ms,"message":e.label,"severity":e.kind})).collect::<Vec<_>>()}

@@ -119,3 +119,31 @@ fn a_late_wide_layout_keeps_the_requested_replay() {
     assert!(restore_primary(MainTab::State, "data", &available) == Some(MainTab::Data));
     assert!(restore_primary(MainTab::Data, "replay", &available[..2]).is_none());
 }
+
+#[test]
+fn replay_never_shares_a_dashboard_split_with_live_pages() {
+    for live in [
+        MainTab::Data,
+        MainTab::Actions,
+        MainTab::Map,
+        MainTab::State,
+    ] {
+        let pages = [live, MainTab::Vehicle];
+        assert!(!split_primary(MainTab::Vehicle));
+        assert_eq!(
+            ids(resolve(
+                MainTab::Vehicle,
+                main_tab_to_str(live),
+                &pages,
+                true
+            )),
+            ["replay"]
+        );
+        for saved in ["vehicle", "replay", "3d-replay"] {
+            assert_eq!(
+                ids(resolve(live, saved, &pages, true)),
+                [main_tab_to_str(live)]
+            );
+        }
+    }
+}

@@ -290,6 +290,14 @@ pub fn RecordingDownloads(theme: ThemeConfig, on_open_reports: EventHandler<()>)
     // The recording open in the saved-data replay (never live data).
     let replay_page = use_context::<crate::telemetry_dashboard::replay::workspace::Navigation>();
     let open_replay = use_callback(move |id: String| {
+        if !list_owner
+            .peek()
+            .as_ref()
+            .is_some_and(|owner| owner.is_current())
+        {
+            status.set("Refresh the list to open a recording.".to_owned());
+            return;
+        }
         let title = recordings
             .peek()
             .iter()

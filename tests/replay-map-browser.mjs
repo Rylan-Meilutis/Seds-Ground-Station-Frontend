@@ -1,175 +1,162 @@
-// The Replay page in a real browser: the real web bundle, the real 2D map runtime (MapLibre +
-// static/ground_map/) and 3D modules (station_ui/rendering/three) against a synthetic station with
-// the nominal 10k flight's recording (tests/lib/map-station.mjs). Loopback only, no commands.
-//
-// Phone (390x844) and desktop (1440x900):
-//  - the page is the Map page's map (its floating view buttons and map controls) with the replay
-//    bar under it; the chips (recording, readouts, camera) never overlap the map's control column,
-//    nothing overlaps the timeline or its controls, and ABORT (header) stays visible and clear;
-//  - the timeline's marks are the recording's T-0 and events, the jump list the same;
-//  - scrubbing (pointer drag on the timeline) moves the cursor immediately: the T-clock, the
-//    flight state and the readouts are the recording's at that time, the 2D rocket stands at the
-//    fix there and the path is cut there; the 3D view (after the 2D/3D switch) has the same rocket;
-//  - play / pause / speed and the ±1 s, ±10 s steps; a scrub draws at most once per display frame;
-//  - the floating notice dock sits above the bar; leaving the page disposes the player.
-//
-//   GS_UI_BUNDLE=…/release/web/public PLAYWRIGHT_MODULE=… CHROME_BINARY=… node tests/replay-map-browser.mjs
-import {chooseRecording} from './lib/choose-recording.mjs';
+// R1 Replay at the original phone and desktop sizes. The archived notebook,
+// trajectory, events and time are invented. The closed peer supplies the bundle.
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
+import {existsSync} from 'node:fs';
 import path from 'node:path';
-import {startMapStation, session, trajectory} from './lib/map-station.mjs';
-const pw = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
-const root = path.resolve(process.env.GS_UI_BUNDLE || 'target/dx/groundstation_frontend/release/web/public');
-if (!fs.existsSync(path.join(root, 'index.html'))) {console.log('SKIP: no web bundle at ' + root);process.exit(77);}
-const station = await startMapStation(root), {origin} = station;
-const browser = await pw.chromium.launch({headless: true, args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist', '--enable-webgl'], ...(process.env.CHROME_BINARY ? {executablePath: process.env.CHROME_BINARY} : {})});
-const events = trajectory.events, liftoff = events.find(e => e.kind === 'liftoff').t_ms;
-const overlap = (a, b) => a && b && a.x < b.x + b.width - 0.5 && b.x < a.x + a.width - 0.5 && a.y < b.y + b.height - 0.5 && b.y < a.y + a.height - 0.5;
+import {desk} from './fixtures/replay-workspace/peer.mjs';
+import {first, mark} from './fixtures/replay-workspace/archive.mjs';
+import {waitFor} from './fixtures/replay-workspace/screens.mjs';
 
-async function run(width, height) {
-  const phone = width < 600, label = `${width}x${height}`;
-  const context = await browser.newContext({viewport: {width, height}, isMobile: phone, hasTouch: phone});
-  await context.addInitScript(({session, origin}) => {localStorage.setItem('auth_session_v1', JSON.stringify({entries: [{host_scope: origin, updated_at_ms: Date.now(), session: {token: 'ui-token', session, remember_me: true}}]}));}, {session, origin});
-  await context.routeWebSocket(url => url.pathname === '/_dioxus', () => {});
-  const sockets = new Set();
-  await context.routeWebSocket(url => url.pathname === '/ws', s => {sockets.add(s);s.onClose(() => sockets.delete(s));s.onMessage(() => {});});
-  const pump = setInterval(() => {for (const s of sockets) s.send(JSON.stringify({ty: 'NetworkTime', data: {timestamp_ms: Date.now()}}));}, 500);
-  const page = await context.newPage();page.setDefaultTimeout(60000);
-  const errors = [];page.on('pageerror', e => errors.push(e.message));
-  try {
-    await page.goto(origin + '/dashboard');
-    const toggle = page.locator('.gs26-mobile-sidebar-toggle'), rail = page.locator('#gs26-sidebar-navigation');
-    const openPage = async name => {
-      if (phone) {await toggle.click();await rail.waitFor();}
-      await rail.locator(`a[aria-label="${name}"]`).first().click();
-      if (phone) await rail.waitFor({state: 'hidden'}).catch(() => {});
-    };
-    await openPage('Replay');
-    // The live flight is offered (the station has one) and opens first; then the recording.
-    const source = page.locator('.gs26-replay-source');await source.waitFor();
-    await page.waitForFunction(() => window.__gs26Replay?.ready === true && window.__gs26Replay.key === 'live', null, {timeout: 60000});
-    assert.equal(await page.locator('.gs26-replay-live').count(), 1, label + ': Go live is offered while the station has a flight');
-    await chooseRecording(page,source,'flight.db');
-    await page.waitForFunction(() => window.__gs26Replay?.key === 'rec:flight.db', null, {timeout: 60000});
-    await page.waitForFunction(() => window.__gs26_flight_track?.points?.length > 100 && window.__gs26_replay_cursor);
+process.env.GS_UI_BUNDLE ||= path.resolve('target/dx/groundstation_frontend/release/web/public');
+if (!existsSync(path.join(process.env.GS_UI_BUNDLE,'index.html'))) {
+    console.log('SKIP: no web bundle at '+process.env.GS_UI_BUNDLE);
+    process.exit(77);
+}
+const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');
+const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_BINARY});
+const start=first.start_ms, end=first.end_ms;
+const points=Array.from({length:301},(_,i)=>({
+    timestamp_ms:start+i*40, latitude:2+i/200000, longitude:3+(i%31)/100000, altitude_m:4+i%25,
+})).filter(p=>p.timestamp_ms<=start+8000 || p.timestamp_ms>=start+10000);
+points.find(p=>p.timestamp_ms===start+10000).break_before=true;
+const marks=[
+    [start+1000,'First register entry'],
+    [start+6000,mark],
+    [start+10000,'Second register entry'],
+];
+const trajectory={recording:first.id,points,events:[0,2].map(i=>({
+    kind:'entry',label:marks[i][1],t_ms:marks[i][0],
+}))};
 
-    // ---- the map's own chrome is there, and nothing overlaps
-    const box = sel => page.locator(sel).first().boundingBox();
-    const viewButtons = await box('.gs26-map-view-buttons'), bar = await box('.gs26-replay-bar'), track = await box('.gs26-replay-track');
-    const ctrl = await box('#ground-map .maplibregl-ctrl-top-right');
-    assert.ok(viewButtons && bar && track, label + ': map view buttons, replay bar and timeline present');
-    assert.ok(bar.y + bar.height <= height + 0.5 && bar.y >= height * 0.55, `${label}: the bar is at the bottom, inside the screen ${JSON.stringify(bar)}`);
-    for (const sel of ['.gs26-replay-source', '.gs26-replay-readouts', '.gs26-replay-camera']) {
-      const chip = await box(sel);
-      assert.ok(chip, sel + ' shown');
-      for (const [name, other] of [['view buttons', viewButtons], ['map controls', ctrl], ['bar', bar]]) assert.ok(!overlap(chip, other), `${label}: ${sel} overlaps the ${name} ${JSON.stringify({chip, other})}`);
+function overlaps(a,b) {
+    return a && b && a.width>0 && b.width>0 && a.height>0 && b.height>0 &&
+        a.x < b.x+b.width-.5 && b.x < a.x+a.width-.5 && a.y < b.y+b.height-.5 && b.y < a.y+a.height-.5;
+}
+
+// Count actual paints of the archived line. The unrelated grid uses its own stroke.
+function observeTrace() {
+    const proto=CanvasRenderingContext2D.prototype;
+    const entries=new WeakMap();
+    for(const name of ['beginPath','moveTo','lineTo','stroke']){
+        const original=proto[name];
+        proto[name]=function(...args){
+            const host=this.canvas.closest('[data-r1-terrain]');
+            if(host){
+                let trace=entries.get(this);
+                if(!trace){trace={path:[],draws:0};entries.set(this,trace);}
+                if(name==='beginPath')trace.path=[];
+                if(name==='moveTo'||name==='lineTo')trace.path.push(name);
+                if(name==='stroke'&&this.lineWidth===2){
+                    trace.draws++;
+                    host.dataset.probePaints=String(trace.draws);
+                    host.dataset.probePoints=String(trace.path.length);
+                    host.dataset.probeSubpaths=String(trace.path.filter(n=>n==='moveTo').length);
+                }
+            }
+            return original.apply(this,args);
+        };
     }
-    // The camera control's menu opens clear of the map controls.
-    await page.locator('.gs26-replay-camera > summary').click();
-    const menu = await box('.gs26-replay-camera .gs26-replay-menu');
-    assert.ok(menu && !overlap(menu, viewButtons) && !overlap(menu, ctrl), `${label}: camera menu clear of the map controls ${JSON.stringify({menu, viewButtons, ctrl})}`);
-    await page.locator('.gs26-replay-camera > summary').click();
-    assert.ok(!overlap(viewButtons, bar) && !overlap(ctrl, bar), label + ': the map controls stay off the bar');
-    const abort = page.locator('.gs26-header-abort-mobile:visible, .gs26-header-abort-menu:visible, button:has-text("ABORT"):visible').first();
-    if (await abort.count()) {const a = await abort.boundingBox();assert.ok(a && !overlap(a, bar) && !overlap(a, track), label + ': ABORT is clear of the replay bar');}
-    // Controls: every one at least 44 px tall and inside the screen, none overlapping another.
-    const controls = await page.locator('.gs26-replay-controls > *').evaluateAll(n => n.map(e => {const r = e.getBoundingClientRect();return {cls: e.className, x: r.x, y: r.y, width: r.width, height: r.height};}));
-    for (const c of controls) assert.ok(c.height >= 36 && c.x >= 0 && c.x + c.width <= width + 0.5, `${label}: control on screen and tall enough ${JSON.stringify(c)}`);
-    for (let i = 0; i < controls.length; i++) for (let j = i + 1; j < controls.length; j++) assert.ok(!overlap(controls[i], controls[j]), `${label}: controls overlap ${JSON.stringify([controls[i], controls[j]])}`);
-    // The notice dock floats above the bar.
-    const dock = await page.evaluate(() => {const d = document.querySelector('.gs26-toast-dock');return d && {replay: d.dataset.floatingReplay, bottom: parseFloat(getComputedStyle(d).bottom)};});
-    assert.ok(dock && dock.replay === 'true' && dock.bottom >= bar.height, `${label}: the notice dock is above the bar ${JSON.stringify({dock, bar})}`);
-    assert.equal(await page.locator('body').evaluate(b => b.scrollWidth <= window.innerWidth + 1), true, label + ': no sideways scroll');
+}
 
-    // ---- the timeline: T-0 and the recording's events
-    const marks = await page.locator('[data-replay-mark]').evaluateAll(n => n.map(e => e.dataset.replayMark));
-    assert.deepEqual(marks, ['t0', ...events.map(e => e.kind)], label + ': the timeline marks are the recording\'s');
-    const jumps = await page.locator('[data-replay-events-list] [data-kind]').evaluateAll(n => n.map(e => e.dataset.kind));
-    assert.deepEqual(jumps, ['t0', ...events.map(e => e.kind)], label + ': the jump list is the recording\'s');
-    const segments = await page.locator('.gs26-replay-phase').evaluateAll(n => n.map(e => e.dataset.phase));
-    assert.deepEqual(segments, trajectory.phases.map(p => p.phase));
-
-    // ---- scrub: a pointer drag to a time; everything follows at once
-    const state = () => page.evaluate(() => {const r = window.__gs26Replay, s = r.state(), c = window.__gs26_replay_cursor;
-      return {t: s.t, phase: s.phase, tclock: s.tclock, clock: document.querySelector('.gs26-replay-clock').textContent, stateText: document.querySelector('.gs26-replay-state [data-replay-state]').textContent,
-        rows: [...document.querySelectorAll('[data-replay-readout]')].map(d => d.dataset.replayReadout + '=' + d.textContent), cursor: c && {at: c.at_ms, lat: c.lat, lon: c.lon}, frames: r.frames,
-        rocket2d: typeof lastRocketLatLng !== 'undefined' ? lastRocketLatLng : null, trackAt: window.__gs26_flight_track_at_ms};});
-    const span = trajectory.points.at(-1).timestamp_ms - trajectory.points[0].timestamp_ms, start = trajectory.points[0].timestamp_ms;
-    const xOf = t => track.x + (t - start) / span * track.width;
-    const target = liftoff + 21000;
-    const before = (await state()).frames;
-    await page.mouse.move(xOf(start + span * 0.6), track.y + track.height / 2);await page.mouse.down();
-    for (let k = 1; k <= 30; k++) await page.mouse.move(xOf(start + span * 0.6) + (xOf(target) - xOf(start + span * 0.6)) * k / 30, track.y + track.height / 2);
-    await page.mouse.up();
-    await page.waitForTimeout(100);
-    const s = await state();
-    assert.ok(Math.abs(s.t - target) <= span / track.width * 1.5, `${label}: the cursor is where the drag ended (${s.t - liftoff} ms from T-0)`);
-    assert.ok(s.frames - before <= 40, `${label}: a 30-step drag drew at most once a frame (${s.frames - before} frames)`);
-    assert.equal(s.phase, 'coast');assert.equal(s.stateText, 'Coast');
-    assert.match(s.clock, /^T\+ 00:2[01]\.\d$/, label + ': the T-clock is from the recording\'s T-0 ' + s.clock);
-    assert.equal(s.clock, s.tclock);
-    assert.deepEqual(s.rows.map(r => r.split('=')[0]), ['altitude', 'speed', 'vertical']);
-    // The rocket on the 2D map is the recording's position at the cursor; the path is cut there.
-    const fix = await page.evaluate(t => {const m = window.__gs26Replay.model;return window.GS26ReplayMap.fixAt(m, t);}, s.t);
-    assert.ok(s.cursor && Math.abs(s.cursor.lat - fix.lat) < 1e-9 && Math.abs(s.cursor.lon - fix.lon) < 1e-9, label + ': the cursor carries the fix');
-    assert.ok(s.rocket2d && Math.abs(s.rocket2d[0] - fix.lat) < 1e-9 && Math.abs(s.rocket2d[1] - fix.lon) < 1e-9, label + ': the 2D rocket stands at the fix ' + JSON.stringify(s.rocket2d));
-    assert.equal(s.trackAt, s.cursor.at);
-    // Keys on the focused timeline step 1 s and 10 s.
-    await page.locator('.gs26-replay-track').focus();
-    await page.keyboard.press('ArrowRight');assert.equal(Math.round((await state()).t - s.t), 1000);
-    await page.keyboard.press('Shift+ArrowLeft');assert.equal(Math.round((await state()).t - s.t), -9000);
-    // The step buttons.
-    const t1 = (await state()).t;
-    await page.locator('[data-replay-action="step"][data-ms="10000"]').click();assert.equal(Math.round((await state()).t - t1), 10000);
-    await page.locator('[data-replay-action="step"][data-ms="-1000"]').click();assert.equal(Math.round((await state()).t - t1), 9000);
-    // Jump to an event from the list.
-    await page.locator('.gs26-replay-events > summary').click();
-    await page.locator('[data-replay-events-list] [data-kind="apogee"]').click();
-    assert.equal(Math.round((await state()).t), events.find(e => e.kind === 'apogee').t_ms);
-
-    // ---- play / pause / speed
-    await page.locator('.gs26-replay-speed').selectOption('4');
-    const p0 = await state();
-    await page.locator('[data-replay-action="toggle"]').click();
-    await page.waitForTimeout(1000);
-    const p1 = await state();
-    assert.equal(await page.locator('#gs26-replay').getAttribute('data-playing'), 'true');
-    assert.ok(p1.t - p0.t > 2000 && p1.t - p0.t < 8000, `${label}: 1 s at 4x plays about 4 s (${p1.t - p0.t} ms)`);
-    await page.locator('.gs26-replay-speed').selectOption('16');
-    const q0 = await state();await page.waitForTimeout(500);const q1 = await state();
-    assert.ok(q1.t - q0.t > 3000, `${label}: 16x is faster (${q1.t - q0.t} ms in 0.5 s)`);
-    await page.locator('[data-replay-action="toggle"]').click();
-    const r0 = await state();await page.waitForTimeout(400);const r1 = await state();
-    assert.equal(r1.t, r0.t, label + ': paused does not move');
-    assert.equal(await page.locator('#gs26-replay').getAttribute('data-playing'), 'false');
-
-    // ---- the 3D view has the same rocket and cut path
-    await page.evaluate(t => window.__gs26Replay.seek(t), target);
-    await page.locator('[data-map-view="3d"]').click();
-    await page.waitForFunction(() => {const v = window.__gs26Map3dView;return v && !v.disposed && v.origin && v.replay && Number(v.host.dataset.rendered) > 0;}, null, {timeout: 120000});
-    // The camera chip's Follow rocket brings the rocket into the 3D view and keeps it there.
-    await page.locator('.gs26-replay-camera > summary').click();
-    await page.locator('[data-replay-action="camera"][data-camera="follow"]').click();
-    assert.equal(await page.locator('[data-replay-camera-text]').textContent(), 'Follow rocket');
-    await page.waitForFunction(() => window.__gs26Map3dView?.replayFollow === true && window.__gs26Map3dView.rocketEl.style.display === 'block', null, {timeout: 20000});
-    const v3 = await page.evaluate(() => {const v = window.__gs26Map3dView, r = v.rocketPosition();return {at: v.atMs, fix: v.replay.fix, rocket: !!r, shown: v.rocketEl.style.display, samples: v.trackPath?.sampleCount};});
-    assert.equal(Math.round(v3.at), target);assert.ok(v3.rocket && v3.shown === 'block', label + ': the 3D rocket is drawn ' + JSON.stringify(v3));
-    const cut = trajectory.points.filter(p => p.timestamp_ms <= target).length;
-    assert.ok(v3.samples <= cut, `${label}: the 3D path stops at the cursor (${v3.samples} of ${cut} fixes)`);
-    await page.evaluate(() => window.__gs26Replay.setCamera('free'));
-    await page.locator('[data-map-view="2d"]').click();
-
-    // ---- leaving: the player is gone and the map is the live map again
-    await openPage('Actions');await page.waitForTimeout(800);
-    assert.equal(await page.evaluate(() => !!window.__gs26Replay || !!window.__gs26_replay_cursor), false, label + ': leaving disposes the player and its cursor');
-    assert.deepEqual(errors, [], label + ': no page errors');
-    console.log(`ok ${label}`);
-  } finally {clearInterval(pump);await context.close();}
+async function run(width,height) {
+    const peer=await desk(browser,{theme:'light',width,height});
+    const page=peer.page, root=page.locator('[data-replay-workspace]');
+    try {
+        await page.addInitScript(observeTrace);
+        // Leave every other archive, asset, permission and transport check to the original peer.
+        await page.route(u=>u.origin==='http://127.0.0.1:43219'&&u.pathname==='/api/recordings/'+first.id+'/replay/trajectory',
+            async route=>{
+                assert.equal(route.request().method(),'GET');
+                assert.equal(new URL(route.request().url()).searchParams.get('upper_id'),'3');
+                await route.fulfill({json:trajectory});
+            });
+        await peer.open();await peer.tab('Replay');
+        await page.locator('[data-replay-picker]').waitFor();
+        assert.equal(await page.getByRole('button',{name:'Go live',exact:true}).count(),0);
+        await page.locator('[data-replay-pick="'+first.id+'"]').click();
+        const range=page.locator('[data-r1-scrubber]');
+        await range.waitFor();
+        const pane=page.locator('[data-r1-terrain]:visible').first();
+        await pane.waitFor();
+        await waitFor(async()=>await pane.getAttribute('data-scenery-state')==='unavailable','Wireframe finished checking the empty cache');
+        const time=async()=>Number(await root.getAttribute('data-at-ms'));
+        async function checkAt(t,fix) {
+            await waitFor(async()=>await time()===t &&
+                (await page.locator('[data-r1-at-ms]').getAttribute('data-r1-at-ms'))===String(t) &&
+                (await pane.getAttribute('data-map-cursor'))===String(t) &&
+                (await pane.getAttribute('data-recorded-fix'))===(fix==null?'':String(fix)),
+                'Workspace, timeline and map agree at '+t);
+            const kept=points.filter(p=>p.timestamp_ms<=t);
+            assert.equal(Number(await pane.getAttribute('data-probe-points')),kept.length,'Only saved fixes through the scrubber are painted');
+            assert.equal(Number(await pane.getAttribute('data-probe-subpaths')),kept.filter((p,i)=>i===0||p.break_before).length,'Explicit gaps start a separate stroke');
+        }
+        await checkAt(start,start);
+        const timeline=page.locator('[data-r1-timeline]'), surface=pane.locator('[data-terrain-surface]');
+        const bar=await timeline.boundingBox(), mapBox=await surface.boundingBox();
+        assert.ok(bar && mapBox && !overlaps(mapBox,bar),'The timeline and map have separate space');
+        const controls=await timeline.locator('button:visible,select:visible').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().toJSON()));
+        assert.equal(controls.length,3);
+        for(const [i,rect] of controls.entries()){
+            assert.ok(rect.height>=44 && rect.x>=-.5 && rect.right<=width+.5,'Transport control fits');
+            for(const other of controls.slice(i+1))assert.ok(!overlaps(rect,other),'Transport controls do not overlap');
+        }
+        for(const el of await page.locator('.gs26-header-abort-mobile:visible,.gs26-header-abort-menu:visible,.gs26-toast-dock > :visible').all()){
+            const rect=await el.boundingBox();
+            assert.ok(!overlaps(rect,bar),'Visible header controls and notices clear the timeline');
+        }
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'No sideways scroll');
+        await page.getByRole('button',{name:'Choose view for pane 1',exact:true}).click();
+        const choose=page.getByRole('dialog',{name:'Choose view'});
+        const use=choose.getByRole('button',{name:'Use view',exact:true});
+        assert.ok(await use.evaluate(b=>{const r=b.getBoundingClientRect();return b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));}),'Pane controls remain reachable');
+        await use.click();
+        assert.deepEqual(await timeline.locator('[data-r1-marker-ms]').evaluateAll(list=>list.map(e=>[Number(e.dataset.r1MarkerMs),e.textContent])),marks);
+        await range.scrollIntoViewIfNeeded();
+        const box=await range.boundingBox(), y=box.y+box.height/2;
+        const prior=Number(await pane.getAttribute('data-probe-paints'));
+        await page.mouse.move(box.x+box.width*.3,y);await page.mouse.down();
+        await page.mouse.move(box.x+box.width*.5,y,{steps:30});await page.mouse.up();
+        const midpoint=start+(end-start)/2;
+        await waitFor(async()=>Math.abs(await time()-midpoint)<=(end-start)/box.width*1.5,'Pointer drag selects its recorded time');
+        const selected=await time(),last=points.filter(p=>p.timestamp_ms<=selected).at(-1);
+        await checkAt(selected,last.timestamp_ms);
+        const paints=Number(await pane.getAttribute('data-probe-paints'))-prior;
+        assert.ok(paints>0 && paints<=40,'30 pointer moves produced '+paints+' trace paints');
+        assert.ok((await range.getAttribute('aria-valuetext')).includes(await page.locator('[data-r1-at-ms]').innerText()),'The accessible cursor announces the visible recorded time');
+        await range.focus();await range.press('Home');await checkAt(start,start);
+        await range.press('ArrowRight');await checkAt(start+1000,start+1000);
+        await range.press('ArrowLeft');await checkAt(start,start);
+        await range.press('End');await checkAt(end,end);
+        await range.press('ArrowLeft');await range.press('ArrowLeft');await range.press('ArrowLeft');
+        await checkAt(start+9000,null);
+        await timeline.locator('[data-r1-events]').click();
+        const dialog=page.getByRole('dialog',{name:'Recorded events'});
+        const rows=dialog.locator('[data-r1-event-ms]');
+        assert.deepEqual(await rows.evaluateAll(list=>list.map(e=>Number(e.dataset.r1EventMs))),marks.map(([ms])=>ms));
+        for(const [i,[,label]] of marks.entries())await rows.nth(i).getByText(label,{exact:true}).waitFor();
+        await rows.nth(1).locator('[data-r1-jump]').click();await checkAt(start+6000,start+6000);
+        await range.press('Home');await checkAt(start,start);
+        const speed=timeline.locator('[data-r1-speed]'),play=timeline.locator('[data-r1-play]');
+        assert.deepEqual(await speed.locator('option').evaluateAll(list=>list.map(o=>Number(o.value))),[.25,.5,1,2,4,8]);
+        await speed.selectOption('4');await play.click();
+        await waitFor(async()=>await root.getAttribute('data-playing')==='true','Playback began');
+        const t0=await time();await page.waitForTimeout(750);const t1=await time();
+        assert.ok(t1-t0>1600 && t1-t0<5400,'4× advances the shared cursor');
+        await speed.selectOption('8');const t2=await time();await page.waitForTimeout(500);
+        assert.ok((await time())-t2>2300,'8× advances faster');
+        await play.click();await waitFor(async()=>await root.getAttribute('data-playing')==='false','Paused');
+        const paused=await time();await page.waitForTimeout(400);assert.equal(await time(),paused);
+        assert.equal(peer.state.cacheMisses,0,'Cache miss used the wireframe without requesting imagery');
+        const retained=await pane.elementHandle();
+        await peer.tab('Data Export');
+        await root.waitFor({state:'detached'});
+        await waitFor(()=>retained.evaluate(e=>!e.isConnected&&!e.r1Terrain),'Leaving releases the pane and its cursor');
+        assert.equal(await page.locator('[data-r1-terrain], [data-r1-scrubber]').count(),0);
+        console.log('PASS recorded path, gaps, archive marks, transport, layout and teardown at '+width+'×'+height);
+    } finally { await peer.close(); }
 }
 
 try {
-  await run(390, 844);
-  await run(1440, 900);
-  console.log('PASS replay map page: Map page map + replay bar; chips, controls, ABORT and notices never overlap; timeline marks = recording events; scrub moves cursor/T-clock/state/readouts/2D+3D rocket at once; steps, jump, play/pause/speed; disposed on leave');
-} finally {await browser.close();await station.close();}
+    await run(390,844);
+    await run(1440,900);
+} finally { await browser.close(); }

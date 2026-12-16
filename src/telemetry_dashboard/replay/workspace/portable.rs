@@ -7,6 +7,7 @@ use crate::telemetry_dashboard::{
         diagrams,
         saved_replay::{Frame, ReplayContext, Sample, SeriesInfo},
     },
+    vehicle_geometry,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -76,6 +77,16 @@ impl PortableReplay {
             .to_owned();
 
         let mut context = metadata::context(session, doc, manifest, &recording)?;
+        if let Some(value) = &session.vehicle_geometry
+            && let Ok(mut geometry) = vehicle_geometry::parse(&value.to_string())
+        {
+            if geometry.source.rocket.trim().is_empty() {
+                geometry.source.rocket = "Recorded vehicle".into();
+            }
+            let mut catalog = diagrams::saved_catalog(&context);
+            catalog.geometry = Some(Rc::new(geometry));
+            context.diagram_catalog = Some(catalog);
+        }
         let rows = indexed_rows(doc)?;
         let (start_ms, end_ms) = metadata::bounds(manifest, &context, &rows)?;
         context.start_ms = Some(start_ms);

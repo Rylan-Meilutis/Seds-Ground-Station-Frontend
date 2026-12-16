@@ -74,6 +74,71 @@ fn archive_context_labels_and_coincident_events_survive() {
 }
 
 #[test]
+fn legacy_mode_is_distinct_from_the_player_default_and_yields_to_recorded_context() {
+    let mut doc = json!({"format":"seds-replay", "samples":[
+        {"timestamp_ms":1, "sender_id":"Desk", "data_type":"COUNT", "values":[1]}
+    ]});
+    let open = |doc: &Value| replay_file::open("desk.json", &doc.to_string()).unwrap();
+    for mode in [Value::Null, json!(" "), json!(17)] {
+        doc["mode"] = mode;
+        let session = open(&doc);
+        assert!(session.file_mode.is_none());
+        let file = PortableReplay::from_session(&session).unwrap();
+        assert_eq!(file.context.recorded_mode, "unknown");
+        assert!(diagrams::saved_catalog(&file.context).views.is_empty());
+    }
+    doc["mode"] = json!("other-layout");
+    let file = PortableReplay::from_session(&open(&doc)).unwrap();
+    assert_eq!(file.context.recorded_mode, "other-layout");
+    assert!(diagrams::saved_catalog(&file.context).views.is_empty());
+
+    doc["mode"] = json!("integrated_ground_test");
+    let mut session = open(&doc);
+    assert_eq!(session.file_mode.as_deref(), Some("integrated_ground_test"));
+    assert_eq!(session.replay_document.as_ref().unwrap()["mode"], "flight");
+    let file = PortableReplay::from_session(&session).unwrap();
+    assert_eq!(file.context.recorded_mode, "integrated_ground_test");
+    assert!(
+        diagrams::saved_catalog(&file.context)
+            .views
+            .iter()
+            .any(|v| v.id == "ground_test")
+    );
+    session.manifest = Some(json!({"recorded_mode":"test_fire"}));
+    let file = PortableReplay::from_session(&session).unwrap();
+    assert_eq!(file.context.recorded_mode, "test_fire");
+    assert_eq!(file.context.mode_source, "manifest");
+    session.replay_document.as_mut().unwrap()["replay_context"] =
+        json!({"recorded_mode":"normal", "mode_source":"recording_rows"});
+    let file = PortableReplay::from_session(&session).unwrap();
+    assert_eq!(file.context.recorded_mode, "normal");
+    assert_eq!(file.context.mode_source, "recording_rows");
+}
+
+#[test]
+fn file_drawing_accepts_only_its_valid_saved_outline() {
+    let mut doc = json!({"format":"seds-replay","mode":"flight","samples":[
+        {"timestamp_ms":10,"data_type":"COUNT","values":[2]}
+    ]});
+    let catalog = |doc: &Value| {
+        let session = replay_file::open("desk.json", &doc.to_string()).unwrap();
+        let file = PortableReplay::from_session(&session).unwrap();
+        diagrams::saved_catalog(&file.context)
+    };
+    assert!(catalog(&doc).geometry.is_none());
+    doc["vehicle_geometry"] = json!({"schema":"gs26.vehicle_geometry", "version":1,
+        "source":{"kind":"notebook"}, "length_m":1.0,"diameter_m":0.5,
+        "profile":[[0,0.25],[1,0.25]]});
+    let stored = catalog(&doc).geometry.unwrap();
+    assert_eq!(stored.source.kind, "notebook");
+    assert_eq!(stored.source.rocket, "Recorded vehicle");
+    doc["replay_context"] = json!({"diagram_catalog":{"origin":"capture","diagrams":[]}});
+    assert!(catalog(&doc).views.is_empty());
+    doc["vehicle_geometry"]["version"] = json!(27);
+    assert!(catalog(&doc).geometry.is_none());
+}
+
+#[test]
 fn foreign_documents_and_missing_observations_stay_unavailable() {
     let mut session = paper();
     session.source = Source::Demo;

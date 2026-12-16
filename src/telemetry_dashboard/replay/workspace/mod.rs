@@ -13,7 +13,7 @@ use crate::telemetry_dashboard::{
     DashboardCustomization, MainTab, list_keys, local_station, open_dashboard_tool,
     recording::recording_picker::SavedRecordingPicker, recording_download::ExportOwner,
 };
-use dioxus::html::{FileData, HasFileData};
+use dioxus::html::FileData;
 use dioxus::prelude::*;
 pub(super) use portable::PortableReplay;
 use serde::{Deserialize, Serialize};
@@ -67,7 +67,6 @@ enum Selection {
         binding: Binding,
     },
     File(archive::Loaded),
-    Opening,
 }
 
 impl Selection {
@@ -122,9 +121,13 @@ impl Navigation {
         open_dashboard_tool(MainTab::Vehicle, self.active, self.customization);
     }
 
-    fn close(mut self) {
+    fn retire(mut self) {
         self.generation.with_mut(|n| *n = n.wrapping_add(1));
         self.selected.set(None);
+    }
+
+    fn close(mut self) {
+        self.retire();
         let prior = self.previous.write().take();
         if let Some(tab) = prior {
             self.active.set(tab);
@@ -206,10 +209,14 @@ pub(in crate::telemetry_dashboard) fn ReplayPage() -> Element {
     let mut picking = use_signal(|| false);
     let mut error = use_signal(String::new);
     let mut ticket = use_signal(|| 0u64);
+    // The file task belongs to this page. A tab switch cancels it and
+    // drops its progress state, so the next visit always has a picker.
+    let mut opening = use_signal(|| false);
     let selected = (navigation.selected)();
     let epoch = (navigation.generation)();
     let chosen = selected.is_some();
-    let close = move |_| {
+    let close = move |_: ()| {
+        opening.set(false);
         ticket.with_mut(|n| *n += 1);
         error.set(String::new());
         picking.set(false);
@@ -217,7 +224,7 @@ pub(in crate::telemetry_dashboard) fn ReplayPage() -> Element {
     };
     let choose = move |_| picking.set(true);
     let content = match selected {
-        None | Some(Selection::Opening) => rsx! {},
+        None => rsx! {},
         Some(Selection::Saved { id, title, binding }) => rsx! {
             for (station_key, _) in list_keys::keyed([epoch],u64::to_string) {
                 player::StationPage{key:"{station_key}", id:id.clone(), title:title.clone(), binding:binding.clone(), on_choose:choose,on_close:close}
@@ -236,7 +243,12 @@ pub(in crate::telemetry_dashboard) fn ReplayPage() -> Element {
                 p {role:"status",class:"gs-disabled-reason","{error}"}
             }
             {content}
-            if !chosen || picking() {
+            if opening() {
+                div {class:"gs26-r1-picker-shell", "data-replay-workspace":"",
+                    p {role:"status","Opening file…"}
+                    button {r#type:"button",class:"gs-btn",onclick:move |_|close(()),"Cancel"}
+                }
+            } else if !chosen || picking() {
                 div {class:"gs26-r1-picker-shell", "data-replay-workspace":(!chosen).then_some(""),
                     SavedRecordingPicker {
                         can_cancel:chosen,
@@ -253,10 +265,11 @@ pub(in crate::telemetry_dashboard) fn ReplayPage() -> Element {
                         },
                         on_open_file:move |file:FileData|{
                             picking.set(false);
-                            error.set("Opening file…".to_string());
+                            error.set(String::new());
+                            opening.set(true);
                             ticket.with_mut(|n|*n+=1);
                             let requested = *ticket.peek();
-                            navigation.choose(Selection::Opening);
+                            navigation.retire();
                             let epoch = *navigation.generation.peek();
                             let path = super::offline_preview::picked_path(&file);
                             let name = file.name();
@@ -264,6 +277,7 @@ pub(in crate::telemetry_dashboard) fn ReplayPage() -> Element {
                                 let opened = open_document(file).await.and_then(|session|PortableReplay::from_session(&session));
                                 if !ticket.try_peek().is_ok_and(|now|*now==requested)
                                     || !navigation.generation.try_peek().is_ok_and(|g|*g==epoch) {return;}
+                                opening.set(false);
                                 match opened {
                                     Ok(doc)=>{
                                         error.set(String::new());
@@ -271,8 +285,6 @@ pub(in crate::telemetry_dashboard) fn ReplayPage() -> Element {
                                         navigation.choose(Selection::File(archive::Archive::file(Rc::new(doc))));
                                     }
                                     Err(reason)=>{
-                                        let mut selected = navigation.selected;
-                                        selected.set(None);
                                         error.set(reason);
                                     }
                                 }

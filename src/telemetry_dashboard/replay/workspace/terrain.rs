@@ -130,9 +130,8 @@ pub(crate) fn RecordedTerrainPane(
             div { "data-terrain-surface":"", role:"img", aria_label:"Recorded 3D track", aria_keyshortcuts:"ArrowLeft ArrowRight",
                 style:"position:relative;width:100%;height:clamp(14rem,36vh,34rem);overflow:hidden;" }
             p { class:"gs-lead", "data-terrain-note":"", "No recorded position at this time." }
-            details { "data-terrain-credits":"", hidden:true,
-                summary { "Map attribution" }
-                p { "data-terrain-sources":"" }
+            div { "data-terrain-credits":"", hidden:true,
+                small { "data-terrain-sources":"", aria_label:"Map attribution" }
             }
         }
     }

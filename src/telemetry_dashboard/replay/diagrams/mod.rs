@@ -9,6 +9,7 @@ use crate::telemetry_dashboard::{
         shown::LiveStore,
         topology::Topology,
     },
+    vehicle_geometry::Geometry,
 };
 pub(in crate::telemetry_dashboard) use catalog::Catalog;
 use dioxus::prelude::*;
@@ -69,7 +70,7 @@ pub(super) fn SavedDiagram(context: ReplayContext, frame: Frame, theme: ThemeCon
             if let Some(view)=view {
                 p {"{catalog.origin}"}
                 for (detail_key, art) in crate::telemetry_dashboard::list_keys::keyed(std::iter::once(view), |v|format!("{}-{}",context.recording,v.id)) {
-                    Artwork {key:"{detail_key}",view:art.clone(),theme:theme.clone(),frame:frame.clone(),igt}
+                    Artwork {key:"{detail_key}",view:art.clone(),geometry:catalog.geometry.clone(),theme:theme.clone(),frame:frame.clone(),igt}
                 }
             } else {p {class:"gs-empty","Diagram unavailable for this recording."}}
         }
@@ -142,7 +143,7 @@ pub(super) fn Panel(
                 }
                 p { "{catalog.origin}" }
                 for (art_key, art) in crate::telemetry_dashboard::list_keys::keyed(std::iter::once(view), |v| v.id.clone()) {
-                    Artwork{key:"{art_key}",view:art.clone(),theme:theme.clone(),frame:frame.clone(),igt}
+                    Artwork{key:"{art_key}",view:art.clone(),geometry:catalog.geometry.clone(),theme:theme.clone(),frame:frame.clone(),igt}
                 }
             }else{p{class:"gs-empty",role:"status","Diagram unavailable for this recording."}}
         }
@@ -150,7 +151,13 @@ pub(super) fn Panel(
 }
 
 #[component]
-fn Artwork(view: Topology, theme: ThemeConfig, frame: Frame, igt: bool) -> Element {
+fn Artwork(
+    view: Topology,
+    geometry: Option<Rc<Geometry>>,
+    theme: ThemeConfig,
+    frame: Frame,
+    igt: bool,
+) -> Element {
     let (shown, lines) = presentation(&view, &Observations { frame: &frame, igt });
     let store = use_hook(|| LiveStore::new(shown.clone(), String::new()));
     if store.differs(&shown, "") {
@@ -160,8 +167,15 @@ fn Artwork(view: Topology, theme: ThemeConfig, frame: Frame, igt: bool) -> Eleme
     // The saved drawing's tight view box fits the original type. At 200%
     // a reading needs room above its label and below its value.
     let vertical_padding = if view.readings.is_empty() { 0.0 } else { 24.0 };
+    let mut view = view;
+    if geometry.is_none() {
+        // DiagramSvg otherwise fills vehicle slots with the current station's outline.
+        for frame in &mut view.frames {
+            frame.vehicle = None;
+        }
+    }
     rsx! {
-        div {class:"gs26-recorded-art",style:"{vars}",DiagramSvg{topology:view,store,vertical_padding}}
+        div {class:"gs26-recorded-art",style:"{vars}",DiagramSvg{topology:view,store,vertical_padding,vehicle:geometry.as_deref().cloned()}}
         dl {class:"gs26-recorded-values",
             for (row_key, row) in crate::telemetry_dashboard::list_keys::keyed(lines, |row| row.id.clone()) {
                 div {key:"{row_key}","data-recorded-id":"{row.id}","data-recorded-state":"{row.state}",

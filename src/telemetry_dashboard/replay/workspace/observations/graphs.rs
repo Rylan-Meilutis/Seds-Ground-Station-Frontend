@@ -231,7 +231,7 @@ pub(super) fn RecordedGraphs(
                             if trace.low!=trace.high {span {{axis_number(trace.low)}}}
                         }
                         svg {view_box:"0 0 1000 100",preserve_aspect_ratio:"none",role:"img",
-                            aria_label:"{trace.label} against recorded network time",
+                            "aria-label":"{trace.label} against recorded network time",
                             path{d:"M0 99H1000 M0 95V100 M500 95V100 M1000 95V100",fill:"none",stroke:"currentColor",vector_effect:"non-scaling-stroke"}
                             path{d:"{trace.line}",fill:"none",stroke:"var(--gs-accent)",stroke_width:"2",
                                 stroke_linecap:"round",stroke_linejoin:"round",vector_effect:"non-scaling-stroke"}

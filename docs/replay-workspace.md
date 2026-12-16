@@ -1,6 +1,11 @@
 # Replay
 
-Open **Replay** to choose a saved recording, or choose **Replay** on a recording.
+The read-only workspace replaces the former 3D replay page. Open **Replay** in
+the sidebar or bookmark `/dashboard?tab=replay`. Use **Map** for the current
+flight. The [tab and bookmark guide](recorded-vehicle-replay.md#the-replay-page)
+lists the earlier links that still open Replay.
+
+Choose a saved recording here, or choose **Replay** on a recording.
 The saved run picker opens the same page. A shared link starts at
 `/dashboard?replay=<recording-id>` with a URL-encoded ID. The receiving person
 needs access to the recording on that station.
@@ -8,8 +13,10 @@ needs access to the recording on that station.
 Search by title or type. The list groups kept captures and older saved recordings
 by local date, newest first. It leaves rolling segments, current writers and
 attached files on the Recordings page. **Open file** accepts portable JSON and
-replay bundles. Files supply their own history and included media. A missing
-file component stays unavailable.
+replay bundles. A file opens paused and supplies its own history, map data and
+included media. Missing content is identified in the affected pane.
+**Explore offline** opens the separate demo dashboard. Opening a file from the
+demo switches to Replay, and **Close replay** returns to the demo.
 
 ## One recorded instant
 
@@ -42,7 +49,8 @@ station and account before reopening history. An access change retires that view
   use the selected recording. Choosing another available drawing for a HITL
   recording changes the drawing alone. **Recorded details** shows more saved
   data for the same instant.
-- [Cameras](replay-cameras.md) lists the available video intervals. Show or
-  hide saved feeds without moving the cursor. A missing or ambiguous interval
-  clears the image. No live stream opens.
+- [Cameras](replay-cameras.md) lists the available video intervals. Station
+  video requires permission to view data and manage streams. A file supplies
+  its included segments. Show or hide saved feeds without moving the cursor.
+  A missing or ambiguous interval clears the image.
 - [Opening files](replay-portable.md) uses the same workspace without a station.

@@ -266,8 +266,8 @@ pub(super) fn Panes(
             }
             div { class:"gs26-replay-canvas", style:"{canvas}", "data-replay-stacked":"{stack}",
                 if viewport().is_some() {
-                    {visible}
-                    {handles}
+                    {visible.into_iter()}
+                    {handles.into_iter()}
                 }
             }
             if let Some(which) = shown {

@@ -113,7 +113,7 @@ which do nothing without a map and do not pile up per visit.
 this at 430x932 against a synthetic station (slow imagery tiles, heightmaps,
 buildings, the nominal 10k flight): it opens the Map in 3D and leaves while the
 ground is still loading, opens it again fully loaded, hides and shows the page,
-plays a recording on the Replay page (the map with the replay cursor), and
+opens a saved recording in Replay and closes its recorded map pane, then
 returns to the Map. After each visit a 5 s window on Actions must show no
 animation frame, timer or observer from map or 3D code, no WebGL call, no tile
 (other than the pre-cache's, within its pace), terrain or buildings request, no

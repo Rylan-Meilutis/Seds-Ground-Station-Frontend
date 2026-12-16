@@ -3,6 +3,7 @@ use crate::telemetry_dashboard::live_diagrams::{
     include,
     topology::{self, Binding, Topology},
 };
+use crate::telemetry_dashboard::vehicle_geometry::Geometry;
 use serde::Deserialize;
 use serde_json::Value;
 use std::{collections::BTreeSet, rc::Rc};
@@ -11,6 +12,7 @@ use std::{collections::BTreeSet, rc::Rc};
 pub(in crate::telemetry_dashboard) struct Catalog {
     pub origin: &'static str,
     pub views: Rc<Vec<Topology>>,
+    pub geometry: Option<Rc<Geometry>>,
 }
 
 impl<'de> Deserialize<'de> for Catalog {
@@ -73,10 +75,6 @@ impl Catalog {
 
     fn new(mut views: Vec<Topology>, origin: &'static str) -> Self {
         for view in &mut views {
-            // A missing vehicle outline must never fall through to the current station's geometry.
-            for frame in &mut view.frames {
-                frame.vehicle = None;
-            }
             // ReadingState can display optional template text/precision. Missing evidence always
             // has one meaning in an archive, including when a label suggests a normal status.
             for reading in &mut view.readings {
@@ -103,6 +101,7 @@ impl Catalog {
         Self {
             origin,
             views: Rc::new(views),
+            geometry: None,
         }
     }
 

@@ -40,7 +40,7 @@ async function cursor(player,at){
         await player.getByRole('slider',{name:'Recording time'}).inputValue()===time,'one recorded cursor at '+time);
 }
 async function configuration(player,expected){
-    const details=player.locator('details[data-section-id="replay.recorded-details"]');
+    const details=player.locator('details[data-section-id="replay.recorded_details"]');
     if(!await details.evaluate(el=>el.open))await details.locator('summary').click();
     const field=details.locator('[data-recorded-configuration]');
     await field.waitFor();

@@ -49,6 +49,10 @@ pub(super) fn context(
     if context.recorded_mode.is_empty() {
         if let Some(mode) = text(&manifest["recorded_mode"]) {
             context.recorded_mode = mode.to_owned();
+            context.mode_source = "manifest".into();
+        } else if let Some(mode) = &session.file_mode {
+            context.recorded_mode = mode.clone();
+            context.mode_source = "file".into();
         } else {
             context.recorded_mode = "unknown".into();
             context.mode_source = "inferred".into();

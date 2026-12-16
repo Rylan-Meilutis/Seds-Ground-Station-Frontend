@@ -319,10 +319,11 @@ are no start/pause/stop buttons. Launches, aborts and every station sequence
 are also saved as protected event captures. Open the **Data Export** tab: the
 Recordings panel shows the rolling store, the captures grouped by event type
 (download, select for CSV/report/replay, administrators can delete) and the
-recording settings. Choose a recording and select **Download CSV**. Every
-recording choice (Data Export, map replay, recorded broadcast) opens one dialog:
-event captures first, grouped by local day and kind, then other recordings and
-rolling segments (collapsed by day), newest first. Use **Search** to filter the list. The picker
+recording settings. Choose a recording and select **Download CSV**. Data Export
+and recorded broadcast use the catalogue dialog. In Recordings it groups event
+captures by local day and kind, followed by other recordings and rolling segments
+(collapsed by day). Replay’s picker lists kept captures and older saved recordings
+by date, newest first. Search by name or type. The picker
 shows the saved station time in the local time zone and the chosen 12- or
 24-hour clock. The recording catalogue has no historical network clock offset.
 A legacy recording whose only time is in its file name shows “from file name”. Entries with no usable date stay under “Date unknown”.
@@ -606,13 +607,14 @@ Layout-sensitive behavior is backend-driven. Board ids, data tab labels, graph e
 
 ## Running The Frontend
 
-**Open replay file** (connection setup or a failed connection; or drop the
-file there, or open it from another app) plays a replay bundle (`*.gsreplay`)
-or `*.seds-replay.json` straight away on the normal dashboard, against a
-station answered on the device, on a fresh device with nothing cached.
-**Explore offline** (or `/preview` on the web) runs a looping demo (fill,
-countdown and a 10,000 ft flight) the same way. Commands are acknowledged
-locally and never sent. See [Demo mode and replay files](docs/offline-preview.md).
+**Open replay file** opens a replay bundle (`*.gsreplay`) or portable
+`*.seds-replay.json` in the read-only Replay workspace. Playback starts paused at
+the first saved instant. Open a file from connection setup, a connection-failure
+card or another app, or drop it on the connection screen. The file supplies its
+own data, even on a device that has never connected to the station.
+
+**Explore offline** opens the normal dashboard with a looping demo from a local
+station. On the web, open `/preview` directly for the demo. [Demo mode and replay files](docs/offline-preview.md).
 
 Web:
 
@@ -732,14 +734,10 @@ buttons and the same following rules. It cannot tilt: tilting needs WebGL, so a
 two-finger slide up or down does nothing there.
 
 Open **Replay** in the sidebar or use `/dashboard?tab=replay` on your station.
-Replay uses the same 2D and 3D views, layers and controls as Map.
-Its timeline marks the station’s flight phases, T-0 and recorded events.
-Use the playback bar to play or pause, step 1 or 10 seconds in either direction,
-choose a speed from 0.25× to 16×, or jump to an event. **Live** follows a current
-flight. Dragging the timeline updates the path, rocket position, T-clock, flight
-state, altitude and speed. The camera can follow the rocket, move freely or show
-the whole flight. Drag the map to move the camera freely.
-[Replay page guide](docs/recorded-vehicle-replay.md#the-replay-page).
+The workspace replaces the former 3D replay page. Choose a kept recording or
+open a file to review its 3D track, diagrams, readings, graphs and saved video
+at one recorded time. For the current flight, open **Map**.
+[Replay page guide](docs/replay-workspace.md).
 
 The standalone replays (the exported file and the offline workspace's flight
 replay) follow the rocket by default. Pinch, double tap or scroll

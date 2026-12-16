@@ -12,12 +12,13 @@ station connected, on any device with nothing cached:
 - optionally, recorded camera video and voice chat
   ([Recorded media](#recorded-media)).
 
-Producers: GroundStation26 `GET /api/recordings/{id}/bundle`, available as
-**Download replay bundle** in the Recordings panel. Consumers: the UI's live
-dashboard on a local station (**Open replay file** on the connection screen,
-drop the file on it, or open it from another app;
-[offline-preview.md](offline-preview.md)), and GroundStation26
-`POST /api/recordings/import`.
+In Recordings, **Download replay bundle** reads
+`GET /api/recordings/{id}/bundle`. Open the bundle in the read-only Replay
+workspace with **Open file**, **Open replay file** on the connection screen,
+a file drop or the operating system’s file association. The workspace starts
+paused and reads the entries from the file. **Explore offline** starts the
+separate demo dashboard. GroundStation26 also accepts bundles at
+`POST /api/recordings/import`. [Opening files](offline-preview.md#opening-a-replay-file).
 
 Another station or tool can produce bundles by following this page.
 
@@ -89,7 +90,7 @@ keys sorted (`serde_json` order), not necessarily the route's bytes;
 | `config/layout/{view}.json` | no | `GET /api/recordings/{id}/replay/layout?view={view}` for each replay view other than the default (`normal`, `test_fire`, `testing`, `hitl`, `integrated_ground_test`) | replay view switcher |
 | `config/station_layout.json` | no | `GET /api/layout` (when `config/layout.json` is not already it) | 3D player, export fill-ins |
 | `config/vehicle_visualization.json` | no | `GET /api/vehicle_visualization` | 3D player view configuration (also in `replay.json` `view_config`) |
-| `derived/snapshot.json` | no | `GET /api/recordings/{id}/replay` | `upper_id` and time range for diagnostics and the Replay map |
+| `derived/snapshot.json` | no | `GET /api/recordings/{id}/replay` | `upper_id` and time range for diagnostics and saved indices |
 | `derived/flight_snapshot.json` | no | `GET /api/recordings/{id}/replay/flight` | recorded broadcast programme range |
 | `derived/overlays.json` | no | `GET /api/recordings/{id}/replay/overlays` | thrust overlay |
 | `derived/sd_sources.json` | no | `GET /api/recordings/{id}/sd/sources` (first page) | SD import list |
@@ -104,10 +105,10 @@ keys sorted (`serde_json` order), not necessarily the route's bytes;
 | `derived/flight_review.json` | no | `GET /api/flight_review/recording/{id}` | flight/motor summary figures |
 | `derived/apogee_planner.json` | no | `GET /api/apogee_planner` (state at export) | reference |
 | `derived/burn_reports.json`, `derived/fire_archive.json` | no | entries of `GET /api/burn_reports` / `GET /api/fire_archive` that name the recording | burn summary |
-| `derived/flight_plans.json` | no | `{"plans": [plan document, …]}`, the five most recent flight plans (`GET /api/flight_plans/{id}`) | comparing the recording with a prediction offline (map and altitude chart) |
+| `derived/flight_plans.json` | no | `{"plans": [plan document, …]}`, the five most recent flight plans (`GET /api/flight_plans/{id}`) | saved plan documents for readers with offline comparison tools |
 | `derived/flight_plan.json` | plan bundles only | `GET /api/flight_plans/{id}` | the plan itself: its landing area and markers on the map |
 | `derived/stations.json` | no | `GET /api/antenna/status` at export (left out with `records=false`) | flight replay: ground-station camera and masts; offline `GET /api/antenna/status` (map and 3D map station markers), answered with the station positions only: the rocket fix and signal of the export moment are not replayed |
-| `derived/recovery_search.json` | no | `GET /api/recovery_search/export?from_ms=<first row>&to_ms=<last row + 6 h>`, only when the recovery search has fixes in that window | the search coverage overlay (searched swaths, uncovered landing area, searcher tracks) on the replay map; also served as `GET /api/recovery_search` |
+| `derived/recovery_search.json` | no | `GET /api/recovery_search/export?from_ms=<first row>&to_ms=<last row + 6 h>`, only when the recovery search has fixes in that window | saved search coverage (searched swaths, uncovered landing area, searcher tracks) for map readers; also served as `GET /api/recovery_search` |
 | `config/report_context.json` | no | the context the station adds to every `GET /api/recordings/report` request: `valve_mappings` and `channel_metadata` from the station layout, `recording_diagnostic_streams` | report studio offline |
 | `derived/calibration_history.json` | no | the recording's `calibration_history` rows (`timestamp_ms`, `sender_id`, `sensor_id`, `config_json` as stored text), ordered by time; absent when the recording has no such table | report studio offline (recorded calibration epochs) |
 | `exports/motor_export.zip`, `exports/flight_export.zip` | no | `GET /api/flight_review/recording/{id}/motor_export` / `flight_export` without a range, generated at `created_ms` and without the raster (PNG/PDF) charts; only the exports that apply to the recording | motor/flight review export offline |
@@ -125,12 +126,12 @@ near grid through `replay_extras.terrain_near`, the buildings through
 `replay_extras.buildings`; the offline 3D map is answered from the same entries:
 a heightmap request of the near grid's extent gets the near grid), and
 the recovery search coverage (`derived/recovery_search.json`) as one of its
-`replay_extras.overlays`, so an offline replay shows the ground and the search.
+`replay_extras.overlays` for readers that display search coverage.
 
 A plan bundle (`GET /api/flight_plans/{id}/bundle`) sets `manifest.predicted: true`
-and `manifest.label`; its `replay.json` has `"predicted": true`. The flight replay
-shows a Predicted badge for either. The offline workspace passes these entries to
-the player as the document's `replay_extras` (`local_station/bundle.rs`).
+and `manifest.label`; its `replay.json` has `"predicted": true`. The file reader
+includes the saved prediction label and metadata in the replay document
+(`local_station/bundle.rs`). The workspace marks this source as simulated.
 | `derived/review_inputs.json` | no | what the motor/flight review reads from the recording, for its whole span (see "Review of a custom window"); left out with `?review=false` | review and review exports of any window offline |
 | `models/hybrid_motor/hybrid_motor.json`, `sweet_v6_cea.json`, `sweet_v6_grain.json` | no | only in bundles of earlier stations: the hybrid motor model files. They are private, so do not share such a bundle; export the recording again | the burn report's predicted curve in a custom window |
 | `exports/report.xlsx`, `exports/report.pdf` | no (`?reports=true`) | `GET /api/recordings/report` with `{"recording": id, "format": "xlsx"/"pdf", "channels": null}` (all channels, whole recording), document time pinned to `created_ms` | the station's own Excel/PDF report offline |
@@ -146,8 +147,8 @@ the player as the document's `replay_extras` (`local_station/bundle.rs`).
 Map tiles are opt-in. Request them with `?tiles=1&tiles_max_mb=N`; the default
 budget is 8 MiB and the maximum 32 MiB. The station collects tiles from zoom
 10 up to its `max_native_zoom`, starting at the lowest zoom. It skips tiles it
-does not have and stops at the budget. The UI draws the deepest zoom whose
-tiles cover the whole track.
+does not have and stops at the budget. Replay uses available bundled coverage. A recorded fix outside
+that coverage has a labelled wireframe. [Recorded 3D map](replay-terrain.md).
 
 The station records (`records/*`) are included by default; `records=false`
 leaves them out. They are the station's answers at bundle time, not
@@ -186,10 +187,9 @@ flight plan like a recording. It differs from a recording bundle in:
 - `derived/flight_plan.json`: the plan document
   ([backend-contract.md §5.8.1](backend-contract.md#581-flight-plans-loss-of-signal-prediction-and-map-overlays)).
 
-Readers show a clear "Predicted" label wherever `manifest.predicted` or
-`replay.predicted` is `true` (banner, transport bar, map, charts, 3D player)
-and never present the data as recorded. Only a boolean `true` marks a
-prediction.
+A boolean `true` in `manifest.predicted` or `replay.predicted` identifies a
+prediction. Replay keeps the supplied title and marks the data as simulated.
+
 ## Recorded media
 
 Recorded camera video and voice chat are opt-in, each with its own budget:
@@ -245,32 +245,13 @@ gives the end (`name_unix_ms_and_length`).
 
 Voice chat is recorded only where the station opts in
 (`GS_VOICE_RECORDINGS_DIR`, GroundStation26 `backend/src/voice/recorder.rs`).
-Elsewhere `voice.recorded` is false and the replay says so.
+Elsewhere the media index reports `voice.recorded: false`.
 
-Playback (`local_station/media.rs`, `recorded_media_view.rs`):
-
-- `bundle::open` moves the clips out of the archive without copying them.
-- On a local station the broadcast page (Mission tab) says "Live cameras
-  needs a Ground Station." and "Live voice needs a Ground Station." instead of polling
-  `/api/live_streams`.
-- Below that it shows one `<video>` per camera stream, with the segment that
-  covers the playback position, and one `<audio>` per voice burst on air,
-  with its speaker.
-- Every 250 ms the elements follow `LocalStation::playback`:
-  - the position in the clip is `position − start_ms`;
-  - play and pause follow the clock;
-  - the playback rate is the replay speed up to 16×. Faster than that,
-    elements are paused and seeked on each tick (scrubbing);
-  - an element is seeked when it drifts more than max(0.4 s, 0.25 s × speed),
-    and by 0.05 s when paused or scrubbing;
-  - video is muted above 1×, voice above 4×.
-- Clip bytes reach the elements as blob URLs in the browser. Native webviews
-  use the app's protocol path `local-media/<entry path>` (`main.rs`, with
-  byte ranges), which serves only the selected local station's clips. No
-  clip is fetched from a network.
-- The Cameras & Recordings and Voice Chat tabs stay hidden offline. They are
-  live station pages, and a local station grants neither camera nor voice
-  permission.
+In Replay, the **Cameras** menu lists supported saved MP4 segments with known
+time bounds. The chosen feed follows the same cursor as the other panes. A
+gap clears the frame. The player uses the file’s included video bytes. Voice
+bursts are part of the bundle format. The current workspace has no voice
+playback pane. [Saved cameras in Replay](replay-cameras.md).
 
 ## Reading rules
 
@@ -278,7 +259,7 @@ Playback (`local_station/media.rs`, `recorded_media_view.rs`):
 - An absent optional entry degrades a page without blocking it:
   - no layout lists each recorded type under its own name;
   - no geometry draws the generic rocket;
-  - no tiles draws a grid.
+  - the Replay pane shows a labelled wireframe where ground coverage is missing, or an empty state when there is no recorded fix.
 - A plain portable replay file (`*.seds-replay.json`) still opens. It is the
   `replay.json` entry on its own, without the CSV, calibration, diagrams or
   tiles.
@@ -545,25 +526,19 @@ A recording is limited by the replay export: 200,000 rows and 64 MiB of rows.
   parses, the media bundle opens with every clip's bytes, the clip at a
   position, and the clock math (offset, rate, drift tolerance, scrubbing,
   muting). `main.rs` checks the native protocol's byte ranges.
-- UI `tests/recorded-media-browser.mjs` (same setup as the next test):
-  - the broadcast page says live camera and voice need a station;
-  - with `replay-bundle/media.gsreplay` open, the camera segment and the
-    voice burst play from `blob:` URLs at the paused replay position;
-  - the WAV decodes (0.2 s), and the burst leaves when playback passes it;
-  - no network.
-- UI `tests/offline-preview-browser.mjs`: opens the bundle in a fresh browser
-  profile and drives the live dashboard's tabs on it, with zero network;
-  downloads the CSV from Data Export and compares it with the station's.
-- UI `tests/open-replay-browser.mjs`: on a fresh profile with no station,
-  **Open replay file** on the connection-failure card opens the bundle
-  straight into its replay (never demo mode), its tabs render with zero
-  network after the file is chosen, **Leave replay** returns, a dropped
-  replay file opens, a damaged file is reported without a demo.
+- UI `tests/r1-cameras-browser.mjs` and `tests/saved-video-browser.mjs`
+  exercise the current saved-camera pane. The older
+  `tests/recorded-media-browser.mjs` describes the former Mission-tab camera
+  and voice player.
+- UI `tests/offline-preview-browser.mjs` covers the demo dashboard and its
+  switch to a file-backed workspace, including return to the demo.
+- UI `tests/open-replay-browser.mjs` covers the connection-screen picker, file
+  drops, the paused file workspace, closing it, and a damaged-file message.
 
 ## Opening files from other apps
 
 A `.gsreplay` bundle (and, where noted, a `*.seds-replay.json` replay) opens
-in the replay view (`/preview`) when another app hands it over. The
+in the read-only file workspace on `/preview` when another app hands it over. The
 platform code reads the file and passes it to `src/opened_file.rs`
 (`offer_from(name, bytes, path)`); the app root then navigates to the replay
 view, which takes it (`take_opened()`) on entry and opens it directly, without
