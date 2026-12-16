@@ -5,6 +5,22 @@
     const wireNote = 'Map unavailable. Showing recorded track.';
     const within = (n,lo,hi) => Number.isFinite(n) && n>=lo && n<=hi;
 
+    // Keep provider credits as plain text. Each source wraps independently.
+    function showSources(target,text) {
+        target.replaceChildren();
+        for(const group of String(text || '').split(' · ')){
+            if(!group.trim())continue;
+            const source=document.createElement('span');
+            const names=group.split(', ');
+            for(const [index,name] of names.entries()){
+                const part=document.createElement('span');
+                part.textContent=index===names.length-1?name:name+', ';
+                source.append(part);
+            }
+            target.append(source);
+        }
+    }
+
     function recordedRows(points) {
         const rows=[];
         let broken=true;
@@ -206,7 +222,8 @@
                         tiles.push(tile);
                     }
                 }
-                prepared={modules,extras,hm,tiles,buildingData:buildings};
+                const imageryAttribution=extras.imagery_attribution || modules.terrain.IMAGERY_ATTRIBUTION;
+                prepared={modules,extras,hm,tiles,buildingData:buildings,imageryAttribution};
                 return tiles.map(([z,x,y])=>[z,((x%2**z)+2**z)%2**z,y]);
             }catch{return [];}
         }
@@ -256,7 +273,7 @@
                 if(!active()||!view){view?.dispose();return;}
                 ground=view;
                 if(credits){
-                    credits.querySelector('[data-terrain-sources]').textContent=view.attribution;
+                    showSources(credits.querySelector('[data-terrain-sources]'),view.attribution);
                     credits.hidden=!view.attribution;
                 }
                 render();
@@ -291,6 +308,7 @@
             sun.position.set(1,3,-1);scene.add(sun);
             ground=await terrain.loadTerrain(T,origin,{extent_m:prepared.hm.extent_m,maxTiles:36,
                 maxTriangles:24000,maxTextureSize:1024,cacheVersion:'saved',signal,
+                imageryAttribution:prepared.imageryAttribution,
                 bundle:{heightmap:extras.terrain,nearHeightmap:extras.terrain_near,tiles:imagery,offline:true}});
             await ground.ready;
             const covers=gps=>{

@@ -145,6 +145,15 @@ pub(super) fn terrain(session: &Session, extras: &Value) -> Option<Rc<Value>> {
         }
     }
     if !tiles.is_empty() {
+        // Imported recordings may have their own tile provider. Keep these
+        // credits with the embedded images, never with the station cache.
+        if let Some(source) = extras["imagery_attribution"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && s.len() <= 1024 && !s.chars().any(char::is_control))
+        {
+            view.insert("imagery_attribution".into(), Value::String(source.into()));
+        }
         view.insert("terrain_tiles".into(), Value::Object(tiles));
     }
     (!view.is_empty()).then(|| Rc::new(Value::Object(view)))

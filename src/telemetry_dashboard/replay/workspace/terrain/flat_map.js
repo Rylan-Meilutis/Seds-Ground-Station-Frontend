@@ -84,7 +84,7 @@
             return {
                 kind: 'flat', canvas, dispose,
                 covers: gps => coversLocal(project(gps)),
-                attribution: [modules.terrain.IMAGERY_ATTRIBUTION, buildingData.attribution].filter(Boolean).join(' · '),
+                attribution: [prepared.imageryAttribution, buildingData.attribution].filter(Boolean).join(' · '),
                 draw(index, marker, angle, anchor) {
                     const w = Math.max(1,surface.clientWidth), h = Math.max(1,surface.clientHeight);
                     const dpr = Math.min(devicePixelRatio || 1, 2);

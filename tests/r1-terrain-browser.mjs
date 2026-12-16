@@ -110,13 +110,20 @@ async function checkLayout(page,holder){
                 const paneBox=rect(pane),frame=rect(pane.querySelector('[data-terrain-frame]'));
                 const follow=rect(pane.querySelector('[data-terrain-follow]'));
                 const chooser=rect(pane.querySelector('.gs-section-header'));
-                const credits=rect(pane.querySelector('[data-terrain-credits]'));
+                const source=pane.querySelector('[data-terrain-credits]');
+                const credits=rect(source), ink=document.createRange();
+                ink.selectNodeContents(source);
+                // A flex item can shrink below its text. Test the actual last line,
+                // including any wrap below the rectangle assigned to the credit.
+                const lines=Array.from(ink.getClientRects()).filter(r=>r.width>0 && r.height>0);
                 const chips=[...pane.querySelectorAll('[data-terrain-chip]')].filter(e=>!e.hidden).map(rect);
                 return {sameRow:Math.min(follow.bottom,chooser.bottom)>Math.max(follow.top,chooser.top) && chooser.right<=follow.left+1,
                     frameFits:frame.width>0 && frame.height>0 && frame.top>=Math.max(follow.bottom,chooser.bottom)-1 &&
                         frame.bottom<=paneBox.bottom+1 && frame.bottom<=credits.top+1,
                     chipsFit:chips.length===3 && chips.every(c=>c.top>=frame.top-1 && c.bottom<=frame.bottom+1 && c.left>=frame.left-1 && c.right<=frame.right+1),
-                    creditFits:credits.bottom<=paneBox.bottom+1 && credits.right<=paneBox.right+1};
+                    creditFits:credits.bottom<=paneBox.bottom+1 && credits.right<=paneBox.right+1 &&
+                        lines.length>0 && lines.every(r=>r.top>=frame.bottom-1 && r.left>=paneBox.left-1 &&
+                            r.right<=paneBox.right+1 && r.bottom<=Math.min(paneBox.bottom,credits.bottom)+1)};
             });
             assert.deepEqual(geometry,{sameRow:true,frameFits:true,chipsFit:true,creditFits:true},'Map, controls and attribution fit at '+factor+'×');
             if(process.env.GS_UI_ARTIFACTS)await holder.screenshot({path:path.join(process.env.GS_UI_ARTIFACTS,['saved-terrain',theme,width,factor+'x'].join('-')+'.png')});
@@ -171,6 +178,7 @@ try {
     await map.getByRole('note',{name:'Map attribution',exact:true}).waitFor({state:'visible'});
     assert.match(await map.locator('[data-terrain-sources]').innerText(),/Invented grid/);
     assert.match(await map.locator('[data-terrain-sources]').innerText(),/Invented rectangle/);
+    assert.match(await map.locator('[data-terrain-sources]').innerText(),/Imagery: Esri/);
     const holder=page.locator('[data-replay-pane]').filter({has:page.locator('[data-r1-terrain]')}).first();
     const follow=holder.getByRole('button',{name:'Follow',exact:true});
     assert.equal(await follow.getAttribute('aria-pressed'),'false');
@@ -201,6 +209,16 @@ try {
     await follow.click();assert.equal(await follow.getAttribute('aria-pressed'),'false');
     await scrub.press('Home');
     await waitFor(async()=>await map.getAttribute('data-recorded-fix')===String(first.start_ms),'The recorded marker rewound');
+    const supplied={terrain,buildings,terrain_tiles:tiles,imagery_attribution:'Marsh tiles <survey>'};
+    async function checkSource(map){
+        const sources=map.locator('[data-terrain-sources]');
+        assert.match(await sources.innerText(),/Marsh tiles <survey>/);
+        assert.doesNotMatch(await sources.innerText(),/Esri/);
+        assert.equal(await sources.locator('survey').count(),0,'File credits are plain text');
+    }
+    const custom=await openFile('local-imagery',supplied);
+    await waitFor(async()=>await custom.getAttribute('data-terrain-mode')==='cached','The custom tiles rendered in 3D',20000);
+    await checkSource(custom);
     // Run the same complete bundle in a webview without WebGL. Count actual image
     // and footprint pixels in its canvas so a wireframe cannot pass on status alone.
     await page.evaluate(()=>{
@@ -210,8 +228,9 @@ try {
             return get.call(this,kind,...args);
         };
     });
-    const flat=await openFile('flat-scenery',{terrain,buildings,terrain_tiles:tiles});
+    const flat=await openFile('flat-scenery',supplied);
     await waitFor(async()=>await flat.getAttribute('data-terrain-mode')==='flat','A device without WebGL drew the geographic 2D map',20000);
+    await checkSource(flat);
     await flat.getByText('Showing the saved map in 2D.',{exact:true}).waitFor();
     const pixels=await flat.locator('canvas:visible').evaluate(c=>{
         const rgba=c.getContext('2d').getImageData(0,0,c.width,c.height).data;

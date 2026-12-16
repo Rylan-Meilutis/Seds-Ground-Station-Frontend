@@ -284,7 +284,11 @@ heightmap first (`replay_extras.terrain`; without it there is no terrain), then
 the imagery tiles the 3D scene paints (`replay_extras.terrain_tiles`,
 `{"z/x/y": base64 JPEG}`), nearest the pad first, until the cap. Tiles over the
 cap are left out (the scene paints what it has over the terrain) and the export
-status says how many were included. The finer near heightmap
+status says how many were included. In the Replay tab, an imported file can
+credit its embedded imagery in `replay_extras.imagery_attribution`. This is one
+line of plain text up to 1,024 bytes. Both the 3D pane and its 2D fallback keep
+the original terrain and building credits. When the imagery credit is absent,
+the map uses its usual imagery provider credit. The finer near heightmap
 (`replay_extras.terrain_near`, about 45 KB) and the station's buildings around
 the track (`replay_extras.buildings`, at most 15,000 buildings and 3 MiB; a
 larger reply is left out whole) go in beside it. The GroundStation does not produce this

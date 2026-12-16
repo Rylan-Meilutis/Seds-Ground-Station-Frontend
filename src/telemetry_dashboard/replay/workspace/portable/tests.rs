@@ -219,6 +219,30 @@ fn two_files_with_one_recording_name_keep_their_own_payload() {
 }
 
 #[test]
+fn imagery_credit_belongs_only_to_a_file_with_embedded_images() {
+    let mut session = paper();
+    session.replay_document.as_mut().unwrap()["replay_extras"]["imagery_attribution"] =
+        json!("Garden survey");
+    let file = PortableReplay::from_session(&session).unwrap();
+    assert!(file.terrain_extras.is_none());
+    session.replay_document.as_mut().unwrap()["replay_extras"]["terrain_tiles"] =
+        json!({"1/1/1":"AQID"});
+    for (input, expected) in [
+        (" Garden survey ", Some("Garden survey")),
+        ("   ", None),
+        ("Garden\nSurvey", None),
+        (&"x".repeat(1025), None),
+    ] {
+        session.replay_document.as_mut().unwrap()["replay_extras"]["imagery_attribution"] =
+            json!(input);
+        let file = PortableReplay::from_session(&session).unwrap();
+        let extras = file.terrain_extras.unwrap();
+        assert_eq!(extras["imagery_attribution"].as_str(), expected);
+        assert_eq!(extras["terrain_tiles"]["1/1/1"], "AQID");
+    }
+}
+
+#[test]
 fn tile_keys_select_embedded_bytes_and_review_events_use_recorded_instants() {
     let mut session = paper();
     let doc = session.replay_document.as_mut().unwrap();
