@@ -1758,3 +1758,8 @@ without a chart. The list makes one read for all cards.
 The separate fire archive stays beside recordings in Data Export. Opening
 that page reads `GET /api/fire_archive` and leaves the saved report index
 unloaded until the user visits Motor & flight.
+
+The report list and detail use the same station and account as the mounted
+page. HTTP failures show the station’s refusal reason if present. A malformed
+success response shows “Cannot read the saved report data.” The response
+body stays out of the message.

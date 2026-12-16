@@ -53,9 +53,9 @@ use data::{custom_dashboard, data_groups, detailed_tab, raw_streams_tab};
 pub use data::{data_chart, data_tab};
 use firmware::{dac_sim_patch, firmware_sim_panel, firmware_update_tab};
 use flight::{
-    apogee_planner, burn_report_view, fc_estimator_notice, fire_archive_view, flight_plans,
-    flight_plans_view, flight_review_view, igt_view, launch_site, los_prediction,
-    motor_prediction_view, sim_run_view, sim_weather_settings, simulator_page, vehicle_tab,
+    apogee_planner, fc_estimator_notice, fire_archive_view, flight_plans, flight_plans_view,
+    flight_review_view, igt_view, launch_site, los_prediction, motor_prediction_view, sim_run_view,
+    sim_weather_settings, simulator_page, vehicle_tab,
 };
 pub(crate) use flight::{igt, mission_phase, vehicle_bindings, vehicle_geometry};
 use location::gps;

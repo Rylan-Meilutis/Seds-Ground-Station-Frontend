@@ -121,7 +121,10 @@ impl Factory {
             let request = super::recording_download::saved_json_classified(
                 &path,
                 owner?,
-                Some(archive_read_error),
+                Some(super::recording_download::ReadFailureText {
+                    http: archive_read_error,
+                    invalid_json: Some("Cannot read the saved report data."),
+                }),
             );
             bounded(async { request.await.map_err(|error| error.message) }).await
         }

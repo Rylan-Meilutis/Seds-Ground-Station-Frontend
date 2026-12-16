@@ -115,6 +115,12 @@ async function recordedPreview(chromium, theme) {
 }
 
 async function states(chromium,theme){
+    await group(chromium,theme,{rows:'Unexpected document'},async app=>{
+        await app.tab('Motor & flight');
+        await status(app.page).filter({hasText:'Cannot read the saved report data.'}).waitFor();
+        assert.doesNotMatch(await app.page.locator(reports).innerText(),/Unexpected document/);
+        assert.equal(await app.page.locator('[data-archive-report-id]').count(),0);
+    });
     for(const [label,rows,code,word] of [['empty',[],200,'No saved reports'],['denied',entries,403,'Folder unavailable.']]){
         await group(chromium,theme,{rows,listCode:code},async app=>{
             await app.tab('Motor & flight');
