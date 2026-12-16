@@ -452,6 +452,8 @@ the broadcast uses `POST /api/live_streams/control`; assigning roles uses
 
 In Stream Manager, open **Broadcast settings → OBS browser source** to create an address for OBS. Copy it before closing the panel. The address survives station restarts and shows the current Programme. Replace a lost address or revoke it to stop future access. Opening the settings or copying an address leaves provider streaming idle.
 
+The **Main stream** panel shows whether viewers see the programme or its waiting screen. Confirm **Start main stream** or **Stop main stream** to change what viewers see. Open **Stream history** to see who made each change and when. Reloading Stream Manager restores an open history and preserves the current publication state.
+
 For a more complete dashboard, also implement:
 
 - `GET /api/action_policy`
