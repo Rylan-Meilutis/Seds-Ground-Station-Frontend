@@ -32,7 +32,7 @@ fn file_label(what: &str) -> &'static str {
 pub(super) fn rows(plans: &[Plan]) -> Element {
     rsx! {
         div { class:"gs26-delete-plans",
-            for (plan_key,plan) in list_keys::keyed(plans, |p|p.id.clone()) {
+            for (plan_key, plan) in list_keys::keyed(plans, |p|p.id.clone()) {
                 article { key:"{plan_key}", "data-delete-plan":"{plan.id}",
                     h3 { if !plan.label.trim().is_empty() {"{plan.label}"} else {"{plan.id}"} }
                     {review_details::section("", vec![
@@ -52,7 +52,7 @@ pub(super) fn rows(plans: &[Plan]) -> Element {
                     if !plan.files.is_empty() {
                         h4 {"Files"}
                         ul {
-                            for (file_key,file) in list_keys::keyed(&plan.files,|file|file.path.clone()) {
+                            for (file_key, file) in list_keys::keyed(&plan.files,|file|file.path.clone()) {
                                 li { key:"{file_key}","data-delete-file":"{file.path}",
                                     strong {"{file_label(&file.what)}"}
                                     span {" · {file.bytes} bytes"}
@@ -65,7 +65,7 @@ pub(super) fn rows(plans: &[Plan]) -> Element {
                         if plan.linked.iter().any(|link|link.action==action) {
                             h4 {"{word}"}
                             ul {
-                                for (link_key,link) in list_keys::keyed(plan.linked.iter().filter(|link|link.action==action),|link|format!("{}-{}",link.kind,link.id)){
+                                for (link_key, link) in list_keys::keyed(plan.linked.iter().filter(|link|link.action==action),|link|format!("{}-{}",link.kind,link.id)){
                                     li { key:"{link_key}","data-delete-link-action":if action==LinkAction::Kept {"kept"}else{"deleted"},
                                         if !link.label.is_empty() {strong {"{link.label}"}}
                                         if link.id!=link.label {div {class:"gs26-file-path","{link.id}"}}

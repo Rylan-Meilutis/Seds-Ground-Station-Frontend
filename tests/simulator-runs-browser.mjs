@@ -123,6 +123,10 @@ fixture+=String.raw`try {
            await page.locator('[data-sim-pick="'+flightRun.id+'"]').check();
            await bulk.click();
            const review=page.locator('[data-delete-review]');
+           for (const id of [groundRun.id,flightRun.id]) {
+             const pick=page.locator('[data-sim-pick="'+id+'"]');
+             assert(await pick.isChecked() && await pick.isDisabled(),'Keep the previewed selection while reviewing');
+           }
            await review.locator('[data-delete-continue]').waitFor();
            assert.deepEqual(deletion.previews.at(-1),{ids:[groundRun.id,flightRun.id],protected:false});
            await review.locator('[data-delete-cancel]').click();
@@ -312,9 +316,9 @@ fixture+=String.raw`try {
    await review.waitFor({state:'hidden'});
    await page.locator('[data-sim-row="'+flightRun.id+'"] [data-sim-delete]').click();
    await review.locator('[data-delete-continue]').click();
+   await review.locator('[data-delete-protected]').waitFor();
+   assert.equal(deletion.commits.length,0,'opening the protected review does not delete');
    await review.locator('[data-delete-protected]').click();
-   assert.equal(deletion.commits.length,0,'acknowledging protection does not delete');
-   await review.locator('[data-delete-confirm]').click();
    await review.locator('[data-delete-close]').click();
    await page.locator('[data-sim-row="'+flightRun.id+'"]').waitFor({state:'detached'});
    assert.deepEqual(deletion.commits,[{ids:[flightRun.id],protected:true}]);

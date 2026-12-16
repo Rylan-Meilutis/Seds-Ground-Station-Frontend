@@ -28,6 +28,15 @@
             event.stopPropagation();
         }
     };
+    // Treat a double-click as one action. A fresh pointer press is needed
+    // after the protected review replaces Continue with the final button.
+    root.addEventListener('click',event=>{
+        if(event.detail>1 && (event.target.closest('[data-delete-protected],[data-delete-confirm]') ||
+            (event.target.closest('[data-delete-cancel]') && root.querySelector('[data-delete-protected]')))){
+            event.preventDefault();
+            event.stopImmediatePropagation();
+        }
+    },true);
     root.addEventListener('keydown',disallowKeyCommit,true);
     root.addEventListener('keyup',disallowKeyCommit,true);
     const mounted=new MutationObserver(()=>{

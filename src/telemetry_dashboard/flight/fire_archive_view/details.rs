@@ -1,6 +1,6 @@
 use super::Fire;
 use crate::telemetry_dashboard::{
-    burn_report_view::{environment_notes, environment_rows, phase_notes, phase_rows},
+    flight::burn_report_view::{environment_notes, environment_rows, phase_notes, phase_rows},
     format_timestamp_ms_local_datetime, review_details,
 };
 use dioxus::prelude::*;

@@ -74,14 +74,28 @@ impl Request {
         self.controls.current(self.turn)
     }
 
+    async fn recheck(self, owner: Rc<ExportOwner>) -> bool {
+        let access = check_access(owner).await;
+        if !self.active() {
+            return false;
+        }
+        if let Err(reason) = access {
+            self.controls.revoke(reason);
+            return false;
+        }
+        true
+    }
+
     fn start(mut self, items: Vec<Item>) {
         let Some(owner) = self.controls.owner() else {
             return;
         };
         spawn(async move {
+            if !self.recheck(owner.clone()).await {
+                return;
+            }
             let response = async {
                 let body = DeleteRequest::new(items, Flags::default())?;
-                check_access(owner.clone()).await?;
                 if !self.active() {
                     return Err("The selection changed.".into());
                 }
@@ -139,8 +153,10 @@ impl Request {
         // Once this step changes, a second click cannot submit another request.
         self.step.set(Step::Checking);
         spawn(async move {
+            if !self.recheck(owner.clone()).await {
+                return;
+            }
             let checked=async {
-                check_access(owner.clone()).await?;
                 if !self.active(){return Err("The selection changed.".to_string())}
                 let next=preview(owner.clone(),&body).await?;
                 if !first.same_plan(&next) || next.would_delete!=body.items.len() {
@@ -196,11 +212,14 @@ pub(in crate::telemetry_dashboard) fn ReviewDialog(
     controls: Controls,
     on_finished: EventHandler<Vec<String>>,
 ) -> Element {
+    if let Some(reason) = controls.unavailable.read().as_ref() {
+        return rsx! { p { "data-delete-denied":"", role:"status", class:"gs-notice gs-notice--warn", "{reason}" } };
+    }
     if !controls.allowed() || !controls.busy() {
         return rsx! {};
     }
     rsx! {
-        for (dialog_key,turn) in list_keys::keyed([*controls.turn.read()], |turn|turn.to_string()){
+        for (dialog_key, turn) in list_keys::keyed([*controls.turn.read()], |turn|turn.to_string()){
             Review { key:"{dialog_key}",turn,controls,on_finished }
         }
     }
@@ -237,6 +256,7 @@ fn Review(controls: Controls, turn: u64, on_finished: EventHandler<Vec<String>>)
         _ => "Review deletion",
     };
     let setup = include_str!("dialog.js").replace("__IDENTIFIER__", &id);
+    let dom_next = id.clone();
     let dom_id = id.clone();
     rsx! {
         style { {STYLE} }
@@ -257,7 +277,7 @@ fn Review(controls: Controls, turn: u64, on_finished: EventHandler<Vec<String>>)
                         Step::Waiting=>rsx!{p {role:"status","Waiting for the station to finish…"}},
                         Step::Message(reason)=>rsx!{p {role:"alert","{reason}"}},
                         Step::Finished(result)=>rsx!{
-                            p {role:"status","Deleted {result.deleted}. Kept {result.not_deleted}. Freed {result.bytes_freed} bytes."}
+                            p {role:"status","Deleted {result.deleted}. Not deleted {result.not_deleted}. Freed {result.bytes_freed} bytes."}
                             {plan_view::rows(&result.results)}
                         },
                         Step::Review(plan)|Step::Protected(plan)=>rsx!{
@@ -267,7 +287,7 @@ fn Review(controls: Controls, turn: u64, on_finished: EventHandler<Vec<String>>)
                             } else if protected {
                                 p {class:"gs-notice gs-notice--warn","This selection includes protected data. Confirm that you want to delete the listed files permanently."}
                             } else {
-                                p {"Only the listed files will be deleted. This cannot be undone."}
+                                p {"The station will check the files again before deletion. Deletion is permanent."}
                             }
                             {plan_view::rows(&plan.items)}
                             if plan.items.iter().any(|row|row.accepted_fire) && eligible(plan) {
@@ -291,15 +311,20 @@ fn Review(controls: Controls, turn: u64, on_finished: EventHandler<Vec<String>>)
                     }
                     if let Step::Review(plan)|Step::Protected(plan)=&current {
                         if eligible(plan) {
-                            button { class:"gs-btn gs-btn--danger",r#type:"button",
-                                "data-delete-continue":(!protected && plan.items.iter().any(|row|row.protected)).then_some(""),
-                                "data-delete-protected":protected.then_some(""),
-                                "data-delete-confirm":(!plan.items.iter().any(|row|row.protected)).then_some(""),
-                                disabled:plan.items.iter().any(|row|row.accepted_fire)&&!accepted(),
-                                onclick:move |_|request.advance(protected,&id),
-                                if protected {"Delete permanently"}
-                                else if plan.items.iter().any(|row|row.protected) {"Continue"}
-                                else {"Delete"}
+                            if protected {
+                                button { class:"gs-btn gs-btn--danger", r#type:"button","data-delete-protected":"",
+                                    disabled:plan.items.iter().any(|row|row.accepted_fire)&&!accepted(),
+                                    onclick:move |_|request.advance(true,&id), "Delete permanently"
+                                }
+                            } else {
+                                button { class:"gs-btn gs-btn--danger", r#type:"button",
+                                    "data-delete-continue":plan.items.iter().any(|row|row.protected).then_some(""),
+                                    "data-delete-confirm":(!plan.items.iter().any(|row|row.protected)).then_some(""),
+                                    disabled:plan.items.iter().any(|row|row.accepted_fire)&&!accepted(),
+                                    onclick:move |_|request.advance(false,&dom_next),
+                                    if plan.items.iter().any(|row|row.protected) {"Continue"}
+                                    else {"Delete"}
+                                }
                             }
                         }
                     }

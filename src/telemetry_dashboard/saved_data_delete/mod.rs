@@ -70,6 +70,7 @@ pub(super) struct Controls {
     kind: Kind,
     grant: Signal<Option<Grant>>,
     selected: Signal<BTreeSet<String>>,
+    unavailable: Signal<Option<String>>,
     review: Signal<Vec<Item>>,
     turn: Signal<u64>,
 }
@@ -78,6 +79,7 @@ pub(super) fn use_controls(kind: Kind) -> Controls {
     let lifetime = recording_download::use_export_lifetime();
     let mut grant = use_signal(|| None);
     let mut selected = use_signal(BTreeSet::new);
+    let mut unavailable = use_signal(|| None);
     let mut review = use_signal(Vec::new);
     let mut turn = use_signal(|| 0u64);
     let identity = use_memo(account);
@@ -86,6 +88,7 @@ pub(super) fn use_controls(kind: Kind) -> Controls {
         let tick = (*turn.peek()).wrapping_add(1);
         turn.set(tick);
         grant.set(None);
+        unavailable.set(None);
         selected.set(BTreeSet::new());
         review.set(Vec::new());
         let Some(original) = current else { return };
@@ -110,6 +113,7 @@ pub(super) fn use_controls(kind: Kind) -> Controls {
     Controls {
         kind,
         grant,
+        unavailable,
         selected,
         review,
         turn,
@@ -156,6 +160,13 @@ impl Controls {
     fn advance(&mut self) {
         let next = (*self.turn.peek()).wrapping_add(1);
         self.turn.set(next);
+    }
+
+    fn revoke(mut self, reason: String) {
+        self.grant.set(None);
+        self.selected.set(BTreeSet::new());
+        self.unavailable.set(Some(reason));
+        self.close();
     }
 
     fn close(mut self) {

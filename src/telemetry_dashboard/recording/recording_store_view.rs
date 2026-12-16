@@ -515,6 +515,20 @@ pub(in crate::telemetry_dashboard) fn RecordingIndicator(
     }
 }
 
+/// Closing a removed capture also retires its local attachment views.
+/// These extra IDs are for the local reader only and never enter a request.
+fn removed_views(store: &StoreView, deleted: Vec<String>) -> Vec<String> {
+    let mut closed = deleted
+        .into_iter()
+        .collect::<std::collections::BTreeSet<_>>();
+    for capture in store.groups.iter().flat_map(|group| &group.captures) {
+        if closed.contains(&capture.id) {
+            closed.extend(capture.attachments.iter().map(|row| row.id.clone()));
+        }
+    }
+    closed.into_iter().collect()
+}
+
 fn removable_ids(store: &StoreView) -> std::collections::BTreeSet<String> {
     let mut ids = std::collections::BTreeSet::new();
     for group in &store.groups {
@@ -728,7 +742,10 @@ pub(super) fn RecordingStorePanel(
                 {removal.toolbar(removable_ids(&current),busy())}
             }
             deletion::ReviewDialog { controls:removal, on_finished:move |ids:Vec<String>|{
-                if let Some(notify)=on_deleted {notify.call(ids);}
+                if let Some(notify)=on_deleted {
+                    let closed=if let Some(store)=view.peek().as_ref(){removed_views(store,ids)}else{ids};
+                    notify.call(closed);
+                }
                 refresh += 1;
             } }
             if current.groups.is_empty() { p { class: "gs-empty", "No event captures yet." } }
@@ -1091,6 +1108,27 @@ mod tests {
         let (rows, notes) = capture_details(&capture);
         assert!(notes.is_empty());
         assert!(!rows.iter().any(|(label, _)| label == "Recording duration"));
+    }
+
+    #[test]
+    fn removing_a_capture_also_closes_its_attached_recording_only() {
+        let store = store_fixture();
+        let parent = &store.groups[0].captures[0];
+        let attachment = &parent.attachments[0].id;
+        let unrelated = &store.legacy[0].id;
+        let closed = removed_views(&store, vec![parent.id.clone()]);
+        assert!(closed.contains(attachment));
+        assert!(closed.contains(&parent.id));
+        assert!(!closed.contains(unrelated));
+        assert_eq!(
+            removed_views(&store, vec![attachment.clone()]),
+            vec![attachment.clone()]
+        );
+        assert_eq!(
+            removed_views(&store, vec![unrelated.clone()]),
+            vec![unrelated.clone()]
+        );
+        assert!(removed_views(&store, vec![]).is_empty());
     }
 
     #[test]

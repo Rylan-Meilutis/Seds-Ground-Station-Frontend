@@ -1060,12 +1060,7 @@ pub(in crate::telemetry_dashboard) fn SimRuns(theme: ThemeConfig) -> Element {
     let storage = &listing["storage"];
     let settings = &listing["settings"];
     let running_id = listing["running"].as_str();
-    let picked_running = picked.read().iter().any(|id| {
-        running_id == Some(id.as_str())
-            || rows
-                .iter()
-                .any(|row| row["id"] == id.as_str() && row["status"] == "running")
-    });
+    let picked_available = sr::picked_available(&rows, running_id, &picked.read());
     with_review(rsx! {
         section { class: "gs-card gs26-sim-run-form", "data-sim-run-form": "", style: "display:grid;gap:10px;min-width:0;",
             h3 { style: "margin:0;", "Run a simulation" }
@@ -1324,7 +1319,7 @@ pub(in crate::telemetry_dashboard) fn SimRuns(theme: ThemeConfig) -> Element {
                 button { r#type: "button", class: "gs-btn", "data-sim-compare": "", disabled: picked().len() < 2, onclick: compare, "Compare {picked().len()} selected" }
                 if removal.allowed() {
                     button { r#type: "button", class: "gs-btn", "data-sim-delete-selected": "",
-                        disabled: picked().is_empty() || picked().len()>deletion::MAX_ITEMS || picked_running || removal.busy(),
+                        disabled: picked().is_empty() || picked().len()>deletion::MAX_ITEMS || !picked_available || removal.busy(),
                         onclick: move |_| removal.open(picked.peek().clone()), "Delete selected" }
                 }
                 if can_edit {
@@ -1360,8 +1355,9 @@ pub(in crate::telemetry_dashboard) fn SimRuns(theme: ThemeConfig) -> Element {
                             li { key: "{id}", class: "gs26-sim-row", "data-sim-row": "{id}", "data-sim-row-status": "{status}",
                                 style: "display:grid;gap:4px;border:1px solid {theme.border_soft};border-radius:10px;padding:8px;min-width:0;",
                                 div { style: "display:flex;gap:6px;align-items:center;flex-wrap:wrap;",
-                                    input { r#type: "checkbox", "data-sim-pick": "{id}", "aria-label": "Select {row[\"name\"].as_str().unwrap_or(\"\")}", checked: is_picked,
+                                    input { r#type: "checkbox", "data-sim-pick": "{id}", "aria-label": "Select {row[\"name\"].as_str().unwrap_or(\"\")}", checked: is_picked,disabled:removal.busy(),
                                         onchange: { let id = id.clone(); move |e: Event<FormData>| {
+                                            if removal.busy() {return;}
                                             let mut p = picked.peek().clone();
                                             p.retain(|x| *x != id);
                                             if e.checked() { p.push(id.clone()); }

@@ -108,6 +108,10 @@ export async function openDeletion(browser,bundle,theme,{admin=true,grant=true}=
     await page.route(origin+api+'/preview',handle);
     await page.route(origin+api,handle);
     return {...desk,calls,
+        revoke(){
+            const settings=overrides['/api/station/settings/access'].body.settings;
+            settings.find(s=>s.id==='delete_saved_data').editable=false;
+        },
         async accessReady(){
             const access=observedAccess??await page.waitForResponse(r=>r.url()===origin+'/api/station/settings/access');
             assert.equal(access.status(),200);

@@ -225,13 +225,38 @@ async function multiple(d,kind){
     const removed=review.locator(byId('plan',items[0].id)),failed=review.locator(byId('plan',items[1].id));
     assert(await removed.getByText('Deleted',{exact:true}).isVisible());
     assert(await failed.getByText('Deletion failed',{exact:true}).isVisible());
-    assert.match(await review.getByRole('status').innerText(),/Deleted 1\. Kept 1\. Freed \d+ bytes/i);
+    assert.match(await review.getByRole('status').innerText(),/Deleted 1\. Not deleted 1\. Freed \d+ bytes/i);
     assert((await failed.innerText()).includes(partialReason),'Missing per-item failure');
     if(kind==='recording')await matrix(d,review,'partial-outcome');
     await closeAndReturn(d,null,'close');
     await control(d,items[0]).waitFor({state:'detached'});
     assert(await control(d,items[1],'pick').isChecked(),'Failed item lost its selection');
 }
+async function doubleClickProtected(d){
+    await start(d,[recording('cap-a')]);
+    const proceed=action(d,'continue');
+    assert(await proceed.isEnabled());
+    await proceed.dblclick();
+    await action(d,'protected').waitFor({timeout:4000});
+    await expectFocus(d,action(d,'cancel'));
+    await quiet(d);
+    assert.equal(d.calls.length,1,'Double-click must not confirm a protected item');
+    await closeAndReturn(d,null,'cancel');
+}
+
+async function losesAccess(d){
+    await legacyRows(d);
+    const item=recording(legacy);
+    await start(d,[item]);
+    d.revoke();
+    await action(d,'confirm').click();
+    await d.page.locator('.gs26-recording-store [data-delete-denied]').waitFor();
+    await d.page.locator(modal).waitFor({state:'detached'});
+    assert.equal(await control(d,item).count(),0,'Do not keep a revoked delete button');
+    assert.equal(d.calls.length,1,'No preview or execution after losing permission');
+    await quiet(d);
+}
+
 async function run(theme,name,options,test){
     const d=await openDeletion(browser,bundle,theme,options);
     d.theme=theme;
@@ -255,6 +280,8 @@ try{
                 await permissions(d,{grant:true});const items=[recording('cap-b')],opener=control(d,items[0]);
                 await start(d,items);await closeAndReturn(d,opener,'cancel');
             }],
+            ['double-click-protected',{},doubleClickProtected],
+            ['grant-revoked',{},losesAccess],
             ['ordinary-recording',{},ordinary],['protected-accepted-archive',{},d=>protectedArchive(d)],
             ['changed-protected-preview',{},d=>protectedArchive(d,true)],
             ['multiple-recordings-partial',{},d=>multiple(d,'recording')],
@@ -271,7 +298,7 @@ try{
 }
 const bad=frames.filter(f=>f.headerOverlap>1||f.layout.doc>1||f.layout.out.length||f.text.error||f.text.overlaps.length||f.text.walls.length);
 assert.deepEqual(errors,[],'Synthetic deletion scenarios');
-assert.equal(checks.length,18);
+assert.equal(checks.length,22);
 assert.equal(frames.length,120);
 assert.deepEqual(bad.map(f=>({state:f.state,theme:f.theme,width:f.width,scale:f.scale,layout:f.layout.out,text:f.text})),[],'Deletion review layout');
 console.log(checks.length+' scenarios, '+frames.length+' frames, no layout findings.');
