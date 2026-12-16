@@ -56,6 +56,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
     use_context_provider(|| cards);
     let outage_report = network::disconnection_notes::condition_row::use_outage_report();
     use_context_provider(|| outage_report);
+    occurrence_reviews::use_shared_reviews();
     // The layout editor (Settings → Layout) over Settings; closing it returns there.
     let layout_editor_target = use_signal(|| None::<String>);
     let streamer_mode = use_signal(|| persist::get_or(&streamer_mode_key(), "off") == "on");
@@ -2176,8 +2177,26 @@ pub(super) fn TelemetryDashboardInner() -> Element {
     let mut reviewed_warnings = std::collections::BTreeSet::new();
     let mut pending_error_outages = std::collections::BTreeSet::new();
     let mut noted_error_outages = std::collections::BTreeSet::new();
+    // Active or unknown errors acknowledged (outage note or shared review):
+    // still listed and counted, without attention.
+    let mut acknowledged_errors = std::collections::BTreeSet::new();
     if let Some(snapshot) = condition_view.snapshot() {
         for record in &snapshot.records {
+            if record.state != alert_conditions::ConditionState::Resolved
+                && occurrence_reviews::acknowledged(record)
+            {
+                match record.severity {
+                    alert_conditions::Severity::Error => {
+                        acknowledged_errors.insert(record.occurrence_id.as_str());
+                    }
+                    alert_conditions::Severity::Warning
+                        if !secondary_warnings.contains(record.occurrence_id.as_str()) =>
+                    {
+                        reviewed_warnings.insert(record.occurrence_id.as_str());
+                    }
+                    _ => {}
+                }
+            }
             if let Some((id, reviewed)) = outage_report.review_status(&condition_view, record) {
                 match record.severity {
                     alert_conditions::Severity::Error if !reviewed => {
@@ -2185,6 +2204,9 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                     }
                     alert_conditions::Severity::Error => {
                         noted_error_outages.insert(id);
+                        if record.state != alert_conditions::ConditionState::Resolved {
+                            acknowledged_errors.insert(record.occurrence_id.as_str());
+                        }
                     }
                     alert_conditions::Severity::Warning
                         if reviewed
@@ -2206,10 +2228,19 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                 .event_projection(event.condition.as_ref(), true)
                 .unknown()
         });
-    let condition_records = condition_view
+    // Resolved occurrences dismissed here or by another viewer leave the lists.
+    let condition_records_owned = condition_view
         .snapshot()
-        .map(|snapshot| snapshot.records.as_slice())
-        .unwrap_or(&[]);
+        .map(|snapshot| {
+            snapshot
+                .records
+                .iter()
+                .filter(|record| !occurrence_reviews::dismissed(record))
+                .cloned()
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    let condition_records = condition_records_owned.as_slice();
     let condition_warning_history = condition_records
         .iter()
         .filter(|record| record.severity == alert_conditions::Severity::Warning)
@@ -2319,9 +2350,10 @@ pub(super) fn TelemetryDashboardInner() -> Element {
 
     let has_unacked_warnings = unacked_warning_count > 0;
     let has_unacked_errors = unacked_error_count > 0;
+    let condition_error_attention = condition_error_count.saturating_sub(acknowledged_errors.len());
     let active_error_alert = (has_unacked_errors && has_errors)
         || active_board_error_count > 0
-        || condition_error_count > 0;
+        || condition_error_attention > 0;
     let error_tab_attention = active_error_alert;
     let active_warning_alert = (has_unacked_warnings && has_warnings)
         || visible_condition_warnings > 0
@@ -2373,9 +2405,13 @@ pub(super) fn TelemetryDashboardInner() -> Element {
     } else {
         "display:none;".to_string()
     };
+    // An acknowledged condition that is still active or unconfirmed stops
+    // blinking but never reads as Nominal.
     let station_status = StationStatus::of(
         mission_phase::current_state(&flight_state.read()).aborted,
-        active_warning_alert || active_error_alert,
+        active_warning_alert
+            || active_error_alert
+            || condition_error_count + condition_warning_count > 0,
     );
     let status_label = translate_text(station_status.label());
     let status_label_style = station_status.style();

@@ -37,7 +37,7 @@ use admin::{
     admin_console, host_power_admin, physical_panel_admin, sequence_access_admin,
     station_pairing_admin, station_positions_admin, station_recover,
 };
-use alerts::{alert_conditions, messages_tab, notifications_tab};
+use alerts::{alert_conditions, messages_tab, notifications_tab, occurrence_reviews};
 pub use alerts::{errors_tab, warnings_tab};
 #[cfg(test)]
 use boards::board_recovery_model;

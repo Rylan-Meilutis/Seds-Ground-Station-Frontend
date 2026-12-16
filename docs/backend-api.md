@@ -140,6 +140,7 @@ Command uplink:
 | --- | --- | --- |
 | `GET` | `/api/action_policy` | Enables/disables action buttons |
 | `POST` | `/api/alerts/ack` | Shared warning/error acknowledge state |
+| `GET`/`POST` | `/api/alerts/reviews` | Shared Acknowledge/Dismiss of one condition occurrence |
 | `GET` | `/api/network_time` | Shared network clock |
 | `GET` | `/api/launch_clock` | Current T-minus/T-plus clock snapshot |
 | `GET` | `/api/network_topology` | Topology tab |
@@ -467,6 +468,12 @@ Notes:
 GET requires viewing permission. The station returns `can_acknowledge` and `boards`. Each active outage has a station `source`, display `label`, `authority`, `occurrence_id`, `raised_at_ms`, `message`, `connected: false` and a nullable `acknowledgement`. The note contains `acknowledged_by` and `acknowledged_at_ms`. A successful empty list means the station currently reports no outage. Reconnecting removes the occurrence from this list.
 
 After a user confirms one outage, an administrator can POST `{"authority":"example","occurrence_id":"outage-example","confirm":true}`. The reply echoes the two identifiers, `connected: false` and the note. Repeating the same request retains its original author and timestamp. A stale occurrence returns HTTP 409, an unconfirmed request returns 400 and an unauthorized write returns 403. A station-supplied `reason` explains a refusal. The active alert and board connection are reported separately.
+
+### `GET /api/alerts/reviews` and `POST /api/alerts/reviews`
+
+GET requires viewing permission and returns `{"version":1,"can_review":true,"can_review_outages":false,"reviews":[{"authority":"station-a","occurrence_id":"station-a:4","source":"station","action":"acknowledge","reviewed_by":"example-user","reviewed_at_ms":12000}]}` for the occurrences in the current condition snapshot. `can_review` is true for a signed-in viewer under the alert acknowledgement permission (viewing data); `can_review_outages` adds the administrator rule for board outages.
+
+POST `{"authority":"station-a","occurrence_id":"station-a:4","action":"acknowledge"}` (or `"dismiss"`) records one review and returns `{"review":{...}}`; a repeat returns the first reviewer and time. `acknowledge` applies to an active or unknown occurrence, `dismiss` only to a resolved one. Refusals carry `code` and `reason`: 403 `sign_in_required` or `admin_required`, 409 `occurrence_changed`, `still_active` or `already_resolved`, 503 `audit_unavailable`. A new review sends the WebSocket hint `AlertReviewsChanged`. A review is an audit row only: no command, no condition or board state change.
 
 ### `GET /api/network_topology`
 

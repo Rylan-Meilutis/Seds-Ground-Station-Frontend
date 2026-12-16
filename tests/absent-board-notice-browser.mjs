@@ -217,6 +217,7 @@ async function run(engine,theme,input,editableLifecycle,scenario='office') {
     const ack=ui=>row(ui).getByRole('button',{name:'Acknowledge board outage',exact:true});
     const confirm=ui=>row(ui).getByRole('button',{name:'Confirm acknowledgement',exact:true});
     const activeErrors=snapshot.records.filter(r=>r.state==='active'&&r.severity==='error').length;
+    const afterAck=activeErrors>1?'error':'none';
     const visibleWarnings=snapshot.records.filter(r=>r.state==='active'&&r.severity==='warning'&&snapshot.active_display_occurrence_ids.includes(r.occurrence_id)).length;
     const incomplete=snapshot.complete!==true || snapshot.awaiting_evidence?.length>0;
     const unknown=snapshot.records.filter(r=>r.state==='unknown');
@@ -266,7 +267,9 @@ async function run(engine,theme,input,editableLifecycle,scenario='office') {
         await confirm(admin).click();
         for (const client of clients) {
             await stamp(client).waitFor();
-            await counter(client,'Errors',String(activeErrors),'error');
+            // Acknowledged: still listed and counted; its blinking stops on every client
+            // unless another unacknowledged error remains.
+            await counter(client,'Errors',String(activeErrors),afterAck);
             await icon(client,activeErrors,'acknowledged');
             assert.equal(await row(client).getAttribute('role'),'alert');
             assert.equal(await row(client).getAttribute('data-condition-state'),'Active');
@@ -280,7 +283,7 @@ async function run(engine,theme,input,editableLifecycle,scenario='office') {
         await observer.page.reload();
         await observer.tab('Errors');
         await stamp(observer).waitFor();
-        await counter(observer,'Errors',String(activeErrors),'error');
+        await counter(observer,'Errors',String(activeErrors),afterAck);
         assert.deepEqual(observer.writes,[]);
         if(editableLifecycle||output)await frames(admin.page,selector(condition.occurrence_id),editableLifecycle?'reviewed':scenario+'-reviewed',theme,condition.message);
         if(editableLifecycle){

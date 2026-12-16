@@ -1,0 +1,308 @@
+//! Acknowledge and Dismiss for one condition occurrence, shared through the
+//! station (`/api/alerts/reviews`) so every connected viewer shows the same
+//! review, or kept on this device (the client setting "Keep my own dismissals
+//! local", a station without the route, or a viewer without the grant).
+//! A review only changes attention: an acknowledged active or unknown
+//! condition stays listed; only a resolved one can be dismissed.
+use super::alert_conditions::{ConditionState, Record};
+use super::recording_download::{ExportOwner, ReadFailureText};
+use super::*;
+use serde::{Deserialize, Serialize};
+use std::rc::Rc;
+
+const PATH: &str = "/api/alerts/reviews";
+pub(in crate::telemetry_dashboard) const KEEP_LOCAL_STORAGE_KEY: &str =
+    "gs26_keep_alert_reviews_local";
+const LOCAL_STORAGE_KEY: &str = "gs26.alert_reviews.local";
+const LOCAL_LIMIT: usize = 128;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(in crate::telemetry_dashboard) enum Action {
+    Acknowledge,
+    Dismiss,
+}
+
+impl Action {
+    fn wire(self) -> &'static str {
+        match self {
+            Self::Acknowledge => "acknowledge",
+            Self::Dismiss => "dismiss",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub(in crate::telemetry_dashboard) struct Review {
+    pub authority: String,
+    pub occurrence_id: String,
+    pub action: Action,
+    pub reviewed_by: String,
+    pub reviewed_at_ms: i64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+pub(in crate::telemetry_dashboard) struct Shared {
+    #[serde(default)]
+    pub can_review: bool,
+    #[serde(default)]
+    pub can_review_outages: bool,
+    pub reviews: Vec<Review>,
+}
+
+/// The station's reviews for this connection; `None` before the first read,
+/// for a station without the route, or after a failed read.
+pub(in crate::telemetry_dashboard) static SHARED: GlobalSignal<Option<Shared>> =
+    Signal::global(|| None);
+static REFRESH: GlobalSignal<u64> = Signal::global(|| 0);
+/// Reviews made on this device: `authority \x1f occurrence \x1f action \t at_ms`.
+static LOCAL: GlobalSignal<Vec<(String, i64)>> = Signal::global(|| {
+    persist::get_string(LOCAL_STORAGE_KEY)
+        .map(|text| parse_local(&text))
+        .unwrap_or_default()
+});
+
+/// Another viewer recorded a review (`AlertReviewsChanged`): read them again.
+pub(in crate::telemetry_dashboard) fn refresh() {
+    *REFRESH.write() += 1;
+}
+
+/// The client setting: this device's reviews stay on this device.
+pub(in crate::telemetry_dashboard) fn keep_local() -> bool {
+    persist::get_or(KEEP_LOCAL_STORAGE_KEY, "off") == "on"
+}
+
+/// The existing "Remote Alert Acknowledgements" setting: apply other viewers' reviews.
+fn apply_remote() -> bool {
+    persist::get_or(REMOTE_ALERT_ACKS_ENABLED_STORAGE_KEY, "on") != "off"
+}
+
+fn local_id(record: &Record, action: Action) -> String {
+    format!(
+        "{}\u{1f}{}\u{1f}{}",
+        record.authority,
+        record.occurrence_id,
+        action.wire()
+    )
+}
+
+fn parse_local(text: &str) -> Vec<(String, i64)> {
+    text.lines()
+        .filter_map(|line| {
+            let (id, at) = line.rsplit_once('\t')?;
+            Some((id.to_owned(), at.parse().ok()?))
+        })
+        .collect()
+}
+
+fn remember_locally(record: &Record, action: Action, at_ms: i64) {
+    let id = local_id(record, action);
+    let mut rows = LOCAL.write();
+    if rows.iter().any(|(known, _)| *known == id) {
+        return;
+    }
+    rows.push((id, at_ms));
+    let excess = rows.len().saturating_sub(LOCAL_LIMIT);
+    rows.drain(..excess);
+    let text = rows
+        .iter()
+        .map(|(id, at)| format!("{id}\t{at}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    persist::set_string(LOCAL_STORAGE_KEY, &text);
+}
+
+/// Who reviewed an occurrence and when; `by` is `None` for this device.
+#[derive(Clone, Debug, PartialEq)]
+pub(in crate::telemetry_dashboard) struct Shown {
+    pub by: Option<String>,
+    pub at_ms: i64,
+}
+
+/// The review in force: the station's (unless this client ignores remote
+/// reviews), else this device's own.
+pub(in crate::telemetry_dashboard) fn reviewed(
+    shared: Option<&Shared>,
+    local: &[(String, i64)],
+    remote: bool,
+    record: &Record,
+    action: Action,
+) -> Option<Shown> {
+    let station = shared.filter(|_| remote).and_then(|shared| {
+        shared.reviews.iter().find(|r| {
+            r.authority == record.authority
+                && r.occurrence_id == record.occurrence_id
+                && r.action == action
+        })
+    });
+    if let Some(review) = station {
+        return Some(Shown {
+            by: Some(review.reviewed_by.clone()),
+            at_ms: review.reviewed_at_ms,
+        });
+    }
+    let id = local_id(record, action);
+    local
+        .iter()
+        .find(|(known, _)| *known == id)
+        .map(|(_, at)| Shown {
+            by: None,
+            at_ms: *at,
+        })
+}
+
+pub(in crate::telemetry_dashboard) fn shown(record: &Record, action: Action) -> Option<Shown> {
+    reviewed(
+        SHARED.read().as_ref(),
+        &LOCAL.read(),
+        apply_remote(),
+        record,
+        action,
+    )
+}
+
+/// An active or unknown condition acknowledged here or by another viewer:
+/// it stays listed and counted, without attention.
+pub(in crate::telemetry_dashboard) fn acknowledged(record: &Record) -> bool {
+    record.state != ConditionState::Resolved && shown(record, Action::Acknowledge).is_some()
+}
+
+/// A resolved condition dismissed from the lists. Never an active or unknown one.
+pub(in crate::telemetry_dashboard) fn dismissed(record: &Record) -> bool {
+    record.state == ConditionState::Resolved && shown(record, Action::Dismiss).is_some()
+}
+
+/// The action a row offers, if any.
+pub(in crate::telemetry_dashboard) fn offered(record: &Record) -> Option<Action> {
+    match record.state {
+        ConditionState::Resolved => (!dismissed(record)).then_some(Action::Dismiss),
+        // A board outage keeps the administrator rule (its outage note, or a
+        // shared review by an administrator); nobody else is offered one.
+        _ if board_outage(record)
+            && !SHARED.read().as_ref().is_some_and(|s| s.can_review_outages) =>
+        {
+            None
+        }
+        _ => (!acknowledged(record)).then_some(Action::Acknowledge),
+    }
+}
+
+fn board_outage(record: &Record) -> bool {
+    record.key.starts_with("board_offline:")
+        || record
+            .cause_id
+            .as_deref()
+            .is_some_and(|cause| cause.starts_with("board_offline:"))
+}
+
+/// Whether this review goes to the station for every viewer.
+pub(in crate::telemetry_dashboard) fn shares(
+    shared: Option<&Shared>,
+    keep_local: bool,
+    record: &Record,
+    action: Action,
+) -> bool {
+    !keep_local
+        && shared.is_some_and(|s| {
+            s.can_review
+                && (action == Action::Dismiss || !board_outage(record) || s.can_review_outages)
+        })
+}
+
+#[derive(Serialize)]
+struct Selection<'a> {
+    authority: &'a str,
+    occurrence_id: &'a str,
+    action: Action,
+}
+
+#[derive(Deserialize)]
+struct Receipt {
+    #[allow(dead_code)]
+    review: Review,
+}
+
+fn station_reason(status: u16, body: &str) -> String {
+    serde_json::from_str::<serde_json::Value>(body)
+        .ok()
+        .and_then(|v| v.get("reason").and_then(|r| r.as_str()).map(str::to_owned))
+        .filter(|text| !text.trim().is_empty())
+        .unwrap_or_else(|| format!("Shared review unavailable (HTTP {status})."))
+}
+
+/// Record the review on this device at once, and for every viewer when shared.
+/// Returns the station's refusal text, if it refused.
+pub(in crate::telemetry_dashboard) async fn review(
+    record: Record,
+    action: Action,
+) -> Result<(), String> {
+    remember_locally(&record, action, clock::current_wallclock_ms());
+    if !shares(SHARED.peek().as_ref(), keep_local(), &record, action) {
+        return Ok(());
+    }
+    let owner = ExportOwner::capture_ordinary_selected(|| true)?;
+    let body = Selection {
+        authority: &record.authority,
+        occurrence_id: &record.occurrence_id,
+        action,
+    };
+    let reply = super::station_settings_request::post_independent_with_reason::<_, Receipt>(
+        PATH,
+        &body,
+        Ok(owner),
+        station_reason,
+    )
+    .await;
+    refresh();
+    reply.map(|_| ())
+}
+
+/// Read the station's reviews on each connection, each hint and each change
+/// of the listed occurrences.
+pub(in crate::telemetry_dashboard) fn use_shared_reviews() {
+    let occurrences = use_memo(|| {
+        super::ALERT_CONDITION_VIEW
+            .read()
+            .snapshot()
+            .map(|s| {
+                s.records
+                    .iter()
+                    .map(|r| r.occurrence_id.clone())
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default()
+    });
+    let _ = use_resource(move || {
+        let _ = (REFRESH(), *super::WS_EPOCH.read(), occurrences());
+        let owner = ExportOwner::capture_observer_selected(|| true);
+        async move {
+            let result = read(owner).await;
+            let next = result.ok();
+            if *SHARED.peek() != next {
+                *SHARED.write() = next;
+            }
+        }
+    });
+}
+
+async fn read(owner: Result<Rc<ExportOwner>, String>) -> Result<Shared, String> {
+    let owner = owner?;
+    let shared = http_get_json_classified::<Shared>(
+        PATH,
+        Ok(owner.clone()),
+        Some(ReadFailureText {
+            http: station_reason,
+            invalid_json: Some("No review list received."),
+        }),
+    )
+    .await
+    .map_err(|e| e.message)?;
+    if !owner.is_current() {
+        return Err("Connection changed.".into());
+    }
+    Ok(shared)
+}
+
+#[cfg(test)]
+#[path = "occurrence_reviews_tests.rs"]
+mod tests;

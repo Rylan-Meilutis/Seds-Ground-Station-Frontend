@@ -157,6 +157,7 @@ pub(in crate::telemetry_dashboard) fn mode_family(ty: &str) -> bool {
             | "LaunchClock"
             | "AlertConditions"
             | "DisconnectionNotesChanged"
+            | "AlertReviewsChanged"
             | "BoardStatus"
             | "BoardAbort"
             | "NetworkTopology"

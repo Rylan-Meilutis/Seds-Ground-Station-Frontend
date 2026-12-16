@@ -19,6 +19,7 @@ pub(super) enum WsInMsg {
     Error(AlertMsg),
     AlertAckState(AlertAckStateMsg),
     DisconnectionNotesChanged,
+    AlertReviewsChanged,
     AlertConditions(alert_conditions::Snapshot),
     BoardStatus(BoardStatusMsg),
     BoardAbort(BoardAbortSnapshot),

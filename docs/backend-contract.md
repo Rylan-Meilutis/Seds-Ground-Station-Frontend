@@ -438,6 +438,8 @@ schema. Where the path is built at run time, the variable segment is shown as
 | POST | `/api/system/time` | `{utc_ms, ...}` → `ClockStatus` | Settings → System clock (`recording_download.rs`) | `set_system_time` | M |
 | GET | `/api/alerts` | query `minutes` → `[{timestamp_ms, severity:"warning"\|"error", message, condition?}]` ([detail](backend-api.md#get-apialerts)) | seed, connect test | view_data | K |
 | POST | `/api/alerts/ack` | `{warning_timestamp_ms, error_timestamp_ms}` → `AlertAckStateMsg` ([detail](backend-api.md#post-apialertsack)) | alert badges | view_data | local ack only |
+| GET | `/api/alerts/reviews` | → `{version, can_review, can_review_outages, reviews:[{authority, occurrence_id, source, action, reviewed_by, reviewed_at_ms}]}` ([detail](backend-api.md#get-apialertsreviews-and-post-apialertsreviews)) | Warnings and Errors condition rows, header attention (`alerts/occurrence_reviews.rs`) | view_data | reviews stay on this device |
+| POST | `/api/alerts/reviews` | `{authority, occurrence_id, action:"acknowledge"\|"dismiss"}` → `{review}` ([detail](backend-api.md#get-apialertsreviews-and-post-apialertsreviews)) | Acknowledge / Dismiss on a condition row | signed-in view_data; admin for a board outage | kept on this device |
 | POST | `/api/alerts/history/clear` | `{confirm:true}` → `{history_cleared_through_ms, ...}` | Errors tab | admin or operator per backend | M |
 | GET | `/api/notifications` | → `PersistentNotification[]` ([detail](backend-api.md#get-apinotifications), [fixture](../tests/fixtures/backend-contract/notifications/igniter-fired.json)) | seed | view_data | K |
 | POST | `/api/notifications/{id}/dismiss` | empty → 2xx ([detail](backend-api.md#post-apinotificationsiddismiss)) | notification centre | view_data | local dismiss kept |
@@ -2578,6 +2580,8 @@ section 5. WebSocket upgrades are listed as `GET`.
 - `POST /api/system/time`
 - `GET /api/alerts`
 - `POST /api/alerts/ack`
+- `GET /api/alerts/reviews`
+- `POST /api/alerts/reviews`
 - `POST /api/alerts/history/clear`
 - `GET /api/notifications`
 - `POST /api/notifications/{id}/dismiss`
@@ -2917,8 +2921,12 @@ The existing source picker under Loadcells uses optional display metadata on its
 
 The optional `active_display_occurrence_ids` in `GET /api/alerts/conditions` and the corresponding WebSocket snapshot identifies the current active rows the station selects for display. Known secondary warnings stay in the condition journal. Every active error, unknown condition and independent warning stays visible. An older, disconnected or inconsistent snapshot leaves all active conditions visible. A separate source awaiting evidence does not invalidate a current selection for an evaluated row. A record listed as awaiting its own evidence remains visible, with no outage association. The Warnings page and header use the same newest visible event for Clear warnings.
 
-Optional `outage_ack_targets` entries carry `condition_authority`, `condition_occurrence_id`, `outage_authority`, `outage_occurrence_id` and the outage’s `source`. The app joins both active, evaluated records and the current `GET /api/alerts/disconnections` row. The administrator’s explicit confirmation uses the board outage identity and records the existing review note. The related error retains its active count, severity, text and alert indication. An older response without links can still offer review directly on an identified offline warning.
+Optional `outage_ack_targets` entries carry `condition_authority`, `condition_occurrence_id`, `outage_authority`, `outage_occurrence_id` and the outage’s `source`. The app joins both active, evaluated records and the current `GET /api/alerts/disconnections` row. The administrator’s explicit confirmation uses the board outage identity and records the existing review note. The related error retains its active count, severity and text; once acknowledged its alert indication (blinking) stops on every device. An older response without links can still offer review directly on an identified offline warning.
 
 A row the station restored from before a restart keeps the identity it was raised with: its `authority`, and the `outage_authority` of its self-link, are the earlier session's, not the snapshot's. The app matches a target against the outage record's own authority, so a restored Valve Board error (`state: "unknown"`, `cause_id: "board_offline:VB"`) offers the administrator's Acknowledge. While the snapshot awaits evidence only for keys that already have a State unknown row (`complete: false`), those rows are the items: the gap does not add a separate warning, and the Errors page shows no "not confirmed" note. Once acknowledged (outage note or shared review) the error stays listed and counted in the Errors badge; only its attention (blinking) stops.
+
+### Shared alert reviews
+
+Acknowledge (active or State unknown) and Dismiss (resolved) on a station condition row apply to every connected device. The app posts `POST /api/alerts/reviews` and the station stores who, when and which occurrence, then sends the WebSocket hint `AlertReviewsChanged`; every client rereads `GET /api/alerts/reviews` (also on each connection and each change of the listed occurrences) and shows "Acknowledged by NAME · time", stops that item's attention, or drops the dismissed resolved row. A recurrence is a new occurrence and alerts again. The review is recorded on this device first; it is shared unless the client setting "Keep my own dismissals local" is on, the station has no route (404), or `can_review` is false (not signed in), or the row is a board outage and `can_review_outages` is false. Board outages linked by `outage_ack_targets` keep their acknowledgement on `POST /api/alerts/disconnections`. "Remote Alert Acknowledgements" off makes this client ignore other viewers' reviews. Items about this client's own link to the station (Station connection notice, a warning) are never sent. Acknowledging writes an audit row only: no command and no station state change.
 
 The [synthetic outage snapshot](../tests/fixtures/valve-board-outage.json) shows both records from the station status publisher. The error appears in `active_display_occurrence_ids`, and its acknowledgement target identifies the offline warning. Both occurrences remain in `records`.

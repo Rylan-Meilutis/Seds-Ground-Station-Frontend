@@ -1,0 +1,200 @@
+// Shared Acknowledge/Dismiss across independent clients, and the restart case
+// (a Valve Board error restored under the earlier session's authority).
+// Synthetic in-memory station only: no hardware, no commands.
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {browser, openArchive, waitFor} from './lib/outage-station.mjs';
+
+const output = process.env.GS_UI_ARTIFACTS;
+const sizes = [[1280, 800], [430, 932], [320, 800]];
+const now = 1730000000000;
+const reviewsPath = '/api/alerts/reviews', notesPath = '/api/alerts/disconnections';
+const admin = 'Avery', viewer = 'Morgan', guest = 'Riley';
+
+function row(id, key, source, severity, state, message, authority = 'office') {
+    return {key, source, authority, occurrence_id: authority + ':' + id, severity, state, message,
+        raised_at_ms: now, updated_at_ms: now, resolved_at_ms: state === 'resolved' ? now + 5 : null};
+}
+
+// One station shared by every client: conditions, outage notes and reviews.
+function station(kind) {
+    const peer = {clients: [], reviews: [], notes: null, posts: [], clock: {timestamp_ms: now, utc_synced: true}, revision: 1};
+    if (kind === 'restart') {
+        const key = 'tank_overpressure_protection_degraded:VB';
+        const error = {...row(8, key, 'VB', 'error', 'unknown', 'Tank pressure not trusted: no fresh reading.', 'session-a'),
+            cause_id: 'board_offline:VB'};
+        const old = row(7, key, 'VB', 'error', 'resolved', 'Tank pressure trusted again.', 'session-a');
+        peer.records = [error, old];
+        peer.conditions = () => ({version: 1, authority: 'session-b', revision: peer.revision, complete: false,
+            evaluated: [{key: 'station_heartbeat_enqueue', source: 'station'}], awaiting_evidence: [key],
+            persistence_error: null, records: peer.records, active_display_occurrence_ids: [],
+            outage_ack_targets: [{condition_authority: 'session-a', condition_occurrence_id: 'session-a:8',
+                outage_authority: 'session-a', outage_occurrence_id: 'session-a:8', source: 'VB'}]});
+    } else {
+        peer.records = [
+            row(1, 'gateway_low_voltage:GB', 'GB', 'warning', 'active', 'Gateway supply low.'),
+            row(2, 'board_abort:DAQ', 'DAQ', 'error', 'resolved', 'DAQ abort latch cleared.'),
+        ];
+        peer.conditions = () => ({version: 1, authority: 'office', revision: peer.revision, complete: true,
+            evaluated: peer.records.filter(r => r.state !== 'resolved').map(({key, source}) => ({key, source})),
+            awaiting_evidence: [], persistence_error: null, records: peer.records,
+            active_display_occurrence_ids: peer.records.filter(r => r.state === 'active').map(r => r.occurrence_id),
+            outage_ack_targets: []});
+    }
+    peer.tell = (ty, data) => { for (const send of peer.clients) send(ty, data); };
+    peer.tick = () => { peer.revision++; peer.tell('AlertConditions', peer.conditions()); };
+    peer.read = (name, user) => {
+        if (name === reviewsPath) return {json: {version: 1, can_review: user !== guest, can_review_outages: user === admin,
+            reviews: peer.reviews.filter(r => peer.records.some(c => c.occurrence_id === r.occurrence_id))}};
+        if (name === notesPath && kind === 'restart') {
+            const error = peer.records[0];
+            return {json: {can_acknowledge: user === admin, boards: error.state === 'resolved' ? [] : [{
+                source: 'VB', label: 'Valve Board', authority: error.authority, occurrence_id: error.occurrence_id,
+                raised_at_ms: error.raised_at_ms, connected: false, message: error.message, acknowledgement: peer.notes}]}};
+        }
+    };
+    peer.review = (entry, _broadcast, user) => {
+        peer.posts.push({...entry, user});
+        if (entry.path === notesPath) {
+            assert.equal(user, admin, 'only the administrator acknowledges a board outage');
+            peer.notes = {acknowledged_by: user, acknowledged_at_ms: now + 100};
+            peer.tell('DisconnectionNotesChanged');
+            return {json: {...entry.body, connected: false, acknowledgement: peer.notes}};
+        }
+        assert.equal(entry.path, reviewsPath);
+        const {authority, occurrence_id, action} = entry.body;
+        assert.deepEqual(Object.keys(entry.body).sort(), ['action', 'authority', 'occurrence_id']);
+        const record = peer.records.find(r => r.authority === authority && r.occurrence_id === occurrence_id);
+        if (!record) return {status: 409, json: {code: 'occurrence_changed', reason: 'This alert is no longer listed by the station.'}};
+        if (user === guest) return {status: 403, json: {code: 'sign_in_required', reason: 'Sign in to share.'}};
+        let review = peer.reviews.find(r => r.occurrence_id === occurrence_id && r.action === action);
+        if (!review) {
+            review = {authority, occurrence_id, source: record.source, action, reviewed_by: user, reviewed_at_ms: now + 200};
+            peer.reviews.push(review);
+            peer.tell('AlertReviewsChanged');
+        }
+        return {json: {review}};
+    };
+    return peer;
+}
+
+async function join(engine, peer, theme, user, storage = {}) {
+    const ui = await openArchive(engine, peer, theme, user);
+    peer.clients.push(ui.broadcast);
+    if (Object.keys(storage).length) {
+        await ui.page.evaluate(items => { for (const [k, v] of Object.entries(items)) localStorage.setItem(k, v); }, storage);
+    }
+    return ui;
+}
+const alertOf = (ui, label) => ui.page.locator('#gs26-sidebar-navigation').getByRole('link', {name: label, exact: true}).getAttribute('data-alert');
+const occurrence = (ui, id) => ui.page.locator(`[data-occurrence-id="${id}"]`);
+
+async function shots(ui, theme, name, selector = '.gs26-message-history') {
+    if (!output) return;
+    await fs.mkdir(output, {recursive: true});
+    const region = ui.page.locator(selector).last();
+    await region.waitFor();
+    for (const [width, height] of sizes) {
+        await ui.page.setViewportSize({width, height});
+        await region.scrollIntoViewIfNeeded();
+        assert(await ui.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), name + ' fits ' + width);
+        await ui.page.screenshot({path: path.join(output, `${name}-${theme}-${width}.png`), animations: 'disabled'});
+    }
+    await ui.page.setViewportSize({width: 1280, height: 800});
+}
+
+const engine = await browser();
+try {
+    for (const theme of ['light', 'dark']) {
+        // 1. The restart case from the station: one acknowledgeable item, no separate warning.
+        {
+            const peer = station('restart');
+            const a = await join(engine, peer, theme, admin), b = await join(engine, peer, theme, viewer);
+            try {
+                for (const ui of [a, b]) {
+                    await ui.tab('Errors');
+                    await occurrence(ui, 'session-a:8').waitFor();
+                    await waitFor(async () => await alertOf(ui, 'Errors') === 'error', 'unacknowledged error blinks');
+                    assert.equal(await alertOf(ui, 'Warnings'), 'none', 'the awaited evidence is not a second (warning) item');
+                    assert.equal(await ui.page.getByText('Condition history is not confirmed yet', {exact: false}).count(), 0);
+                }
+                // Both read the station's outage note for the row; only the administrator may record it.
+                const offer = a.page.locator('[data-board-notice="true"]').getByRole('button', {name: /^Acknowledge/});
+                await offer.first().waitFor();
+                await b.page.locator('[data-board-notice="true"]').first().waitFor();
+                const stray = occurrence(b, 'session-a:8').getByRole('button', {name: /^Acknowledge/});
+                assert.equal(await stray.count(), 0, 'a viewer cannot acknowledge an outage');
+                await shots(a, theme, 'restart-errors-before');
+                await offer.first().click();
+                await a.page.getByRole('button', {name: 'Confirm acknowledgement'}).click();
+                for (const ui of [a, b]) {
+                    await ui.page.getByText(`Acknowledged by ${admin}`, {exact: false}).first().waitFor();
+                    await waitFor(async () => await alertOf(ui, 'Errors') === 'none', 'blinking stops on every client');
+                    await occurrence(ui, 'session-a:8').waitFor();
+                    assert.equal(await ui.page.locator('.gs26-status-value').first().textContent(), 'Attention',
+                        'an acknowledged unconfirmed error never reads as Nominal');
+                }
+                await shots(b, theme, 'restart-errors-acknowledged');
+                console.log('PASS', theme, 'restored VB error: one item, acknowledged by the admin, shown on both clients');
+            } finally { await a.close(); await b.close(); }
+        }
+        // 2. Shared reviews of ordinary conditions; keep-local; recurrence.
+        {
+            const peer = station('shared');
+            const a = await join(engine, peer, theme, admin), b = await join(engine, peer, theme, viewer);
+            const c = await join(engine, peer, theme, viewer, {gs26_keep_alert_reviews_local: 'on'});
+            try {
+                for (const ui of [a, b, c]) {
+                    await ui.tab('Warnings');
+                    await occurrence(ui, 'office:1').waitFor();
+                    await waitFor(async () => await alertOf(ui, 'Warnings') === 'warning', 'warning blinks');
+                }
+                await shots(b, theme, 'warnings-before');
+                // C keeps its own: nothing is sent, only C stops.
+                await occurrence(c, 'office:1').getByRole('button', {name: 'Acknowledge', exact: true}).click();
+                await occurrence(c, 'office:1').getByText('Acknowledged on this device', {exact: false}).waitFor();
+                await waitFor(async () => await alertOf(c, 'Warnings') === 'none', 'local review stops this client');
+                assert.equal(peer.posts.length, 0, 'keep-local sends nothing');
+                assert.equal(await alertOf(a, 'Warnings'), 'warning');
+                // B shares: every client shows it.
+                await occurrence(b, 'office:1').getByRole('button', {name: 'Acknowledge', exact: true}).click();
+                for (const ui of [a, b]) {
+                    await occurrence(ui, 'office:1').getByText(`Acknowledged by ${viewer}`, {exact: false}).waitFor();
+                    await waitFor(async () => await alertOf(ui, 'Warnings') === 'none', 'shared review stops blinking everywhere');
+                }
+                assert.equal(peer.posts.length, 1);
+                assert.deepEqual(peer.posts[0].body, {authority: 'office', occurrence_id: 'office:1', action: 'acknowledge'});
+                await shots(a, theme, 'warnings-acknowledged');
+                // Dismiss a resolved error from B: it leaves A's list too.
+                for (const ui of [a, b]) { await ui.tab('Errors'); await occurrence(ui, 'office:2').waitFor(); }
+                await shots(a, theme, 'errors-resolved');
+                await occurrence(b, 'office:2').getByRole('button', {name: 'Dismiss', exact: true}).click();
+                for (const ui of [a, b]) await waitFor(async () => await occurrence(ui, 'office:2').count() === 0, 'dismissed everywhere');
+                // A recurrence is a new occurrence: it alerts again on every client.
+                peer.records[0] = {...peer.records[0], state: 'resolved', resolved_at_ms: now + 300};
+                peer.records.push(row(3, 'gateway_low_voltage:GB', 'GB', 'warning', 'active', 'Gateway supply low.'));
+                peer.tick();
+                for (const ui of [a, b, c]) {
+                    await ui.tab('Warnings');
+                    await occurrence(ui, 'office:3').getByRole('button', {name: 'Acknowledge', exact: true}).waitFor();
+                    await waitFor(async () => await alertOf(ui, 'Warnings') === 'warning', 'recurrence alerts again');
+                }
+                assert.deepEqual([a, b, c].flatMap(ui => ui.errors), []);
+                assert(peer.posts.every(p => p.path === reviewsPath), 'reviews only: no command');
+                console.log('PASS', theme, 'shared acknowledge and dismiss on every client, keep-local stays local, recurrence alerts again');
+                // The client setting: Settings → Client → Telemetry → alerts.
+                await a.tab('Settings');
+                await a.page.locator('[data-settings-tab="telemetry"]').click();
+                const setting = a.page.locator('.gs26-alert-review-setting');
+                await setting.waitFor();
+                const off = setting.getByRole('button', {name: 'Off', exact: true});
+                assert.equal(await off.getAttribute('aria-pressed'), 'true', 'default: shared');
+                await shots(a, theme, 'client-setting', '.gs26-alert-review-setting');
+                await setting.getByRole('button', {name: 'On', exact: true}).click();
+                assert.equal(await a.page.evaluate(() => localStorage.getItem('gs26_keep_alert_reviews_local')), 'on');
+                console.log('PASS', theme, 'client setting "Keep my own dismissals local" defaults off and saves');
+            } finally { await a.close(); await b.close(); await c.close(); }
+        }
+    }
+} finally { await engine.close(); }

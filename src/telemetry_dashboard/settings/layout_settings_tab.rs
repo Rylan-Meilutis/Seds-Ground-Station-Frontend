@@ -1425,6 +1425,7 @@ pub fn SettingsPage(
                         "{flow_off_label}"
                     }
                 }
+                super::alert_review_settings::AlertReviewSettings { theme: theme.clone(), chip_selected: chip_selected.clone(), chip_idle: chip_idle.clone(), on_label: flow_on_label.clone(), off_label: flow_off_label.clone() }
             }
 
             div { style: "margin-top:12px; {card_style}",
