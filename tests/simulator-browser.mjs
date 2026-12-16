@@ -102,7 +102,10 @@ fixture+=String.raw`try {
      await sheet.getByRole('button',{name:'Close',exact:true}).last().click();
      await sheet.waitFor({state:'detached'});
    }
-   for(const name of [/^run/i,/start/i,/stop/i,/apply/i,/override/i,/reset/i])assert.equal(await sim.getByRole('button',{name}).count(),0,'no '+name+' control');
+   // The prediction is view-only; the flight simulation and simulation runs
+   // beside it have their own permission-gated controls.
+   const prediction=sim.locator(':scope > :not([data-flight-plans]):not([data-sim-runs])');
+   for(const name of [/^run/i,/start/i,/stop/i,/apply/i,/override/i,/reset/i])assert.equal(await prediction.getByRole('button',{name}).count(),0,'no '+name+' control');
    const layers=await page.evaluate(()=>Object.keys(window.__gs26_pending_map_overlays||{}).concat(Object.keys(window.__gs26_map_overlays||{})));
    assert(layers.includes('landing_area')&&layers.includes('predicted_path'),'map layers: '+layers.join(','));
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),'no horizontal scroll at '+viewport.width);

@@ -149,7 +149,9 @@ async function openContext(browser, viewport, directory, state) {
             if (url.pathname.startsWith('/api/')) {
                 assert.equal(req.method(), 'GET', 'only the local station layout and session are needed');
                 assert.doesNotMatch(url.pathname, /flightforge/i, 'the station has no FlightForge transport');
-                const answer = {'/api/layout': layout, '/api/auth/session': state.session ?? session, '/api/vehicle': {}};
+                // The station names FlightForge as its simulator (GET /api/station/simulator).
+                const answer = {'/api/layout': layout, '/api/auth/session': state.session ?? session, '/api/vehicle': {},
+                    '/api/station/simulator': {provider: 'flightforge'}};
                 return route.fulfill({json: answer[url.pathname] ?? []});
             }
             const name = ['/', '/dashboard'].includes(url.pathname) ? 'index.html' : decodeURIComponent(url.pathname.slice(1));
@@ -188,7 +190,6 @@ function fieldStyle(field) {
     });
 }
 
-let stationFieldStyle;
 let checks = 0;
 async function capture(page, viewport, state) {
     const audit = await page.evaluate(auditText, {root: panel});
@@ -236,32 +237,21 @@ async function appSmoke(browser, reported = session) {
         const nav = page.getByRole('navigation', {name: 'Mission navigation'});
         const link = nav.getByRole('link', {name: 'FlightForge', exact: true});
         await link.waitFor();
+        // One simulator entry, the one the station names (GET /api/station/simulator).
         const labels = await nav.getByRole('link').evaluateAll(links =>
             links.map(item => item.getAttribute('aria-label') || item.textContent.trim()));
-        assert(labels.indexOf('Simulator') >= 0);
-        assert.equal(labels.indexOf('FlightForge'), labels.indexOf('Simulator') + 1);
+        assert.equal(labels.indexOf('Simulator'), -1);
+        assert.equal(labels.filter(label => label === 'FlightForge').length, 1);
         await link.click();
-        if (reported.permissions.view_data) {
-            await page.getByText('This station does not provide FlightForge yet.', {exact: true}).waitFor();
-            const area = page.locator(panel);
-            const pages = area.getByRole('combobox', {name: 'FlightForge page'});
-            const labels = await pages.getByRole('option').allTextContents();
-            assert.deepEqual(labels, ['New run', 'Run and results', 'Runs', 'Compare', 'Settings']);
-            for (const name of [...labels, labels[0]]) {
-                await pages.selectOption({label: name});
-                await area.getByRole('heading', {name, exact: true}).waitFor();
-                assert.equal(await pages.inputValue(), name);
-                assert.deepEqual(await pages.locator('option:checked').allTextContents(), [name]);
-            }
-            stationFieldStyle = await fieldStyle(pages);
-            await captureAll(page, 'station-without-flightforge');
+        // An administrator may view station data whatever its permission list says.
+        if (reported.permissions.view_data || reported.roles?.includes('admin')) {
+            const card = page.getByRole('region', {name: 'Simulator availability'});
+            await card.getByRole('heading', {name: 'FlightForge', exact: true}).waitFor();
         } else {
-            await page.getByText('Permission to view station data is required.', {exact: true}).waitFor();
-            assert.equal(await page.locator(panel).getByRole('combobox').count(), 0);
-            await captureAll(page, 'station-denied-admin');
+            await page.getByText('Viewing station data requires permission.', {exact: true}).waitFor();
         }
-        await nav.getByRole('link', {name: 'Simulator', exact: true}).click();
-        await page.locator(panel).waitFor({state: 'detached'});
+        // The app has no FlightForge transport; its pages run only in the preview.
+        assert.equal(await page.locator(panel).count(), 0);
         assert.deepEqual(requests, []);
         assert.deepEqual(errors, []);
     } finally {
@@ -513,8 +503,8 @@ try {
         assert.equal(await short.getAttribute('aria-pressed'), 'true');
         await checkSelection(kinds.getByRole('button'), 'changed run type');
         await normal.click();
-        assert.deepEqual(await fieldStyle(page.getByRole('combobox', {name: 'FlightForge page'})), stationFieldStyle);
-        assert.deepEqual(await fieldStyle(page.getByLabel('Sample count', {exact: true})), stationFieldStyle);
+        const pageFieldStyle = await fieldStyle(page.getByRole('combobox', {name: 'FlightForge page'}));
+        assert.deepEqual(await fieldStyle(page.getByLabel('Sample count', {exact: true})), pageFieldStyle);
         await captureAll(page, 'new-run-data');
         await section(page, 'Run and results');
         await page.getByText('No run selected.', {exact: true}).waitFor();
