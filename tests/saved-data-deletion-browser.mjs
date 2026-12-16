@@ -379,7 +379,21 @@ try{
             ['reader-missing-grant',{admin:false,grant:false},d=>permissions(d,{grant:false})],
             ['viewer-explicit-grant',reader,async d=>{
                 await permissions(d,{grant:true});const items=[recording('cap-b')],opener=control(d,items[0]);
-                await start(d,items);await closeAndReturn(d,opener,'cancel');
+                const dialog=await start(d,items);
+                const covered=await d.page.evaluate(()=>{
+                    const nodes=[...document.querySelectorAll('[data-delete-kind]')];
+                    return {
+                        count:nodes.length,
+                        behind:nodes.every(node=>!!node.closest('[inert]')),
+                        uncovered:![...document.querySelectorAll('.gs26-header-row,[data-delete-review]')]
+                            .some(node=>node.closest('[inert]')),
+                    };
+                });
+                assert(covered.count>0 && covered.behind,'Covered saved-data controls remain available');
+                assert(covered.uncovered,'Review or station header is inaccessible');
+                assert(await dialog.getByRole('button',{name:'Cancel',exact:true}).isVisible());
+                await closeAndReturn(d,opener,'cancel');
+                assert(await opener.evaluate(node=>!node.closest('[inert]')),'Collection was not restored');
             }],
             ['double-click-protected',{},doubleClickProtected],
             ['grant-revoked',{},losesAccess],

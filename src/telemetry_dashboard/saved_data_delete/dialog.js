@@ -10,6 +10,22 @@
     const collection=collections.find(selector=>opener?.closest(selector) || root.closest(selector)
         || root.nextElementSibling?.matches(selector));
     let closedResults=false;
+    // The station header remains available. Limit the accessibility boundary
+    // to saved-data collections, including a list that refreshes under review.
+    const covered=new Set();
+    const scopes=collections.join(',');
+    const cover=element=>{
+        if(element===root || element.inert || element.matches('style,script,template')) return;
+        if(element.contains(root)){
+            for(const child of element.children) cover(child);
+        }else{
+            element.inert=true;
+            covered.add(element);
+        }
+    };
+    const coverCollections=()=>{
+        for(const element of document.querySelectorAll(scopes)) cover(element);
+    };
     const place=()=>{
         let edge=0;
         for (const element of header) {
@@ -81,9 +97,16 @@
         }
     };
     window.addEventListener('keydown',keys,true);
-    const mounted=new MutationObserver(()=>{
-        if(root.isConnected) return;
+    const mounted=new MutationObserver(changes=>{
+        if(root.isConnected){
+            if(changes.some(change=>change.addedNodes.length && !root.contains(change.target) &&
+                (change.target.closest?.(scopes) || [...change.addedNodes].some(node=>
+                    node.matches?.(scopes) || node.querySelector?.(scopes))))) coverCollections();
+            return;
+        }
         mounted.disconnect();
+        for(const element of covered) element.inert=false;
+        covered.clear();
         observer.disconnect();
         window.removeEventListener('resize',place);
         window.removeEventListener('keydown',keys,true);
@@ -103,4 +126,5 @@
     });
     mounted.observe(document.body,{subtree:true,childList:true});
     root.querySelector('[data-delete-cancel]')?.focus({preventScroll:true});
+    coverCollections();
 })();
