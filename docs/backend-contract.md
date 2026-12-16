@@ -826,6 +826,14 @@ burn's charts with the station's `label`, whatever their `kind`. A flight or bur
 | PUT | `/api/los_prediction/settings` | `{enabled, timeout_s}` (2–60 s) → any | Settings → Flight → Loss-of-signal prediction | admin | M |
 | POST | `/api/los_prediction/simulate` | `{last_fix: {t_ms, lat_deg, lon_deg, alt_msl_m, ve_mps?, vn_mps?, vu_mps?}, phase, elapsed_s, site?}` → `LosState` with `state: "predicting"` | Legacy simulation service. The read-only Replay page never calls this route. | view_data | M |
 
+The in-page map preview reads the existing overlays. A location lookup reads
+the same station fix as the Map page. Cached imagery, saved places and layer
+choices stay local. If the station supplies nonnegative distances in metres
+in `landing_area.estimate`, the preview reads `min_distance_m`, `distance_m`
+and `max_distance_m` individually. The preview never infers missing limits
+from the shape on the map. It sends no station write.
+
+
 See [recorded-vehicle-replay.md](recorded-vehicle-replay.md) and GroundStation26
 `docs/backend/data-capture.md`, `docs/backend/rolling-recording.md`.
 

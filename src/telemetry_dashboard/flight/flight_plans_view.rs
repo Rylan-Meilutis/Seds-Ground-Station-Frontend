@@ -6,6 +6,7 @@
 use super::flight_plans::{self, Form, PlanDoc, PlanList, PlanSummary};
 use super::layout::ThemeConfig;
 use super::map_overlays;
+use crate::telemetry_dashboard::map::place_preview::{OverlayPreview, PlaceEditor, Preview};
 use crate::telemetry_dashboard::sleep_ms;
 use dioxus::prelude::*;
 
@@ -368,6 +369,7 @@ pub(super) fn FlightSimView(
         section { class: "gs26-flight-sim", "data-flight-sim": "", style: "display:grid;gap:10px;min-width:0;",
             style { {PLAN_CHOICES_CSS} }
             super::info_modal::InfoHeading { title: "Flight simulation", info: "Runs a flight or burn simulation on the station from the inputs below and stores it as a plan.\n\nIt only computes; nothing is actuated, and it is allowed in any station mode." }
+            PlaceEditor {}
             if let Some(reason) = reason {
                 p { role: "status", "data-flight-sim-read-only": "", style: "margin:0;color:{theme.text_muted};", "{reason}" }
             }
@@ -750,6 +752,9 @@ fn PlanResult(
                 if let Some(by) = plan.created_by.as_ref().filter(|b| !b.is_empty()) { " by {by}" }
                 if let Some(mode) = plan.station_mode.as_ref() { " · station mode {mode}" }
                 ". A prediction, not a measurement."
+            }
+            if has_overlay {
+                OverlayPreview { data: Preview::plan(&plan) }
             }
             if !plan.warnings.is_empty() {
                 div { class: "gs-notice gs-notice--warn", role: "status", "data-flight-plan-warnings": "",

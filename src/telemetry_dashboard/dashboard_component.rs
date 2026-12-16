@@ -369,22 +369,6 @@ pub(super) fn TelemetryDashboardInner() -> Element {
             );
         }
     });
-    // A page another view asks for (the Simulator's Open Actions, Settings'
-    // Open the Simulator page): close Settings and show it.
-    let mut applied_tab_request = use_signal(|| 0_u64);
-    use_effect(move || {
-        let (request, id) = *simulator_page::OPEN_TAB_REQUEST.read();
-        if request != 0 && request != *applied_tab_request.peek() {
-            applied_tab_request.set(request);
-            let mut overlay = show_settings_overlay;
-            overlay.set(false);
-            open_dashboard_tool(
-                main_tab_from_str(id),
-                active_main_tab,
-                dashboard_customization,
-            );
-        }
-    });
     let mut applied_pairing_request = use_signal(|| 0_u64);
     use_effect(move || {
         let request = *settings_navigation::STATION_PAIRING_REQUEST.read();

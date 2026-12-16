@@ -12,6 +12,7 @@ pub(super) mod map_layers;
 pub(super) mod map_overlays;
 pub(super) mod map_stations;
 pub mod map_tab;
+pub(super) mod place_preview;
 pub(super) mod replay_terrain;
 pub(super) mod station_fix;
 pub(super) mod terrain_cache;

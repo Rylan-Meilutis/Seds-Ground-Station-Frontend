@@ -1,0 +1,54 @@
+.gs26-place, .gs26-place-editor, .gs26-place-list, .gs26-preview-layers {
+    display: grid;
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--gs-space-2);
+    overflow-wrap: anywhere;
+}
+.gs26-place :is(.gs-btn, .gs-form-row input) {
+    min-width: 0;
+    min-height: 44px;
+    max-width: 100%;
+    box-sizing: border-box;
+    font: inherit;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.gs26-place > button, .gs26-place-editor > button { justify-self: start; }
+.gs26-place-editor .gs-form-row input {
+    width: 100%;
+    color: var(--gs-text);
+    background: var(--gs-surface);
+    border: 1px solid var(--gs-line);
+    border-radius: var(--gs-radius);
+    padding: var(--gs-space-2);
+}
+.gs26-place-editor .gs26-map-layer-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--gs-space-2);
+    min-height: 44px;
+    cursor: pointer;
+}
+.gs26-place-editor .gs26-map-layer-row input { flex: none; }
+.gs26-place-surface {
+    width: 100%;
+    max-width: 48rem;
+    aspect-ratio: 8 / 5;
+    overflow: hidden;
+    border-radius: var(--gs-radius);
+    background: var(--gs-surface-2);
+    outline: 1px solid var(--gs-line);
+}
+.gs26-place-surface[data-place-grid] { touch-action: none; cursor: crosshair; user-select: none; }
+.gs26-place-surface svg { pointer-events: none; display: block; }
+.gs26-preview-distances {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--gs-space-3);
+    margin: 0;
+}
+.gs26-preview-distances dd { margin: 0; font-weight: 600; }
+.gs26-preview-distances dt { color: var(--gs-text-muted); }
+.gs26-place-list { max-height: 18rem; overflow-y: auto; }

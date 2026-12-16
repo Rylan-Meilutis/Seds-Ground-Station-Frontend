@@ -14,18 +14,9 @@
 //! station's motor prediction; its run kind select is a simulator setting
 //! that changes only what is put first.
 use super::layout::ThemeConfig;
+use crate::telemetry_dashboard::map::place_preview::{OverlayPreview, Preview};
 use dioxus::prelude::*;
 use serde_json::Value;
-
-/// A page another view asks the dashboard to show (`(request number, tab id)`).
-pub(in crate::telemetry_dashboard) static OPEN_TAB_REQUEST: GlobalSignal<(u64, &'static str)> =
-    Signal::global(|| (0, ""));
-
-/// Show the page with this tab id (closing Settings when it is open).
-pub(in crate::telemetry_dashboard) fn request_tab(id: &'static str) {
-    let next = OPEN_TAB_REQUEST.peek().0.saturating_add(1);
-    *OPEN_TAB_REQUEST.write() = (next, id);
-}
 
 /// The status path, also the map overlay runtime's.
 pub(in crate::telemetry_dashboard) const STATUS_PATH: &str = "/api/live_prediction";
@@ -606,7 +597,8 @@ pub(in crate::telemetry_dashboard) fn SimulatorTab(theme: ThemeConfig) -> Elemen
     let altitude = super::simulator_weather::altitude_text(&flight["altitude"]);
     let history: Vec<Value> = s["history"].as_array().cloned().unwrap_or_default();
     let has_map = !s["overlays"][LAYER_LANDING_AREA].is_null()
-        || !s["overlays"][LAYER_PREDICTED_PATH].is_null();
+        || !s["overlays"][LAYER_PREDICTED_PATH].is_null()
+        || !s["overlays"][crate::telemetry_dashboard::map::map_layers::LANDING_SPOT].is_null();
     let admin = crate::auth::is_admin();
     let motor = s["motor_prediction"].clone();
     let motor_first = super::motor_prediction_view::motor_first(&motor);
@@ -689,10 +681,7 @@ pub(in crate::telemetry_dashboard) fn SimulatorTab(theme: ThemeConfig) -> Elemen
                 }
             }
             if has_map {
-                section {class:"gs-card",style:"display:grid;gap:6px;",
-                    p {style:"margin:0;","The landing area (layer “landing_area”) and the predicted path (layer “predicted_path”) are drawn on the map."}
-                    button {r#type:"button",class:"gs-btn","data-sim-open-map":"",style:"justify-self:start;",onclick:move|_|request_tab("map"),"Open the map"}
-                }
+                OverlayPreview { data: Preview::station(&s) }
             }
             Card {title:"Inputs used".to_string(),
                 if current_inputs.is_object() { InputsTable {theme:theme.clone(),inputs:current_inputs} } else { p {style:"margin:0;","No run yet."} }

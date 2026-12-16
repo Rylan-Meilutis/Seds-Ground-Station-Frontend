@@ -384,3 +384,36 @@ fn late_curves_of_the_run_before_are_dropped() {
     reply(&mut page, curves, json!({"time_s": [0], "columns": {}}));
     assert!(page.series.is_empty());
 }
+
+#[test]
+fn selecting_a_site_stays_local_until_checked_and_preserves_typed_conditions() {
+    let mut page = open(NOW);
+    page.enter(PRESSURE, "13.25", TIME);
+    sent(&mut page);
+    let place = site::Place {
+        latitude: 5.,
+        longitude: 15.,
+        name: Some("Sample lake".to_owned()),
+        source: site::Source::Map,
+        from: None,
+        accuracy_m: None,
+        time: TIME.into(),
+        fetched: None,
+    };
+    page.select_place(place.clone());
+    let request = answer(&mut page, "job.validate", fine());
+    assert_eq!(request["conditions"]["place"], json!(place));
+    assert_eq!(request["conditions"]["pressure_psia"]["source"], "typed");
+    assert!(sent(&mut page).is_empty());
+    let mut legacy = open(OLDER);
+    sent(&mut legacy);
+    legacy.select_place(place.clone());
+    assert_eq!(legacy.conditions.place, None);
+    assert!(sent(&mut legacy).is_empty());
+    page.select_place(site::Place {
+        latitude: f64::NAN,
+        ..place.clone()
+    });
+    assert_eq!(page.conditions.place, Some(place));
+    assert!(sent(&mut page).is_empty());
+}

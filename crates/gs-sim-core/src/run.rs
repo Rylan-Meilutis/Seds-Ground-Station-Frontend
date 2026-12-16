@@ -146,6 +146,29 @@ impl Page {
         self.changed();
     }
 
+    /// The location belongs only to requests whose worker stores conditions.
+    pub fn supports_places(&self) -> bool {
+        self.can("conditions")
+    }
+
+    /// Keep a selected map reference in the existing conditions record.
+    /// Choosing a place must neither fetch weather nor submit a job.
+    pub fn select_place(&mut self, place: site::Place) {
+        if !self.supports_places()
+            || !(-90.0..=90.0).contains(&place.latitude)
+            || !(-180.0..=180.0).contains(&place.longitude)
+        {
+            return;
+        }
+        if self.conditions.place.as_ref() == Some(&place) {
+            return;
+        }
+        self.conditions.place = Some(place);
+        self.conditions.altitude_m = None;
+        self.conditions.update(Conditions::default());
+        self.changed();
+    }
+
     /// New weather, or the estimate without it. A typed pressure stays.
     pub fn set_weather(&mut self, weather: Conditions) {
         self.conditions.update(weather);
