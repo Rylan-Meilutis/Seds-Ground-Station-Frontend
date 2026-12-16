@@ -57,12 +57,13 @@ const reads=new Map(Object.entries({
 const mime={html:'text/html',js:'text/javascript',mjs:'text/javascript',css:'text/css',wasm:'application/wasm',svg:'image/svg+xml',
     png:'image/png',ico:'image/x-icon',json:'application/json',woff2:'font/woff2',webp:'image/webp'};
 
-export async function createStation(browser, assets) {
-    const context=await browser.newContext({viewport:{width:1280,height:800},locale:'en-US',timezoneId:'UTC',
-        serviceWorkers:'block',acceptDownloads:false,permissions:[]});
-    const form={username:'reader-'+randomBytes(6).toString('hex'),password:randomBytes(24).toString('base64url')};
-    const counts={challenge:0,login:0,logout:0,expired401:0,guestReads:0,signedReads:0,held:0,delivered:0,cancelled:0,
+export function newStationCounts() {
+    return {challenge:0,login:0,logout:0,expired401:0,guestReads:0,signedReads:0,held:0,delivered:0,cancelled:0,
         blockedReads:0,blockedLookups:0,badAuth:0,otherMutations:0,foreignRequests:0,otherSockets:0,blockedDevSockets:0,blockedForeignSockets:0,blockedPathSockets:0,blockedQuerySockets:0,blockedCredentialSockets:0,guestSockets:0,signedSockets:0,retiredSockets:0,socketWrites:0,pageErrors:0,routeErrors:0};
+}
+
+export async function createStation(browser, assets, counts = newStationCounts()) {
+    const form={username:'reader-'+randomBytes(6).toString('hex'),password:randomBytes(24).toString('base64url')};
     let armed=null,challenge=null,sessionToken=null,expiredToken=null,retiredToken=null,holdNext=false,releaseRead=null;
     const sockets=new Set();
     const snapshot=signed=>({authenticated:signed,anonymous:!signed,username:signed?form.username:null,session_type:signed?'session':'anonymous',
@@ -91,8 +92,7 @@ export async function createStation(browser, assets) {
         armed=null;sessionToken=randomBytes(32).toString('base64url');counts.login++;
         return route.fulfill({json:{token:sessionToken,session:snapshot(true)}});
     }
-    await context.addInitScript(memoryStorage,{origin});
-    await context.routeWebSocket('**/*',socket=>{
+    function handleSocket(socket) {
         const u=new URL(socket.url());
         const blocked=reason=>{counts[reason]++;counts.otherSockets++;return socket.close();};
         // Dioxus Web 0.7 builds this exact reload URL from window.location.
@@ -118,8 +118,7 @@ export async function createStation(browser, assets) {
         }else counts.guestSockets++;
         sockets.add(socket);socket.onClose(()=>sockets.delete(socket));
         socket.onMessage(message=>{if(!/^(ping|pong)$/i.test(String(message))){counts.socketWrites++;socket.close();}});
-    });
-    const timer=setInterval(()=>{for(const ws of sockets)ws.send(JSON.stringify({ty:'NetworkTime',data:{timestamp_ms:Date.now()}}));},350);
+    }
     async function handleRequest(route) {
         const request=route.request(),u=new URL(request.url());
         if(u.origin!==origin||u.username||u.password){counts.foreignRequests++;return route.abort('blockedbyclient');}
@@ -154,15 +153,34 @@ export async function createStation(browser, assets) {
         const ext=assetName.split('.').pop();
         return route.fulfill({body:assets.get(assetName),contentType:mime[ext]||'application/octet-stream'});
     }
-    await context.route('**/*',route=>handleRequest(route).catch(async()=>{
-        counts.routeErrors++;
-        try {await route.abort('blockedbyclient');} catch { /* Request already ended. */ }
-    }));
-    const page=await context.newPage();page.on('pageerror',()=>counts.pageErrors++);page.setDefaultTimeout(6500);
-    return {page,counts,form,
-        armLogin(){armed='login';},armLogout(){armed='logout';},holdSession(){holdNext=true;},
-        expire(){expiredToken=sessionToken;sessionToken=null;},
-        release(){releaseRead?.();},
-        async close(){clearInterval(timer);holdNext=false;releaseRead?.();form.password='';form.username='';armed=null;challenge=null;sessionToken=null;expiredToken=null;retiredToken=null;await context.close();}
-    };
+    const context=await browser.newContext({viewport:{width:1280,height:800},locale:'en-US',timezoneId:'UTC',
+        serviceWorkers:'block',acceptDownloads:false,permissions:[]});
+    let timer;
+    async function close() {
+        if (timer !== undefined) clearInterval(timer);
+        holdNext=false;
+        releaseRead?.();
+        form.password='';form.username='';armed=null;challenge=null;sessionToken=null;expiredToken=null;retiredToken=null;
+        await context.close();
+    }
+    try {
+        await context.addInitScript(memoryStorage,{origin});
+        await context.routeWebSocket('**/*',handleSocket);
+        await context.route('**/*',route=>handleRequest(route).catch(async()=>{
+            counts.routeErrors++;
+            try {await route.abort('blockedbyclient');} catch { /* Request already ended. */ }
+        }));
+        const page=await context.newPage();
+        page.on('pageerror',()=>counts.pageErrors++);
+        page.setDefaultTimeout(6500);
+        timer=setInterval(()=>{for(const ws of sockets)ws.send(JSON.stringify({ty:'NetworkTime',data:{timestamp_ms:Date.now()}}));},350);
+        return {page,counts,form,close,
+            armLogin(){armed='login';},armLogout(){armed='logout';},holdSession(){holdNext=true;},
+            expire(){expiredToken=sessionToken;sessionToken=null;},
+            release(){releaseRead?.();}
+        };
+    } catch (error) {
+        await close();
+        throw error;
+    }
 }

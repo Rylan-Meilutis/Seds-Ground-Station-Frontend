@@ -1,5 +1,5 @@
 // Import and call runFormChecks with a fresh governed browser and sealed assets in memory.
-import {createStation,origin} from './station.mjs';
+import {createStation,newStationCounts,origin} from './station.mjs';
 
 const shell='.gs26-dashboard-shell',rail='#gs26-sidebar-navigation';
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -50,11 +50,12 @@ async function backToView(page){
 
 async function exercise(name,browser,assets,checks,cases){
     let desk,stage='setup';
+    const counts=newStationCounts();
     function expect(id,condition){checks.push({id:name+'/'+id,passed:Boolean(condition)});}
     function requireSetup(valid,id){if(!valid){stage=id;throw Error();}}
     try{
-        desk=await createStation(browser,assets);
-        const {page,counts}=desk;
+        desk=await createStation(browser,assets,counts);
+        const {page}=desk;
         stage='guest-view';
         await page.goto(origin+'/dashboard');
         await viewInput(page).waitFor();
@@ -161,12 +162,12 @@ async function exercise(name,browser,assets,checks,cases){
             desk.release();
             try{await desk.close();}catch{expect('clean-context-close',false);}
             const c=desk.counts;
-            cases.push({name,counts:{...c}});
             expect('only-expected-auth-posts',c.badAuth===0&&c.otherMutations===0);
             expect('isolated-origin-and-socket',c.foreignRequests===0&&c.otherSockets===0&&c.socketWrites===0);
             expect('no-browser-exceptions',c.pageErrors===0);
             expect('no-adapter-errors',c.routeErrors===0);
         }
+        cases.push({name,counts:{...counts}});
     }
 }
 
