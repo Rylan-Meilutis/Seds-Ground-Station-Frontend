@@ -4,11 +4,11 @@
 //! prediction against the measured burn.
 //!
 //! The station matches the history, computes every error and labels every
-//! value; this view renders `RecordingReview.prediction_accuracy` as sent. An
-//! actual the station does not have arrives as `null` with its note ("not
-//! recorded") and is shown that way, never filled in here.
+//! value; this view renders `RecordingReview.prediction_accuracy` as sent. Missing values are omitted;
+//! the report displays supplied explanatory notes separately.
 use super::layout::ThemeConfig;
 use super::motor_prediction_view::{ComparisonRow, ComparisonTable, value_text};
+use crate::telemetry_dashboard::{list_keys, review_details};
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -62,7 +62,7 @@ pub(crate) struct StageRow {
     pub stage: String,
     pub label: String,
     pub seq: Option<u64>,
-    pub created_ms: i64,
+    pub created_ms: Option<i64>,
     pub t_s: Option<f64>,
     pub detail: String,
     pub metrics: Vec<Metric>,
@@ -141,42 +141,126 @@ pub(crate) struct PredictionAccuracy {
     pub notes: Vec<String>,
 }
 
-const NOT_RECORDED: &str = "not recorded";
+fn reading(rows: &mut Vec<(String, String)>, label: String, value: Option<f64>, unit: &str) {
+    if let Some(value) = value.filter(|v| v.is_finite()) {
+        rows.push((label, value_text(Some(value), unit)));
+    }
+}
 
-/// One compared quantity: "predicted → actual (error, %)", or the station's
-/// note where there is no error.
-pub(crate) fn metric_text(m: &Metric) -> String {
-    let note = m.note.as_deref().unwrap_or(NOT_RECORDED);
-    match (m.predicted, m.actual, m.error) {
-        (Some(_), Some(_), Some(e)) => format!(
-            "{} → {} ({}{}{})",
-            value_text(m.predicted, &m.unit),
-            value_text(m.actual, &m.unit),
-            if e >= 0.0 { "+" } else { "" },
-            value_text(Some(e), &m.unit),
-            m.error_pct
-                .map(|p| format!(", {p:+.1} %"))
-                .unwrap_or_default()
+fn actual_rows(actual: &Actuals) -> Vec<(String, String)> {
+    let mut rows = Vec::new();
+    for (label, value, unit, source) in [
+        ("Actual apogee", actual.apogee_m, "m", &actual.apogee_source),
+        (
+            "Actual max speed",
+            actual.max_speed_mps,
+            "m/s",
+            &actual.max_speed_source,
         ),
-        (Some(_), _, _) => format!("{}; actual {note}", value_text(m.predicted, &m.unit)),
-        _ => note.to_owned(),
+    ] {
+        if value.is_some_and(f64::is_finite) {
+            reading(&mut rows, label.into(), value, unit);
+            rows.push((format!("{label} source"), source.replace('_', " ")));
+        }
+    }
+    if let (Some(lat), Some(lon)) = (actual.landing_lat_deg, actual.landing_lon_deg) {
+        rows.push((
+            "Actual landing".into(),
+            crate::geo_position::format_lat_lon(Some((lat, lon)), 5),
+        ));
+        rows.push((
+            "Landing source".into(),
+            actual.landing_source.replace('_', " "),
+        ));
+    }
+    rows
+}
+
+fn stage_notes(notes: &mut Vec<String>, label: &str, note: Option<&str>) {
+    if let Some(note) = note.map(str::trim).filter(|s| {
+        !s.is_empty()
+            && *s != "—"
+            && !s.eq_ignore_ascii_case("not recorded")
+            && !s.eq_ignore_ascii_case("not predicted by this stage")
+    }) {
+        notes.push(format!("{label}: {note}"));
     }
 }
 
-/// The landing miss: "1112 m, bearing 0°", or the station's note.
-pub(crate) fn landing_text(l: &LandingError) -> String {
-    match (l.distance_m, l.bearing_deg) {
-        (Some(d), Some(b)) => format!("{d:.0} m, bearing {b:.0}°"),
-        _ => l.note.clone().unwrap_or_else(|| "—".into()),
+fn stage_fields(
+    r: &StageRow,
+    columns: &[Column],
+    zero_label: &str,
+) -> (Vec<(String, String)>, Vec<String>) {
+    let mut rows = vec![];
+    let mut notes = vec![r.detail.clone()];
+    if let Some(stamp) = r.created_ms {
+        rows.push((
+            "Recorded (UTC)".into(),
+            super::recording_store_view::utc_label(stamp),
+        ));
     }
+    if let Some(t) = r.t_s {
+        let label = if zero_label.trim().is_empty() {
+            "Time".into()
+        } else {
+            format!("Time from {zero_label}")
+        };
+        rows.push((label, format!("{t:+.1} s")));
+    }
+    for column in columns {
+        let Some(metric) = r.metrics.iter().find(|m| m.id == column.id) else {
+            continue;
+        };
+        let label = if column.label.trim().is_empty() {
+            metric.label.trim()
+        } else {
+            column.label.trim()
+        };
+        if label.is_empty() {
+            continue;
+        }
+        let unit = if metric.unit.is_empty() {
+            &column.unit
+        } else {
+            &metric.unit
+        };
+        for (name, value) in [("predicted", metric.predicted), ("actual", metric.actual)] {
+            reading(&mut rows, format!("{label} ({name})"), value, unit);
+        }
+        if let Some(error) = metric.error.filter(|v| v.is_finite()) {
+            let sign = if error >= 0.0 { "+" } else { "" };
+            rows.push((
+                format!("{label} (difference)"),
+                format!("{sign}{}", value_text(Some(error), unit)),
+            ));
+        }
+        if let Some(percent) = metric.error_pct.filter(|v| v.is_finite()) {
+            rows.push((
+                format!("{label} (percentage difference)"),
+                format!("{percent:+.1} %"),
+            ));
+        }
+        stage_notes(&mut notes, label, metric.note.as_deref());
+    }
+    if let Some(distance) = r.landing.distance_m.filter(|v| v.is_finite()) {
+        rows.push(("Landing miss".into(), format!("{distance:.0} m")));
+    }
+    if let Some(bearing) = r.landing.bearing_deg.filter(|v| v.is_finite()) {
+        rows.push(("Landing bearing".into(), format!("{bearing:.0}°")));
+    }
+    stage_notes(&mut notes, "Landing", r.landing.note.as_deref());
+    (rows, notes)
 }
 
-fn actual_text(value: Option<f64>, unit: &str, source: &str) -> String {
-    match value {
-        Some(_) if source.is_empty() => value_text(value, unit),
-        Some(_) => format!("{} ({source})", value_text(value, unit)),
-        None => NOT_RECORDED.into(),
-    }
+fn stage_details(r: &StageRow, columns: &[Column], zero_label: &str) -> Element {
+    let (rows, notes) = stage_fields(r, columns, zero_label);
+    let title = if r.label.trim().is_empty() {
+        "Stage"
+    } else {
+        r.label.trim()
+    };
+    review_details::section(title, rows, notes)
 }
 
 fn stage_color(theme: &ThemeConfig, stage: &str) -> String {
@@ -196,45 +280,16 @@ fn RowsTable(
     columns: Vec<Column>,
     zero_label: String,
     table: String,
-    theme: ThemeConfig,
 ) -> Element {
     if rows.is_empty() {
         return rsx! {};
     }
     rsx! {
-        div { style: "display:grid;gap:4px;min-width:0;overflow-x:auto;",
-            strong { "{title}" }
-            table { "data-accuracy-table": "{table}", style: "border-collapse:collapse;font-size:13px;width:100%;",
-                thead { tr {
-                    th { style: "text-align:left;padding:2px 8px 2px 0;", "Stage" }
-                    th { style: "text-align:left;padding:2px 8px;", "Recorded (UTC)" }
-                    th { style: "text-align:right;padding:2px 8px;", "s from {zero_label}" }
-                    for c in columns.iter() {
-                        th { key: "{c.id}", style: "text-align:right;padding:2px 8px;", "{c.label} (predicted → actual)" }
-                    }
-                    th { style: "text-align:right;padding:2px 0;", "Landing miss" }
-                } }
-                tbody {
-                    for r in rows.iter() {
-                        tr { key: "{r.record_id}", "data-accuracy-stage": "{r.stage}",
-                            td { style: "padding:2px 8px 2px 0;",
-                                span { style: "display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:{stage_color(&theme, &r.stage)};" }
-                                "{r.label}"
-                                if !r.detail.is_empty() {
-                                    br {}
-                                    span { style: "color:{theme.text_muted};font-size:12px;", "{r.detail}" }
-                                }
-                            }
-                            td { style: "padding:2px 8px;", {super::recording_store_view::utc_label(r.created_ms)} }
-                            td { style: "text-align:right;padding:2px 8px;", {r.t_s.map_or_else(|| "—".to_owned(), |t| format!("{t:+.1}"))} }
-                            for c in columns.iter() {
-                                td { key: "{c.id}", style: "text-align:right;padding:2px 8px;",
-                                    {r.metrics.iter().find(|m| m.id == c.id).map(metric_text).unwrap_or_else(|| "—".to_owned())}
-                                }
-                            }
-                            td { style: "text-align:right;padding:2px 0;", {landing_text(&r.landing)} }
-                        }
-                    }
+        section { "data-accuracy-table": "{table}",
+            h4 { class: "gs-section-header", "{title}" }
+            for (stage_key, r) in list_keys::keyed(&rows, |r| r.record_id.clone()) {
+                div { key: "{stage_key}", "data-accuracy-stage": "{r.stage}",
+                    {stage_details(r, &columns, &zero_label)}
                 }
             }
         }
@@ -341,8 +396,8 @@ fn ApogeeChartView(chart: ApogeeChart, theme: ThemeConfig) -> Element {
                 p { style: "margin:0;color:{theme.text_muted};font-size:12px;", "No predicted apogee recorded for this flight." }
             } else {
                 svg { view_box: "-56 -8 {w + 64.0} {h + 34.0}", width: "100%", role: "img",
-                    "aria-label": "{chart.title}: {chart.points.len()} predictions; {chart.actual_label}",
-                    style: "max-width:720px;background:{theme.panel_background};",
+                    "aria-label": "{chart.title}, {chart.points.len()} predictions",
+                    style: "display:block;width:100%;min-width:0;background:{theme.panel_background};",
                     for (i, (x0, x1, a, b)) in g.panels.iter().enumerate() {
                         g { key: "p{i}",
                             line { x1: "{x0:.1}", y1: "{h}", x2: "{x1:.1}", y2: "{h}", stroke: "{theme.text_muted}", stroke_width: "1" }
@@ -370,7 +425,9 @@ fn ApogeeChartView(chart: ApogeeChart, theme: ThemeConfig) -> Element {
                     for (stage, label) in legend {
                         li { key: "{stage}", span { style: "display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px;background:{stage_color(&theme, stage)};" } "{label}" }
                     }
-                    li { span { style: "display:inline-block;width:18px;border-top:2px dashed {theme.text_primary};margin-right:4px;vertical-align:middle;" } "{chart.actual_label}" }
+                    if g.actual_y.is_some() {
+                        li { span { style: "display:inline-block;width:18px;border-top:2px dashed {theme.text_primary};margin-right:4px;vertical-align:middle;" } "{chart.actual_label}" }
+                    }
                 }
             }
         }
@@ -404,10 +461,11 @@ fn LandingPlotView(plot: LandingPlot, theme: ThemeConfig) -> Element {
             figcaption { style: "font-weight:700;font-size:13px;", "{plot.title} (around the {plot.reference}, north up)" }
             svg { view_box: "0 0 {2.0 * half} {2.0 * half}", width: "100%", role: "img",
                 "aria-label": "{plot.title}: {plot.predicted.len()} predicted points around the {plot.reference}",
-                style: "max-width:280px;background:{theme.panel_background};",
+                style: "display:block;width:100%;min-width:0;max-height:60vh;background:{theme.panel_background};",
                 line { x1: "{half}", y1: "0", x2: "{half}", y2: "{2.0 * half}", stroke: "{theme.border_soft}", stroke_width: "1" }
                 line { x1: "0", y1: "{half}", x2: "{2.0 * half}", y2: "{half}", stroke: "{theme.border_soft}", stroke_width: "1" }
                 text { x: "{half + 3.0}", y: "11", fill: "{theme.text_muted}", font_size: "10", "N" }
+                text { x: "{2.0 * half - 4.0}", y: "{half - 4.0}", text_anchor: "end", fill: "{theme.text_muted}", font_size: "10", "E" }
                 text { x: "4", y: "{2.0 * half - 4.0}", fill: "{theme.text_muted}", font_size: "10", "{scale * half:.0} m to the edge" }
                 if let Some(p) = plot.pad.as_ref() {
                     rect { "data-landing-point": "pad", x: "{at(p).0 - 4.0:.1}", y: "{at(p).1 - 4.0:.1}", width: "8", height: "8", fill: "none", stroke: "{theme.text_muted}", stroke_width: "1.5",
@@ -448,25 +506,19 @@ pub(crate) fn PredictionAccuracySection(
             h3 { style: "margin:0;", "{a.title}" }
             p { role: "status", style: if compared { "margin:0;" } else { "margin:0;color:{theme.text_muted};" }, "{a.status_label}" }
             if a.kind == "flight" {
-                dl { "data-accuracy-actual": "", style: "display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 12px;margin:0;",
-                    dt { style: "font-weight:700;", "Actual apogee" }
-                    dd { style: "margin:0;", {actual_text(a.actual.apogee_m, "m", &a.actual.apogee_source)} }
-                    dt { style: "font-weight:700;", "Actual max speed" }
-                    dd { style: "margin:0;", {actual_text(a.actual.max_speed_mps, "m/s", &a.actual.max_speed_source)} }
-                    dt { style: "font-weight:700;", "Actual landing" }
-                    dd { style: "margin:0;",
-                        match (a.actual.landing_lat_deg, a.actual.landing_lon_deg) {
-                            (Some(lat), Some(lon)) => rsx! { "{crate::geo_position::format_lat_lon(Some((lat, lon)), 5)} ({a.actual.landing_source})" },
-                            _ => rsx! { "{NOT_RECORDED}" },
-                        }
-                    }
+                div { "data-accuracy-actual": "",
+                    {review_details::section("Recorded flight", actual_rows(&a.actual), vec![])}
                 }
                 if compared {
-                    RowsTable { title: "Per stage".to_owned(), rows: a.stages.clone(), columns: a.columns.clone(), zero_label: a.time_zero_label.clone(), table: "stages".to_owned(), theme: theme.clone() }
-                    RowsTable { title: "In-flight refinements (by seq)".to_owned(), rows: a.refinements.clone(), columns: a.columns.clone(), zero_label: a.time_zero_label.clone(), table: "refinements".to_owned(), theme: theme.clone() }
-                    div { style: "display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:8px;align-items:start;",
-                        ApogeeChartView { chart: a.apogee_chart.clone(), theme: theme.clone() }
-                        LandingPlotView { plot: a.landing_plot.clone(), theme: theme.clone() }
+                    RowsTable { title: "Per stage".to_owned(), rows: a.stages.clone(), columns: a.columns.clone(), zero_label: a.time_zero_label.clone(), table: "stages".to_owned() }
+                    RowsTable { title: "In-flight updates".to_owned(), rows: a.refinements.clone(), columns: a.columns.clone(), zero_label: a.time_zero_label.clone(), table: "refinements".to_owned() }
+                    div { style: "display:grid;grid-template-columns:minmax(0,1fr);gap:var(--gs-space-3);",
+                        if !a.apogee_chart.points.is_empty() {
+                            ApogeeChartView { chart: a.apogee_chart.clone(), theme: theme.clone() }
+                        }
+                        if !a.landing_plot.reference.is_empty() {
+                            LandingPlotView { plot: a.landing_plot.clone(), theme: theme.clone() }
+                        }
                     }
                 }
             }
@@ -476,9 +528,7 @@ pub(crate) fn PredictionAccuracySection(
                 }
                 ComparisonTable { rows: m.rows.clone(), label: m.measured_label.clone(), theme: theme.clone() }
             }
-            for (i, note) in a.notes.iter().enumerate() {
-                p { key: "n{i}", style: "margin:0;color:{theme.text_muted};font-size:12px;", "{note}" }
-            }
+            {review_details::section("Notes", vec![], a.notes.clone())}
         }
     }
 }

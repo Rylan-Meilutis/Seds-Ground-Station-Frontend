@@ -104,6 +104,21 @@ have no sample; the Data page shows the chart's empty state without a second
   two on tablets and phones, one only below 340 px of width.
 - Durations read as time ("1 min 26 s", "1.6 s"), never raw milliseconds.
 
+## Details and summaries
+
+Use `review_details::metrics` for the main figures and
+`review_details::section` for each named group of readings. Supply the label
+and one value with its unit. Include measured zeros. Omit absent readings,
+empty groups and placeholder dashes. Use the station's plain label for a
+source or a decision. Keep notes below the readings and put instructions
+in the heading's info dialog.
+
+Use the full available panel. A value gets its own line below the label
+until the panel can fit both columns with at least 32 characters left for
+the value. Keep words intact even with larger text. A numbered mark on a
+plot refers to the time and full label below it. Several events can share a
+time, so keep each caption even when all the numbers cannot fit on the plot.
+
 ## The audit
 
 `tests/lib/text-audit.mjs` (`auditText`, run in the page) reports blocks of

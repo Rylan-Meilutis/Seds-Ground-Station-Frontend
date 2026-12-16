@@ -760,7 +760,20 @@ derived from DAQ channels (load-cell weight and fill percent, chamber pressure,
 - Burn reports and the Motor & flight tab show the total impulse as a lower bound
   ("≥ …") when a thrust load cell was over range above full scale, and an
   "ADC over range" row with the unbridged over-range time.
-- Recordings → Fire archive (below the burn reports): one card per measured fire with its name, local time, impulse, fill and review state (Accepted · used by the motor fit, Pending review, Rejected with its reason), Accept and Reject for accounts with command permission (disabled with the reason otherwise; Actions Disabled does not matter), and the details, thrust curve, replay, motor data and metadata behind Details.
+- Recordings → Fire archive lists accepted fires first. The cards show the
+  station's review status and reason, name, local time, impulse and fill when
+  saved. Records explicitly marked as having no burn stay out of the archive.
+  Details opens the full readings, chart and replay. Stations with a review
+  route grant review access through `fire_review`. Older stations use command
+  permission. The card offers the decisions still available to that account.
+- Burn reports, Motor & flight and recording previews put the main readings
+  above the details. On a narrow screen each value sits below its label.
+  Missing readings stay out of the report. A saved zero remains visible.
+  A report the station marks as having no burn says “No burn detected”.
+  Chart numbers refer to the timed event list under each graph.
+- In Data Export choose Offline HTML to open a replay in a browser or
+  Portable JSON to import it into Replay. Choosing a format does not
+  start a download.
 - Burn reports, the Motor & flight tab and each fire in the fire archive show the
   station's computed motor data: tank pressure start / end / max, the chamber
   peak, the burn phases (liquid → vapour transition ± σ with its confidence and
@@ -768,7 +781,7 @@ derived from DAQ channels (load-cell weight and fill percent, chamber pressure,
   vapour impulse and average thrust when the thrust was measured; tank empty;
   the station's notes) and the environment at the fire (N2O temperature and its
   source, ambient temperature and pressure). The station's phase `markers` are
-  drawn on the thrust and pressure charts with its labels. Both also show the
+  marked on the thrust and pressure charts with captions below. Both also show the
   measured-thrust label and the station's prediction against the measured burn
   (total impulse, burn time, liquid and vapour burn, transition, peak thrust)
   with the error.

@@ -2,9 +2,22 @@
 //! protected event captures (launch, each sequence run, aborts, snapshots).
 use super::layout::ThemeConfig;
 use super::neutral_request_owner;
+use crate::telemetry_dashboard::review_details;
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+
+// Keep the shared control appearance while allowing captions to occupy two lines.
+const RECORDING_STORE_CSS: &str = "
+.gs26-dashboard-shell .gs26-recording-store button:not(.gs26-info-button) {
+    max-inline-size:100%; height:auto!important; line-height:1.4!important; white-space:normal;
+}
+.gs26-recording-store button.gs26-info-button.gs26-info-button {
+    width:max(28px,1.75em)!important; min-width:max(28px,1.75em)!important;
+    height:max(28px,1.75em)!important; min-height:max(28px,1.75em)!important;
+    line-height:1.1!important; box-sizing:border-box;
+}
+";
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 pub(super) struct RingStatus {
@@ -122,6 +135,52 @@ pub(super) struct CaptureEntry {
     pub manifest: Manifest,
     #[serde(default)]
     pub attachments: Vec<Attachment>,
+}
+
+fn capture_details(capture: &CaptureEntry) -> (Vec<(String, String)>, Vec<String>) {
+    let manifest = &capture.manifest;
+    let mut rows = vec![("Recorded at".into(), utc_label(manifest.event_start_ms))];
+    if let Some(duration) = manifest
+        .window_end_ms
+        .checked_sub(manifest.window_start_ms)
+        .filter(|duration| *duration >= 0)
+    {
+        rows.push(("Recording duration".into(), duration_label(duration)));
+    }
+    rows.push(("File size".into(), size_label(capture.bytes)));
+    let mode = manifest.station_mode.trim();
+    if !mode.is_empty() {
+        let mode = match mode {
+            "hitl" => "HITL".to_string(),
+            "test_fire" => "Test fire".to_string(),
+            "normal" => "Normal".to_string(),
+            other => other.replace('_', " "),
+        };
+        rows.push(("Recorded mode".into(), mode));
+    }
+    if let Some(operator) = manifest
+        .operator
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        rows.push(("Recorded by".into(), operator.to_string()));
+    }
+    let mut notes = Vec::new();
+    if let Some(result) = manifest
+        .result
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        notes.push(result.to_string());
+    }
+    if manifest.pre_roll_truncated {
+        notes.push(
+            "The recording starts later than requested because older data had rolled off.".into(),
+        );
+    }
+    (rows, notes)
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -532,6 +591,7 @@ pub(super) fn RecordingStorePanel(
     };
     rsx! {
         section { class: "gs26-recording-store", style: "display:flex;flex-direction:column;gap:8px;min-width:0;",
+            style { {RECORDING_STORE_CSS} }
             crate::telemetry_dashboard::settings::info_modal::InfoHeading {
                 title: "Recordings".to_string(),
                 info: rolling_store_info(&ring, budget_now, current.settings.reserve_free_mb),
@@ -633,13 +693,8 @@ pub(super) fn RecordingStorePanel(
                         for capture in group.captures.iter() {
                             li { key: "{capture.id}", class: "gs26-capture", style: "border:1px solid {theme.border};border-radius:8px;padding:6px;min-width:0;overflow-wrap:anywhere;",
                                 strong { "{capture.label}" }
-                                " · {utc_label(capture.manifest.event_start_ms)} · {duration_label(capture.manifest.window_end_ms - capture.manifest.window_start_ms)} · {size_label(capture.bytes)}"
-                                if let Some(result) = capture.manifest.result.clone() { div { "Result: {result}" } }
-                                div { style: "color:{theme.text_muted};font-size:13px;",
-                                    "Mode {capture.manifest.station_mode}"
-                                    if let Some(op) = capture.manifest.operator.clone() { " · by {op}" }
-                                    if capture.manifest.pre_roll_truncated { " · pre-roll shorter than configured (older data had rolled off)" }
-                                }
+                                {let (rows, notes) = capture_details(capture);
+                                    review_details::section("Capture details", rows, notes)}
                                 div { style: "display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;",
                                     button { onclick: { let id = capture.id.clone(); move |_| on_select.call(id.clone()) }, "Select for CSV / report / replay" }
                                     button { "data-replay-open": "{capture.id}", onclick: { let id = capture.id.clone(); move |_| replay(id.clone()) }, "Replay" }
@@ -929,6 +984,54 @@ mod tests {
             "board_sd_fetch": [{"capture": "recordings/events/launch/x", "launch_file": "DAQ_LAUNCH_0007.CSV", "from_ms": 1, "to_ms": 2,
                                 "source": "DAQ_1_000.CSV", "fetched": 2048, "phase": "fetching", "message": "2048 of about 6600000 bytes", "done": false}]
         })
+    }
+
+    #[test]
+    fn capture_details_keep_file_facts_separate_from_recorded_notes() {
+        let capture = CaptureEntry {
+            id: "internal-library-entry".into(),
+            event_type: "manual".into(),
+            title: "Desk notes".into(),
+            label: "Reading room".into(),
+            bytes: 3 * 1024 * 1024,
+            attachments: vec![],
+            manifest: Manifest {
+                event_start_ms: 1_800_000_000_000,
+                window_start_ms: 1_799_999_999_000,
+                window_end_ms: 1_800_000_004_000,
+                station_mode: "reading_room".into(),
+                operator: Some("   ".into()),
+                result: Some("Older notes were archived.".into()),
+                pre_roll_truncated: true,
+                ..Default::default()
+            },
+        };
+        let (rows, notes) = capture_details(&capture);
+        assert_eq!(
+            rows,
+            [
+                (
+                    "Recorded at".to_string(),
+                    "2027-01-15 08:00:00 UTC".to_string()
+                ),
+                ("Recording duration".to_string(), "5 s".to_string()),
+                ("File size".to_string(), "3 MB".to_string()),
+                ("Recorded mode".to_string(), "reading room".to_string()),
+            ]
+        );
+        assert!(
+            notes
+                .iter()
+                .any(|note| note == "Older notes were archived.")
+        );
+        assert_eq!(notes.len(), 2);
+        let mut capture = capture;
+        capture.manifest.window_end_ms = capture.manifest.window_start_ms - 1;
+        capture.manifest.result = None;
+        capture.manifest.pre_roll_truncated = false;
+        let (rows, notes) = capture_details(&capture);
+        assert!(notes.is_empty());
+        assert!(!rows.iter().any(|(label, _)| label == "Recording duration"));
     }
 
     #[test]

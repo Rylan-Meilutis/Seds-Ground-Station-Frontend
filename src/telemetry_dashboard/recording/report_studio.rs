@@ -1,7 +1,23 @@
 use super::recording_download::{ExportOwner, download_csv_path_owned, saved_json};
+use crate::telemetry_dashboard::review_details;
 use dioxus::prelude::*;
 use serde::Deserialize;
 use std::collections::BTreeSet;
+
+const REPORT_STUDIO_CSS: &str = "
+.gs26-recording-preview {
+    display:grid; grid-template-columns:minmax(0,1fr); gap:var(--gs-space-3);
+    min-inline-size:0; margin-block-start:20px;
+}
+.gs26-recording-preview > * {min-inline-size:0; max-inline-size:100%; box-sizing:border-box}
+.gs26-recording-preview > :is(p,small) {max-inline-size:min(100%,80ch)}
+.gs26-recording-preview label {min-inline-size:0; max-inline-size:100%}
+.gs26-recording-preview :is(input,select,pre) {max-inline-size:100%; box-sizing:border-box}
+.gs26-recording-preview input[type=datetime-local] {min-inline-size:0}
+.gs26-dashboard-shell .gs26-recording-preview button {
+    max-inline-size:100%; height:auto!important; line-height:1.4!important; white-space:normal;
+}
+";
 
 #[derive(Clone, Deserialize, PartialEq)]
 struct Preview {
@@ -67,8 +83,37 @@ fn value_kind_label(kind: &str) -> &str {
         "recorded_derived" => "Derived saved value",
         "recorded_raw_input" => "Raw saved input",
         "recorded_state" => "Saved state",
-        _ => "Saved value; provenance unclassified",
+        _ => "Unclassified",
     }
+}
+
+fn channel_rows(channel: &Channel) -> Vec<(String, String)> {
+    let mut rows = vec![
+        ("Recorded by".into(), channel.sender.trim().to_owned()),
+        (
+            "Data type".into(),
+            channel.data_type.trim().replace('_', " "),
+        ),
+        (
+            "Unit".into(),
+            channel
+                .unit
+                .as_deref()
+                .unwrap_or_default()
+                .trim()
+                .to_owned(),
+        ),
+    ];
+    rows.retain(|(_, value)| !value.is_empty());
+    let kind = channel.value_kind.trim();
+    if !kind.is_empty() {
+        rows.push(("Value type".into(), value_kind_label(kind).into()));
+    }
+    rows.push(("Samples".into(), channel.count.to_string()));
+    if let Some(count) = channel.finite_count {
+        rows.push(("Numeric values".into(), count.to_string()));
+    }
+    rows
 }
 
 fn report_filename(format: &str) -> String {
@@ -249,14 +294,19 @@ pub(super) fn ReportStudio(recording: String) -> Element {
             busy.set(false);
         });
     };
-    rsx! {section {style:"margin-top:20px;display:grid;gap:10px;",
+    rsx! {section {class:"gs26-recording-preview",
+        style { {REPORT_STUDIO_CSS} }
         h3 {"2. Select data and export"}
         p { "Recording: {recording}" }
         p {"Select a recording above, then load its graphs. Preview retains peaks but is downsampled; downloads contain the selected recorded samples without display filtering or recalibration."}
         div {label {"Optional from (UTC) " input {r#type:"datetime-local",value:from(),oninput:move |e|from.set(e.value())}} label {"to (UTC, exclusive) " input {r#type:"datetime-local",value:to(),oninput:move |e|to.set(e.value())}}}
         button {disabled:busy() || recording.is_empty(),onclick:load,"Load / refresh graphs"}
         if let Some(data)=preview.read().as_ref() {
-            p {"{data.recorded_rows} recorded rows · {utc(data.start_ms)} to {utc(data.end_ms)}"}
+            {review_details::section("Recording preview", vec![
+                ("Recorded rows".into(), data.recorded_rows.to_string()),
+                ("Start".into(), utc(data.start_ms)),
+                ("End".into(), utc(data.end_ms)),
+            ], vec![])}
             label {input {r#type:"checkbox",checked:all_time(),onchange:move |e|all_time.set(e.checked())} "Export entire loaded time span"}
             if !all_time() {
                 label {"Window start: {utc(start())}" input {r#type:"range",style:"width:100%;",min:"{data.start_ms}",max:"{data.end_ms-1}",step:"1",value:"{start}",oninput:move |e|if let Ok(v)=e.value().parse::<i64>(){start.set(v.min(end()-1));}}}
@@ -270,12 +320,12 @@ pub(super) fn ReportStudio(recording: String) -> Element {
                 button {onclick:move |_| {if let Some(p)=preview.read().as_ref(){selected.set(p.channels.iter().filter(|c|visible(c,&focus())).map(|c|c.key.clone()).collect());}},"Use visible channels only"}
                 button {onclick:move |_|selected.set(BTreeSet::new()),"Clear selection"}
             }
-            for channel in data.channels.iter().filter(|channel|visible(channel,&focus())) {
+            for (index, channel) in data.channels.iter().enumerate().filter(|(_,channel)|visible(channel,&focus())) {
                 div {key:"{channel.key}",style:"border:1px solid #475569;padding:8px;border-radius:6px;",
-                    label {input {r#type:"checkbox",checked:selected.read().contains(&channel.key),onchange:{let key=channel.key.clone();move |e:Event<FormData>|{if e.checked(){selected.write().insert(key.clone());}else{selected.write().remove(&key);}}}} {format!("{} · {} samples",if channel.label.is_empty(){&channel.key}else{&channel.label},channel.count)}}
-                    small {style:"display:block;overflow-wrap:anywhere;",
-                        {format!("{} / {} · {} · {} · {}",channel.sender,channel.data_type,channel.unit.as_deref().unwrap_or("units unknown"),value_kind_label(&channel.value_kind),channel.finite_count.map(|n|format!("{n} values / {} observations",channel.count)).unwrap_or_else(||format!("{} observations",channel.count)))}
+                    label {input {r#type:"checkbox",checked:selected.read().contains(&channel.key),onchange:{let key=channel.key.clone();move |e:Event<FormData>|{if e.checked(){selected.write().insert(key.clone());}else{selected.write().remove(&key);}}}}
+                        if channel.label.trim().is_empty() { {format!("Recorded channel {}", index + 1)} } else { "{channel.label}" }
                     }
+                    {review_details::section("Channel details", channel_rows(channel), vec![])}
                     if selected.read().contains(&channel.key) {
                         svg {view_box:"0 0 1000 100",style:"width:100%;height:110px;background:#0f172a;",role:"img","aria-label":format!("Recorded channel {}",channel.key),
                             path {d:trace(channel,data.start_ms,data.end_ms),stroke:"#38bdf8",stroke_width:"1",fill:"none"}
@@ -307,6 +357,36 @@ pub(super) fn ReportStudio(recording: String) -> Element {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn saved_channel_details_keep_zero_counts_and_omit_missing_metadata() {
+        let channel: Channel = serde_json::from_value(serde_json::json!({
+            "key": "internal:catalogue/3", "label": "Reading room", "count": 7, "finite_count": 0,
+            "sender": "Library desk", "unit": "  ", "points": [], "regression": {}
+        }))
+        .unwrap();
+        let rows = channel_rows(&channel);
+        assert_eq!(
+            rows,
+            [
+                ("Recorded by".to_string(), "Library desk".to_string()),
+                ("Samples".to_string(), "7".to_string()),
+                ("Numeric values".to_string(), "0".to_string()),
+            ]
+        );
+        let channel = Channel {
+            data_type: "room_count".into(),
+            unit: Some("books".into()),
+            value_kind: "recorded_state".into(),
+            finite_count: None,
+            ..channel
+        };
+        let rows = channel_rows(&channel);
+        assert!(rows.contains(&("Unit".into(), "books".into())));
+        assert!(rows.contains(&("Data type".into(), "room count".into())));
+        assert!(rows.contains(&("Value type".into(), "Saved state".into())));
+        assert!(!rows.iter().any(|(label, _)| label == "Numeric values"));
+    }
+
     #[test]
     fn selection_is_encoded_not_interpolated_into_url() {
         let p = report_path(
