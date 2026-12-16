@@ -127,7 +127,7 @@ controls; selecting a label never changes hardware policy.
 
 ## Checklists
 
-On narrow screens with larger text, the page name can appear below the toolbar. The navigation and Tools buttons stay in place.
+On narrow screens with larger text, the page name can appear below the toolbar. The navigation and Tools buttons stay in place. Checklist names and the buttons for managing and reading lists expand when their captions need another line.
 
 A checklist marked as required before launch includes the station’s short
 grain summary. When file information is available, **View file details**
