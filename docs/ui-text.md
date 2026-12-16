@@ -123,6 +123,12 @@ When a report fills the width of a phone, keep a gutter for focus outlines
 around the controls in the scroll area. Check both replay file choices with
 the keyboard at 320 px, including when the choices wrap onto separate lines.
 
+In the archive grid, size each column from the card’s text size. A larger
+font should fit fewer cards per row. In saved diagrams, leave room above
+labels and below values. A drawing with only one reading should keep its
+natural width on a desktop. Check the top and bottom edges of the drawing
+at 200% text with `tests/archive-run-picker-browser.mjs`.
+
 ### Simulator controls and narrow fields
 
 The Simulator page and Run a simulation form have plain headings. Keep the

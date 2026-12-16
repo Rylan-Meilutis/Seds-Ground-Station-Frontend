@@ -30,10 +30,10 @@ pub(crate) const CSS: &str = r#"
 .gs26-recorded-diagram { min-width:0; max-width:100%; overflow-wrap:anywhere; padding:var(--gs-space-2); }
 .gs26-recorded-diagram p { margin:var(--gs-space-1) 0 var(--gs-space-2); }
 .gs26-recorded-art { max-width:100%; overflow:auto; }
-.gs26-recorded-art svg.gs26-pid { display:block; width:100%; height:auto; }
+.gs26-recorded-art svg.gs26-pid { display:block; width:100%; max-width:var(--pid-view-width); height:auto; }
 /* Larger type needs extra space around the reading's two fixed SVG baselines. */
 .gs26-recorded-art .pid-reading-label { transform:translateY(min(0px, calc(11px - 1em))); }
-.gs26-recorded-art .pid-reading-value { transform:translateY(max(0px, calc(1em - 17px))); }
+.gs26-recorded-art .pid-reading-value { transform:translateY(calc(max(0px, 1em - 17px) + .2em)); }
 .gs26-recorded-values { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr)); gap:var(--gs-space-2) var(--gs-space-4); margin:var(--gs-space-2) 0 0; }
 .gs26-recorded-values dd { margin:0; font-variant-numeric:tabular-nums; font-weight:600; }
 .gs26-recorded-values dt { font-size:var(--gs-text-sm); }
@@ -587,6 +587,9 @@ pub(crate) fn DiagramSvg(
     /// Broadcast size: larger names and values.
     #[props(default)]
     program: bool,
+    /// Extra space in SVG units for enlarged text in a saved drawing.
+    #[props(default)]
+    vertical_padding: f32,
 ) -> Element {
     let igt = *store.igt().read();
     let cache: LayoutCache = use_hook(|| Rc::new(RefCell::new(None)));
@@ -604,6 +607,8 @@ pub(crate) fn DiagramSvg(
         }
     };
     let [min_x, min_y, width, height] = layout.content_box(&topology, igt);
+    let min_y = min_y - vertical_padding;
+    let height = height + 2.0 * vertical_padding;
     let readable_h = (height * READABLE_SCALE).round();
     let (fit_w, fit_h) = (
         (width * FIT_MIN_SCALE).round(),
@@ -618,7 +623,7 @@ pub(crate) fn DiagramSvg(
     rsx! {
         svg { class: "gs26-pid", "data-diagram": topology.id.clone(), view_box: "{min_x} {min_y} {width} {height}",
             preserve_aspect_ratio: "xMidYMid meet", role: "img", "aria-label": "{topology.title}",
-            "data-paused": paused.to_string(), style: "--pid-readable-h:{readable_h}px;--pid-fit-min-w:{fit_w}px;--pid-fit-min-h:{fit_h}px;",
+            "data-paused": paused.to_string(), style: "--pid-view-width:{width}px;--pid-readable-h:{readable_h}px;--pid-fit-min-w:{fit_w}px;--pid-fit-min-h:{fit_h}px;",
             defs {
                 marker { id: "pid-arrow", view_box: "0 0 10 10", ref_x: "8", ref_y: "5", marker_width: "4", marker_height: "4", orient: "auto-start-reverse",
                     path { d: "M0 0 L10 5 L0 10 z", style: "fill:var(--pid-muted);" }

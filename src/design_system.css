@@ -177,6 +177,8 @@ button.gs26-info-button.gs26-info-button{display:inline-flex;align-items:center;
   display: flex; flex-wrap: wrap; align-items: center; gap: var(--gs-space-2);
   min-width: 0; max-width: 100%;
 }
+/* Leave room along both sides of a wrapped row for the keyboard focus outline. */
+.gs26-replay-format > .gs-btn-row { padding-inline: var(--gs-space-1); box-sizing: border-box; }
 .gs26-replay-format > .gs-btn-row > .gs-btn { width: auto; border-radius: 999px; }
 .gs26-replay-format > p { flex-basis: 100%; max-width: 80ch; }
 .gs26-replay-format button[data-replay-format],

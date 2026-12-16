@@ -484,8 +484,8 @@ pub(super) fn FireArchiveView(
 }
 
 const FIRE_ARCHIVE_CSS: &str = ".gs26-fire-archive{grid-template-columns:minmax(0,1fr)}
-.gs26-fire-grid{display:grid;min-width:0;gap:var(--gs-space-2);grid-template-columns:repeat(auto-fill,minmax(min(100%,18rem),1fr));align-items:stretch}
-.gs26-fire-grid>.gs26-fire-card{max-inline-size:26rem;width:100%;box-sizing:border-box;min-width:0;grid-template-columns:minmax(0,1fr);align-content:start;gap:var(--gs-space-2);border-style:solid;word-break:normal;overflow-wrap:normal}
+.gs26-fire-grid{display:grid;min-width:0;gap:var(--gs-space-2);grid-template-columns:repeat(auto-fill,minmax(min(100%,18em),1fr));align-items:stretch}
+.gs26-fire-grid>.gs26-fire-card{max-inline-size:26em;width:100%;box-sizing:border-box;min-width:0;grid-template-columns:minmax(0,1fr);align-content:start;gap:var(--gs-space-2);border-style:solid;word-break:normal;overflow-wrap:normal}
 .gs26-fire-grid>.gs26-fire-card:has(>details[open]){grid-column:1/-1;max-inline-size:none}
 .gs26-fire-card>*{min-width:0}
 .gs26-fire-card>.gs-badge{justify-self:start;white-space:normal;max-width:100%;box-sizing:border-box;text-transform:none;line-height:1.4}

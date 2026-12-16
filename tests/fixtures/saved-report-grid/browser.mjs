@@ -157,7 +157,9 @@ export async function capture(page,selector,label,theme,scaleSelector=selector,i
                     line.bottom <= bounds.bottom + 1 && (!index || lines[index - 1].bottom <= line.top + 1));
             }));
             assert.ok(backFits, `Back button has overlapping or clipped text at ${width}px, ${factor * 100}%.`);
-            const audit=await page.evaluate(auditText,{root:selector});
+            // The browser accepts the resolved element even when Playwright used a text selector.
+            const element = await region.elementHandle();
+            const audit = await page.evaluate(auditText, {root:element}).finally(() => element.dispose());
             const scroll=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth);
             const clipped=await region.evaluate(el=>{
                 const bounds=el.getBoundingClientRect();

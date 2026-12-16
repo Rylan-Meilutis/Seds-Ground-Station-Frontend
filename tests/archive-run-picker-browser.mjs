@@ -48,6 +48,9 @@ async function readingGeometry(page,width,factor){
     const value=await field.locator('.pid-reading-value').filter({hasText:'cm'}).boundingBox();
     assert.ok(label && value && label.y+label.height<=value.y+1,
         `Archived label meets its value at ${width}px and ${factor*100}%`);
+    const art=await page.locator('.gs26-recorded-art svg:has([data-reading="meter"])').boundingBox();
+    assert.ok(art && label.y>=art.y-1 && value.y+value.height<=art.y+art.height+1,
+        `Archived reading clipped by its diagram at ${width}px and ${factor*100}%`);
     const choice=await page.getByRole('combobox',{name:/Replay view/}).boundingBox();
     assert.ok(choice && choice.x>=-1 && choice.x+choice.width<=width+1,
         `Recorded view choice exceeds ${width}px at ${factor*100}%`);
@@ -160,6 +163,7 @@ try{
             await app.page.getByRole('button',{name:'System overview',exact:true}).click();
             await meter.filter({hasText:'28 cm'}).waitFor();
             await capture(app.page,'[data-recorded-id="meter"]','later-reading',theme,replaySelector,readingGeometry);
+            await capture(app.page,'.gs26-recorded-art','later-reading-diagram',theme,replaySelector,readingGeometry);
             await slider.press('Home');await meter.filter({hasText:'17 cm'}).waitFor();
             await header.getByRole('button',{name:'Close replay'}).click();
             await trigger.waitFor();
