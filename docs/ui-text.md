@@ -143,6 +143,16 @@ clearance, and `tests/control-overflow-browser.mjs` for the page matrix. Check
 both themes at normal size and 200% text. Short labels must fit even when a
 control has no horizontal scrollbar.
 
+The viewer sidebar title can use its own line when text is enlarged. Verify
+Simulator, Notifications and a multiword station page name with
+`tests/sidebar-heading-browser.mjs`. The test measures each word against the
+toolbar and checks navigation and Tools against their baseline bounds when
+`GS_UI_TITLE_REFERENCE` points to a prior receipt. The administrator Checklists
+page uses `tests/checklist-title-browser.mjs` for its separate toolbar layout.
+
+The Simulator fixture includes a station plan whose default is the second model and a
+station that supplies no default. Check both cases when changing the picker.
+
 ## The audit
 
 `tests/lib/text-audit.mjs` (`auditText`, run in the page) reports blocks of

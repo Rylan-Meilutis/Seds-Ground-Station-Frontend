@@ -313,6 +313,8 @@ beside the page: it stays expanded or compact as you left it, also when you
 choose a page and after a restart. The header and the sidebar outline the focused
 control for keyboard users only, not after a tap or click. Telemetry values can be
 pinned to the centered status bar.
+In the read-only sidebar view, long page names wrap at word boundaries. On narrow
+screens and at large text sizes the name appears on a line below the toolbar.
 On a phone (860 px wide or less) the status card is two rows on one left edge:
 **Status** with its Errors, Warnings and Clear warnings buttons (small pills
 inside a 44 px target, wrapping as one group), the time of day small at the

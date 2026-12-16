@@ -99,6 +99,28 @@
   }
 }
 
+/* Titles in the compact sidebar header get their own line at large text sizes. */
+@media (max-width:900px) {
+  .gs26-dashboard-shell[data-navigation="sidebar"]:not(:has(.gs26-header-row [data-safety-control])) { container: sidebar-header / inline-size; }
+  .gs26-dashboard-shell[data-navigation="sidebar"]:not(:has(.gs26-header-row [data-safety-control])) .gs26-desktop-tab-title {
+    white-space: normal; text-overflow: clip;
+  }
+}
+@container sidebar-header (max-width:380px) {
+  .gs26-header-row > .gs26-header-title { column-gap: var(--gs-space-1); }
+}
+@container sidebar-header (max-width:20em) {
+  .gs26-header-row {
+    flex-wrap: wrap !important;
+    row-gap: var(--gs-space-1) !important;
+  }
+  .gs26-header-row > .gs26-header-title { display: contents !important; overflow: visible; }
+  .gs26-header-title::after { content: ""; flex: 1 1 0; }
+  .gs26-header-title > .gs26-desktop-tab-title {
+    order: 3; flex: 0 0 100%; overflow: visible;
+  }
+}
+
 /* Phone landscape: the header must not take the whole screen. Keep the tab
    picker, Abort and Tools on one row and hide the secondary status block. */
 @media (max-height: 500px) and (orientation: landscape) {

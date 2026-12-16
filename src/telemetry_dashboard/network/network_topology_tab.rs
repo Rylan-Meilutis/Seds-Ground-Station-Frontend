@@ -473,7 +473,7 @@ fn render_graph_surface(
 
 fn zoom_button_style(theme: &ThemeConfig) -> String {
     format!(
-        "padding:6px 10px; border-radius:10px; border:1px solid {}; background:{}; color:{}; font-size:0.82rem; cursor:pointer;",
+        "height:auto!important; line-height:1.4!important; padding:6px 10px; border-radius:10px; border:1px solid {}; background:{}; color:{}; font-size:0.82rem; cursor:pointer;",
         theme.button_border, theme.button_background, theme.button_text
     )
 }
