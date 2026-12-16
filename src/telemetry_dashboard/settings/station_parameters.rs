@@ -239,6 +239,31 @@ pub(crate) fn changes(
     Ok(out)
 }
 
+/// The confirmation's ids (`parameter:<id>`), old and new text for a save.
+pub(crate) fn change_text(
+    parameters: &[&Parameter],
+    values: &BTreeMap<String, Option<f64>>,
+) -> (Vec<String>, String, String) {
+    let (mut ids, mut from, mut to) = (Vec::new(), Vec::new(), Vec::new());
+    for parameter in parameters {
+        let Some(next) = values.get(&parameter.id) else {
+            continue;
+        };
+        let unit = if parameter.unit.is_empty() {
+            String::new()
+        } else {
+            format!(" {}", parameter.unit)
+        };
+        ids.push(format!("parameter:{}", parameter.id));
+        from.push(format!("{} {}{unit}", parameter.label, parameter.value));
+        to.push(match next {
+            Some(value) => format!("{} {value}{unit}", parameter.label),
+            None => format!("{} default {}{unit}", parameter.label, parameter.default),
+        });
+    }
+    (ids, from.join(", "), to.join(", "))
+}
+
 fn updated_text(parameter: &Parameter) -> String {
     match (&parameter.updated_by, parameter.configured) {
         (_, false) => format!(
@@ -421,6 +446,7 @@ fn ParameterGroup(
     let refs: Vec<&Parameter> = parameters.iter().collect();
     let pending = changes(&refs, &drafts.read());
     let group_parameters = parameters.clone();
+    let group_name = name.clone();
     let save = move |_| {
         if *sending.peek() {
             return;
@@ -430,6 +456,8 @@ fn ParameterGroup(
             Ok(values) if !values.is_empty() => values,
             _ => return,
         };
+        let (ids, from, to) = change_text(&refs, &values);
+        let label = group_name.clone();
         let body = Update {
             expected_revision: revision,
             values,
@@ -438,10 +466,15 @@ fn ParameterGroup(
         sending.set(true);
         result.set(None);
         spawn(async move {
+            let Some(asked) = super::setting_confirm::ask_group(&ids, label, from, to).await else {
+                sending.set(false);
+                return;
+            };
             let reply = station_settings_request::put_captured::<_, List>(PATH, &body, owner).await;
             sending.set(false);
             match reply {
                 Ok(next) => {
+                    asked.record();
                     drafts.set(BTreeMap::new());
                     result.set(Some((
                         true,

@@ -160,13 +160,28 @@ pub fn SystemClockSettings() -> Element {
         .as_ref()
         .is_some_and(|c| c.network_utc_ms.is_some());
     let mut sync = move |body: serde_json::Value| {
+        let from = clock.peek().as_ref().map_or_else(
+            || "the station's current clock".to_string(),
+            |c| format!("OS clock {}", utc_label(c.utc_ms as i128)),
+        );
+        let to = match body["utc_ms"].as_i64() {
+            Some(ms) => format!("OS and network clock {}", utc_label(ms as i128)),
+            None => "OS clock set to the current network UTC".to_string(),
+        };
         busy.set(true);
         spawn(async move {
+            let Some(asked) =
+                crate::telemetry_dashboard::setting_confirm::ask("station_clocks", from, to).await
+            else {
+                busy.set(false);
+                return;
+            };
             match settings_owner
                 .post::<_, ClockStatus>("/api/system/time", &body)
                 .await
             {
                 Ok(c) => {
+                    asked.record();
                     clock.set(Some(c));
                     confirmed.set(false);
                     message.set("OS clock updated immediately. Network UTC source accepted; network time steps to it if over 1 s off while steps are allowed, otherwise slews.".into());

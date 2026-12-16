@@ -9,6 +9,38 @@ mod geo_position;
 mod layout;
 #[path = "../src/telemetry_dashboard/settings/paired_settings.rs"]
 mod paired_settings;
+pub(crate) mod setting_confirm {
+    //! The preview has no station to audit: every change counts as confirmed.
+    pub(crate) struct Confirmed;
+    impl Confirmed {
+        pub(crate) fn record(self) {}
+    }
+    pub(crate) async fn ask(
+        _setting: &str,
+        _from: impl Into<String>,
+        _to: impl Into<String>,
+    ) -> Option<Confirmed> {
+        Some(Confirmed)
+    }
+    #[allow(dead_code)]
+    pub(crate) fn confirmed_elsewhere(
+        _setting: &str,
+        _from: impl Into<String>,
+        _to: impl Into<String>,
+    ) -> Confirmed {
+        Confirmed
+    }
+    #[allow(dead_code)]
+    pub(crate) fn json_diff(
+        _old: &impl serde::Serialize,
+        new: &impl serde::Serialize,
+    ) -> (String, String) {
+        (
+            String::new(),
+            serde_json::to_string(new).unwrap_or_default(),
+        )
+    }
+}
 mod auth {
     fn flag(name: &str) -> bool {
         #[cfg(target_arch = "wasm32")]

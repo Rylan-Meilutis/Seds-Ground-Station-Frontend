@@ -47,6 +47,24 @@ toggle blocks stays visible, disabled, with its reason beneath it ("Apply
 unavailable: Actions Disabled is on (header toggle)."), and so does an option it
 may not pick within a select.
 
+Settings are not actions: the header's **Actions Disabled** toggle (and the
+station's board-recovery lock) blocks only commands to hardware such as **Save fill
+targets**, GSE sequences and limits, re-zero and captures. Every other setting
+(automatic zero, load-cell
+inputs, fill cutoff loadcell, DAQ reference, calibration, planner, weather,
+clocks, station parameters, administration) needs only the account's permission;
+the station still refuses input and calibration changes during a fill or launch
+sequence, a zero capture or a recording. A setting that matters asks first: a
+dialog names the setting, the current and new value and what the change affects
+(the station's `affects` text); **Cancel** is focused, Enter, Space, Tab and
+Escape never confirm, and only a pointer press on **Change setting** does. The
+station logs each confirmed change with the user, this device's name and the old
+and new value. Each station setting declares its level (`confirm`) in the
+station's settings list; app-local settings declare theirs in one table
+(`src/telemetry_dashboard/settings/setting_confirm.rs`): per-device display
+preferences (theme, layout, map layers, units, filters) apply at once, the device
+name asks first.
+
 In **Settings → Ground Station → Station locations** every saved position (GroundStation,
 RRLS, Pad, the FC **Launch site** and the manual Rocket position) has **Use this
 device’s location** (one location request, the browser's or system's permission,

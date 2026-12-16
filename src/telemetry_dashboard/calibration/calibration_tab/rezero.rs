@@ -170,6 +170,8 @@ pub(super) struct RezeroCtx {
     pub(super) cfg: Signal<Option<CalibrationFile>>,
     pub(super) cfg_store: Signal<String>,
     pub(super) status: Signal<String>,
+    /// The re-zero confirm button's pointer press (setting_confirm::PointerConfirm).
+    pub(super) armed: Signal<bool>,
 }
 
 impl RezeroCtx {
@@ -313,12 +315,19 @@ pub(super) fn rezero_section(
                         span { "Put back {zero_text(change.previous_zero_raw, unit, precision)}?" }
                         button { r#type: "button", style: "{button}",
                             onclick: move |_| ctx.ui.clone().with_mut(|u| u.confirm_undo = false), "Keep" }
-                        button { r#type: "button", style: "{danger}", "data-testid": "calibration-rezero-undo-confirm",
-                            disabled: ui.busy,
-                            onclick: {
+                        crate::telemetry_dashboard::setting_confirm::PointerConfirm { style: danger.clone(), test_id: "calibration-rezero-undo-confirm".to_string(),
+                            disabled: ui.busy, armed: ctx.armed,
+                            on_confirm: {
                                 let sensor = sensor.clone();
                                 let change = change.clone();
-                                move |_| ctx.send(sensor.clone(), undo_request(&change))
+                                let (from, to) = (
+                                    format!("{} zero {}", sensor.label, zero_text(change.zero_raw, unit, precision)),
+                                    format!("{} zero {}", sensor.label, zero_text(change.previous_zero_raw, unit, precision)),
+                                );
+                                move |_| {
+                                    crate::telemetry_dashboard::setting_confirm::confirmed_elsewhere("sensor_calibration", from.clone(), to.clone()).record();
+                                    ctx.send(sensor.clone(), undo_request(&change))
+                                }
                             },
                             "Undo re-zero" }
                     } else {
@@ -355,15 +364,23 @@ pub(super) fn rezero_section(
                             }
                         }
                         div { style: "display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap;",
-                            button { r#type: "button", style: "{button}",
+                            // Cancel is the default; Re-zero answers only a pointer
+                            // (setting_confirm::PointerConfirm), never Enter or Space.
+                            button { r#type: "button", style: "{button}", autofocus: true,
+                                onmounted: move |event| async move { let _ = event.data().set_focus(true).await; },
                                 onclick: move |_| ctx.ui.clone().with_mut(|u| u.pending = None), "Cancel" }
-                            button { r#type: "button", style: "{danger}", "data-testid": "calibration-rezero-apply",
-                                disabled: ui.busy,
-                                onclick: {
+                            crate::telemetry_dashboard::setting_confirm::PointerConfirm { style: danger.clone(), test_id: "calibration-rezero-apply".to_string(),
+                                disabled: ui.busy, armed: ctx.armed,
+                                on_confirm: {
                                     let sensor = sensor.clone();
                                     let id = preview.preview_id.clone();
+                                    let (from, to) = (
+                                        format!("{} zero {}", sensor.label, zero_text(preview.previous_zero_raw, unit, precision)),
+                                        format!("{} zero {}", sensor.label, zero_text(Some(preview.zero_raw), unit, precision)),
+                                    );
                                     move |_| {
                                         ctx.ui.clone().with_mut(|u| u.pending = None);
+                                        crate::telemetry_dashboard::setting_confirm::confirmed_elsewhere("sensor_calibration", from.clone(), to.clone()).record();
                                         ctx.send(sensor.clone(), RezeroRequest::Apply {
                                             sensor_id: sensor.id.clone(),
                                             preview_id: id.clone(),

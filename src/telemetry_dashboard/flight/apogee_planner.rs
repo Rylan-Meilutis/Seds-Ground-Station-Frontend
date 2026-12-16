@@ -192,14 +192,37 @@ pub(super) fn ApogeePlannerView(
             )));
             return;
         }
+        let saved = status
+            .peek()
+            .as_ref()
+            .and_then(|s| s.as_ref().ok())
+            .map(|s| s.settings.clone());
+        let (from, to) = match &saved {
+            Some(saved) => super::setting_confirm::json_diff(saved, &next),
+            None => ("unknown".into(), "the values entered".into()),
+        };
         let owner = factory.capture();
-        let work =
-            super::station_settings_request::put_captured::<_, Status>(SETTINGS_PATH, &next, owner);
-        draft.set(None);
-        run(
-            "Planner settings saved",
-            Box::pin(async move { work.await.map(Some) }),
-        );
+        spawn(async move {
+            let Some(asked) =
+                super::setting_confirm::ask("apogee_planner_settings", from, to).await
+            else {
+                return;
+            };
+            let work = super::station_settings_request::put_captured::<_, Status>(
+                SETTINGS_PATH,
+                &next,
+                owner,
+            );
+            draft.set(None);
+            run(
+                "Planner settings saved",
+                Box::pin(async move {
+                    let saved = work.await?;
+                    asked.record();
+                    Ok(Some(saved))
+                }),
+            );
+        });
     };
     let compute = move |_| {
         let owner = factory.capture();
@@ -266,10 +289,18 @@ pub(super) fn ApogeePlannerView(
             },
             owner,
         );
+        // "Set as fill targets" asks in its own dialog (`confirming`) and
+        // stays behind Actions; the confirmed change is logged like a setting.
+        let (from, to) = (
+            "the saved fill targets".to_string(),
+            format!("plan {}", plan.id),
+        );
+        let asked = super::setting_confirm::confirmed_elsewhere("fill_targets", from, to);
         run(
             "Plan applied to the fill targets",
             Box::pin(async move {
                 let applied = work.await?;
+                asked.record();
                 let mut next = status
                     .peek()
                     .as_ref()

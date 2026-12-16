@@ -95,7 +95,7 @@ fixture+=String.raw`try {
      const sheet=page.locator('[data-sim-weather-sheet]');await sheet.locator('[data-sim-settings-group]').first().waitFor();
      assert.match(await sheet.locator('[data-sim-manual-entered]').innerText(),/Entered by operator/);
      await sheet.locator('[data-sim-setting="source_manual"] input').click();
-     await sheet.locator('[data-sim-settings-save]').click();
+     await sheet.locator('[data-sim-settings-save]').click();await page.getByTestId('setting-confirm-button').click();
      await sheet.locator('[data-sim-settings-result="saved"]').waitFor();
      assert.equal(simWrites.length,1);assert.equal(simWrites[0].values.source_manual,false);
      await shot(page,'simulator-weather-sheet.png');
@@ -133,7 +133,7 @@ fixture+=String.raw`try {
  assert.match(await op.page.locator('[data-pre-fire-motor]').innerText(),/Impulse needed .* kN·s \(margin [+-].* %\) · liquid .* s · vapour .* s/);
  await shot(op.page,'actions-pre-fire.png');
  await op.context.close();
- assert.deepEqual(writes.filter(p=>!p.startsWith('/api/auth')&&p!=='/api/simulator/settings'),[],'nothing written: '+writes.join(','));
+ assert.deepEqual(writes.filter(p=>!p.startsWith('/api/auth')&&p!=='/api/simulator/settings'&&p!=='/api/station/settings/confirmations'),[],'nothing written: '+writes.join(','));
  assert(reads.includes('/api/live_prediction'));
  assert.deepEqual(errors,[]);
  console.log('PASS Simulator: weather in detail (surface and layers with source and age, sources, density altitude), collected inputs, an editor\'s weather sheet saving a setting, none for a viewer, the Actions pre-fire line; view-only page on a phone and a desktop with targets, the estimate from the loaded fill, the landing area, inputs with source and age (not available shown), winds aloft, history snapshots, map layers landing_area and predicted_path, no inputs or controls, no writes or commands; an operator sees the same');

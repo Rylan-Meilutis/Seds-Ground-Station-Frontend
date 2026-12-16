@@ -358,19 +358,21 @@ pub(super) fn PairedSettings(theme: ThemeConfig) -> Element {
                                     strong {"{source}"}
                                     dl {for (name,value) in rows {dt {"{name}"}dd {"{value}"}}}
                                     div {class:"paired-actions",
-                                        if can_resolve(&key, calibration_edit, send_commands, admin) {button {disabled:*busy.read()||request.is_none(),onclick:move |_| {
+                                        if can_resolve(&key, calibration_edit, send_commands, admin) {button {disabled:*busy.read()||request.is_none(),onclick:{let source=source.clone();move |_| {
                                             let Some(request)=request.as_ref() else {return};
                                             let request=Resolution {key:request.key.clone(),expected:request.expected.clone(),value:request.value.clone()};
+                                            let (from,to)=(format!("{}: conflicting versions",label(&request.key)),format!("{}: the {} version",label(&request.key),source));
                                             busy.set(true);message.set(String::new());
                                             spawn(async move {
+                                                let Some(asked)=super::setting_confirm::ask("paired_settings",from,to).await else {busy.set(false);return;};
                                                 match settings_owner.post::<_,Resolved>("/api/mission-settings/resolve",&request).await {
-                                                    Ok(reply) if reply.resolved=>message.set("Choice saved. Settings apply when safe.".into()),
+                                                    Ok(reply) if reply.resolved=>{asked.record();message.set("Choice saved. Settings apply when safe.".into())},
                                                     Err(_) if !settings_owner.current()=>return,
                                                     _=>message.set("Settings changed elsewhere. Review the latest versions.".into()),
                                                 }
                                                 busy.set(false);
                                             });
-                                        },"Use {source}"}}
+                                        }},"Use {source}"}}
                                         button {class:"paired-info","aria-label":"Inspect saved values",onclick:move |_|details.set(Some((detail_title.clone(),detail_value.clone()))),"Details"}
                                     }
                                 }}

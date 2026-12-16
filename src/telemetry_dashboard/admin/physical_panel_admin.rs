@@ -105,6 +105,8 @@ pub(crate) fn PhysicalPanelAdmin() -> Element {
     let mut status = use_signal(|| None::<Status>);
     let mut message = use_signal(String::new);
     let mut busy = use_signal(|| false);
+    // Bumped when a change is cancelled, to redraw the select on the saved value.
+    let mut redraw = use_signal(|| 0u64);
     let mut testing = use_signal(|| false);
     let mut press = use_signal(|| None::<PressTest>);
     use_future(move || {
@@ -151,7 +153,8 @@ pub(crate) fn PhysicalPanelAdmin() -> Element {
     rsx! {
         section {class:"station-positions-admin","aria-label":"Physical panel",id:"gs26-physical-panel",
             h2 {"Physical panel"}
-            crate::telemetry_dashboard::settings::form_controls::SettingSelect {
+            for (redraw_key, _) in crate::telemetry_dashboard::list_keys::keyed([redraw()], |r| r.to_string()) { crate::telemetry_dashboard::settings::form_controls::SettingSelect {
+                key: "{redraw_key}",
                 label: "Panel buttons".to_string(),
                 test_id: "physical-panel-mode".to_string(),
                 value: selected.to_string(),
@@ -164,11 +167,15 @@ pub(crate) fn PhysicalPanelAdmin() -> Element {
                 onchange:move |value: String|{
                     let wanted=parse_choice(&value);
                     if !authority.current(){return;}
+                    let label=|v:&str| match v {"valves"=>"Individual valve control".to_string(),"sequences"=>"Sequence control".to_string(),_=>"Station default".to_string()};
+                    let (from,to)=(label(choice_value(status.peek().as_ref().and_then(|s| s.panel_mode))),label(&value));
                     busy.set(true);
                     authority.spawn(async move{
                         let (mut status, mut message, mut busy) = (status, message, busy);
+                        let Some(asked)=crate::telemetry_dashboard::setting_confirm::ask("physical_panel",from,to).await else {*redraw.write()+=1;busy.set(false);return;};
                         match authority.post::<Update,Status>("/api/admin/physical-panel",&Update{panel_mode:wanted}).await {
                             Ok(value)=>{
+                                asked.record();
                                 message.set(format!("Panel buttons now use {}.", value.effective_mode.label().to_lowercase()));
                                 status.set(Some(value));
                             }
@@ -177,7 +184,7 @@ pub(crate) fn PhysicalPanelAdmin() -> Element {
                         busy.set(false);
                     });
                 },
-            }
+            } }
             if let Some(reason)=block.as_ref() {
                 p {class:"admin-note admin-error",role:"note","{reason}"}
             }

@@ -314,6 +314,11 @@ pub(in crate::telemetry_dashboard) fn FireArchivePanel(
         }
         busy.set(true);
         let owner = factory.capture();
+        let (_, change) = super::setting_confirm::json_diff(&serde_json::json!({}), &patch);
+        let (from, to) = (
+            format!("fire {id} as saved"),
+            format!("fire {id}: {change}"),
+        );
         let work: std::pin::Pin<Box<dyn std::future::Future<Output = Result<Fire, String>>>> =
             if patch.review && new_route {
                 #[derive(Serialize)]
@@ -343,8 +348,15 @@ pub(in crate::telemetry_dashboard) fn FireArchivePanel(
                 ))
             };
         spawn(async move {
+            let Some(asked) = super::setting_confirm::ask("fire_review", from, to).await else {
+                busy.set(false);
+                return;
+            };
             match work.await {
-                Ok(_) => result.set(Some((true, "Fire record updated.".into()))),
+                Ok(_) => {
+                    asked.record();
+                    result.set(Some((true, "Fire record updated.".into())))
+                }
                 Err(e) => result.set(Some((
                     false,
                     format!("Fire record not changed: {}", super::igt::refusal(&e)),

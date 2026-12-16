@@ -3,7 +3,7 @@
 // chevron) like Client settings; each opens its own page with a way back. Categories do
 // not overlap (loadcell zeroing is only in Loadcells), check rows keep their label beside
 // the box with the (i) at the row's end, labels are sentence case, choices with more than
-// three options are selects, and a control Actions Disabled blocks says why. Desktop and
+// three options are selects, a control Actions Disabled blocks says why, and settings are never blocked by it. Desktop and
 // phone widths (440 x 956, 375 x 667).
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -137,9 +137,13 @@ fixture+=`try {
    if(artifacts)await page.screenshot({path:artifacts+'/station-settings-actions-disabled-desktop.png',fullPage:true});
    await back(page).click();
    await list.getByRole('button',{name:'Loadcells',exact:true}).click();
-   await page.locator('[data-loadcell-zero] .gs-disabled-reason').waitFor();
-   assert.equal(await page.locator('[data-loadcell-zero] .gs-disabled-reason').innerText(),'Changing unavailable: Actions Disabled is on (header toggle).');
-   for(const box of await page.locator('[data-loadcell-zero] input[type=checkbox]').all())assert.equal(await box.isDisabled(),true);
+   await page.locator('[data-loadcell-zero] input[type=checkbox]').first().waitFor();
+   // Settings, not actions: automatic zero, the fill source and the DAQ reference stay editable.
+   assert.equal(await page.locator('[data-loadcell-zero] .gs-disabled-reason').count(),0,'no Actions Disabled reason on a setting');
+   // Enabled once the station's automatic zero state has loaded.
+   await page.waitForFunction(()=>{const boxes=[...document.querySelectorAll('[data-loadcell-zero] input[type=checkbox]')];return boxes.length===2&&boxes.every(b=>!b.disabled);},null,{timeout:15000});
+   await page.locator('[data-setting-select="fill-cutoff-loadcell"]').waitFor();
+   assert.equal(await page.locator('[data-setting-select="fill-cutoff-loadcell"]').isDisabled(),false,'fill source is a setting');
    // Choosing the Ground Station scope again returns to the list.
    await page.getByRole('navigation',{name:'Settings scope'}).getByRole('button',{name:'Ground Station',exact:true}).click();
    await list.waitFor();

@@ -372,15 +372,37 @@ pub(in crate::telemetry_dashboard) fn UsersAndPermissions() -> Element {
         if !authority.current() {
             return;
         }
+        // Names the changed fields only: a password never reaches the
+        // dialog or the station's audit row.
+        let changed = saved
+            .read()
+            .iter()
+            .find(|a| same_user(&a.username, &name))
+            .map(|before| changed_fields(before, &account))
+            .unwrap_or_else(|| "new account".into());
+        let (from, to) = (
+            format!("account {name} as saved"),
+            format!("account {name}: {changed} changed"),
+        );
         busy.set(true);
         pending.set(None);
+        // Under the panel's owner from the click: a station or sign-in change
+        // while the dialog is open retires the save as before.
         authority.spawn(async move {
             let (mut accounts, mut saved, mut busy) = (accounts, saved, busy);
+            let Some(asked) =
+                crate::telemetry_dashboard::setting_confirm::ask("users_and_permissions", from, to)
+                    .await
+            else {
+                busy.set(false);
+                return;
+            };
             match authority
                 .post::<Account, Account>("/api/admin/users", &account)
                 .await
             {
                 Ok(stored) => {
+                    asked.record();
                     let name = stored.username.clone();
                     for list in [&mut accounts, &mut saved] {
                         let mut list = list.write();
@@ -673,6 +695,29 @@ pub(in crate::telemetry_dashboard) fn BoardDataTokensLink() -> Element {
             p {class:"admin-hint","Tokens for unattended board clients such as the HTFP UI: they upload board SD files and stream HTFP live data, nothing else. Issue, review and revoke them in Data Export › Recordings."}
             button {r#type:"button",class:"admin-primary",onclick:move |_|super::settings_navigation::open_board_data_tokens(),"Open board data upload tokens"}
         }
+    }
+}
+
+/// The top-level fields that differ between two accounts, by name only.
+fn changed_fields(before: &Account, after: &Account) -> String {
+    let (a, b) = (
+        serde_json::to_value(before).unwrap_or_default(),
+        serde_json::to_value(after).unwrap_or_default(),
+    );
+    let names: Vec<String> = b
+        .as_object()
+        .map(|after| {
+            after
+                .iter()
+                .filter(|(key, value)| a.get(key.as_str()) != Some(*value))
+                .map(|(key, _)| key.replace('_', " "))
+                .collect()
+        })
+        .unwrap_or_default();
+    if names.is_empty() {
+        "nothing".into()
+    } else {
+        names.join(", ")
     }
 }
 

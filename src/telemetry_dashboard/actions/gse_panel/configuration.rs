@@ -205,12 +205,14 @@ pub(in crate::telemetry_dashboard) fn GseConfiguration(
                                 Err(error)=>{message.set(error);return;}
                             }
                             let Some(grant)=config_grant.peek().clone().filter(|grant|grant.current()) else {message.set("Ground station configuration changed; reload it before saving.".into());return;};
-                            let request=grant.save(&cfg);
+                            let (from,to)=match settings.peek().as_ref() {Some(saved)=>crate::telemetry_dashboard::setting_confirm::json_diff(saved,&cfg),None=>("unknown".to_string(),"the values entered".to_string())};
                             busy.set(true);
                             spawn(async move {
-                                let result=request.await;
+                                let Some(asked)=crate::telemetry_dashboard::setting_confirm::ask("gse_config",from,to).await else {busy.set(false);return;};
+                                if !grant.current(){busy.set(false);return;}
+                                let result=grant.save(&cfg).await;
                                 if !grant.current(){return;}
-                                match result {Ok((next,next_grant))=>{nitrogen_rows.set(nitrogen_drafts(&next));fill_draft.set(FillDraft::from(&next));settings.set(Some(next));config_grant.set(Some(next_grant));message.set("GSE configuration saved".into());},Err(err)=>message.set(err)}
+                                match result {Ok((next,next_grant))=>{asked.record();nitrogen_rows.set(nitrogen_drafts(&next));fill_draft.set(FillDraft::from(&next));settings.set(Some(next));config_grant.set(Some(next_grant));message.set("GSE configuration saved".into());},Err(err)=>message.set(err)}
                                 busy.set(false);
                             });
                         },"Save GSE configuration"}

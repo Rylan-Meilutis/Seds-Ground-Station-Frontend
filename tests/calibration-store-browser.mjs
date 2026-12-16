@@ -31,7 +31,7 @@ fixture+=\`try {
  // Edit and save: the save goes to the sensor's own document with its revision.
  await cal.getByRole('button',{name:'Reset Channel',exact:true}).click();await cal.getByText('Unsaved',{exact:true}).waitFor();
  const saved=page.waitForResponse(r=>r.url().endsWith('/api/calibration/htfp')&&r.request().method()==='POST');
- await cal.getByRole('button',{name:'Save',exact:true}).click();assert.equal((await saved).status(),200);
+ await cal.getByRole('button',{name:'Save',exact:true}).click();await cal.page().getByTestId('setting-confirm-button').click();assert.equal((await saved).status(),200);
  await cal.getByText('Selected sensor saved; other calibrations preserved',{exact:true}).waitFor();
  assert.equal(storePosts.length,1);assert.equal(storePosts[0].channel,'htfp_pt');assert.equal(storePosts[0].revision,4);
  assert.equal(htfp.revision,5);assert.equal(htfp.extra_channels.htfp_pt,undefined,'the reset channel was saved as reset');

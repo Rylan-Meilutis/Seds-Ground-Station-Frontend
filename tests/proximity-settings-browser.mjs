@@ -180,7 +180,7 @@ fixture+=`try {
     assert.equal(await pad.locator('.station-location-source').textContent(),'From device location, ±8 m · not saved yet');
     assert.equal(globalThis.positionPosts,0,'the location is a draft until Save');
     if(artifacts)await page.screenshot({path:artifacts+'/station-locations-pad-device.png',fullPage:true});
-    await page.getByRole('button',{name:'Save positions',exact:true}).click();
+    await page.getByRole('button',{name:'Save positions',exact:true}).click();await page.getByTestId('setting-confirm-button').click();
     await page.getByText('Station positions saved.',{exact:true}).waitFor();
     assert.equal(globalThis.positions.pad.source,'device_location');assert.equal(globalThis.positions.pad.accuracy_m,7.6);assert.equal(globalThis.positions.pad.latitude,42.5);
     // The proximity lock now measures from the saved pad.

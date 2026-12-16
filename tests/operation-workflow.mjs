@@ -203,13 +203,13 @@ try {
  await page.getByLabel('UTC date and time',{exact:true}).fill('2026-10-26T22:00');
  const setUtc=page.getByRole('button',{name:'Set network UTC',exact:true});
  assert(await setUtc.isEnabled(),'UTC must remain available after launch');
- await setUtc.click();
+ await setUtc.click();await page.getByTestId('setting-confirm-button').click();
  await page.getByText('Network UTC source updated.',{exact:true}).waitFor();
  assert.deepEqual(networkUtcUpdates,[{source:'client',utc_ms:Date.UTC(2026,9,26,22,0,0)}]);
  const clientTime=page.getByRole('button',{name:'Use client time',exact:true});
  const beforeClientTime=await page.evaluate(()=>Date.now());
  const clientTimeResponse=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/network_time' && r.request().method()==='POST');
- await clientTime.click();
+ await clientTime.click();await page.getByTestId('setting-confirm-button').click();
  await clientTimeResponse;
  await page.waitForFunction(()=>!Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Use client time')?.disabled);
  assert.equal(networkUtcUpdates.length,2,'one client-time click sends one update');

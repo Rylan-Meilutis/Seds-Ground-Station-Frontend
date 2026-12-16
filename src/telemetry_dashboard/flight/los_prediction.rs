@@ -561,6 +561,7 @@ pub(in crate::telemetry_dashboard) fn LosSettingsPanel(theme: ThemeConfig) -> El
         .parse::<f64>()
         .ok()
         .filter(|t| t.is_finite() && (MIN_TIMEOUT_S..=MAX_TIMEOUT_S).contains(t));
+    let saved_settings = s.settings.clone();
     let save = move |_| {
         let Some(timeout_s) = timeout
             .peek()
@@ -580,15 +581,23 @@ pub(in crate::telemetry_dashboard) fn LosSettingsPanel(theme: ThemeConfig) -> El
             timeout_s,
         };
         let owner = factory.capture();
-        let work = super::station_settings_request::put_captured::<_, serde_json::Value>(
-            SETTINGS_PATH,
-            &body,
-            owner,
-        );
+        let (from, to) = super::setting_confirm::json_diff(&saved_settings, &body);
         busy.set(true);
         spawn(async move {
-            let reply = work.await;
+            let Some(asked) = super::setting_confirm::ask("los_prediction", from, to).await else {
+                busy.set(false);
+                return;
+            };
+            let reply = super::station_settings_request::put_captured::<_, serde_json::Value>(
+                SETTINGS_PATH,
+                &body,
+                owner,
+            )
+            .await;
             busy.set(false);
+            if reply.is_ok() {
+                asked.record();
+            }
             result.set(Some(match reply {
                 Ok(_) => (true, "Prediction settings saved.".into()),
                 Err(e) => (

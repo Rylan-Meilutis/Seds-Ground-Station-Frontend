@@ -36,15 +36,15 @@ fixture+=\`try {
  await rezero.click();const dialog=page.getByTestId('calibration-rezero-dialog');await dialog.waitFor();
  await dialog.getByText('Re-zero 50kg?',{exact:true}).waitFor();
  const rows=await dialog.locator('tbody tr').allInnerTexts();
- assert.deepEqual(rows.map(r=>r.split('\t')),[['Old zero','0.010000 V','0.000 kg','-0.250 kg'],['New zero','0.012500 V','0.250 kg','0.000 kg']]);
+ assert.deepEqual(rows.map(r=>r.split('\t')),[['Old zero','10.0000 mV','0.000 kg','-0.250 kg'],['New zero','12.5000 mV','0.250 kg','0.000 kg']]);
  await dialog.getByText('Averaged 40 live samples over the last 2 s',{exact:false}).waitFor();
  const reload=page.waitForResponse(r=>r.url().endsWith('/api/calibration')&&r.request().method()==='GET');
  await dialog.getByTestId('calibration-rezero-apply').click();await reload;
  await cal.getByText('50kg re-zeroed (revision 8)',{exact:true}).waitFor();
- await cal.getByTestId('calibration-rezero-last').getByText('Zero changed 0.010000 V → 0.012500 V',{exact:true}).waitFor();
+ await cal.getByTestId('calibration-rezero-last').getByText('Zero changed 10.0000 mV → 12.5000 mV',{exact:true}).waitFor();
  assert.equal(calibration.extra_channels.ch0.zero_raw,0.0125);assert.equal(JSON.stringify({...calibration.extra_channels.ch0,zero_raw:null}),fitBefore,'fit and points kept');
  // Undo asks first, then restores the old zero as a new revision.
- await cal.getByTestId('calibration-rezero-undo').click();await cal.getByText('Put back 0.010000 V?',{exact:true}).waitFor();
+ await cal.getByTestId('calibration-rezero-undo').click();await cal.getByText('Put back 10.0000 mV?',{exact:true}).waitFor();
  await cal.getByTestId('calibration-rezero-undo-confirm').click();await cal.getByText('50kg zero restored (revision 9)',{exact:true}).waitFor();
  await page.waitForFunction(()=>!document.querySelector('[data-testid="calibration-rezero-last"]'));
  assert.equal(calibration.extra_channels.ch0.zero_raw,0.01);

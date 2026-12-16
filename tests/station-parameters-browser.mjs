@@ -100,7 +100,7 @@ fixture+=`try {
    // Edit: the changed value alone, with the list's revision; the card shows who set it.
    await field(card,'n2o_regulator_set_psi').fill('650');
    await problem.waitFor({state:'detached'});
-   await card.locator('[data-station-parameters-save]').click();
+   await card.locator('[data-station-parameters-save]').click();await page.getByTestId('setting-confirm-button').click();
    await card.locator('[data-station-parameters-result="saved"]').waitFor();
    assert.deepEqual(globalThis.parameterPuts.at(-1),{expected_revision:0,values:{n2o_regulator_set_psi:650}});
    assert.equal(await field(card,'n2o_regulator_set_psi').inputValue(),'650');
@@ -115,7 +115,7 @@ fixture+=`try {
 
    // The station refuses a value the form allows: its message is shown, nothing changes.
    await field(card,'n2_bottle_psi').fill('5000');
-   await card.locator('[data-station-parameters-save]').click();
+   await card.locator('[data-station-parameters-save]').click();await page.getByTestId('setting-confirm-button').click();
    const refused=card.locator('[data-station-parameters-result="refused"]');await refused.waitFor();
    assert.equal(await refused.innerText(),'Not saved: N2 bottle pressure must be between 0 and 3000 psi.');
    assert.equal(globalThis.parameters.parameters.find(p=>p.id==='n2_bottle_psi').value,2200);
@@ -123,7 +123,7 @@ fixture+=`try {
    // Use default: sent as null.
    await card.getByRole('button',{name:'Discard changes',exact:true}).click();
    await card.locator('[data-station-parameter="n2o_regulator_set_psi"]').getByRole('button',{name:'Use default',exact:true}).click();
-   await card.locator('[data-station-parameters-save]').click();
+   await card.locator('[data-station-parameters-save]').click();await page.getByTestId('setting-confirm-button').click();
    await card.locator('[data-station-parameters-result="saved"]').waitFor();
    assert.deepEqual(globalThis.parameterPuts.at(-1),{expected_revision:1,values:{n2o_regulator_set_psi:null}});
    assert.equal(await field(card,'n2o_regulator_set_psi').inputValue(),'750');
@@ -139,7 +139,7 @@ fixture+=`try {
    // Permission denied by the station (an account changed under the page): its refusal.
    globalThis.parameterRefuse='forbidden';
    await field(card,'n2_regulator_set_psi').fill('900');
-   await card.locator('[data-station-parameters-save]').click();
+   await card.locator('[data-station-parameters-save]').click();await page.getByTestId('setting-confirm-button').click();
    await refused.waitFor();
    assert.match(await refused.innerText(),/requires command permission/);
    globalThis.parameterRefuse=null;

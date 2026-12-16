@@ -281,6 +281,14 @@ pub(in crate::telemetry_dashboard) fn LoadcellInputSelector(
         .map(|choice| choice.note.clone())
         .unwrap_or_default();
     let target = setting.target();
+    // Bumped when a change is cancelled, to redraw the select on the saved input.
+    let mut redraw = use_signal(|| 0u64);
+    let confirm_id = setting.id.clone();
+    let choice_labels: Vec<(String, String)> = setting
+        .choices
+        .iter()
+        .map(|choice| (choice.value.clone(), choice.label.clone()))
+        .collect();
     let request = use_callback(move |requested: String| {
         // The operation in flight keeps its own setting.
         if selection.selection.peek().pending() {
@@ -295,17 +303,25 @@ pub(in crate::telemetry_dashboard) fn LoadcellInputSelector(
             label { r#for: "{element_id}", style: "font-weight:700; color:{theme.text_primary};", "{setting.label}" }
             // Recreated per operation: a refused choice must not stay on screen
             // as if it were the station's input.
-            for view in [format!("{selected}-{epoch}")] {
+            for view in [format!("{selected}-{epoch}-{redraw}")] {
             select {
                 key: "{view}",
                 id: "{element_id}",value:"{selected}",
                 disabled:disabled||busy||input.read().is_none(),
                 style:"padding:8px;border-radius:6px;background:{theme.button_background};color:{theme.text_primary};border:1px solid {theme.border};font:inherit;max-width:100%;",
-                onchange:move |event|{
+                onchange:{let (confirm_id,choice_labels)=(confirm_id.clone(),choice_labels.clone());move |event:Event<FormData>|{
                     let requested=event.value();
                     if !settings_owner.current()||disabled||busy||input.peek().is_none(){return;}
-                    request.call(requested);
-                },
+                    let choice_label=|value:&str|choice_labels.iter().find(|(v,_)|v==value).map_or_else(||value.to_string(),|(_,label)|label.clone());
+                    let (id,from,to)=(confirm_id.clone(),choice_label(&input.peek().clone().unwrap_or_default()),choice_label(&requested));
+                    spawn(async move {
+                        // The station serves these inputs; its row declares the level.
+                        let Some(asked)=crate::telemetry_dashboard::setting_confirm::ask_served(&id,from,to).await else {*redraw.write()+=1;return;};
+                        if !settings_owner.current(){return;}
+                        asked.record();
+                        request.call(requested);
+                    });
+                }},
                 if selected.is_empty() {option {value:"",disabled:true,"Input selection unavailable"}}
                 for (choice_key, choice) in crate::telemetry_dashboard::list_keys::keyed(setting.choices.iter(), |choice| choice.value.clone()) {
                     option {key:"{choice_key}",value:"{choice.value}",selected:selected==choice.value,"{choice.label}"}

@@ -106,6 +106,15 @@ fn device_id() -> String {
     id
 }
 
+/// This device's name as the proximity lock shows it; the station's
+/// settings audit rows name the device with it too.
+pub(crate) fn this_device_name() -> String {
+    match account_key() {
+        Some((key, user)) => device_name(&load_prefs().account(&key), &user),
+        None => default_device_name("", platform()),
+    }
+}
+
 fn device_name(prefs: &AccountPrefs, user: &str) -> String {
     prefs
         .device_name
@@ -998,6 +1007,8 @@ fn permission_text(permission: Permission) -> &'static str {
 pub(in crate::telemetry_dashboard) fn ProximityUserSettings() -> Element {
     let _ = PREFS_REVISION.read();
     let status = PROXIMITY_STATUS.read().clone();
+    // Bumped when an opt-out change is cancelled, to redraw the box.
+    let mut participation_redraw = use_signal(|| 0u64);
     let own = OWN.read().clone();
     let Some((key, user)) = account_key() else {
         return rsx! { section { "data-proximity-user": "", style: "display:grid;gap:10px;min-width:0;",
@@ -1019,12 +1030,21 @@ pub(in crate::telemetry_dashboard) fn ProximityUserSettings() -> Element {
                 p { role: "status", class: "gs-notice", style: "margin:0;", "The station has the proximity lock off. Nothing is sent." }
             }
             label { style: "display:flex;gap:8px;align-items:center;font-weight:700;",
-                input { r#type: "checkbox", "data-proximity-participate": "", checked: !prefs.opted_out,
-                    onchange: move |e| {
+                for (redraw_key, _) in crate::telemetry_dashboard::list_keys::keyed([participation_redraw()], |r| format!("participate-{r}")) { input { key: "{redraw_key}", r#type: "checkbox", "data-proximity-participate": "", checked: !prefs.opted_out,
+                    onchange: { let key_toggle = key_toggle.clone(); move |e: Event<FormData>| {
                         let on = e.checked();
-                        edit_prefs(&key_toggle, |p| p.opted_out = !on);
-                    },
-                }
+                        let key_toggle = key_toggle.clone();
+                        let state = |on: bool| if on { "Takes part" } else { "Opted out" };
+                        spawn(async move {
+                            let Some(asked) = super::setting_confirm::ask("proximity_participation", state(!on), state(on)).await else {
+                                *participation_redraw.write() += 1;
+                                return;
+                            };
+                            edit_prefs(&key_toggle, |p| p.opted_out = !on);
+                            asked.record();
+                        });
+                    } },
+                } }
                 "Take part on this device"
             }
             dl { style: "display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 12px;margin:0;",
@@ -1057,10 +1077,15 @@ pub(in crate::telemetry_dashboard) fn ProximityUserSettings() -> Element {
                 div { style: "display:flex;gap:8px;flex-wrap:wrap;",
                     input { r#type: "text", maxlength: "48", value: "{draft}", oninput: move |e| draft.set(e.value()) }
                     button { r#type: "button", class: "gs-btn", disabled: !valid_device_name(&draft.read()) || *draft.read() == name,
-                        onclick: move |_| {
+                        onclick: { let key_name = key_name.clone(); let name = name.clone(); move |_| {
                             let next = draft.peek().trim().to_owned();
-                            edit_prefs(&key_name, |p| p.device_name = Some(next));
-                        },
+                            let (key_name, from) = (key_name.clone(), name.clone());
+                            spawn(async move {
+                                let Some(asked) = super::setting_confirm::ask("app:account.device_name", from, next.clone()).await else { return; };
+                                edit_prefs(&key_name, |p| p.device_name = Some(next));
+                                asked.record();
+                            });
+                        } },
                         "Save name"
                     }
                 }
@@ -1096,7 +1121,6 @@ pub(in crate::telemetry_dashboard) fn ProximityAdminSettings(theme: ThemeConfig)
         seen.set(current.clone());
         draft.set(current.clone());
     }
-    let mut confirming = use_signal(|| false);
     let mut busy = use_signal(|| false);
     let mut result = use_signal(|| None::<(bool, String)>);
     // Fields whose typed text is not a usable value yet; Discard drops their drafts.
@@ -1178,7 +1202,27 @@ pub(in crate::telemetry_dashboard) fn ProximityAdminSettings(theme: ThemeConfig)
                 if admin {
                     div { style: "display:flex;gap:8px;",
                         button { r#type: "button", class: "gs-btn gs-btn--primary", disabled: update.is_empty() || valid.is_err() || form_problem.is_some() || busy(),
-                            onclick: move |_| { result.set(None); confirming.set(true); }, "Save…" }
+                            onclick: { let current = current.clone(); let next = next.clone(); move |_| {
+                                result.set(None);
+                                // Asks in the settings confirmation (Cancel first, no keyboard confirm).
+                                let from = summary_line(&current);
+                                let to = settings_confirm_lines(&current, &next).join(" ");
+                                let body = SettingsUpdate::between(&seen.peek(), &draft.peek());
+                                let owner = factory.capture();
+                                busy.set(true);
+                                spawn(async move {
+                                    let Some(asked) = super::setting_confirm::ask("proximity_settings", from, to).await else {
+                                        busy.set(false);
+                                        return;
+                                    };
+                                    let reply = super::station_settings_request::put_captured::<_, Status>(SETTINGS_PATH, &body, owner).await;
+                                    busy.set(false);
+                                    match reply {
+                                        Ok(status) => { asked.record(); model::apply_status(status); result.set(Some((true, "Proximity lock settings saved.".into()))); }
+                                        Err(e) => result.set(Some((false, format!("Not saved: {}", super::igt::refusal(&e))))),
+                                    }
+                                });
+                            } }, "Save…" }
                         button { r#type: "button", class: "gs-btn", disabled: (update.is_empty() && form_problem.is_none()) || busy(),
                             onclick: { let current = current.clone(); move |_| { draft.set(current.clone()); discards += 1; } }, "Discard" }
                     }
@@ -1188,27 +1232,16 @@ pub(in crate::telemetry_dashboard) fn ProximityAdminSettings(theme: ThemeConfig)
                 p { role: if ok { "status" } else { "alert" }, class: if ok { "gs-notice" } else { "gs-notice gs-notice--danger" }, style: "margin:0;", "{text}" }
             }
         }
-        if confirming() {
-            ConfirmDialog { id: "gs26-proximity-settings", title: "Change the proximity lock?".to_string(),
-                lines: settings_confirm_lines(&current, &next), confirm_label: "Save".to_string(), busy: busy(),
-                on_cancel: move |_| confirming.set(false),
-                on_confirm: move |_| {
-                    let body = SettingsUpdate::between(&seen.peek(), &draft.peek());
-                    let owner = factory.capture();
-                    busy.set(true);
-                    spawn(async move {
-                        let reply = super::station_settings_request::put_captured::<_, Status>(SETTINGS_PATH, &body, owner).await;
-                        busy.set(false);
-                        confirming.set(false);
-                        match reply {
-                            Ok(status) => { model::apply_status(status); result.set(Some((true, "Proximity lock settings saved.".into()))); }
-                            Err(e) => result.set(Some((false, format!("Not saved: {}", super::igt::refusal(&e))))),
-                        }
-                    });
-                },
-            }
-        }
     }
+}
+
+/// The saved settings in one line, as the confirmation's old value.
+fn summary_line(current: &Settings) -> String {
+    format!(
+        "Lock {}, radius {} m",
+        if current.enabled { "on" } else { "off" },
+        current.radius_m
+    )
 }
 
 pub(crate) fn settings_confirm_lines(current: &Settings, next: &Settings) -> Vec<String> {

@@ -99,8 +99,8 @@ use safety::{about_safety, proximity_lock_view};
 pub(crate) use safety::{proximity_lock, proximity_native};
 use sequence::{cold_flow, sequence_indicator, sequence_progress_host, sequence_progress_model};
 use settings::{
-    info_modal, layout_settings_tab, settings_access, settings_navigation, station_settings,
-    station_settings_request,
+    info_modal, layout_settings_tab, setting_confirm, settings_access, settings_navigation,
+    station_settings, station_settings_request,
 };
 #[cfg(all(test, not(target_arch = "wasm32")))]
 use transport::incoming_epoch_native_tests;

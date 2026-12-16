@@ -384,9 +384,14 @@ pub(super) fn PlumbingDriveSelector(theme: ThemeConfig) -> Element {
                     let body = match settings_request(&before, &mode, *release.peek()) {
                         Ok(body) => body, Err(error) => {message.set(error.into()); return;}
                     };
+                    let name = |mode: &str| match mode { "stepper" => "Stepper", "h_bridge" => "H-bridge", "auxiliary" => "Auxiliary output (timed)", other => other }.to_string();
+                    let from = name(before["desired"]["mode"].as_str().unwrap_or("unknown"));
+                    let to = name(&mode);
                     busy.set(true);
                     spawn(async move {
+                        let Some(asked) = crate::telemetry_dashboard::setting_confirm::ask("plumbing_drive", from, to).await else { busy.set(false); return; };
                         let result = save_to_source(&context, &body).await;
+                        if result.is_ok() { asked.record(); }
                         if context.matches_current() {
                             match result {
                                 Ok(next) => { let note=next["message"].as_str().unwrap_or("Drive response received; desired and actual readback are shown separately.").to_string(); snapshot_source.set(Some(context.clone())); snapshot.set(Some(next)); draft.set(None); release.set(false); message.set(note); }

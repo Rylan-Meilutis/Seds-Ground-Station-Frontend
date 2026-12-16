@@ -4678,6 +4678,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
         mic_controls::MicControlsPanel {}
         media_tool_tab::MediaSurface {media_visible,voice_visible,stream_visible:surface_stream,{view}}
         command_confirmation::CommandConfirmation {}
+        setting_confirm::SettingConfirmHost {}
         // Mounted outside every view (aiming, stream and hidden pages too) so
         // proximity reports and their one-shot warnings never depend on what
         // is rendered.

@@ -43,6 +43,8 @@ pub(crate) fn SequenceAccessAdmin() -> Element {
     let mut status = use_signal(|| None::<Status>);
     let mut message = use_signal(String::new);
     let mut busy = use_signal(|| false);
+    // Bumped when a change is cancelled, to redraw the box on the saved state.
+    let mut redraw = use_signal(|| 0u64);
     use_future(move || {
         authority.run(async move {
             loop {
@@ -64,14 +66,17 @@ pub(crate) fn SequenceAccessAdmin() -> Element {
         section {class:"station-positions-admin","aria-label":"Sequences",id:"gs26-sequence-access",
             h2 {"Sequences"}
             label {style:"display:flex;gap:.6rem;align-items:flex-start;min-height:44px;",
-                input {r#type:"checkbox",checked:on,disabled,style:"min-width:20px;min-height:20px;",onchange:move |e|{
+                for (redraw_key, _) in crate::telemetry_dashboard::list_keys::keyed([redraw()], |r| r.to_string()) {input {key:"{redraw_key}",r#type:"checkbox",checked:on,disabled,style:"min-width:20px;min-height:20px;",onchange:move |e|{
                     let wanted=e.checked();
                     if !authority.current(){return;}
                     busy.set(true);
                     authority.spawn(async move{
                         let (mut status, mut message, mut busy) = (status, message, busy);
+                        let state=|on:bool| if on {"Launch sequence only"} else {"Every sequence available"};
+                        let Some(asked)=crate::telemetry_dashboard::setting_confirm::ask("sequence_access",state(!wanted),state(wanted)).await else {*redraw.write()+=1;busy.set(false);return;};
                         match authority.post::<Update,Status>("/api/admin/sequence-access",&Update{launch_sequence_only:wanted}).await {
                             Ok(value)=>{
+                                asked.record();
                                 message.set(if value.launch_sequence_only {"Launch sequence only is on.".into()} else {"Launch sequence only is off; every sequence is available again.".into()});
                                 status.set(Some(value));
                             }
@@ -79,7 +84,7 @@ pub(crate) fn SequenceAccessAdmin() -> Element {
                         }
                         busy.set(false);
                     });
-                }}
+                }}}
                 span {strong {"{SETTING_LABEL}"}
                     if let Some(reason)=block.as_ref() {
                         span {class:"admin-note admin-error",style:"display:block;",role:"note","{reason}"}

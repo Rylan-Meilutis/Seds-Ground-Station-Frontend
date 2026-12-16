@@ -26,7 +26,7 @@ fixture+=\`let page0;try {
  assert.deepEqual(inputPosts,[]);
  // Saved is not applied: the DAQ's own report decides what is shown as confirmed.
  board={selected:'p6_differential',board_input:'amp2',board_age_ms:10,state:'syncing'};
- await input.selectOption('p6_differential');assert.equal(calibration.kg50_input,'p6_differential');
+ await input.selectOption('p6_differential');await input.page().getByTestId('setting-confirm-button').click();assert.equal(calibration.kg50_input,'p6_differential');
  await station.getByText('DAQ is still on AMP2 / P8. Sending P6 differential…',{exact:true}).waitFor();
  assert.equal(await station.getByText('DAQ confirmed: using P6 differential.',{exact:true}).count(),0);
  board={selected:'p6_differential',board_input:'p6_differential',board_age_ms:10,state:'synced'};
@@ -40,12 +40,12 @@ fixture+=\`let page0;try {
  await page.waitForTimeout(1000);await station.getByRole('button',{name:'Reload settings',exact:true}).click();await station.getByLabel('50 kg input',{exact:true}).waitFor();
  await page.waitForFunction(()=>document.getElementById('kg50-input')?.value==='p6_differential'&&!document.getElementById('kg50-input').disabled);
  board={selected:'amp2',board_input:'amp2',board_age_ms:10,state:'synced'};
- const posted=inputPosts.length;await input.selectOption('amp2');await station.getByText('DAQ confirmed: using AMP2 / P8.',{exact:true}).waitFor();
+ const posted=inputPosts.length;await input.selectOption('amp2');await input.page().getByTestId('setting-confirm-button').click();await station.getByText('DAQ confirmed: using AMP2 / P8.',{exact:true}).waitFor();
  assert.equal(inputPosts.length,posted+1);assert.equal(calibration.kg50_input,'amp2');
- await input.selectOption('p6_differential');await page.waitForFunction(()=>document.getElementById('kg50-input')?.value==='p6_differential');
+ await input.selectOption('p6_differential');await input.page().getByTestId('setting-confirm-button').click();await page.waitForFunction(()=>document.getElementById('kg50-input')?.value==='p6_differential');
  // A failed request leaves the selector on what the station reports, not on the choice.
  board={selected:'p6_differential',board_input:'p6_differential',board_age_ms:10,state:'synced'};
- failNextInput=true;refuseNextInput=true;await input.selectOption('amp2');
+ failNextInput=true;refuseNextInput=true;await input.selectOption('amp2');await input.page().getByTestId('setting-confirm-button').click();
  await station.getByRole('button',{name:'Confirm selected input again',exact:true}).waitFor();
  assert.equal(calibration.kg50_input,'p6_differential');assert.equal(await input.inputValue(),'p6_differential');
  await context.close();console.log('PASS actual Wasm: production actions-disabled default explains itself and is recoverable from Settings; UI shows the DAQ report rather than the saved selection');

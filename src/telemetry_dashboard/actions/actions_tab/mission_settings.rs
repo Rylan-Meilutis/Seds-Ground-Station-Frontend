@@ -78,14 +78,20 @@ pub(in crate::telemetry_dashboard) fn MissionSettings(
                                 let Some(next_cfg) = fill_targets.read().clone() else {
                                     return;
                                 };
+                                let (from, to) = match backend_fill_targets.peek().as_ref() { Some(saved) => crate::telemetry_dashboard::setting_confirm::json_diff(saved, &next_cfg), None => ("unknown".to_string(), "the values entered".to_string()) };
                                 fill_targets_busy.set(true);
-                                fill_targets_status.set("Saving fill targets…".to_string());
                                 spawn(async move {
+                                    let Some(confirmed) = crate::telemetry_dashboard::setting_confirm::ask("fill_targets", from, to).await else {
+                                        fill_targets_busy.set(false);
+                                        return;
+                                    };
+                                    fill_targets_status.set("Saving fill targets…".to_string());
                                     match settings_owner.post::<FillTargetsConfig, FillTargetsConfig>(
                                         "/api/fill_targets",
                                         &next_cfg,
                                         ).await {
                                             Ok(saved) => {
+                                                confirmed.record();
                                                 backend_fill_targets.set(Some(saved.clone()));
                                                 fill_targets.set(Some(saved));
                                                 fill_targets_status.set("Fill targets saved.".to_string());
@@ -116,12 +122,16 @@ pub(in crate::telemetry_dashboard) fn MissionSettings(
 
 /// Automatic loadcell zeroing (Settings > Ground Station > Loadcells).
 #[component]
-pub(in crate::telemetry_dashboard) fn LoadcellZeroSettings(abort_only_mode: bool) -> Element {
+pub(in crate::telemetry_dashboard) fn LoadcellZeroSettings() -> Element {
     let settings_owner = super::super::station_settings_request::use_factory();
-    let abort_only_mode = abort_only_mode || !auth::can_view_actions();
+    // A setting: the station's permissions (command and calibration edit)
+    // gate it, never Actions Disabled. The station refuses a change during
+    // fill or launch and that reason is shown.
+    let no_command_permission = !auth::can_view_actions();
     let mut auto_zero = use_signal(|| None::<bool>);
     let mut zero_before_launch = use_signal(|| None::<bool>);
     let mut auto_zero_busy = use_signal(|| false);
+    let mut redraw = use_signal(|| 0u64);
     let mut auto_zero_message = use_signal(String::new);
     use_effect(move || {
         if !settings_owner.current() {
@@ -153,21 +163,32 @@ pub(in crate::telemetry_dashboard) fn LoadcellZeroSettings(abort_only_mode: bool
             !auth::can_edit_calibration(),
             "This account cannot change calibration settings.",
         ),
-        (abort_only_mode, "Actions Disabled is on (header toggle)."),
+        (
+            no_command_permission,
+            "Changing automatic zero needs command permission.",
+        ),
     ]);
     rsx! {
             div { class: "gs-card gs26-station-card", "data-loadcell-zero": "",
             h3 { "Loadcell zero" }
             div { class: "gs26-check-row",
-            label {
+            // Keyed by `redraw` so a cancelled change shows the saved state.
+            for (redraw_key, _) in crate::telemetry_dashboard::list_keys::keyed([redraw()], |r| format!("auto-zero-{r}")) { label { key: "{redraw_key}",
                 input { r#type: "checkbox", checked: auto_zero().unwrap_or(false),
-                    disabled: auto_zero().is_none() || auto_zero_busy() || abort_only_mode || !auth::can_edit_calibration(),
+                    disabled: auto_zero().is_none() || auto_zero_busy() || no_command_permission || !auth::can_edit_calibration(),
                     onchange: move |event| {
                         let enabled = event.checked();
                         auto_zero_busy.set(true);
                         spawn(async move {
+                            let Some(confirmed) = crate::telemetry_dashboard::setting_confirm::ask("auto_zero", on_off(!enabled, "Auto-zero before fill and launch"), on_off(enabled, "Auto-zero before fill and launch")).await else {
+                                // Cancelled: redraw the box on the saved state.
+                                *redraw.write() += 1;
+                                auto_zero_busy.set(false);
+                                return;
+                            };
                             match settings_owner.post::<_, serde_json::Value>("/api/auto_zero", &serde_json::json!({"enabled": enabled})).await {
                                 Ok(saved) => {
+                                    confirmed.record();
                                     auto_zero.set(saved["enabled"].as_bool());
                                     zero_before_launch.set(Some(saved["before_launch"].as_bool().unwrap_or(false)));
                                     auto_zero_message.set("Automatic zero setting saved".into());
@@ -180,19 +201,26 @@ pub(in crate::telemetry_dashboard) fn LoadcellZeroSettings(abort_only_mode: bool
                     }
                 }
                 " Auto-zero before fill and launch"
-            }
+            } }
             super::super::info_modal::InfoButton {title:"Automatic zero",body:"Fill uses 200 recent samples when stable within ±0.8 kg. Otherwise it captures 200 fresh samples and ignores isolated outliers.\n\nTurning this off preserves the existing tare. Offsets beyond ±0.8 kg require inspection and manual tare."}
             }
             div { class: "gs26-check-row",
-            label {
+            // Keyed by `redraw` so a cancelled change shows the saved state.
+            for (redraw_key, _) in crate::telemetry_dashboard::list_keys::keyed([redraw()], |r| format!("zero-before-launch-{r}")) { label { key: "{redraw_key}",
                 input { r#type: "checkbox", checked: zero_before_launch().unwrap_or(false),
-                    disabled: zero_before_launch().is_none() || auto_zero_busy() || abort_only_mode || !auth::can_edit_calibration(),
+                    disabled: zero_before_launch().is_none() || auto_zero_busy() || no_command_permission || !auth::can_edit_calibration(),
                     onchange: move |event| {
                         let before_launch = event.checked();
                         auto_zero_busy.set(true);
                         spawn(async move {
+                            let Some(confirmed) = crate::telemetry_dashboard::setting_confirm::ask("auto_zero", on_off(!before_launch, "Zero loadcell before Launch"), on_off(before_launch, "Zero loadcell before Launch")).await else {
+                                *redraw.write() += 1;
+                                auto_zero_busy.set(false);
+                                return;
+                            };
                             match settings_owner.post::<_, serde_json::Value>("/api/auto_zero", &serde_json::json!({"before_launch": before_launch})).await {
                                 Ok(saved) => {
+                                    confirmed.record();
                                     auto_zero.set(saved["enabled"].as_bool());
                                     zero_before_launch.set(Some(saved["before_launch"].as_bool().unwrap_or(false)));
                                     auto_zero_message.set("Zero before Launch setting saved".into());
@@ -205,7 +233,7 @@ pub(in crate::telemetry_dashboard) fn LoadcellZeroSettings(abort_only_mode: bool
                     }
                 }
                 " Zero loadcell before Launch"
-            }
+            } }
             super::super::info_modal::InfoButton {title:"Zero before Launch",body:"Off by default. When on, pressing Launch first zeroes the 1000 kg loadcell (at least 100 samples, up to 10 seconds, same ±0.8 kg check) and sends the tare to the DAQ. Launch, T-10 and the DAQ launch file start only after that, so the launch file uses the new zero.\n\nCancel, Stop or Abort during the zero cancels the Launch. If the zero fails, Launch is still sent and warns that the previous calibration is in use. When on, it replaces the zero that otherwise runs during the countdown."}
             }
             super::super::disabled_reason::DisabledReason {subject:"Changing".to_string(),reason:reason.clone(),control:"loadcell-zero".to_string()}
@@ -343,4 +371,9 @@ pub(super) fn FillTargetEditor(
             }
         }
     }
+}
+
+/// "<setting>: on/off", as the confirmation shows a checkbox.
+fn on_off(on: bool, setting: &str) -> String {
+    format!("{setting}: {}", if on { "on" } else { "off" })
 }

@@ -43,12 +43,14 @@ pub(in crate::telemetry_dashboard) fn NetworkUtcControls() -> Element {
                         Ok(value) => value,
                         Err(error) => { message.set(error); return; }
                     };
-                    let request = requests.post::<_, serde_json::Value>(
-                        "/api/network_time", &serde_json::json!({"source":"client","utc_ms":utc_ms})
-                    );
                     busy.set(true);
                     spawn(async move {
+                        let Some(asked) = crate::telemetry_dashboard::setting_confirm::ask("station_clocks", "the station's current network UTC", format!("network UTC {}", super::super::recording_store_view::utc_label(utc_ms))).await else { busy.set(false); return; };
+                        let request = requests.post::<_, serde_json::Value>(
+                            "/api/network_time", &serde_json::json!({"source":"client","utc_ms":utc_ms})
+                        );
                         let result = request.await;
+                        if result.is_ok() { asked.record(); }
                         if !requests.current() { return; }
                         message.set(match result {
                             Ok(value) if recovery => primary_utc_proxy_response(value),
@@ -60,12 +62,14 @@ pub(in crate::telemetry_dashboard) fn NetworkUtcControls() -> Element {
                 }, "Set network UTC" }
                 button { disabled: busy() || (recovery && !super::super::COMMAND_PROXY_STATUS.read().as_ref().is_some_and(|s|s.available)), onclick: move |_| {
                     let utc_ms = super::super::current_wallclock_ms();
-                    let request = requests.post::<_, serde_json::Value>(
-                        "/api/network_time", &serde_json::json!({"source":"client","utc_ms":utc_ms})
-                    );
                     busy.set(true);
                     spawn(async move {
+                        let Some(asked) = crate::telemetry_dashboard::setting_confirm::ask("station_clocks", "the station's current network UTC", format!("network UTC {}", super::super::recording_store_view::utc_label(utc_ms))).await else { busy.set(false); return; };
+                        let request = requests.post::<_, serde_json::Value>(
+                            "/api/network_time", &serde_json::json!({"source":"client","utc_ms":utc_ms})
+                        );
                         let result = request.await;
+                        if result.is_ok() { asked.record(); }
                         if !requests.current() { return; }
                         message.set(match result {
                             Ok(value) if recovery => primary_utc_proxy_response(value),

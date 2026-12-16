@@ -23,6 +23,12 @@ pub(crate) struct Setting {
     help: Option<serde_json::Value>,
     #[serde(default)]
     choices: Option<serde_json::Value>,
+    /// `required` or `none` (setting_confirm); absent on older stations.
+    #[serde(default)]
+    pub confirm: Option<String>,
+    /// What a change affects, shown in the confirmation.
+    #[serde(default)]
+    pub affects: String,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -31,6 +37,10 @@ pub(crate) struct Access {
     pub version: u32,
     #[serde(default)]
     pub settings: Vec<Setting>,
+    /// The app-local ids (`app:<section>.<name>`) whose confirmed change the
+    /// station audits; any other `app:` id is refused there.
+    #[serde(default)]
+    pub app_settings: Vec<String>,
 }
 
 impl Access {
@@ -377,10 +387,13 @@ mod tests {
             choices: None,
             requires: vec![],
             editable: false,
+            confirm: Some("required".into()),
+            affects: "Every display on this station.".into(),
         }];
         let visible = Known::Loaded(Access {
             version: 1,
             settings,
+            app_settings: Vec::new(),
         });
         assert!(section_shown(&visible, false, "network"));
         assert!(site_reader_only(&visible, false, "network"));

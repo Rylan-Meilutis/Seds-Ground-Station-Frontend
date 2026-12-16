@@ -128,6 +128,7 @@ pub fn CalibrationTab(
         cfg,
         cfg_store,
         status,
+        armed: use_signal(|| false),
     };
     // Set when the station refused a save because its calibration moved on.
     let mut stale_save = use_signal(|| None::<String>);
@@ -1018,12 +1019,22 @@ pub fn CalibrationTab(
                                             status.set("Not saved: this sensor's calibration is not loaded. Reload the calibration.".to_string());
                                             return;
                                         }
+                                        let (from, to) = match load_cached_calibration_file(&endpoint) {
+                                            Some(saved) => crate::telemetry_dashboard::setting_confirm::json_diff(&saved, &next),
+                                            None => ("the station's saved calibration".to_string(), "the edited calibration".to_string()),
+                                        };
+                                        let (from, to) = (format!("{}: {from}", sensor.label), format!("{}: {to}", sensor.label));
                                         let request = CalibrationSaveRequest::new(sensor.channel, next.clone());
-                                        status.set(format!("Saving {} calibration…", sensor.label));
                                         calibration_save_busy.set(true);
                                         spawn(async move {
+                                            let Some(asked) = crate::telemetry_dashboard::setting_confirm::ask("sensor_calibration", from, to).await else {
+                                                calibration_save_busy.set(false);
+                                                return;
+                                            };
+                                            status.set(format!("Saving {} calibration…", sensor.label));
                                             match settings_owner.post::<CalibrationSaveRequest, CalibrationFile>(&endpoint, &request).await {
                                                 Ok(mut saved_cfg) => {
+                                                    asked.record();
                                                     sanitize_calibration_file(&mut saved_cfg);
                                                     save_cached_calibration_file(&endpoint, &saved_cfg);
                                                     let mut current = cfg.read().clone().unwrap_or_default();

@@ -73,7 +73,7 @@ fixture+=\`try {
    const next=width<600?'640':'645';
    await retype(page,param,next);
    await card.locator('[data-station-parameter-error]').waitFor({state:'detached'});
-   await save.click();await card.locator('[data-station-parameters-result="saved"]').waitFor();
+   await save.click();await save.page().getByTestId('setting-confirm-button').click();await card.locator('[data-station-parameters-result="saved"]').waitFor();
    assert.deepEqual(globalThis.parameterPuts.at(-1).values,{n2o_regulator_set_psi:Number(next)});
    assert.equal(await param.inputValue(),next);
 
@@ -94,7 +94,7 @@ fixture+=\`try {
    await mass.press('Enter');
    await page.getByText('Saving unavailable: Nitrous target mass (kg): Required',{exact:true}).waitFor({state:'detached'});
    assert.equal(fillTargets.nitrous.target_mass_kg,before,'applied to the draft only');
-   await saveTargets.click();await page.getByText('Fill targets saved.',{exact:true}).waitFor();
+   await saveTargets.click();await page.getByTestId('setting-confirm-button').click();await page.getByText('Fill targets saved.',{exact:true}).waitFor();
    assert.equal(fillTargets.nitrous.target_mass_kg,Number(target));
    await context.close();
   }
@@ -117,7 +117,7 @@ fixture+=\`try {
    await cal.getByRole('button',{name:'Add/Update Point',exact:true}).click();
    await cal.getByText('Unsaved',{exact:true}).waitFor();
    const posted=page.waitForResponse(r=>r.url().endsWith('/api/calibration')&&r.request().method()==='POST');
-   await cal.getByRole('button',{name:'Save',exact:true}).click();assert.equal((await posted).status(),200);
+   await cal.getByRole('button',{name:'Save',exact:true}).click();await cal.page().getByTestId('setting-confirm-button').click();assert.equal((await posted).status(),200);
    const sent=savePosts.at(-1);
    assert((sent.calibration.extra_channels[sent.channel].points||[]).some(p=>Math.abs(p.expected-Number(value))<1e-9),'the retyped known value is saved');
    assert(await fits(page),'no horizontal page scroll at '+width);

@@ -264,10 +264,10 @@ fn StationSettingsBody(
                 }
             },
             StationSection::Loadcells=>rsx! {
-                if can("auto_zero") {super::actions_tab::LoadcellZeroSettings {abort_only_mode}}
+                if can("auto_zero") {super::actions_tab::LoadcellZeroSettings {}}
                 LoadcellInputControls {theme:theme.clone(),calibration_context,disabled:!crate::auth::can_edit_calibration()||calibration_locked()||input_epoch()==u64::MAX,disabled_reason:input_disabled_reason(calibration_locked())}
-                if can("fill_source") {FillSourceSetting {fill_targets,disabled:abort_only_mode}}
-                if can("mcp_vref") {McpVrefSetting {theme:theme.clone(),disabled:(abort_only_mode&&crate::auth::can_view_actions())||calibration_locked()}}
+                if can("fill_source") {FillSourceSetting {fill_targets}}
+                if can("mcp_vref") {McpVrefSetting {theme:theme.clone(),disabled:calibration_locked()}}
                 if can("sensor_calibration") {
                     section {class:"gs-card gs26-station-card",
                         super::info_modal::InfoHeading {title:"Sensor calibration",info:"Capture samples, adjust fits and save calibration on the Calibration page. Each DAQ input keeps its own calibration.\n\nTemperature correction follows the sensor's saved drift calibration. This backend has no independent on/off preference; fitted coefficients are preserved."}
@@ -402,15 +402,14 @@ fn input_disabled_reason(calibration_locked: bool) -> Option<String> {
 }
 
 #[component]
-fn FillSourceSetting(
-    mut fill_targets: Signal<Option<FillTargetsConfig>>,
-    disabled: bool,
-) -> Element {
+fn FillSourceSetting(mut fill_targets: Signal<Option<FillTargetsConfig>>) -> Element {
     let settings_owner = super::station_settings_request::use_factory();
     let mut value = use_signal(|| None::<FillTargetsConfig>);
     let mut busy = use_signal(|| false);
     let mut message = use_signal(String::new);
     let mut supported = use_signal(|| false);
+    // Bumped when a change is cancelled, to redraw the select on the saved value.
+    let mut redraw = use_signal(|| 0u64);
     use_effect(move || {
         spawn(async move {
             match settings_owner
@@ -464,24 +463,28 @@ fn FillSourceSetting(
             if let Some(help) = help {
                 div { class:"gs26-info-heading", super::info_modal::InfoButton { title:label.clone(), body:help.to_owned(), full_size:true } }
             }
-            super::form_controls::SettingSelect {
-                label,
+            for (redraw_key, _) in crate::telemetry_dashboard::list_keys::keyed([redraw()], |r| format!("fill-source-{r}")) { super::form_controls::SettingSelect {
+                key: "{redraw_key}",
+                label: label.clone(),
                 id: "fill-cutoff-loadcell".to_string(),
                 test_id: "fill-cutoff-loadcell".to_string(),
                 value: value.read().as_ref().map(|cfg|cfg.fill_source.clone()).unwrap_or_default(),
-                options,
-                disabled: disabled||busy()||!supported()||value.read().is_none(),
+                options: options.clone(),
+                disabled: busy()||!supported()||value.read().is_none(),
                 onchange:move|requested:String|{
-                    if disabled||busy()||!supported(){return;}let Some(mut cfg)=value.read().clone()else{return;};
+                    if busy()||!supported(){return;}let Some(mut cfg)=value.read().clone()else{return;};
     if !matches!(requested.as_str(),"kg50"|"kg1000_absolute"){return;}
+                    let from=source_label(&cfg.fill_source);let to=source_label(&requested);
                     cfg.fill_source=requested.clone();busy.set(true);
-                    spawn(async move {match settings_owner.post::<_,FillTargetsConfig>("/api/fill_targets",&cfg).await {
-                        Ok(saved)=>{let confirmed=saved.fill_source==requested;fill_targets.set(Some(saved.clone()));value.set(Some(saved));message.set(if confirmed {"Fill source saved"}else{"The station did not confirm this fill source. Review the current selection."}.into());},
+                    spawn(async move {
+                    let Some(asked)=super::setting_confirm::ask("fill_source",from,to).await else {*redraw.write()+=1;busy.set(false);return;};
+                    match settings_owner.post::<_,FillTargetsConfig>("/api/fill_targets",&cfg).await {
+                        Ok(saved)=>{asked.record();let confirmed=saved.fill_source==requested;fill_targets.set(Some(saved.clone()));value.set(Some(saved));message.set(if confirmed {"Fill source saved"}else{"The station did not confirm this fill source. Review the current selection."}.into());},
                         Err(_) if !settings_owner.current() => return,
                         Err(error) =>message.set(format!("Fill source not changed: {error}")),
                     }busy.set(false);});
                 },
-            }
+            } }
             if !message().is_empty() {
                 if value.read().is_none() || !supported() {
                     div {role:"status",class:"gs26-info-heading",
@@ -495,6 +498,15 @@ fn FillSourceSetting(
                 }
             }
         }}
+}
+
+/// A fill source as the confirmation names it.
+fn source_label(source: &str) -> String {
+    match source {
+        "kg50" => "50 kg loadcell".into(),
+        "kg1000_absolute" => "1000 kg loadcell (absolute)".into(),
+        other => other.into(),
+    }
 }
 
 fn source_read_detail(message: &str) -> String {
@@ -594,8 +606,17 @@ fn McpVrefSetting(theme: ThemeConfig, disabled: bool) -> Element {
                 return;
             }
         };
+        let from = saved
+            .peek()
+            .map_or_else(|| "unknown".to_string(), |v| format!("{v:.3} V"));
         busy.set(true);
         spawn(async move {
+            let Some(asked) =
+                super::setting_confirm::ask("mcp_vref", from, format!("{value:.3} V")).await
+            else {
+                busy.set(false);
+                return;
+            };
             let body = serde_json::json!({ "mcp_vref_v": value });
             match settings_owner
                 .post::<_, serde_json::Value>(MCP_VREF_PATH, &body)
@@ -605,6 +626,7 @@ fn McpVrefSetting(theme: ThemeConfig, disabled: bool) -> Element {
                     let confirmed =
                         mcp_vref_from_calibration(&raw).filter(|v| (v - value).abs() < 0.0005);
                     if let Some(v) = confirmed {
+                        asked.record();
                         saved.set(Some(v));
                         text.set(format!("{v:.3}"));
                         *STATION_MCP_VREF_V.write() = Some(v);

@@ -76,6 +76,8 @@ fn dom(server: &Server, view: &'static str) -> VirtualDom {
     crate::auth::hold_station_identity_for_test();
     VIEW.with(|v| *v.borrow_mut() = view);
     SPAWNED.with(|v| v.borrow_mut().clear());
+    // The account save asks first; these tests are about the request owner.
+    crate::telemetry_dashboard::setting_confirm::auto_answer_for_test(Some(true));
     let mut dom = VirtualDom::new(root);
     dom.in_scope(ScopeId::ROOT, || {
         dashboard::UrlConfig::set_base_url_and_persist(server.base.clone());

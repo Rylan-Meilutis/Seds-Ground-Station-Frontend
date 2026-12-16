@@ -724,8 +724,37 @@ fn StationPositionsEditor() -> Element {
         }
     });
     let mut submit = move |request: Update| {
+        let from = format!("saved positions (revision {})", request.expected_revision);
+        let (_, to) = crate::telemetry_dashboard::setting_confirm::json_diff(
+            &serde_json::json!({}),
+            &serde_json::json!({
+                "ground station": request.ground_station,
+                "rrls": request.rrls,
+                "pad": request.pad,
+                "rocket": request.rocket,
+                "rocket mode": request.rocket_mode,
+            }),
+        );
+        // A launch-site change asked in its own dialog first.
+        let own_dialog = request.launch_site.is_some();
         busy.set(true);
         spawn(async move {
+            let asked = if own_dialog {
+                Some(
+                    crate::telemetry_dashboard::setting_confirm::confirmed_elsewhere(
+                        "station_locations",
+                        from,
+                        to,
+                    ),
+                )
+            } else {
+                crate::telemetry_dashboard::setting_confirm::ask("station_locations", from, to)
+                    .await
+            };
+            let Some(asked) = asked else {
+                busy.set(false);
+                return;
+            };
             let result = requests
                 .post::<Update, Document>("/api/station_positions", &request)
                 .await;
@@ -734,6 +763,7 @@ fn StationPositionsEditor() -> Element {
             }
             match result {
                 Ok(d) => {
+                    asked.record();
                     apply_document(d);
                     message.set("Station positions saved.".into())
                 }

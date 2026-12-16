@@ -9,7 +9,7 @@ let fixture=source.slice(0,boundary).replace("process.env.PLAYWRIGHT_MODULE || '
 fixture=fixture.replace('let lists={',`const writes=[],queries=[];let legacyFillSource=false;let holdCalibration=false;const calibrationWaiters=[];let calibration=example('calibration-file');calibration.kg50_input='amp2';let fillTargets={version:1,fill_source:'kg50',nitrogen:{target_mass_kg:10,target_pressure_psi:100},nitrous:{target_mass_kg:20,target_pressure_psi:200}};let lists={`);
 fixture=fixture.replace("let actionPolicy=example('action-policy');", "let actionPolicy=example('action-policy');actionPolicy.controls=actionPolicy.controls.filter(c=>c.cmd!=='StartFill');actionPolicy.controls.push({cmd:'StartFill',enabled:true,actuated:false,blink:'slow'});");
 fixture=fixture.replace('let gseStatus=null,',`let gseStatus={phase:'idle',message:'Ready',nitrogen_passed:false,self_test_locked:false,current_step_psi:0,pressure_psi:0,baseline:null,valves:[false,false,false,false,false]},`);
-fixture=fixture.replace("  if(pathname==='/api/checklists'||",`  if(req.method==='POST'){rawPosts.push(pathname);if(pathname==='/api/i18n/translate')localizationPosts.push(pathname);else if(['/api/actuator/plumbing/query','/api/board-recovery/query'].includes(pathname))queries.push(pathname);else writes.push(pathname);}
+fixture=fixture.replace("  if(pathname==='/api/checklists'||",`  if(req.method==='POST'){rawPosts.push(pathname);if(pathname==='/api/i18n/translate')localizationPosts.push(pathname);else if(pathname==='/api/station/settings/confirmations'){res.statusCode=204;res.end();return;}else if(['/api/actuator/plumbing/query','/api/board-recovery/query'].includes(pathname))queries.push(pathname);else writes.push(pathname);}
   if(pathname==='/api/auto_zero'){res.setHeader('Content-Type','application/json');res.end('{"enabled":true}');return;}
   if(pathname==='/api/calibration/inputs'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify(example('calibration-inputs')));return;}
   if(pathname==='/api/calibration'||pathname==='/api/calibration_config'||pathname==='/api/calibration/kg50_input'){
@@ -49,7 +49,7 @@ fixture+=`let observedPage=null;let observedPhase="settings-setup";try {
  assert.deepEqual(writes,[],'navigation never publishes station settings');
  const mass=station.getByLabel('Nitrous target mass (kg)',{exact:true});await mass.fill('23.5');await mass.blur();
  assert.equal(fillTargets.nitrous.target_mass_kg,20,'draft does not publish');
- await station.getByRole('button',{name:'Save fill targets',exact:true}).click();await station.getByText('Fill targets saved.',{exact:true}).waitFor();assert.equal(fillTargets.nitrous.target_mass_kg,23.5);
+ await station.getByRole('button',{name:'Save fill targets',exact:true}).click();await page.getByTestId('setting-confirm-button').click();await station.getByText('Fill targets saved.',{exact:true}).waitFor();assert.equal(fillTargets.nitrous.target_mass_kg,23.5);
  await back();await sections.getByRole('button',{name:'Loadcells',exact:true}).click();
  const input=station.getByLabel('50 kg input',{exact:true});await input.waitFor();
  assert.equal(await station.getByRole('heading',{name:'Calibration',exact:true}).count(),0,'Settings does not embed procedures');
@@ -75,12 +75,12 @@ fixture+=`let observedPage=null;let observedPhase="settings-setup";try {
  await openLoadcellSettings();
  await page.waitForFunction(()=>!document.getElementById('kg50-input').disabled);
  assert.equal(await input.count(),1,'single loaded physical input');assert.equal(await station.getByLabel('Fill cutoff loadcell',{exact:true}).count(),1,'source and hardware selection together');
- await input.selectOption('p6_differential');await station.getByText('Selection saved. Waiting for fresh readings from the selected input.',{exact:true}).waitFor();assert.equal(calibration.kg50_input,'p6_differential');
+ await input.selectOption('p6_differential');await page.getByTestId('setting-confirm-button').click();await station.getByText('Selection saved. Waiting for fresh readings from the selected input.',{exact:true}).waitFor();assert.equal(calibration.kg50_input,'p6_differential');
  await calibrationPage.getByRole('heading',{name:'Calibration',exact:true}).waitFor();await calibrationPage.getByText('Loading station calibration',{exact:true}).waitFor();
  assert.equal(await calibrationPage.getByRole('button',{name:'New sequence…',exact:true}).count(),0,'cached calibration cannot enable captures for changed input');
  holdCalibration=false;for(const resolve of calibrationWaiters.splice(0))resolve();
  await calibrationPage.getByRole('button',{name:'New sequence…',exact:true}).waitFor();
- await station.getByLabel('Fill cutoff loadcell',{exact:true}).selectOption('kg1000_absolute');await station.getByText('Fill source saved',{exact:true}).waitFor();assert.equal(fillTargets.fill_source,'kg1000_absolute');assert.equal(fillTargets.nitrous.target_mass_kg,23.5);
+ await station.getByLabel('Fill cutoff loadcell',{exact:true}).selectOption('kg1000_absolute');await page.getByTestId('setting-confirm-button').click();await station.getByText('Fill source saved',{exact:true}).waitFor();assert.equal(fillTargets.fill_source,'kg1000_absolute');assert.equal(fillTargets.nitrous.target_mass_kg,23.5);
  assert.deepEqual(writes,['/api/fill_targets','/api/calibration/kg50_input','/api/fill_targets']);
  assert.equal(await station.getByRole('button',{name:'Start fill',exact:true}).count(),0,'settings contains no operation buttons');
  await page.getByRole('button',{name:'Close',exact:true}).click();

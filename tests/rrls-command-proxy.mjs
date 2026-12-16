@@ -199,7 +199,7 @@ try {
  assert(await pilot.isDisabled());assert(await pilot.getByText('Unconfirmed',{exact:true}).isVisible());
  // Network UTC lives in Settings › Ground Station › Network & clocks.
  await page.getByRole('link',{name:'Settings',exact:true}).click();await page.getByRole('button',{name:'Ground Station',exact:true}).click();await page.getByRole('button',{name:'Network & clocks',exact:true}).click();
- await page.getByRole('button',{name:'Use client time',exact:true}).click();
+ await page.getByRole('button',{name:'Use client time',exact:true}).click();await page.getByTestId('setting-confirm-button').click();
  await page.getByText('Network UTC request queued at RRLS; waiting for primary acceptance.',{exact:true}).waitFor();
  assert.equal(networkUtcUpdates.length,1);assert.equal(networkUtcUpdates[0].source,'client');
  assert(Math.abs(networkUtcUpdates[0].utc_ms-Date.now())<5000);

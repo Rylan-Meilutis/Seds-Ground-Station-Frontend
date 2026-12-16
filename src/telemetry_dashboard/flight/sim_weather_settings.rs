@@ -149,6 +149,26 @@ fn number_text(v: &Value) -> String {
 }
 
 /// The changed values to send (`id -> value`); the first unusable draft is the error.
+/// The confirmation's old and new text for a settings save.
+fn setting_change(view: &View, values: &BTreeMap<String, Value>) -> (String, String) {
+    let text = |v: &Value| match v {
+        Value::String(s) => s.clone(),
+        Value::Null => "default".into(),
+        other => other.to_string(),
+    };
+    let (mut from, mut to) = (Vec::new(), Vec::new());
+    for s in view.settings.iter().filter(|s| values.contains_key(&s.id)) {
+        let unit = if s.unit.is_empty() {
+            String::new()
+        } else {
+            format!(" {}", s.unit)
+        };
+        from.push(format!("{} {}{unit}", s.label, text(&s.value)));
+        to.push(format!("{} {}{unit}", s.label, text(&values[&s.id])));
+    }
+    (from.join(", "), to.join(", "))
+}
+
 pub(in crate::telemetry_dashboard) fn changes(
     view: &View,
     drafts: &BTreeMap<String, Value>,
@@ -386,7 +406,10 @@ fn WeatherSettingsBody(
     let editable = loaded.can_edit;
     let pending = changes(&loaded, &drafts.read());
     let revision = loaded.revision;
-    let mut send = move |path: &'static str, body: Value, ok_text: &'static str| {
+    let mut send = move |path: &'static str,
+                         body: Value,
+                         ok_text: &'static str,
+                         change: (String, String)| {
         if *sending.peek() {
             return;
         }
@@ -394,10 +417,21 @@ fn WeatherSettingsBody(
         sending.set(true);
         result.set(None);
         spawn(async move {
+            let (from, to) = change;
+            let asked = if path == MANUAL_PATH {
+                super::setting_confirm::ask("simulator_manual_weather", from, to).await
+            } else {
+                super::setting_confirm::ask("simulator_weather_sources", from, to).await
+            };
+            let Some(asked) = asked else {
+                sending.set(false);
+                return;
+            };
             let reply = station_settings_request::put_captured::<_, View>(path, &body, owner).await;
             sending.set(false);
             match reply {
                 Ok(next) => {
+                    asked.record();
                     result.set(Some((true, ok_text.into())));
                     on_saved.call(next);
                 }
@@ -419,19 +453,31 @@ fn WeatherSettingsBody(
             if let Ok(values) = changes(&loaded, &drafts.peek())
                 && !values.is_empty()
             {
+                let change = setting_change(&loaded, &values);
                 send(
                     PATH,
                     json!({"expected_revision": revision, "values": values}),
                     "Saved. The predictor uses these settings from its next run.",
+                    change,
                 );
             }
         }
     };
+    let had_manual = loaded.manual.is_some();
     let save_manual = move |_| match manual.peek().entry() {
         Ok(m) => send(
             MANUAL_PATH,
             json!({"expected_revision": revision, "manual": {"surface": m.surface, "levels": m.levels}}),
             "Manual weather saved with your name and the time.",
+            (
+                if had_manual {
+                    "the entered manual weather"
+                } else {
+                    "no manual weather"
+                }
+                .into(),
+                format!("manual weather with {} levels", m.levels.len()),
+            ),
         ),
         Err(e) => result.set(Some((false, e))),
     };
@@ -440,6 +486,10 @@ fn WeatherSettingsBody(
             MANUAL_PATH,
             json!({"expected_revision": revision, "manual": null}),
             "Manual weather entry cleared.",
+            (
+                "the entered manual weather".into(),
+                "no manual weather".into(),
+            ),
         )
     };
     let manual_problem = manual.read().entry().err();

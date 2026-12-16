@@ -154,6 +154,7 @@ pub(crate) const COVERED: &[&str] = &[
     // Settings > Ground Station station parameters
     // (settings/station_parameters/tests.rs).
     "settings-access/admin",
+    "settings-access/confirmation",
     "settings-access/operator",
     "settings-access/viewer",
     "simulator/settings-operator",
