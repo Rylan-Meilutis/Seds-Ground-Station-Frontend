@@ -2959,6 +2959,10 @@ Each observation must belong to the requested recording and be dated at or befor
 the cursor. Fields with ambiguous senders, missing observations, or expired values
 are reported as unavailable. Returning to an earlier time also rewinds the diagram.
 
+The saved recording context may also include a `configuration_id` string, for
+example `{"configuration_id":"Register revision B"}`. The viewer shows that label
+from the selected recording. An absent or blank label is shown as “Not recorded”.
+
 ## Settings and the Actions interlock; settings confirmation
 
 Settings are not behind Actions. A setting needs only the account's

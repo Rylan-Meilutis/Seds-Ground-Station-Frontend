@@ -1770,3 +1770,11 @@ The saved-recording player reads the selected recording's existing replay contex
 A `diagram_catalog` in the context supplies the System overview drawings. Their recorded
 observations follow the same cursor as the other replay tabs.
 See [the recorded system diagram contract](backend-contract.md#recorded-system-diagrams).
+
+### Choose a saved run
+
+Motor & flight lists `GET /api/recordings`. The shared saved-run dialog enriches
+matching IDs from `GET /api/recordings/store`. Selecting a recording uses the
+existing recording-scoped replay context and window reads. Switching IDs
+unmounts the old reader. A returned context must declare the selected ID and
+read-only replay. The context may include an optional `configuration_id` label.

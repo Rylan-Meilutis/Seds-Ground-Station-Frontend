@@ -995,10 +995,55 @@ pub(crate) fn LiveReviewView(
     }
 }
 
-/// The dashboard tab: the live sections, then the newest saved launch
-/// capture with its exports.
+/// The archived player is mounted under the selected station recording ID.
 #[component]
 pub(crate) fn FlightReviewTab(theme: ThemeConfig) -> Element {
+    use crate::telemetry_dashboard::{
+        list_keys, neutral_request_owner,
+        recording::recording_picker::{Choice, RecordingPicker},
+        replay::vehicle_replay::Recording,
+    };
+    let mut recording = use_signal(|| None::<String>);
+    let authority = neutral_request_owner::use_factory();
+    let listed = use_resource(move || authority.get::<Vec<Recording>>("/api/recordings"));
+    if !authority.current() {
+        return neutral_request_owner::retired_notice();
+    }
+    let catalog = listed.read();
+    let rows = catalog
+        .as_ref()
+        .and_then(|result| result.as_ref().ok())
+        .cloned()
+        .unwrap_or_default();
+    let choose = rsx! {
+        RecordingPicker {
+            id:"saved-run-picker", label:"Choose run", runs_only:true, recordings: rows,
+            selected:recording().unwrap_or_default(), loading:catalog.is_none(),
+            unavailable:catalog.as_ref().is_some_and(Result::is_err),
+            onchoice:move |choice| if let Choice::Recording(id)=choice && authority.current() {
+                recording.set(Some(id));
+            },
+        }
+    };
+    rsx! {
+        div { style:"height:100%;width:100%;overflow:auto;box-sizing:border-box;padding:10px;display:grid;gap:12px;align-content:start;min-width:0;color:{theme.text_primary};",
+            if recording().is_none() {
+                {choose.clone()}
+                LiveFlightReview {theme:theme.clone()}
+            } else {
+                for (run_key, id) in list_keys::keyed(recording(), Clone::clone) {
+                    super::saved_replay::SavedReplayView {
+                        key:"{run_key}", recording:id.clone(), theme:theme.clone(),
+                        header_action:choose.clone(), on_close:move |_|recording.set(None)
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn LiveFlightReview(theme: ThemeConfig) -> Element {
     let factory = super::station_settings_request::use_factory();
     let mut live = use_signal(|| None::<Result<LiveReview, String>>);
     let mut review_latest = use_signal(|| false);
@@ -1017,7 +1062,7 @@ pub(crate) fn FlightReviewTab(theme: ThemeConfig) -> Element {
             .zip(l.latest_capture_label.clone())
     });
     rsx! {
-        div { style: "height:100%;width:100%;overflow:auto;box-sizing:border-box;padding:10px;display:grid;gap:12px;align-content:start;color:{theme.text_primary};",
+        div { style: "display:grid;gap:12px;min-width:0;",
             super::burn_report_view::BurnReportsPanel { theme: theme.clone() }
             LiveReviewView { theme: theme.clone(), live: live() }
             if let Some((id, label)) = latest {

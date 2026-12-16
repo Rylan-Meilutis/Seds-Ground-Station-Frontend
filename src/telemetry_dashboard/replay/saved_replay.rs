@@ -78,6 +78,8 @@ pub(super) struct ReplayContext {
     pub source_kind: String,
     pub capture_id: Option<String>,
     pub recorded_mode: String,
+    /// Optional identity recorded with this source, supplied by the archive producer.
+    pub configuration_id: Option<String>,
     pub mode_source: String,
     pub mode_timeline: Vec<ModeSpan>,
     pub provenance: String,
@@ -582,6 +584,8 @@ pub(super) fn ReplayStage(props: StageProps) -> Element {
                     dt { "Recording" } dd { "{ctx.recording} ({ctx.source_kind})" }
                     dt { "Recorded mode" } dd { "{ctx.view_label(&ctx.recorded_mode)} · {mode_evidence(&ctx.mode_source)}" }
                     dt { "Data source" } dd { "{provenance_label(&ctx.provenance)}" }
+                    dt { "Run configuration" }
+                    dd { "data-recorded-configuration":"", {ctx.configuration_id.as_deref().map(str::trim).filter(|value|!value.is_empty()).unwrap_or("Not recorded")} }
                     if !ctx.data_source.label.is_empty() { dt { "Replayed from" } dd { "data-replay-source": "{ctx.data_source.kind}", "{ctx.data_source.label}" } }
                     if let (Some(a), Some(b)) = (ctx.start_ms, ctx.end_ms) { dt { "Span" } dd { "{utc_label(a)} · {duration_label(b - a)}" } }
                     dt { "Live station" } dd { "{ctx.view_label(&ctx.live_station_mode)} — unchanged by this replay" }
@@ -746,6 +750,7 @@ pub(in crate::telemetry_dashboard) fn SavedReplayView(
     recording: String,
     theme: ThemeConfig,
     on_close: EventHandler<()>,
+    header_action: Option<Element>,
 ) -> Element {
     let mut ctx = use_signal(|| None::<Result<ReplayContext, String>>);
     let mut view = use_signal(String::new);
@@ -1000,6 +1005,7 @@ pub(in crate::telemetry_dashboard) fn SavedReplayView(
         section { class: "gs26-saved-replay", "data-replay": "true", "aria-label": "Saved-data replay (not live)",
             style: "border:3px dashed #f59e0b;border-radius:10px;padding:10px;margin:8px 0;background:{theme.panel_background};color:{theme.text_primary};",
             SavedReplayHeader {recording:recording.clone(),inside_file,on_close}
+            if let Some(action)=header_action { {action} }
             {content}
             if !message.read().is_empty() { p { role: "status", "{message}" } }
             // The recording's computed motor values and flight summary (any

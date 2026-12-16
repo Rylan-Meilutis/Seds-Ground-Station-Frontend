@@ -116,17 +116,20 @@ fn Panel(
                 }else if views.len()>1{
                     div {class:"gs-btn-row",role:"group","aria-label":"Diagram",
                         for index in [0usize,1,2] {
-                            if let Some(v)=views.get(index){
-                            button {key:"{v.id}",r#type:"button",class:if view.id==v.id{"gs-btn gs-btn--primary"}else{"gs-btn gs-btn--ghost"},
-                                "aria-pressed":if view.id==v.id{"true"}else{"false"},
-                                onclick:{let id=v.id.clone();move |_|chosen.set(id.clone())},
-                                if view.id==v.id {span{aria_hidden:"true","✓ "}} "{v.title}"
-                            } }
+                            if let Some(v)=views.get(index) {
+                                button {r#type:"button",class:if view.id==v.id{"gs-btn gs-btn--primary"}else{"gs-btn gs-btn--ghost"},
+                                    "aria-pressed":if view.id==v.id{"true"}else{"false"},
+                                    onclick:{let id=v.id.clone();move |_|chosen.set(id.clone())},
+                                    if view.id==v.id {span{aria_hidden:"true","✓ "}} "{v.title}"
+                                }
+                            }
                         }
                     }
                 }
                 p { "{catalog.origin}" }
-                Artwork{key:"{view.id}",view:view.clone(),theme,frame,igt}
+                for (art_key, art) in crate::telemetry_dashboard::list_keys::keyed(std::iter::once(view), |v| v.id.clone()) {
+                    Artwork{key:"{art_key}",view:art.clone(),theme:theme.clone(),frame:frame.clone(),igt}
+                }
             }else{p{class:"gs-empty",role:"status","Diagram unavailable for this recording."}}
         }
     }
@@ -143,8 +146,8 @@ fn Artwork(view: Topology, theme: ThemeConfig, frame: Frame, igt: bool) -> Eleme
     rsx! {
         div {class:"gs26-recorded-art",style:"{vars}",DiagramSvg{topology:view,store}}
         dl {class:"gs26-recorded-values",
-            for row in lines {
-                div {key:"{row.id}","data-recorded-id":"{row.id}","data-recorded-state":"{row.state}",
+            for (row_key, row) in crate::telemetry_dashboard::list_keys::keyed(lines, |row| row.id.clone()) {
+                div {key:"{row_key}","data-recorded-id":"{row.id}","data-recorded-state":"{row.state}",
                     dt{"{row.label}"} dd{"{row.value}"}
                 }
             }
