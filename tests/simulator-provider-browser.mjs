@@ -52,6 +52,7 @@ async function examine(browser, width, height, theme, scale) {
         await browser.newContext({viewport: {width, height}, colorScheme: theme, serviceWorkers: 'block'});
     const writes = [], errors = [], foreign = [], model = [], socketWrites = [];
     let activeSession = structuredClone(session);
+    let catalogReply;
     let reply = {json: {provider:'flightforge', inactive_reason:'The built-in simulator is disabled here.'}}, reads = 0, weatherReads = 0;
     const rail = process.env.GS_SIM_NAV !== 'picker';
     try {
@@ -96,6 +97,11 @@ async function examine(browser, width, height, theme, scale) {
                 model.push(url.pathname);
                 return route.fulfill({status: 404});
             }
+            if (url.pathname === '/api/sim/catalog' && catalogReply !== undefined) {
+                return catalogReply === null ? route.abort() : route.fulfill(catalogReply);
+            }
+            if (url.pathname === '/api/live_prediction' && catalogReply !== undefined)
+                return route.fulfill({status:403,json:{reason:'Archive summaries require reader access.'}});
             if (url.pathname.startsWith('/api/')) {
                 if (url.pathname === '/api/simulator/settings') {
                     weatherReads++;
@@ -219,6 +225,36 @@ async function examine(browser, width, height, theme, scale) {
             if (scale !== 1) await large(page, selector, false);
         }
         const panel = page.getByRole('region',{name:'Simulator availability'});
+        if (process.env.GS_SIM_CATALOG_ERRORS === '1') {
+            reply = {json:{provider:'station'}};
+            for (const [name, response, expected] of [
+                ['refused',{status:403,json:{reason:'Archive listing is restricted.'}},'Archive listing is restricted.'],
+                ['missing',{status:404,body:''},'This station does not provide the catalog.'],
+                ['outage',{status:503,body:'<html>Invented proxy page</html>'},'Station unavailable (HTTP 503).'],
+                ['invalid',{status:200,json:[]},'The station returned an unreadable catalog.'],
+                ['disconnected',null,'Could not reach the station.']
+            ]) {
+                catalogReply=response;
+                await page.goto(origin+'/dashboard?catalog='+name);
+                await menu();await tab('Simulator').click();
+                const card=page.locator('[data-sim-runs="unavailable"]').first();
+                await card.waitFor();
+                if (process.env.GS_CATALOG_EXPECT_RED === '1') {
+                    assert.match(await card.innerText(),/Archive listing is restricted/,'A station refusal must keep its actual reason.');
+                }
+                if (!baseline) {
+                    await card.getByRole('status').getByText(expected,{exact:true}).waitFor();
+                    await page.getByRole('status').getByText('Archive summaries require reader access.',{exact:true}).waitFor();
+                    assert.equal(await page.getByText("Reading the station's predictor…").count(),0);
+                    assert.equal(await page.getByText('Invented proxy page').count(),0);
+                    assert.equal(await card.getByRole('button').count(),0);
+                }
+                await picture('catalog-'+name,'[data-sim-runs="unavailable"]',card.getByRole('heading'));
+            }
+            assert.deepEqual([writes, foreign, model, errors],[[],[],[],[]]);
+            console.log('PASS catalog/read status '+width+' '+theme+' '+scale+' — 5 response types, zero writes');
+            return;
+        }
         for (const [state,fixture,message] of [cases[6], ...cases.filter(c=>c[0]!=='flightforge')]) {
             reply = fixture;
             const restore = '/dashboard?tab=flightforge&case='+state+'#flightforge';

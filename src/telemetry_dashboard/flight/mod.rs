@@ -25,6 +25,7 @@ pub(super) mod sim_runs;
 pub(super) mod sim_weather_settings;
 pub(super) mod simulator_page;
 pub(super) mod simulator_provider;
+pub(super) mod simulator_read_status;
 pub(super) mod simulator_weather;
 pub(crate) mod vehicle_bindings;
 pub(crate) mod vehicle_geometry;

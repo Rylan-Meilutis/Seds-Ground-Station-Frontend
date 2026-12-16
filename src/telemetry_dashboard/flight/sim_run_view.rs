@@ -578,11 +578,12 @@ pub(in crate::telemetry_dashboard) fn SimRuns(theme: ThemeConfig) -> Element {
         let mut n = 0u64;
         loop {
             if n % 15 == 0 {
-                let c = super::http_get_json::<Value>(sr::CATALOG_PATH).await;
+                let c =
+                    super::simulator_read_status::read_object(sr::CATALOG_PATH, "catalog").await;
                 catalog.set(Some(c));
             }
             let current = *revision.peek();
-            let l = super::http_get_json::<Value>(sr::RUNS_PATH).await;
+            let l = super::simulator_read_status::read_saved_list(sr::RUNS_PATH).await;
             let running = l.as_ref().ok().and_then(|v| {
                 let id = v["running"].as_str()?.to_string();
                 let row = v["runs"]
@@ -635,22 +636,22 @@ pub(in crate::telemetry_dashboard) fn SimRuns(theme: ThemeConfig) -> Element {
         return rsx! { section { class: "gs-card", "data-sim-runs": "loading", p { role: "status", style: "margin:0;", "Reading the station's simulator…" } } };
     };
     let cat = match cat {
-        Ok(c) if c.is_object() => c,
-        Ok(_) | Err(_) => {
+        Ok(c) => c,
+        Err(reason) => {
             return rsx! { section { class: "gs-card", "data-sim-runs": "unavailable", style: "display:grid;gap:6px;",
             h3 { style: "margin:0;", "Run a simulation" }
-            p { style: "margin:0;", "This station does not offer simulation runs (an older station or none of its simulation API)." } } };
+            super::simulator_read_status::ReadNotice {reason} } };
         }
     };
     if draft.peek().is_none() {
         draft.set(Some(Form::from_catalog(&cat)));
     }
     let fm = draft().unwrap_or_default();
-    let listing = list
-        .read()
-        .clone()
-        .and_then(Result::ok)
-        .unwrap_or(Value::Null);
+    let (listing, list_error) = match list.read().as_ref() {
+        Some(Ok(value)) => (value.clone(), None),
+        Some(Err(reason)) => (Value::Null, Some(reason.clone())),
+        None => (Value::Null, None),
+    };
     let rows: Vec<Value> = listing["runs"].as_array().cloned().unwrap_or_default();
     let shown = sr::filter_rows(&rows, &query(), &kind_filter(), &sort());
     let circle = f(&listing["settings"]["landing_radius_m"])
@@ -1017,7 +1018,10 @@ pub(in crate::telemetry_dashboard) fn SimRuns(theme: ThemeConfig) -> Element {
                             format!("Preset saved: {}.", p["name"].as_str().unwrap_or("")),
                         )));
                         preset_name.set(String::new());
-                        if let Ok(c) = super::http_get_json::<Value>(sr::CATALOG_PATH).await {
+                        if let Ok(c) =
+                            super::simulator_read_status::read_object(sr::CATALOG_PATH, "catalog")
+                                .await
+                        {
                             catalog.set(Some(Ok(c)));
                         }
                     }
@@ -1292,6 +1296,16 @@ pub(in crate::telemetry_dashboard) fn SimRuns(theme: ThemeConfig) -> Element {
                 }
             }
         }
+        if listing.is_null() {
+            section { class: "gs-card gs26-sim-runs", "data-sim-runs": "",
+                h3 { class: "gs-section-header", "Runs" }
+                if let Some(reason) = list_error {
+                    super::simulator_read_status::ReadNotice {reason}
+                } else {
+                    p { class: "gs-empty", role: "status", "Reading saved runs…" }
+                }
+            }
+        } else {
         section { class: "gs-card gs26-sim-runs", "data-sim-runs": "", style: "display:grid;gap:8px;min-width:0;",
             div { style: "display:flex;gap:8px;align-items:center;flex-wrap:wrap;",
                 h3 { style: "margin:0;flex:1;", "Runs" }
@@ -1443,6 +1457,7 @@ pub(in crate::telemetry_dashboard) fn SimRuns(theme: ThemeConfig) -> Element {
                     }
                 }
             }
+        }
         }
     }
 }

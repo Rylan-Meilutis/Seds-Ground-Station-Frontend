@@ -10,6 +10,10 @@ FlightForge in `motor_provider.provider` while keeping its built-in page.
 The dashboard follows the top-level choice, including on older two-field
 responses. A missing route or legacy HTML shell opens Simulator.
 
+The built-in Simulator distinguishes a missing catalog, an access refusal, an unreadable reply and a station outage. Failed status reads replace the loading message. A long station reason opens in the explanation dialog.
+
+The Simulator archive list reads the existing `GET /api/sim/runs`. A successful response with `{"runs":[]}` identifies an empty archive. The reader shows the station’s refusal for a failed request and an unreadable-list message for a successful document without a `runs` array.
+
 ## Recording downloads (all modes)
 
 The Data tab uses GET /api/recordings for a descending session list of

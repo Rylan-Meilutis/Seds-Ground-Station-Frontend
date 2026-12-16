@@ -344,6 +344,11 @@ const SIMULATOR_CSS: &str = ".gs26-dashboard-shell .gs26-simulator-page button:i
 .gs26-simulator-page .gs26-sim-num-table th:first-child,.gs26-simulator-page .gs26-sim-num-table td:first-child{padding-left:0}
 .gs26-simulator-page .gs26-sim-num{font-variant-numeric:tabular-nums;white-space:nowrap}
 .gs26-simulator-page .gs26-sim-form-grid{display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(min(100%,150px),1fr));align-items:end}
+.gs26-simulator-page .gs26-sim-runs > .gs26-sim-form-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,15em),1fr))}
+.gs26-simulator-page [data-sim-run-list]{grid-template-columns:repeat(auto-fill,minmax(min(100%,18rem),1fr));align-items:start}
+.gs26-simulator-page [data-sim-run-list] > .gs26-sim-row{box-sizing:border-box;max-inline-size:24rem;width:100%}
+.gs26-simulator-page [data-sim-run-list] button[data-sim-open]{height:auto!important;line-height:1.3!important}
+.gs26-simulator-page .gs26-sim-runs > .gs26-sim-form-grid :is(input,select){box-sizing:border-box;min-width:0}
 .gs26-simulator-page .gs26-sim-form-grid input[type=text],.gs26-simulator-page .gs26-sim-form-grid select{width:100%;max-width:100%}
 .gs26-simulator-page .gs26-sim-charts{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))}
 .gs26-simulator-page .gs26-sim-views{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));align-items:start}
@@ -370,13 +375,21 @@ fn band_figure(label: &str, value: String, test: &str, info: Option<String>) -> 
 /// Reads `/api/live_prediction` (pushed over the websocket) into [`STATUS`]
 /// and draws its layers; mounted by the Simulator page and the Map tab.
 #[component]
-pub(in crate::telemetry_dashboard) fn LivePredictionRuntime() -> Element {
+pub(in crate::telemetry_dashboard) fn LivePredictionRuntime(
+    #[props(default)] mut unavailable: Option<Signal<Option<String>>>,
+) -> Element {
     use_future(move || async move {
         loop {
             // Only a station with the predictor answers an object; a station
             // without it is asked again only every minute. An unchanged
             // status redraws nothing.
-            let next = super::http_get_json::<Value>(STATUS_PATH).await;
+            let next = if let Some(reason) = unavailable.as_mut() {
+                let reply = super::simulator_read_status::read_object(STATUS_PATH, "status").await;
+                super::set_signal_if_changed(reason, reply.as_ref().err().cloned());
+                reply
+            } else {
+                super::http_get_json::<Value>(STATUS_PATH).await
+            };
             let Some(next) = next.ok().filter(Value::is_object) else {
                 super::sleep_ms(60_000).await;
                 continue;
@@ -477,14 +490,16 @@ fn page_header(theme: &ThemeConfig) -> Element {
 #[component]
 pub(in crate::telemetry_dashboard) fn SimulatorTab(theme: ThemeConfig) -> Element {
     let mut opened = use_signal(|| None::<Result<Value, String>>);
-    let status = STATUS.read().clone();
+    let unavailable = use_signal(|| None::<String>);
+    let failure = unavailable();
+    let status = STATUS.read().clone().filter(|_| failure.is_none());
     let Some(s) = status else {
-        return rsx! { LivePredictionRuntime {} style {{SIMULATOR_CSS}}
+        return rsx! { LivePredictionRuntime {unavailable: Some(unavailable)} style {{SIMULATOR_CSS}}
         div {class:"gs26-simulator-page gs-fit","data-simulator-page":"",style:"display:grid;gap:var(--gs-space-3);padding:var(--gs-space-3);max-width:1100px;margin:0 auto;min-width:0;box-sizing:border-box;color:{theme.text_primary};",
             {page_header(&theme)}
             super::sim_run_view::SimRuns { theme: theme.clone() }
             section { class: "gs-card", "data-flight-plans": "", style: "min-width:0;", super::flight_plans_view::FlightSimPanel { theme: theme.clone() } }
-            p {role:"status","Reading the station's predictor…"} } };
+            if let Some(reason) = failure { super::simulator_read_status::ReadNotice {reason} } else { p {role:"status","Reading the station's predictor…"} } } };
     };
     let targets = &s["targets"];
     let estimate = &s["estimate"];
@@ -532,7 +547,7 @@ pub(in crate::telemetry_dashboard) fn SimulatorTab(theme: ThemeConfig) -> Elemen
         .unwrap_or("Predicted apogee at the targets")
         .to_string();
     rsx! {
-        LivePredictionRuntime {}
+        LivePredictionRuntime {unavailable: Some(unavailable)}
         style {{SIMULATOR_CSS}}
         div {class:"gs26-simulator-page gs-fit","data-simulator-page":"",style:"display:grid;gap:var(--gs-space-3);padding:var(--gs-space-3);max-width:1100px;margin:0 auto;min-width:0;box-sizing:border-box;color:{theme.text_primary};overflow-wrap:anywhere;",
             {page_header(&theme)}
