@@ -150,7 +150,8 @@ async function retired(page, {handle, url}) {
 }
 
 async function exercise(browser, theme, width, height) {
-    const context = await browser.newContext({viewport: {width: 1280, height: 800}, colorScheme: theme, serviceWorkers: 'block'});
+    const context = await browser.newContext({viewport: {width: 1280, height: 800}, colorScheme: theme,
+        timezoneId: 'America/New_York', serviceWorkers: 'block'});
     const page = await context.newPage();
     const requests = [], errors = [];
     try {
@@ -200,12 +201,15 @@ async function exercise(browser, theme, width, height) {
             }
             await capture(page, '[data-replay-voice]', state, {theme, width, frames}, shots);
         };
-        await voice.getByText(/Next voice at/).waitFor();
+        const nextVoice = '07:00:01.000 PM';
+        await voice.getByText('Next voice at ' + nextVoice, {exact: true}).waitFor();
         await snap('voice-before');
         await seek(page, 999);
         assert.equal(await voice.locator('audio').count(), 0);
         await cameraAt(page, 999, 'blue');
         await seek(page, 1000);
+        assert.equal(await page.locator('[data-r1-at-ms]').innerText(), nextVoice,
+            'the announced burst starts at the time shown by the replay clock');
         const first = await audioAt(page, 7, 0, 3.1);
         await seek(page, 2100);
         const other = await audioAt(page, 8, .1, .2);
@@ -243,7 +247,7 @@ async function exercise(browser, theme, width, height) {
         });
         await seek(page, 4100);
         await retired(page, first);
-        await voice.getByText(/Next voice at/).waitFor();
+        await voice.getByText('Next voice at 07:00:04.500 PM', {exact: true}).waitFor();
         await seek(page, 4500);
         await voice.getByText('This voice clip could not be played.', {exact: true}).waitFor();
         await snap('voice-invalid');

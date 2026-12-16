@@ -18,6 +18,7 @@ use dioxus::prelude::*;
 pub(super) use portable::PortableReplay;
 use serde::{Deserialize, Serialize};
 use std::rc::Rc;
+pub(super) use timeline::clock_label;
 
 const CSS: &str = include_str!("../replay_view.css");
 

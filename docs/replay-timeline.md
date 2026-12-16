@@ -4,7 +4,7 @@ The time beneath the Replay panes is the selected recording’s network timestam
 
 Open **Events** to see the full recorded names, times and supplied sources. Entries are ordered by recorded timestamp. Two entries at the same millisecond each have a Jump button. Jump moves the cursor to that millisecond and returns focus to Events. Close or Escape returns without seeking. The timeline keeps a mark for every listed entry and shows the captions that fit.
 
-**Network time** follows the app’s 12- or 24-hour display setting and uses the device’s local offset for the recorded date, as on the recording picker. The cursor includes milliseconds and the calendar date. Events spanning midnight show the date on each row. A separate historical station time zone is unavailable to this component. **Elapsed** is the difference between the cursor and the observed start, including gaps in the recording.
+**Network time** uses the app’s saved 12- or 24-hour setting, including when a file opens directly from the connection screen. For recordings without a historical station time zone, the app displays each recorded instant in the device’s local time at that date, as on the recording picker. The cursor and the next recorded voice use the same clock and show milliseconds. Events spanning midnight show the date on each row. **Elapsed** is the difference between the cursor and the observed start, including gaps in the recording.
 
 The workspace provides the recording bounds, selected time, playback state and events. The timeline emits absolute seek times and play or speed choices to that owner. Its labeled rail uses the shared chart tick intervals. Every event needs a timestamp, and the supplied provenance can be read from either `source` or `provenance`.
 

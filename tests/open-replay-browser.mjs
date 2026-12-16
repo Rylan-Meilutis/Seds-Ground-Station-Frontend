@@ -10,7 +10,10 @@ const base=(process.env.GS_PREVIEW_URL||'http://127.0.0.1:19096').replace(/\/$/,
 const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_BINARY});
 const shots=process.env.GS_UI_ARTIFACTS;
 try {
- const context=await browser.newContext({viewport:{width:1280,height:860}});
+ const context=await browser.newContext({viewport:{width:1280,height:860},timezoneId:'America/New_York'});
+ await context.addInitScript(origin=>{
+  if(location.origin===origin)localStorage.setItem('gs_clock_24h','on');
+ },new URL(base).origin);
  const page=await context.newPage();const errors=[];let requests=null,ws=null;
  page.on('pageerror',e=>errors.push(e.message));
  // After the file is chosen: everything but blob/data URLs and the page's own
@@ -21,7 +24,7 @@ try {
      (u.pathname==='/wasm/groundstation_frontend_bg.wasm'||(/\.(wasm|js|glb|json)$/.test(u.pathname)&&u.pathname.startsWith('/assets/'))))return;
   requests.push(r.method()+' '+r.url());});
  page.on('websocket',s=>{if(ws)ws.push(s.url());});
- // A fresh device: no station configured, nothing stored.
+ // The profile has a clock preference and no configured station.
  await page.goto(base+'/');
  const card=page.locator('.gs26-connection-failure');
  await card.getByText('Failed to Connect',{exact:true}).waitFor({timeout:60000});
@@ -35,6 +38,8 @@ try {
  const sawDemo=page.waitForFunction(()=>/Demo mode — no station connected/.test(document.body.innerText),null,{timeout:15000,polling:'raf'}).then(()=>true,()=>false);
  await picker.setInputFiles(notebookBundle('Notebook archive'));
  const cursor = await expectFile(page, 'Notebook archive');
+ assert.equal(await cursor.getAttribute('aria-valuetext'),'2025-12-31 19:00:00.000',
+  'a cold file open uses the saved 24-hour clock and the local date of its first recorded instant');
  assert.equal(new URL(page.url()).pathname,'/preview');
  assert.equal(await page.getByRole('button',{name:'Back to demo'}).count(),0);
  await cursor.press('End');
@@ -54,7 +59,8 @@ try {
  const transfer=await page.evaluateHandle(bytes=>{const t=new DataTransfer();t.items.add(new File([new Uint8Array(bytes)],'dropped.seds-replay.json',{type:'application/json'}));return t;},[...text]);
  await card.dispatchEvent('dragover',{dataTransfer:transfer});
  await card.dispatchEvent('drop',{dataTransfer:transfer});
- await expectFile(page, 'Dropped notebook');
+ const droppedCursor=await expectFile(page, 'Dropped notebook');
+ assert.equal(await droppedCursor.getAttribute('aria-valuetext'),'2025-12-31 19:00:00.000');
  assert.deepEqual(requests,[],'no network requests after the drop');
  // A file that is not a replay: said on the replay view, with the way back; no demo.
  await page.locator('[data-replay-close]').click();

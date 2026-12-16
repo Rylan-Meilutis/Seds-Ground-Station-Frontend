@@ -1,6 +1,7 @@
 //! Recorded bursts in a detached file. The workspace owns the only clock.
-use super::{Clip, Kind, Media, utc};
+use super::{Clip, Kind, Media};
 use crate::telemetry_dashboard::list_keys;
+use crate::telemetry_dashboard::replay::workspace::clock_label;
 use dioxus::prelude::*;
 use std::{
     rc::Rc,
@@ -65,7 +66,7 @@ pub(in crate::telemetry_dashboard::replay) fn FileVoice(props: FileVoiceProps) -
             h3 { "Recorded voice" }
             if active.is_empty() {
                 if let Some(next) = next {
-                    p { class:"gs-empty", "Next voice at {utc(next.start_ms)}" }
+                    p { class:"gs-empty", "Next voice at {clock_label(next.start_ms)}" }
                     span { "{next.label()}" }
                 } else {
                     p { class:"gs-empty", "No recorded voice at this time." }

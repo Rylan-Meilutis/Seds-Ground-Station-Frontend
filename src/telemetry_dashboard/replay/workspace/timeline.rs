@@ -72,7 +72,7 @@ fn with_millis(clock: &str, timestamp_ms: i64) -> String {
     }
 }
 
-pub(super) fn clock_label(timestamp_ms: i64) -> String {
+pub(in crate::telemetry_dashboard::replay) fn clock_label(timestamp_ms: i64) -> String {
     with_millis(&format_timestamp_ms_clock(timestamp_ms), timestamp_ms)
 }
 
