@@ -113,7 +113,6 @@ fn days(mut cards: Vec<Card>) -> Vec<(String, Vec<Card>)> {
 pub(super) fn Catalog(cards: Vec<Card>, on_open: EventHandler<String>) -> Element {
     rsx! {
         div { class: "gs26-report-grid", "data-saved-report-grid":"", "aria-label":"Saved reports by date",
-            style { {include_str!("catalog.css")} }
             for (day_key, (label, rows)) in list_keys::keyed(days(cards), |(label, _)| label.clone()) {
                 section { key:"{day_key}",
                     h4 { "data-report-day":"", "{label}" }

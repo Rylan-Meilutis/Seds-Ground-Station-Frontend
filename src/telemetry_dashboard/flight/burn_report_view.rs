@@ -625,6 +625,7 @@ pub(super) fn BurnReportsView(
 ) -> Element {
     rsx! {
         section { class: "gs26-burn-reports", "data-burn-reports": "", style: "display:grid;gap:8px;min-width:0;",
+            style { {include_str!("burn_report_view/catalog.css")} }
             h3 { style:"margin:0;", "Saved reports" }
             if selected.is_none() {
                 match list {

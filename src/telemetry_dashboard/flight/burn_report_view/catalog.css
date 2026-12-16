@@ -38,3 +38,10 @@
   width: 100%;
   height: var(--gs-space-6);
 }
+
+.gs26-burn-reports [data-archive-back] {
+  max-width: 100%;
+  height: auto !important;
+  line-height: 1.35 !important;
+  white-space: normal;
+}
