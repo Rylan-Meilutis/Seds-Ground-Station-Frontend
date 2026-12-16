@@ -60,6 +60,7 @@ fn range(start: i64, end: i64, ms: i64) -> (i64, i64) {
 pub(super) fn use_samples(
     data: Loaded,
     position: Signal<i64>,
+    on_refused: Option<EventHandler<u16>>,
 ) -> (Rc<Frame>, Option<&'static str>) {
     let start = data.0.start;
     let end = data.0.end;
@@ -80,6 +81,13 @@ pub(super) fn use_samples(
                 to,
             )
             .await;
+            if let Err(saved_replay::WindowError::Access(status)) = &rows
+                && owner.is_current()
+                && let Some(refused) = on_refused
+            {
+                refused.call(*status);
+                return None;
+            }
             Some((
                 from,
                 rows.map(|(rows, seeds)| Page::index(from, to, rows, seeds)),

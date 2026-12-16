@@ -1,7 +1,7 @@
 //! Archived context, bounded sample windows and read-only historical details.
 //! The workspace owns recording selection, the clock and playback.
 use super::layout::LayoutConfig;
-use super::recording_download::{ExportOwner, saved_json};
+use super::recording_download::{ExportOwner, saved_response_captured};
 use super::recording_store_view::{duration_label, utc_label};
 use dioxus::prelude::*;
 use serde::Deserialize;
@@ -721,6 +721,20 @@ pub(super) fn encoded(value: &str) -> String {
         .collect()
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum WindowError {
+    Access(u16),
+    Unavailable,
+}
+
+fn window_page(status: u16, text: &str) -> Result<Page, WindowError> {
+    match status {
+        401 | 403 => Err(WindowError::Access(status)),
+        200..300 => serde_json::from_str(text).map_err(|_| WindowError::Unavailable),
+        _ => Err(WindowError::Unavailable),
+    }
+}
+
 pub(super) async fn load_window(
     owner: std::rc::Rc<ExportOwner>,
     id: String,
@@ -728,22 +742,27 @@ pub(super) async fn load_window(
     groups: Vec<Vec<String>>,
     from: i64,
     to: i64,
-) -> Result<(Vec<Sample>, Vec<Sample>), String> {
+) -> Result<(Vec<Sample>, Vec<Sample>), WindowError> {
     let (mut rows, mut seeds) = (Vec::new(), Vec::new());
     for types in groups {
-        let types = encoded(&serde_json::to_string(&types).map_err(|e| e.to_string())?);
+        let types = encoded(&serde_json::to_string(&types).map_err(|_| WindowError::Unavailable)?);
         let mut after = 0;
         loop {
-            let page: Page = saved_json(
-                &format!("/api/recordings/{}/replay/window?upper_id={upper}&after_id={after}&start_ms={from}&end_ms={to}&types={types}", encoded(&id)),
-                owner.clone(),
-            )
-            .await?;
+            let path = format!(
+                "/api/recordings/{}/replay/window?upper_id={upper}&after_id={after}&start_ms={from}&end_ms={to}&types={types}",
+                encoded(&id)
+            );
+            let context =
+                super::incoming_epoch::context_for_path(&path, owner.has_ordinary_policy());
+            let reply = saved_response_captured(&path, owner.clone(), context)
+                .await
+                .map_err(|_| WindowError::Unavailable)?;
+            let page = window_page(reply.status, &reply.text)?;
             if after == 0 {
                 seeds.extend(page.seeds);
             }
             if page.has_more && (page.next_id <= after || page.rows.is_empty()) {
-                return Err("The saved sample list did not advance.".to_owned());
+                return Err(WindowError::Unavailable);
             }
             rows.extend(page.rows);
             if !page.has_more {

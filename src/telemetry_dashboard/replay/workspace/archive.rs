@@ -87,7 +87,7 @@ fn interval(id: &str, ctx: &ReplayContext) -> Result<(i64, i64), String> {
     }
 }
 
-fn read_reason(status: u16, _: &str) -> String {
+pub(super) fn read_reason(status: u16, _: &str) -> String {
     match status {
         401 => "Sign in to read this recording.".into(),
         403 => "Recording access denied.".into(),

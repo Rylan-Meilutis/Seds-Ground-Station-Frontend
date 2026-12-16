@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import {archiveReply, layout} from './archive.mjs';
+import {archiveReply, first, layout} from './archive.mjs';
 
 const origin='http://127.0.0.1:43219';
 const profile={label:'Archive',primary_interlocks:false,action_sections:[],section_labels:[],
@@ -32,7 +32,29 @@ function deferred() {
     const promise=new Promise(ok=>{resolve=ok});
     return {promise,resolve};
 }
-export async function desk(browser,{theme,width,height,publishedBase=false,savedCameraAccess=false}){
+// Give the existing notebook two 30-second pages without changing any saved
+// samples, events or media times. Only the selected notebook's second page fails.
+function windowScenario(status) {
+    assert.ok([401,403,503].includes(status));
+    const state={status,reads:[]};
+    const base='/api/recordings/'+first.id+'/replay/';
+    let withdrawn=false;
+    function reply(url,usual,connection){
+        if(!url.pathname.startsWith(base)||!usual)return usual;
+        const route=url.pathname.slice(base.length);
+        if(route==='context'&&!withdrawn)return {json:{...usual.json,start_ms:first.start_ms-28000}};
+        if(route==='window'){
+            const from=Number(url.searchParams.get('start_ms'));
+            const code=withdrawn||from>=first.start_ms+2000 ? state.status : 200;
+            state.reads.push({from,status:code,connection});
+            withdrawn=code===401||code===403;
+            if(code===503)return {status:503,json:{reason:'Notebook readings are temporarily unavailable.'}};
+        }
+        return withdrawn?{status:state.status,json:{reason:'Access to this notebook was withdrawn.'}}:usual;
+    }
+    return {state,reply};
+}
+export async function desk(browser,{theme,width,height,publishedBase=false,savedCameraAccess=false,windowStatus=null}){
     const bundle=await fs.realpath(process.env.GS_UI_BUNDLE);
     const session=savedCameraAccess?{...viewer,roles:['stream_admin']}:viewer;
     const ctx=await browser.newContext({viewport:{width,height},colorScheme:theme,timezoneId:'UTC',
@@ -41,6 +63,7 @@ export async function desk(browser,{theme,width,height,publishedBase=false,saved
     const started=performance.now();
     const elapsed=()=>Math.round(performance.now()-started);
     const contextReads=[],socketEvents=[];
+    const scenario=windowStatus===null?null:windowScenario(windowStatus);
     const sockets=new Set();
     await ctx.addInitScript(({origin,viewer,theme})=>{
         if(location.origin!==origin)return;
@@ -108,6 +131,7 @@ export async function desk(browser,{theme,width,height,publishedBase=false,saved
         let response;
         try{response=archiveReply(u,state);}
         catch{state.violations.push('invalid archive read '+p);return route.fulfill({status:400,json:{reason:'Unknown archive read.'}});}
+        if(scenario)response=scenario.reply(u,response,state.connections);
         if(response){
             if(contextRead)Object.assign(contextRead,{status:response.status??200,repliedMs:elapsed()});
             return route.fulfill(response);
@@ -130,7 +154,7 @@ export async function desk(browser,{theme,width,height,publishedBase=false,saved
     });
     const page=await ctx.newPage();page.setDefaultTimeout(5500);
     page.on('pageerror',()=>state.pageErrors++);
-    return {page,state,contextReads,socketEvents,
+    return {page,state,contextReads,socketEvents,windowScenario:scenario?.state,
         async open(recording=null){
             const url=new URL('/dashboard',origin);if(recording!==null)url.searchParams.set('replay',recording);
             await page.goto(url.href,{waitUntil:'domcontentloaded'});

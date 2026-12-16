@@ -10,6 +10,8 @@ In Replay, choose **Sensors**, **Valves**, **System overview**, or **Report grap
 
 **Report graphs** shows saved, time-aligned series with their labels, units and any saved simulation marker. The dashed line follows the shared cursor across the recording interval. The value beside each series appears only for a sample at the selected time. Between observations the chart says “Between recorded samples.” A missing value breaks the line. Blank areas before or after available data remain blank. Coincident conflicting values, reversed timestamps and missing time bounds have explicit unavailable states.
 
+When the station asks you to sign in or denies access while fetching another block of saved readings, Replay closes the recording, including saved cameras. Choose **Try again** to ask the station for fresh access. A temporary read failure leaves the recording open with a message in place of the missing readings. Files opened directly on your device need no station connection.
+
 ## Inputs to the pane
 
 The pane receives the selected recording context, historical display profile, channel labels, the frame at the shared cursor and its saved overlays. It performs no network requests. The established saved report field is `thrust.points`, with pairs of absolute network milliseconds and newtons. The workspace can also supply `series` entries with a label, optional unit, source and simulation flag, and ordered `[network_ms,value]` pairs. A null value represents a gap. An importer with offsets needs an explicit recorded network-time origin before supplying a series. Units and timestamps are used as supplied. Graph scaling changes the drawing coordinates only.

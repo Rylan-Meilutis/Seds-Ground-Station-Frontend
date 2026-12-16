@@ -585,3 +585,21 @@ fn repeated_profile_sections_and_the_same_saved_report_appear_once() {
     assert_eq!(page.matches("data-thrust-overlay=\"file\"").count(), 1);
     assert!(page.contains("SIMULATED"));
 }
+
+#[test]
+fn a_window_refusal_is_distinct_from_missing_or_invalid_readings() {
+    let valid = r#"{"next_id":0,"has_more":false,"rows":[]}"#;
+    assert!(window_page(200, valid).unwrap().rows.is_empty());
+    for status in [401, 403] {
+        assert_eq!(
+            window_page(status, valid).unwrap_err(),
+            WindowError::Access(status)
+        );
+    }
+    for (status, body) in [(200, "bad"), (200, "403"), (429, valid), (503, "401")] {
+        assert_eq!(
+            window_page(status, body).unwrap_err(),
+            WindowError::Unavailable
+        );
+    }
+}

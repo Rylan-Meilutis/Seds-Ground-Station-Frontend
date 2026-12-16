@@ -34,8 +34,8 @@ async function picker(page){
 async function choose(page,record){
     await picker(page);await row(page,record).click();await selected(page,record);
 }
-async function chooseView(page,name){
-    await button(page,'Choose view for pane 1').click();
+async function chooseView(page,name,pane=1){
+    await button(page,'Choose view for pane '+pane).click();
     const dialog=page.getByRole('dialog',{name:'Choose view'});
     await dialog.getByLabel('View',{exact:true}).selectOption({label:name});await button(dialog,'Use view').click();
 }
@@ -55,10 +55,10 @@ async function expectReading(page,value){
 async function openPage(peer){
     await peer.open(); await peer.tab(publishedBase?'3D replay':'Replay');
 }
-async function run(name,fn){
+async function run(name,fn,options={}){
     const item={name,pass:false};
     result.cases.push(item);
-    const peer=await desk(browser,{width,height,theme,publishedBase});
+    const peer=await desk(browser,{width,height,theme,publishedBase,...options});
     try{await fn(peer);item.pass=true;}
     catch(e){
         item.error=String(e.message).split('\n').filter(Boolean).slice(0,3).join(' ').slice(0,340);
@@ -70,6 +70,7 @@ async function run(name,fn){
             violations:peer.state.violations,pageErrors:peer.state.pageErrors,connections:peer.state.connections,
             cacheMisses:peer.state.cacheMisses,embeddedShell:peer.state.embeddedShell,
             contextReads:peer.contextReads,socketEvents:peer.socketEvents};
+        if(peer.windowScenario)item.transport.windowReads=peer.windowScenario.reads;
     }
     console.log(item.pass?'PASS':'FAIL',name,item.error||item.transportError||'');
 }
@@ -199,6 +200,111 @@ async function oldReplyAndAccess(peer){
     assert.equal(await p.locator('[data-r1-scrubber]').count(),0,'Refused recordings have no active clock');
     peer.state.denied=null;await choose(p,first);await position(p,first.start_ms);
 }
+
+async function seek(page,time){
+    await page.locator('[data-r1-scrubber]').evaluate((input,time)=>{
+        input.value=String(time);
+        input.dispatchEvent(new Event('input',{bubbles:true}));
+    },time);
+    await position(page,time);
+}
+
+async function notebookPanes(peer){
+    const p=peer.page;
+    await openPage(peer);await choose(p,first);
+    await preset(p,'Single view');await chooseView(p,'System overview');
+    await seek(p,first.start_ms);
+    await p.locator('[data-recorded-id="depth"]').getByText('17 cm',{exact:true}).waitFor();
+    await button(p,'Edit layout').click();
+    const editor=p.getByRole('dialog',{name:'Edit layout'});
+    await button(editor,'Left / right').click();
+    await editor.getByRole('textbox',{name:'Layout name'}).fill('Notebook review');
+    await button(editor,'Save layout').click();
+    await chooseView(p,'Report graphs',2);
+    await p.locator('[data-replay-chart="Shelf depth"]').getByText('17 cm',{exact:true}).waitFor();
+}
+
+async function windowAccess(peer){
+    const p=peer.page, scenario=peer.windowScenario, status=scenario.status;
+    const {cameraReads,mediaPath}=await import('./fixtures/saved-video/peer.mjs');
+    const media=await cameraReads(p);
+    const segment=mediaPath+'Mix/4.mp4';
+    // One real decoder and one delayed valid segment span the failing page.
+    const releaseMedia=media.hold(segment);
+    let segmentSettled=false;
+    const onSettled=req=>{if(new URL(req.url()).pathname===segment)segmentSettled=true;};
+    p.on('requestfinished',onSettled);
+    p.on('requestfailed',onSettled);
+    let held,decoder;
+    try{
+        await notebookPanes(peer);
+        await button(p,'Cameras (2)').click();
+        const menu=p.getByRole('dialog',{name:'Cameras',exact:true});
+        await button(menu,'Show Desk').click();
+        await button(menu,'Show Main stream · Mix').click();
+        await button(menu,'Close').click();
+        const camera='[data-replay-camera="camera:Desk"] video';
+        await p.waitForFunction(selector=>document.querySelector(selector)?.readyState>=2,camera);
+        decoder=await p.locator(camera).elementHandle();
+        const connection=peer.state.connections;
+        assert.ok(connection>0&&scenario.reads.some(r=>r.status===200),'The first saved window was authorized');
+        await p.locator(BANNER).getByText(first.label,{exact:true}).waitFor();
+        await p.locator('[data-replay-chart="Shelf depth"]').waitFor();
+        await p.locator('[data-replay-observations="overview"] .gs26-recorded-art').waitFor();
+        await p.locator('[data-r1-speed]').selectOption('0.25');
+        const windowPath='/api/recordings/'+first.id+'/replay/window';
+        held=peer.hold(windowPath);
+        await seek(p,first.start_ms+2100);
+        await waitFor(()=>media.assets.includes('Mix/4.mp4'),'A second saved source has a pending read');
+        await p.locator('[data-replay-camera="program:Mix"]').getByText('Loading segment…',{exact:true}).waitFor();
+        assert.equal(segmentSettled,false,'The late segment is still outstanding when access changes');
+        await p.locator('[data-r1-play]').click();
+        await waitFor(async()=>await p.locator(ROOT).getAttribute('data-playing')==='true'&&
+            Number(await p.locator(ROOT).getAttribute('data-at-ms'))>first.start_ms+2100,
+            'The selected recording was playing when its next window was refused');
+        held.release();
+        await waitFor(()=>scenario.reads.some(r=>r.from===first.start_ms+2000&&r.status===status&&r.connection===connection),
+            'The same connection received the expected saved-window response');
+        await p.locator(ROOT).getByRole('status').filter({hasText:/sign in|access denied|withdrawn|permission|not authorized/i}).first().waitFor();
+        const root=p.locator(ROOT);
+        assert.equal(await root.getAttribute('data-playing'),'false');
+        assert.ok(!(await root.getAttribute('data-recording')),'The retired recording ID is cleared');
+        assert.ok(!(await root.innerText()).includes(first.label),'The former title is cleared');
+        const privateContent='[data-r1-scrubber],[data-r1-at-ms],[data-r1-events],[data-replay-pane],'+
+            '[data-replay-chart],.gs26-recorded-art,[data-recorded-id],[data-replay-camera],video';
+        assert.equal(await root.locator(privateContent).count(),0,'Transport, graph, drawing and saved cameras retire together');
+        await p.waitForFunction(el=>!el.isConnected&&el.paused&&!el.hasAttribute('src'),decoder);
+        assert.equal(peer.state.connections,connection,'Revocation took effect without a reconnect');
+
+        // Release the old response only after another recording has loaded.
+        await choose(p,second);await preset(p,'Single view');await chooseView(p,'Sensors');await expectReading(p,34);
+        releaseMedia();
+        await waitFor(()=>segmentSettled,'The retired media request finished or was cancelled');
+        await p.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+        await position(p,second.start_ms);await expectReading(p,34);
+        assert.equal(await root.getAttribute('data-recording'),second.id);
+        assert.equal(await root.locator('[data-replay-camera],video').count(),0,'A retired media response cannot remount a camera');
+        assert.equal(media.indices,1,'The old saved index was not reopened');
+    }finally{
+        held?.release();releaseMedia();await decoder?.dispose();
+        p.off('requestfinished',onSettled);p.off('requestfailed',onSettled);
+    }
+}
+
+async function windowTemporary(peer){
+    const p=peer.page, scenario=peer.windowScenario;
+    await notebookPanes(peer);await seek(p,first.start_ms+6000);
+    await waitFor(()=>scenario.reads.some(r=>r.status===503),'The next saved window temporarily failed');
+    await p.locator(ROOT).getByRole('status').filter({hasText:/unavailable|temporar|could not load|try again/i}).first().waitFor();
+    assert.equal(await p.locator(ROOT).getAttribute('data-recording'),first.id);
+    await p.locator(BANNER).getByText(first.label,{exact:true}).waitFor();
+    await p.locator('[data-replay-chart="Shelf depth"]').getByText('22 cm',{exact:true}).waitFor();
+    await p.locator('[data-replay-observations="overview"] .gs26-recorded-art').waitFor();
+    scenario.status=200;
+    await seek(p,first.start_ms);await seek(p,first.start_ms+6000);
+    await p.locator('[data-recorded-id="depth"]').getByText('22 cm',{exact:true}).waitFor();
+    assert.ok(scenario.reads.some(r=>r.from===first.start_ms+2000&&r.status===200),'The same recording recovered its saved readings');
+}
 async function missingAndDirect(peer){
     const p=peer.page;await peer.open(empty.id);
     await selected(p,empty);await position(p,empty.start_ms);
@@ -244,6 +350,8 @@ try{
         await run('one-archive-clock-and-reading',playback);
         await run('layout-keyboard-and-persistence',layoutAndKeyboard);
         await run('retired-read-socket-and-refusal',oldReplyAndAccess);
+        for(const status of [401,403])await run('window-access-'+status,windowAccess,{savedCameraAccess:true,windowStatus:status});
+        await run('window-temporary-503',windowTemporary,{windowStatus:503});
         await run('missing-data-deep-link',missingAndDirect);
         await run('archive-run-and-recording-entry',launchFromArchivePages);
         await run('offline-file-clock',localFile);

@@ -27,7 +27,10 @@ pub(super) fn StationPage(
 ) -> Element {
     let mut state = use_signal(|| None::<Result<Loaded, String>>);
     let mut revision = use_signal(|| 0u64);
-    let last = use_signal(|| None::<i64>);
+    let mut last = use_signal(|| None::<i64>);
+    // Retire all readers for the refused open, including pending media.
+    // A retry creates a new owner and reveals the title only after approval.
+    let mut denied = use_signal(|| None::<u64>);
     let heading = if title.trim().is_empty() {
         id.clone()
     } else {
@@ -48,13 +51,16 @@ pub(super) fn StationPage(
                 return;
             }
             let owner = ExportOwner::capture_selected(move || {
-                guard.valid() && revision.try_peek().is_ok_and(|r| *r == current)
+                guard.valid()
+                    && revision.try_peek().is_ok_and(|r| *r == current)
+                    && denied.try_peek().is_ok_and(|d| *d != Some(current))
             });
             let result = match owner {
                 Ok(owner) if owner.is_current() => archive::open(id, owner).await,
                 _ => Err("Recording access changed. Choose a recording again.".to_string()),
             };
             if revision.try_peek().is_ok_and(|r| *r == current) {
+                denied.set(result.is_err().then_some(current));
                 state.set(Some(result));
             }
         });
@@ -78,15 +84,23 @@ pub(super) fn StationPage(
     let message = match state() {
         _ if !valid => "Recording access changed. Choose a recording again.".to_string(),
         Some(Ok(data)) if data.0.current() => {
+            let attempt = *revision.peek();
+            let refused = move |status: u16| {
+                if revision.try_peek().is_ok_and(|r| *r == attempt) {
+                    denied.set(Some(attempt));
+                    last.set(None);
+                    state.set(Some(Err(archive::read_reason(status, ""))));
+                }
+            };
             return rsx! {
-                Player{data,title:heading,on_choose,on_close,resume:last}
+                Player{data,title:heading,on_choose,on_close,resume:last,on_refused:refused}
             };
         }
         Some(Err(error)) => error,
         _ => "Opening recording…".into(),
     };
     let failed = state.read().as_ref().is_some_and(Result::is_err);
-    let (heading, id) = if valid && !failed {
+    let (heading, id) = if valid && !failed && denied.peek().is_none() {
         (heading, id)
     } else {
         ("Saved recording".to_string(), String::new())
@@ -292,6 +306,7 @@ pub(super) fn Player(
     on_close: EventHandler<()>,
     on_choose: Option<EventHandler<()>>,
     on_file: Option<EventHandler<FileData>>,
+    on_refused: Option<EventHandler<u16>>,
     resume: Option<Signal<Option<i64>>>,
 ) -> Element {
     let doc = &data.0;
@@ -358,7 +373,7 @@ pub(super) fn Player(
     let at = position();
     let playing = clock().playing;
     let speed = clock().speed;
-    let (frame, status) = samples::use_samples(data.clone(), position);
+    let (frame, status) = samples::use_samples(data.clone(), position, on_refused);
     let selected_drawing = profile();
     let profile_id = observations::drawing_choice(&doc.context, at, &selected_drawing)
         .unwrap_or_default()
