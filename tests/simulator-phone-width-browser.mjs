@@ -88,8 +88,24 @@ fixture+=String.raw`try {
    const form=page.locator('[data-sim-run-form]');
    for(const field of ['set_wind','cut'])await form.locator('[data-sim-field="'+field+'"]').dispatchEvent('click');
    await form.locator('[data-sim-field="cut_s"]').waitFor();
-   for(const model of catalog.motor_models){await form.locator('[data-sim-field="motor_model"]').selectOption(model.id);await check(page,width,'form open, motor model '+model.id);}
-   await form.locator('[data-sim-field="fill_by"]').selectOption('fill');
+   const modelField = form.locator('[data-sim-field="motor_model"]');
+   const shortList = catalog.motor_models.length <= 3;
+   const listed = modelField.locator(shortList ? 'button[aria-pressed]' : 'option');
+   assert.deepEqual(await listed.evaluateAll(nodes => nodes.map(node => node.value)), catalog.motor_models.map(model => model.id));
+   for (const [index, model] of catalog.motor_models.entries()) {
+     if (shortList) {
+       const button = listed.nth(index);
+       await button.click();
+       assert.equal(await button.getAttribute('aria-pressed'), 'true');
+     } else {
+       await modelField.selectOption(model.id);
+       assert.equal(await modelField.inputValue(), model.id);
+     }
+     await check(page,width,'form open, motor model '+model.id);
+   }
+   const fillMass = form.getByRole('group', {name:'Fill by',exact:true}).getByRole('button', {name:'Fill mass',exact:true});
+   await fillMass.click();
+   assert.equal(await fillMass.getAttribute('aria-pressed'), 'true');
    for(const preset of ['long','word']){await form.locator('[data-sim-preset]').selectOption(preset);await page.waitForTimeout(50);await check(page,width,'preset '+preset);}
    await openAll(page);await page.waitForTimeout(250);
    await check(page,width,'every section open',true);

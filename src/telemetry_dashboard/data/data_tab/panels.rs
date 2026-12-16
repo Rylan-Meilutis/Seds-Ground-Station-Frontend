@@ -371,7 +371,7 @@ pub(super) fn DataGraphPanel(
     rsx! {
         div { id: "{panel_id}", style: "flex:0; width:100%; margin-top:6px;",
             div { style: "width:100%;",
-                div { style: "display:flex; justify-content:flex-end; gap:8px; margin-bottom:6px;",
+                div { style: "display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; margin-bottom:6px;",
                     button {
                         style: "padding:6px 12px; border-radius:999px; border:1px solid {theme.info_accent}; background:{theme.info_background}; color:{theme.info_text}; font-size:0.85rem; cursor:pointer;",
                         onclick: on_toggle_chart,

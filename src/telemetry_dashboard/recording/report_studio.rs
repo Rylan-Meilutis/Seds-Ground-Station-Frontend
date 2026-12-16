@@ -1,3 +1,6 @@
+mod preview_datetime;
+use preview_datetime::PreviewDateTime;
+
 use super::recording_download::{ExportOwner, download_csv_path_owned, saved_json};
 use crate::telemetry_dashboard::{
     review_details,
@@ -347,7 +350,10 @@ pub(super) fn ReportStudio(recording: String) -> Element {
         style { {REPORT_STUDIO_CSS} }
         InfoHeading { title: "2. Select data and export", info: PREVIEW_HELP.to_owned() }
         p { "Recording: {recording}" }
-        div {label {"Optional from (UTC) " input {r#type:"datetime-local",value:from(),oninput:move |e|from.set(e.value())}} label {"to (UTC, exclusive) " input {r#type:"datetime-local",value:to(),oninput:move |e|to.set(e.value())}}}
+        div { style: "display:flex;flex-wrap:wrap;gap:var(--gs-space-3);min-width:0;",
+            PreviewDateTime { caption: "Optional from (UTC)", draft: from }
+            PreviewDateTime { caption: "to (UTC, exclusive)", draft: to }
+        }
         button {disabled:busy() || recording.is_empty(),onclick:load,"Load / refresh graphs"}
         if let Some(data)=preview.read().as_ref() {
             {review_details::section("Recording preview", vec![

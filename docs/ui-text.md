@@ -123,6 +123,26 @@ When a report fills the width of a phone, keep a gutter for focus outlines
 around the controls in the scroll area. Check both replay file choices with
 the keyboard at 320 px, including when the choices wrap onto separate lines.
 
+### Simulator controls and narrow fields
+
+The Simulator page and Run a simulation form have plain headings. Keep the
+SIMULATION label with the actual data, including run rows, comparisons and
+exports. The same label stays on simulated data outside the tab.
+
+A group with up to three choices uses named buttons with a pressed state.
+Longer lists keep a native select and a visible, wrapping copy of its selected
+label. Only the select is exposed to assistive technology. Separate the field
+label from the focus ring. The preset caption uses its name and the native
+option uses its id. Station defaults restores the same local form as Reset.
+
+The export preview places date and time in separate fields so the native
+controls fit on a phone. Their combined timestamp and time zone are unchanged.
+
+Use `tests/simulator-controls-browser.mjs` for the option counts and focus
+clearance, and `tests/control-overflow-browser.mjs` for the page matrix. Check
+both themes at normal size and 200% text. Short labels must fit even when a
+control has no horizontal scrollbar.
+
 ## The audit
 
 `tests/lib/text-audit.mjs` (`auditText`, run in the page) reports blocks of

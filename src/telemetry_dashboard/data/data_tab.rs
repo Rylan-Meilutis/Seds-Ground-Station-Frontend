@@ -155,8 +155,10 @@ const DATA_TAB_RESPONSIVE_CSS: &str = r#"
     gap:0.45rem;
     width:100%;
   }
-  .gs26-data-tab-toggle, .gs26-data-subtab-toggle {
+  .gs26-data-tab-shell > .gs26-data-tab-toggle,
+  .gs26-data-subtab-shell > .gs26-data-subtab-toggle {
     display:inline-flex;
+    height:auto !important;
     align-items:center;
     justify-content:center;
     justify-self:stretch;
@@ -171,7 +173,7 @@ const DATA_TAB_RESPONSIVE_CSS: &str = r#"
     min-height:44px;
     font-size:0.82rem;
     font-weight:800;
-    line-height:1.12;
+    line-height:1.25 !important;
     cursor:pointer;
     white-space:normal;
     overflow-wrap:anywhere;

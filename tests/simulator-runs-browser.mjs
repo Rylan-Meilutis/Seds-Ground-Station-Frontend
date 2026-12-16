@@ -101,21 +101,35 @@ fixture+=String.raw`try {
    const {context,page,commands}=await contextFor(viewport);
    await openSimulator(page);
    const form=page.locator('[data-sim-run-form]');
-   // SIMULATION everywhere; the station's engines and motor models, none hard-coded.
-   await form.locator('[data-sim-label]').first().waitFor();
+   // The two setup headings are unmarked. Each saved result must identify its source.
+   const headings = page.locator('[data-simulator-page] > header').first();
+   assert.equal(await headings.getByRole('heading', {name:'Simulator',exact:true}).isVisible(), true);
+   assert.equal(await form.getByRole('heading', {name:'Run a simulation',exact:true}).isVisible(), true);
+   assert.equal(await headings.locator('[data-sim-label]').count(), 0);
+   assert.equal(await form.locator('[data-sim-label]').count(), 0);
    const engines=await form.locator('[data-sim-engine]').evaluateAll(b=>b.map(x=>[x.dataset.simEngine,x.disabled]));
    assert.deepEqual(engines,catalogOk.engines.map(e=>[e.id,!e.available]));
    assert.match(await form.locator('[data-sim-engine-reason="firmware_e2e"]').innerText(),/firmware/i);
-   const models=await form.locator('[data-sim-field="motor_model"] option').evaluateAll(o=>o.map(x=>x.value));
+   const modelField = form.locator('[data-sim-field="motor_model"]');
+   const choices = catalogOk.motor_models.length <= 3 ? 'button[aria-pressed]' : 'option';
+   const models=await modelField.locator(choices).evaluateAll(o=>o.map(x=>x.value));
    assert.deepEqual(models,catalogOk.motor_models.map(m=>m.id));
    const losses=await form.locator('[data-sim-field="radio_loss_pct"] option').evaluateAll(o=>o.map(x=>Number(x.value)));
    assert.deepEqual(losses,[0,10,30,50]);
-   await page.locator('[data-sim-row]').first().waitFor();
+   const savedRows = page.locator('[data-sim-row]');
+   await savedRows.first().waitFor();
+   for (const row of await savedRows.all()) {
+     const badge = row.locator('[data-sim-label]');
+     assert.equal(await badge.isVisible(), true);
+     assert.equal((await badge.innerText()).trim(), 'SIMULATION');
+   }
    await fullShot(page,'after-simulator-'+tag+'.png');
    if(viewport.width>1000){
      // Run from the page: the request is the form's, the run is followed to its result.
      await form.locator('[data-sim-field="name"]').fill('From the page');
-     await form.locator('[data-sim-field="fill_by"]').selectOption('fill');
+     const fillMass = form.getByRole('group', {name:'Fill by',exact:true}).getByRole('button', {name:'Fill mass',exact:true});
+     await fillMass.click();
+     assert.equal(await fillMass.getAttribute('aria-pressed'), 'true');
      await form.locator('[data-sim-field="fill_kg"]').fill('8.2');
      await form.locator('[data-sim-field="set_wind"]').check();
      await form.locator('[data-sim-field="wind_mps"]').fill('4');
@@ -137,6 +151,9 @@ fixture+=String.raw`try {
      await page.locator('[data-sim-open="'+flightRun.id+'"]').click();
    }
    const result=page.locator('[data-sim-result][data-sim-status="done"]');await result.waitFor();
+   const resultBadge = result.locator('header [data-sim-label]');
+   assert.equal(await resultBadge.isVisible(), true);
+   assert.equal((await resultBadge.innerText()).trim(), 'SIMULATION');
    // The figures are the run's.
    assert.equal(await result.locator('[data-sim-stat="apogee"] strong').innerText(),Math.round(stats.apogee_m)+' m');
    assert.equal(await result.locator('[data-sim-stat="max-mach"] strong').innerText(),stats.max_mach.toFixed(2));
@@ -191,6 +208,9 @@ fixture+=String.raw`try {
    await page.locator('[data-sim-compare]').dispatchEvent('click');
    const cmp=page.locator('[data-sim-compare-view="2"]');
    await cmp.waitFor();
+   const compareBadge = cmp.locator('[data-sim-label]');
+   assert.equal(await compareBadge.isVisible(), true);
+   assert.equal((await compareBadge.innerText()).trim(), 'SIMULATION');
    assert.equal(await cmp.locator('[data-sim-chart="Thrust"] polyline').count(),2,'both thrust curves');
    assert.equal(await cmp.locator('[data-sim-compare-row]').first().locator('.gs26-sim-input-line').count(),2,'one line per run');
    await fitsAndKeepsWords(cmp,'compare');

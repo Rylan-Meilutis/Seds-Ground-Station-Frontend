@@ -679,6 +679,7 @@ pub(in crate::telemetry_dashboard) fn SimRuns(theme: ThemeConfig) -> Element {
     let engines: Vec<Value> = cat["engines"].as_array().cloned().unwrap_or_default();
     let models: Vec<Value> = cat["motor_models"].as_array().cloned().unwrap_or_default();
     let presets: Vec<Value> = cat["presets"].as_array().cloned().unwrap_or_default();
+    let (preset_id, preset_choices) = super::simulator_page::preset_choices(&presets, &fm.preset);
     let losses: Vec<f64> = cat["radio_loss_pct"]
         .as_array()
         .map(|a| a.iter().filter_map(f).collect())
@@ -1080,24 +1081,20 @@ pub(in crate::telemetry_dashboard) fn SimRuns(theme: ThemeConfig) -> Element {
     let settings = &listing["settings"];
     rsx! {
         section { class: "gs-card gs26-sim-run-form", "data-sim-run-form": "", style: "display:grid;gap:10px;min-width:0;",
-            div { style: "display:flex;gap:8px;align-items:center;flex-wrap:wrap;",
-                h3 { style: "margin:0;flex:1;", "Run a simulation" }
-                {sim_badge(&theme)}
-            }
-            p { style: "margin:0;font-size:13px;color:{theme.text_muted};",
-                "Runs on the station's own models and never commands hardware. Station mode: {cat[\"run\"][\"station_mode\"].as_str().unwrap_or(\"—\")} · data: {cat[\"run\"][\"data_source\"].as_str().unwrap_or(\"—\").replace('_', \" \")}." }
+            h3 { style: "margin:0;", "Run a simulation" }
+            p { class: "gs-lead", "Station mode: {cat[\"run\"][\"station_mode\"].as_str().unwrap_or(\"—\")} · Data: {cat[\"run\"][\"data_source\"].as_str().unwrap_or(\"—\").replace('_', \" \")}." }
             if let Some((line, fallback)) = sr::model_line(&cat["model"]) { p { "data-sim-model": if fallback { "fallback" } else { "provider" }, role: "status", style: "margin:0;font-size:13px;overflow-wrap:anywhere;", if !fallback { strong { "{line}" } } else { "{line}" } } }
             if !presets.is_empty() {
-                label { style: "{label_style}", "Preset"
-                    select { "data-sim-preset": "", style: "font:inherit;min-height:36px;max-width:100%;",
-                        onchange: { let cat = cat.clone(); let presets = presets.clone(); move |e: Event<FormData>| {
-                            if let Some(p) = presets.iter().find(|p| p["id"] == e.value().as_str()) { draft.set(Some(Form::with_preset(&cat, p))); }
-                        } },
-                        option { value: "", selected: fm.preset.is_empty(), "Station defaults" }
-                        for p in presets.iter() {
-                            option { key: "{p[\"id\"].as_str().unwrap_or(\"\")}", value: "{p[\"id\"].as_str().unwrap_or(\"\")}", selected: fm.preset == p["name"].as_str().unwrap_or(""), "{p[\"name\"].as_str().unwrap_or(\"\")}" }
+                super::simulator_page::RunChoice {
+                    label: "Preset", field: "preset", theme: theme.clone(),
+                    value: preset_id, options: preset_choices,
+                    onchange: { let cat = cat.clone(); move |id: String| {
+                        if id.is_empty() {
+                            draft.set(Some(Form::from_catalog(&cat)));
+                        } else if let Some(p) = presets.iter().find(|p| p["id"] == id.as_str()) {
+                            draft.set(Some(Form::with_preset(&cat, p)));
                         }
-                    }
+                    } },
                 }
             }
             fieldset { "data-sim-engines": "", style: "display:grid;gap:6px;border:1px solid {theme.border_soft};border-radius:10px;padding:8px;min-width:0;margin:0;",
@@ -1123,21 +1120,22 @@ pub(in crate::telemetry_dashboard) fn SimRuns(theme: ThemeConfig) -> Element {
                         strong { "{e[\"label\"].as_str().unwrap_or(\"\")}: " } "{e[\"reason\"].as_str().unwrap_or(\"\")}" }
                 }
             }
-            div { class: "gs26-sim-form-grid",
+            div { class: "gs26-sim-form-grid gs26-sim-model-row",
                 label { style: "{label_style}", "Name"
                     input { r#type: "text", "data-sim-field": "name", maxlength: "80", placeholder: "optional", style: "font:inherit;min-height:36px;padding:4px 8px;box-sizing:border-box;width:100%;", value: "{fm.name}",
                         oninput: move |e: Event<FormData>| { let v = e.value(); set(&move |f: &mut Form| f.name = v.clone()); } }
                 }
-                label { style: "{label_style}", "Motor model"
-                    select { "data-sim-field": "motor_model", style: "font:inherit;min-height:36px;max-width:100%;",
-                        onchange: move |e: Event<FormData>| { let v = e.value(); set(&move |f: &mut Form| f.motor_model = v.clone()); },
-                        for m in models.iter() {
-                            option { key: "{m[\"id\"].as_str().unwrap_or(\"\")}", value: "{m[\"id\"].as_str().unwrap_or(\"\")}", selected: fm.motor_model == m["id"].as_str().unwrap_or(""), "{m[\"label\"].as_str().unwrap_or(\"\")}" }
-                        }
+                div { class: "gs26-sim-choice",
+                    super::simulator_page::RunChoice {
+                        label: "Motor model", field: "motor_model", theme: theme.clone(), value: fm.motor_model.clone(),
+                        options: models.iter().map(|m| (m["id"].as_str().unwrap_or("").to_owned(), m["label"].as_str().unwrap_or("").to_owned())).collect::<Vec<_>>(),
+                        onchange: move |value: String| set(&move |f: &mut Form| f.motor_model = value.clone()),
+                    }
+                    if let Some(d) = model["description"].as_str().filter(|s| !s.is_empty()) {
+                        p { "data-sim-motor-description": "", class: "gs-lead", "{d}" }
                     }
                 }
             }
-            if let Some(d) = model["description"].as_str() { p { "data-sim-motor-description": "", style: "margin:0;font-size:12px;color:{theme.text_muted};", "{d}" } }
             if needs_curve {
                 div { style: "display:grid;gap:4px;",
                     label { style: "{label_style}", "Thrust curve (t_s,thrust_n per line)"
@@ -1148,12 +1146,14 @@ pub(in crate::telemetry_dashboard) fn SimRuns(theme: ThemeConfig) -> Element {
                 }
             }
             div { class: "gs26-sim-form-grid",
-                label { style: "{label_style}", "Fill by"
-                    select { "data-sim-field": "fill_by", style: "font:inherit;min-height:36px;",
-                        onchange: move |e: Event<FormData>| { let v = e.value(); set(&move |f: &mut Form| f.fill_by = v.clone()); },
-                        option { value: "target", selected: fm.fill_by != "fill", "Target apogee (the planner fills)" }
-                        option { value: "fill", selected: fm.fill_by == "fill", "Fill mass" }
+                div { class: "gs26-sim-choice gs26-sim-fill-by",
+                    super::simulator_page::RunChoice {
+                        label: "Fill by", field: "fill_by", theme: theme.clone(),
+                        value: String::from(if fm.fill_by == "fill" { "fill" } else { "target" }),
+                        options: vec![("target".into(), "Target apogee".into()), ("fill".into(), "Fill mass".into())],
+                        onchange: move |value: String| set(&move |f: &mut Form| f.fill_by = value.clone()),
                     }
+                    if fm.fill_by != "fill" { p { class: "gs-lead", "The planner sets the fill." } }
                 }
                 if fm.fill_by == "fill" {
                     label { style: "{label_style}", "Fill (kg)"
