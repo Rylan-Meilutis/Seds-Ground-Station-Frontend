@@ -53,7 +53,7 @@ BEFORE = {
     "telemetry_dashboard/flight/motor_prediction_view.rs": 7,
     "telemetry_dashboard/flight/prediction_accuracy_view.rs": 8,
     "telemetry_dashboard/flight/sim_charts.rs": 13,
-    "telemetry_dashboard/flight/sim_run_view.rs": 14,
+    "telemetry_dashboard/flight/sim_run_view.rs": 12,
     "telemetry_dashboard/flight/sim_weather_settings.rs": 9,
     "telemetry_dashboard/flight/simulator_page.rs": 2,
     "telemetry_dashboard/flight/simulator_weather.rs": 4,

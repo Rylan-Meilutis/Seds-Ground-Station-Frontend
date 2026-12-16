@@ -524,8 +524,8 @@ pub(super) fn RunChoice(
             div { class: "gs26-sim-choice", role: "group", aria_label: label, "data-sim-field": (!plan && field != "preset").then_some(field), "data-field": plan.then_some(field), "data-sim-preset": (field == "preset").then_some(""),
                 span { "{label}" }
                 div { class: "gs-btn-row gs26-sim-options",
-                    for (id, caption) in options {
-                        button { key: "{id}", r#type: "button", class: "gs-btn", value: "{id}",
+                    for (choice_key, (id, caption)) in crate::telemetry_dashboard::list_keys::keyed(options, |option| option.0.clone()) {
+                        button { key: "{choice_key}", r#type: "button", class: "gs-btn", value: "{id}",
                             aria_pressed: (id == value).to_string(), style: choice_chip_style(&theme, id == value),
                             onclick: { let id = id.clone(); move |_| onchange.call(id.clone()) }, "{caption}"
                         }
@@ -545,8 +545,8 @@ pub(super) fn RunChoice(
             span { "{label}" }
             span { class: "gs26-sim-select",
                 select { "data-sim-field": (!plan && field != "preset").then_some(field), "data-field": plan.then_some(field), "data-sim-preset": (field == "preset").then_some(""), aria_label: label, onchange: move |event| onchange.call(event.value()),
-                    for (id, caption) in options {
-                        option { key: "{id}", value: "{id}", selected: id == value, "{caption}" }
+                    for (choice_key, (id, caption)) in crate::telemetry_dashboard::list_keys::keyed(options, |option| option.0.clone()) {
+                        option { key: "{choice_key}", value: "{id}", selected: id == value, "{caption}" }
                     }
                 }
                 span { class: "gs26-sim-caption", aria_hidden: "true", "{caption}" }
