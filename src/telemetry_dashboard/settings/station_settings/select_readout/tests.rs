@@ -463,6 +463,31 @@ fn active_values_remain_visible_without_alternatives_and_read_only_causes_are_sc
 }
 
 #[test]
+fn active_captions_are_visible_without_matching_options_and_are_never_option_keys() {
+    let mut data = sample_motor_list();
+    data["setup"] = json!({
+        "motor":{"name":"unlisted-file","label":"Office catalogue"},
+        "grain_label":"Desk paper"
+    });
+    // A label is useful without an ID, even when it happens to match an offered value.
+    data["settings"][0]["options"][0]["value"] = json!("Office catalogue");
+    data["settings"][1]["options"][0]["value"] = json!("Desk paper");
+    data["settings"][1]["options"][0]["is_default"] = json!(true);
+    let list = Catalog::from_wire(data.clone()).unwrap();
+    for (field, caption) in list.fields.iter().zip(["Office catalogue", "Desk paper"]) {
+        assert!(field.selected().is_none());
+        assert_eq!(field.missing_label(), caption);
+    }
+
+    data["setup"]["motor"]["name"] = json!("drawer");
+    data["setup"]["grain"] = json!("retired-paper");
+    data["setup"]["grain_label"] = json!("  ");
+    let list = Catalog::from_wire(data).unwrap();
+    assert_eq!(list.fields[0].selected().unwrap().label, "Drawer");
+    assert_eq!(list.fields[1].missing_label(), "retired-paper");
+}
+
+#[test]
 fn default_suffix_is_presented_once_and_never_part_of_the_stored_value() {
     let mut data = sample_motor_list();
     data["setup"]["grain"] = json!("drawer");
@@ -503,4 +528,12 @@ fn a_refused_setup_can_offer_a_default_without_claiming_it_is_in_use() {
         list.update(&choose_default, true).unwrap().from,
         NO_SELECTION
     );
+}
+
+#[test]
+fn logging_prevents_double_submission_but_an_unconfirmed_audit_leaves_the_saved_value_usable() {
+    let id = "flightforge_motor".to_owned();
+    assert!(edit::Status::Recording(id.clone()).busy());
+    assert!(!edit::Status::AuditUnconfirmed(id).busy());
+    assert!(!edit::Status::Ready.busy());
 }

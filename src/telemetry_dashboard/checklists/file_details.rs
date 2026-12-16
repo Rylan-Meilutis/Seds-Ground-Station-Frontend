@@ -31,14 +31,15 @@ impl FileMetadata {
             other => return other,
         };
         let id = text(&provider["id"]);
-        let setup = body.get("setup");
-        if let (Some(actual), Some(expected)) = (id, setup.and_then(|v| text(&v["provider"])))
+        let setup_id = body.get("setup").and_then(|v| text(&v["provider"]));
+        if let (Some(actual), Some(expected)) = (id, setup_id)
             && actual != expected
         {
             return Self::Provided(details);
         }
         if let Some(name) = text(&provider["label"]) {
-            details.provider = Some(name.trim().to_owned());
+            details.provider =
+                provider_label(id.or(setup_id), Some(name.trim())).map(str::to_owned);
         }
         details.program = ProgramIdentity::read(provider, "id");
         Self::Provided(details)
@@ -117,6 +118,13 @@ fn text(value: &Value) -> Option<&str> {
     value
         .as_str()
         .filter(|text| !text.trim().is_empty() && !text.chars().any(char::is_control))
+}
+
+fn provider_label<'a>(id: Option<&str>, label: Option<&'a str>) -> Option<&'a str> {
+    match (id, label) {
+        (Some("built-in"), None | Some("Built-in model")) => Some("Built-in motor model"),
+        (_, label) => label,
+    }
 }
 
 fn tag(version: &str) -> &str {
@@ -203,13 +211,10 @@ impl Details {
         let source = grain
             .and_then(|_| setup.get("grain_source").and_then(text))
             .map(GrainSource::from_wire);
-        let provider = match (
+        let provider = provider_label(
             setup.get("provider").and_then(text),
             setup.get("provider_label").and_then(text),
-        ) {
-            (Some("built-in"), None | Some("Built-in model")) => Some("Built-in motor model"),
-            (_, label) => label,
-        };
+        );
         Self {
             provider: provider.map(str::to_owned),
             build: None,
@@ -574,6 +579,25 @@ mod tests {
             FileMetadata::from_setup(Some(&Value::Null)),
             FileMetadata::Unavailable(UNREADABLE.into())
         );
+    }
+
+    #[test]
+    fn full_catalogue_preserves_the_builtin_caption_and_custom_provider_names() {
+        for (id, label, expected) in [
+            ("built-in", "Built-in model", "Built-in motor model"),
+            ("built-in", "Notebook library", "Notebook library"),
+            ("sample", "Built-in model", "Built-in model"),
+        ] {
+            let metadata = FileMetadata::from_catalog(&json!({
+                "provider":{"id":id,"label":label},
+                "setup":{"provider":id,"provider_label":"Older catalogue label"}
+            }))
+            .for_display(None);
+            let FileMetadata::Provided(details) = metadata else {
+                panic!("the synthetic catalogue includes a provider")
+            };
+            assert_eq!(details.provider.as_deref(), Some(expected));
+        }
     }
 
     #[test]

@@ -83,6 +83,8 @@ struct Field {
     #[serde(skip)]
     in_use: Option<String>,
     #[serde(skip)]
+    in_use_label: Option<String>,
+    #[serde(skip)]
     setup_refused: bool,
 }
 
@@ -123,15 +125,15 @@ impl Field {
     }
 
     fn selected(&self) -> Option<&Choice> {
-        if let Some(value) = self.in_use.as_deref() {
-            if let Some(active) = self.options.iter().find(|o| o.value == value) {
-                return Some(active);
-            }
-            // A setup name is sometimes a filename while the stored option
-            // is an opaque key. Prefer the explicit setting to guessing.
-            if !self.configured {
-                return None;
-            }
+        if let Some(value) = self.in_use.as_deref()
+            && let Some(active) = self.options.iter().find(|o| o.value == value)
+        {
+            return Some(active);
+        }
+        // An active name or caption may have no corresponding option key.
+        // In that case only an explicitly saved value can identify an option.
+        if self.active_caption().is_some() && !self.configured {
+            return None;
         }
         match (self.configured, self.value.as_deref()) {
             (true, Some(value)) => self.options.iter().find(|o| o.value == value),
@@ -141,7 +143,7 @@ impl Field {
     }
 
     fn missing_label(&self) -> &str {
-        if let Some(value) = &self.in_use {
+        if let Some(value) = self.active_caption() {
             return value;
         }
         if !self.configured
@@ -464,7 +466,7 @@ fn Row(
     let notes = field.option_notes();
     let count = field.options.len();
     let editable = field.can_change(revision, field.has_grant(&settings_access::ACCESS.read()));
-    let busy = status != edit::Status::Ready;
+    let busy = status.busy();
     let id = field.id.clone();
     let submit = move |value: String| {
         if let (Some(revision), Some(writer)) = (revision, writer) {
@@ -498,7 +500,7 @@ fn Row(
                             span {"{option.label}"}
                             if option.is_default { DefaultTag {} }
                         }
-                    } else if field.in_use.is_some() {
+                    } else if field.active_caption().is_some() {
                         div {class:"gs26-choice-current", span {"{missing}"}}
                     } else {
                         span {class:"gs-disabled-reason", "{missing}"}
@@ -541,6 +543,13 @@ fn Row(
                 if let Some(reason)=selected.and_then(Choice::reason){p {class:"gs-disabled-reason", "{reason}"}}
                 match &status {
                     edit::Status::Pending(id) if id == &field.id => rsx! { p {role:"status", "Saving…"} },
+                    edit::Status::Recording(id) if id == &field.id => rsx! {
+                        p {role:"status", "Saved. Logging the change…"}
+                    },
+                    edit::Status::AuditUnconfirmed(id) if id == &field.id => rsx! {
+                        p {role:"alert","data-audit-unconfirmed":"",class:"gs-lead",
+                            "Setting saved. The station did not confirm the log entry."}
+                    },
                     edit::Status::Failed(id, reason) if id == &field.id => rsx! {
                         p {role:"alert", class:"gs-disabled-reason","{reason}"}
                         button {r#type:"button", class:"gs-btn gs-btn--ghost",onclick:move |_|reload.call(()),"Reload"}

@@ -7,18 +7,26 @@ impl Field {
         matches!(self.id.as_str(), "flightforge_motor" | "motor_grain")
     }
 
+    pub(super) fn active_caption(&self) -> Option<&str> {
+        self.in_use_label.as_deref().or(self.in_use.as_deref())
+    }
+
     pub(super) fn apply_setup(&mut self, setup: &Value) {
         self.section = super::super::StationSection::Motor.key().into();
         let grain = self.id == "motor_grain";
-        let current = if grain {
-            &setup["grain"]
+        let (current, label) = if grain {
+            (&setup["grain"], &setup["grain_label"])
         } else {
-            &setup["motor"]["name"]
+            (&setup["motor"]["name"], &setup["motor"]["label"])
         };
-        self.in_use = current
-            .as_str()
-            .filter(|s| !s.trim().is_empty())
-            .map(str::to_owned);
+        let setup_text = |value: &Value| {
+            value
+                .as_str()
+                .filter(|s| !s.trim().is_empty() && !s.chars().any(char::is_control))
+                .map(str::to_owned)
+        };
+        self.in_use = setup_text(current);
+        self.in_use_label = setup_text(label);
 
         // Older providers mark the default grain in its displayed caption.
         // Retain the original value as the only key sent back to the station.

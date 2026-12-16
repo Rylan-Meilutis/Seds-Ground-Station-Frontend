@@ -40,17 +40,33 @@ fn http_failure(status: u16, body: &str) -> String {
 /// A local station's answer, read exactly as a station response.
 fn local_result<T: DeserializeOwned>(
     verb: Verb,
+    path: &str,
     reply: super::station_link::Reply,
     failure_message: FailureMessage,
 ) -> Result<T, String> {
-    let text = reply.text();
-    if !reply.ok() {
-        return Err(failure_message(reply.status, &text));
+    write_result(verb, path, reply.status, &reply.text(), failure_message)
+}
+
+fn write_result<T: DeserializeOwned>(
+    verb: Verb,
+    path: &str,
+    status: u16,
+    text: &str,
+    failure_message: FailureMessage,
+) -> Result<T, String> {
+    if !(200..300).contains(&status) {
+        return Err(failure_message(status, text));
     }
-    let text = if verb.empty_ok() && text.trim().is_empty() {
+    // Only the confirmation endpoint acknowledges a POST with no JSON.
+    // Redirect pages and unrelated JSON replies cannot attest to an audit.
+    let audit = verb == Verb::Post && path == super::setting_confirm::AUDIT_PATH;
+    if audit && (status != 204 || !text.trim().is_empty()) {
+        return Err("The station did not confirm the log entry.".into());
+    }
+    let text = if (audit || verb.empty_ok()) && text.trim().is_empty() {
         "null"
     } else {
-        text.as_str()
+        text
     };
     serde_json::from_str(text).map_err(|e| e.to_string())
 }
@@ -387,7 +403,7 @@ async fn send_owned_class<T: DeserializeOwned>(
         owner.check()?;
     }
     if let Some(reply) = super::station_link::request(verb.name(), path, Some(&body)) {
-        return local_result(verb, reply, failure_message);
+        return local_result(verb, path, reply, failure_message);
     }
     let base = if owner.base().is_empty() {
         "http://localhost:3000"
@@ -430,15 +446,7 @@ async fn send_owned_class<T: DeserializeOwned>(
         .await?
         .map_err(|e| super::describe_write_failure(verb.name(), path, timeout, &e))?;
     owner.check()?;
-    if !(200..300).contains(&status) {
-        return Err(failure_message(status, &text));
-    }
-    let text = if verb.empty_ok() && text.trim().is_empty() {
-        "null"
-    } else {
-        text.as_str()
-    };
-    serde_json::from_str(text).map_err(|e| e.to_string())
+    write_result(verb, path, status, &text, failure_message)
 }
 #[cfg(target_arch = "wasm32")]
 async fn post_owned<T: DeserializeOwned>(
@@ -494,7 +502,7 @@ async fn send_owned_policy<T: DeserializeOwned>(
         owner.check()?;
     }
     if let Some(reply) = super::station_link::request(verb.name(), path, Some(&body)) {
-        return local_result(verb, reply, failure_message);
+        return local_result(verb, path, reply, failure_message);
     }
     let base = if owner.base().is_empty() {
         web_sys::window()
@@ -549,15 +557,7 @@ async fn send_owned_policy<T: DeserializeOwned>(
         .await?
         .map_err(|e| e.to_string())?;
     owner.check()?;
-    if !(200..300).contains(&status) {
-        return Err(failure_message(status, &text));
-    }
-    let text = if verb.empty_ok() && text.trim().is_empty() {
-        "null"
-    } else {
-        text.as_str()
-    };
-    serde_json::from_str(text).map_err(|e| e.to_string())
+    write_result(verb, path, status, &text, failure_message)
 }
 
 pub(in crate::telemetry_dashboard) async fn bounded<T>(
@@ -591,6 +591,35 @@ mod put_refusal_tests {
     use super::*;
 
     #[test]
+    fn an_empty_204_acknowledges_the_confirmation_post_only() {
+        let path = super::super::setting_confirm::AUDIT_PATH;
+        let read = |url, status, text| {
+            write_result::<serde_json::Value>(Verb::Post, url, status, text, http_failure)
+        };
+        assert_eq!(read(path, 204, "").unwrap(), serde_json::Value::Null);
+        for (code, body) in [
+            (403, ""),
+            (503, ""),
+            (200, "{}"),
+            (200, "<html>"),
+            (204, "{}"),
+        ] {
+            assert!(read(path, code, body).is_err());
+        }
+        assert!(read("/ordinary", 204, "").is_err());
+        assert_eq!(read("/ordinary", 200, "{}").unwrap(), serde_json::json!({}));
+        let local = super::super::station_link::Reply {
+            status: 204,
+            body: vec![],
+            content_type: String::new(),
+        };
+        assert_eq!(
+            local_result::<serde_json::Value>(Verb::Post, path, local, http_failure).unwrap(),
+            serde_json::Value::Null
+        );
+    }
+
+    #[test]
     fn typed_settings_refusals_retain_the_complete_station_reason() {
         let message = "Some settings changed since this list was opened.";
         let payload = serde_json::json!({"current": "x".repeat(360), "reason":message});
@@ -600,7 +629,8 @@ mod put_refusal_tests {
             content_type: "application/json".into(),
         };
         let original =
-            local_result::<serde_json::Value>(Verb::Put, reply(), http_failure).unwrap_err();
+            local_result::<serde_json::Value>(Verb::Put, "/stationery", reply(), http_failure)
+                .unwrap_err();
         assert_eq!(
             original,
             format!(
@@ -608,13 +638,14 @@ mod put_refusal_tests {
                 payload.to_string().chars().take(200).collect::<String>()
             )
         );
-        let decoded = local_result::<serde_json::Value>(Verb::Put, reply(), |_, text| {
-            serde_json::from_str::<serde_json::Value>(text).unwrap()["reason"]
-                .as_str()
-                .unwrap()
-                .into()
-        })
-        .unwrap_err();
+        let decoded =
+            local_result::<serde_json::Value>(Verb::Put, "/stationery", reply(), |_, text| {
+                serde_json::from_str::<serde_json::Value>(text).unwrap()["reason"]
+                    .as_str()
+                    .unwrap()
+                    .into()
+            })
+            .unwrap_err();
         assert_eq!(decoded, message);
     }
 }

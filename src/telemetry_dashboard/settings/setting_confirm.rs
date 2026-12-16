@@ -234,11 +234,12 @@ pub(crate) struct Confirmed {
 }
 
 impl Confirmed {
-    /// Logs a confirmed change on the station (best effort, audit only).
-    pub(crate) fn record(self) {
-        let Some((shown, owner)) = self.audit else {
-            return;
-        };
+    /// Create one request from the reviewed text and original account.
+    pub(super) fn audit_request(
+        self,
+    ) -> Option<impl std::future::Future<Output = Result<serde_json::Value, String>> + 'static>
+    {
+        let (shown, owner) = self.audit?;
         let body = serde_json::json!({
             "setting": shown.setting,
             "from": clip(&shown.from),
@@ -249,10 +250,16 @@ impl Confirmed {
             _,
             serde_json::Value,
         >(AUDIT_PATH, &body, owner);
-        spawn(async move {
-            // 204 has no JSON body; only the station's row matters.
-            let _ = request.await;
-        });
+        Some(request)
+    }
+
+    /// Logs a confirmed change on the station (best effort, audit only).
+    pub(crate) fn record(self) {
+        if let Some(request) = self.audit_request() {
+            spawn(async move {
+                let _ = request.await;
+            });
+        }
     }
 }
 

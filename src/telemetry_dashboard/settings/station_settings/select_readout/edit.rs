@@ -17,12 +17,21 @@ pub(super) enum Status {
     Ready,
     Confirming,
     Pending(String),
+    Recording(String),
+    AuditUnconfirmed(String),
     Failed(String, String),
+}
+
+impl Status {
+    pub(super) fn busy(&self) -> bool {
+        !matches!(self, Self::Ready | Self::AuditUnconfirmed(_))
+    }
 }
 
 #[derive(Debug, PartialEq)]
 pub(super) struct Proposal {
     previous: Option<String>,
+    check_audit: bool,
     pub(super) from: String,
     pub(super) to: String,
     pub(super) body: Value,
@@ -72,6 +81,7 @@ impl Catalog {
             to = caption(next);
         }
         Some(Proposal {
+            check_audit: field.is_motor(),
             previous: field
                 .value
                 .clone()
@@ -182,7 +192,7 @@ pub(super) fn use_writer(mut result: Signal<Option<Observation>>) -> Callback<Ch
             let Some(owner) = observed.owner.clone() else {
                 return;
             };
-            if observed.status != Status::Ready || !owner.is_current() {
+            if observed.status.busy() || !owner.is_current() {
                 return;
             }
             let Some(reviewed) = observed.review(&change, &settings_access::ACCESS.peek()) else {
@@ -251,8 +261,39 @@ pub(super) fn use_writer(mut result: Signal<Option<Observation>>) -> Callback<Ch
             match reply.and_then(Catalog::from_wire) {
                 Ok(list) if list.accepted(&change) => {
                     observed.read = Read::Loaded(list);
-                    observed.status = Status::Ready;
-                    confirmed.record();
+                    if !proposal.check_audit {
+                        observed.status = Status::Ready;
+                        confirmed.record();
+                        return;
+                    }
+                    // The PUT succeeded. A missing audit must never retry that edit.
+                    let Some(audit) = confirmed.audit_request() else {
+                        observed.status = Status::AuditUnconfirmed(change.field);
+                        return;
+                    };
+                    let id = change.field;
+                    observed.status = Status::Recording(id.clone());
+                    // Once accepted, logging may outlive the visible panel. The
+                    // audit uses its own captured station and session. Never
+                    // deliver a late response to another mounted observation.
+                    dioxus::core::spawn_forever(async move {
+                        let logged = audit.await.is_ok();
+                        if !original.is_current() {
+                            return;
+                        }
+                        let Ok(mut current) = result.try_write() else {
+                            return;
+                        };
+                        if let Some(row) = current.as_mut().filter(|row| row.belongs_to(&original))
+                            && matches!(&row.status,Status::Recording(field) if field==&id)
+                        {
+                            row.status = if logged {
+                                Status::Ready
+                            } else {
+                                Status::AuditUnconfirmed(id)
+                            };
+                        }
+                    });
                 }
                 Ok(_) => {
                     observed.status = Status::Failed(
