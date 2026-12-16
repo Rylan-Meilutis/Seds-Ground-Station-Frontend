@@ -156,9 +156,9 @@ pub(super) fn map_view_buttons(
         ("3d", "Show the 3D map")
     };
     let fullscreen_label = if fullscreen {
-        translate_text("Exit Fullscreen")
+        translate_text("Exit full screen")
     } else {
-        translate_text("Fullscreen")
+        translate_text("Full screen")
     };
     rsx! {
         div { class: "gs26-map-view-buttons", role: "group", "aria-label": "Map view",

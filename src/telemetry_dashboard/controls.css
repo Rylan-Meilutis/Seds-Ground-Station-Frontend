@@ -187,6 +187,7 @@
 .gs26-time-marker-area {position:absolute;inset-block:0;pointer-events:none}
 .gs26-time-marker-area [data-time-cursor] {position:absolute;inset-block:0;border-left:2px solid currentColor}
 .gs26-time-tools {display:flex;align-items:center;gap:var(--gs-space-2);flex-wrap:wrap}
+.gs26-data-graph-tools > button,
 .gs26-time-axis button.gs-btn {height:auto!important;min-height:44px;line-height:1.4!important;max-width:100%}
 .gs26-time-axis summary {padding-block:var(--gs-space-2);cursor:pointer;min-height:44px;box-sizing:border-box}
 .gs26-time-axis ol {padding-inline-start:var(--gs-space-5);margin-block:var(--gs-space-1)}

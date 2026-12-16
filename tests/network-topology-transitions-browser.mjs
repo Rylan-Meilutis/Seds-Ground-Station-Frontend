@@ -42,10 +42,10 @@ fixture+=`try {
  const zoomed=await page.evaluate(()=>window.__gs26NetworkGraphState.scale);
  await page.setViewportSize({width:1280,height:900});await page.waitForTimeout(100);
  assert.equal(await page.evaluate(()=>window.__gs26NetworkGraphState.scale),zoomed,'resize retains operator zoom');
- await page.getByRole('button',{name:'Fullscreen',exact:true}).click();
+ await page.getByRole('button',{name:'Full screen',exact:true}).click();
  await page.locator('#network-topology-canvas-fullscreen').waitFor({state:'visible'});
  await page.waitForFunction(()=>window.__gs26NetworkGraphState?.canvas?.id==='network-topology-canvas-fullscreen');
- await page.getByRole('button',{name:'Exit Fullscreen',exact:true}).click();
+ await page.getByRole('button',{name:'Exit full screen',exact:true}).click();
  await graph.waitFor({state:'visible'});await page.waitForFunction(()=>window.__gs26NetworkGraphState?.canvas?.id==='network-topology-canvas');
  await page.getByRole('link',{name:'Telemetry',exact:true}).click();
  await page.waitForFunction(()=>!window.__gs26NetworkGraphState);

@@ -42,7 +42,8 @@ pub struct Flight {
     pub label: String,
     pub event_type: String,
     pub station_mode: String,
-    pub simulated: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub simulated: Option<bool>,
     pub window_start_ms: Option<i64>,
     pub window_end_ms: Option<i64>,
     pub replay_id: String,

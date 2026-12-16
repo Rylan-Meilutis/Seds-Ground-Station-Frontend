@@ -50,6 +50,17 @@ by free disk above `reserve_free_mb`). `board_sd_fetch` reports the background D
 fetches (phase, bytes fetched, message) shown in the Recordings panel. The
 `recording_status` message adds `always_on` and `captures` (in progress).
 
+The picker uses the saved event or window start to group recordings by local
+day and displays it as station time. The recording APIs supply host-clock
+timestamps. They do not supply a historical network instant or offset. A legacy ID such as
+`groundstation_recording_2025-01-15_04-15-06_123.db` carries the UTC start time
+in its name. The picker uses it only if metadata has no usable start time and
+labels the source “from file name”. A store entry with `event_type: "hitl"`,
+`capture_purpose: "test_fire"` and `title: "Test fire (HITL)"` belongs in
+the Test fire folder. The station’s display title can identify the purpose
+when the separate field is absent. A custom `label` remains the displayed
+name. Other hardware HITL entries stay in the HITL folder.
+
 ## Saved report presentation
 
 The client uses the existing recording, burn report and fire archive reads.

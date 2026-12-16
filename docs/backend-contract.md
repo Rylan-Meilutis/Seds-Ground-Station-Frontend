@@ -689,14 +689,14 @@ and GroundStation26 `docs/backend/paired-calibration.md` and
 
 | Method | Path | Body / response | Used by | Permission | On failure |
 | --- | --- | --- | --- | --- | --- |
-| GET | `/api/recordings` | → `Recording[]` | Recordings, vehicle replay, recorded broadcast | view_data | M |
+| GET | `/api/recordings` | → `Recording[]`; `start_ms` is the saved station host epoch. The catalogue supplies no historical network offset. For older `groundstation_recording_YYYY-MM-DD_HH-MM-SS_mmm.db` names the picker can recover the UTC instant when metadata is missing. Rows and day folders use the client’s local time zone. | Recordings, vehicle replay, recorded broadcast | view_data | M |
 | GET | `/api/recordings/csv` | query `start_ms`, `end_ms`; CSV | time-range export ([backend-api.md](backend-api.md#recording-downloads-all-modes)) | view_data | M |
 | GET | `/api/recordings/{id}/csv` | CSV | recording export | view_data | M |
 | GET | `/api/recordings/{id}/file` | database file | recording store | view_data | M |
 | POST | `/api/data/delete/preview` | `{items, protected, accepted_fire}` → `{items, would_delete, total_bytes, needs}` | Saved data review | delete_saved_data | M |
 | POST | `/api/data/delete` | Same body → `{results, deleted, not_deleted, bytes_freed}` | Confirmed deletion | delete_saved_data | M |
 | GET | `/api/recordings/{id}/board_sd/{board}/{file}` | file | recording store (board SD captures) | view_data | M |
-| GET | `/api/recordings/store` | → `StoreView` | recording store | view_data | M |
+| GET | `/api/recordings/store` | → `StoreView`; each capture has a saved `label`, display `title` and, on supporting stations, optional `capture_purpose` (e.g. `test_fire`). An existing `event_type` and the station’s explicit display title support older responses. Hardware provenance alone does not identify a test fire. | recording store | view_data | M |
 | POST | `/api/recordings/snapshot` | body → any | recording store | send_commands | M |
 | POST | `/api/recordings/settings` | `Settings` → `Settings` | recording store | admin per backend | M |
 | GET | `/api/recordings/report` | query `request` (URL-encoded JSON; optional `generated_ms` pins the Excel/PDF document time) → report | Report studio | view_data | M |
