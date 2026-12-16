@@ -86,6 +86,43 @@ pub(super) fn saved_json_captured<T: serde::de::DeserializeOwned>(
     context: Result<Option<super::super::incoming_epoch::ReadContext>, String>,
     failure_message: Option<HttpFailureMessage>,
 ) -> impl std::future::Future<Output = Result<T, SavedJsonError>> + use<T> {
+    let request = saved_response_captured(path, owner, context);
+    async move {
+        let StationReply {
+            status,
+            text,
+            local,
+        } = request.await?;
+        if !(200..300).contains(&status) {
+            let message = match failure_message {
+                Some(format_message) => format_message(status, &text),
+                None if local => text.chars().take(300).collect(),
+                None => format!(
+                    "Export request failed ({status}): {}",
+                    text.chars().take(200).collect::<String>()
+                ),
+            };
+            return Err(SavedJsonError {
+                message,
+                transient: !local && temporary_http_status(status),
+            });
+        }
+        serde_json::from_str(&text).map_err(|e| SavedJsonError::from(e.to_string()))
+    }
+}
+
+pub(in crate::telemetry_dashboard) struct StationReply {
+    pub status: u16,
+    pub text: String,
+    local: bool,
+}
+
+/// Some metadata routes on older stations return the app shell instead of JSON.
+pub(in crate::telemetry_dashboard) fn saved_response_captured(
+    path: &str,
+    owner: std::rc::Rc<ExportOwner>,
+    context: Result<Option<super::super::incoming_epoch::ReadContext>, String>,
+) -> impl std::future::Future<Output = Result<StationReply, SavedJsonError>> + use<> {
     let path = path.to_owned();
     async move {
         let context = context?;
@@ -187,21 +224,11 @@ pub(super) fn saved_json_captured<T: serde::de::DeserializeOwned>(
         if let Some(context) = &context {
             context.check_current()?;
         }
-        if !(200..300).contains(&status) {
-            let message = match failure_message {
-                Some(format_message) => format_message(status, &text),
-                None if local.is_some() => text.chars().take(300).collect(),
-                None => format!(
-                    "Export request failed ({status}): {}",
-                    text.chars().take(200).collect::<String>()
-                ),
-            };
-            return Err(SavedJsonError {
-                message,
-                transient: local.is_none() && temporary_http_status(status),
-            });
-        }
-        serde_json::from_str(&text).map_err(|e| SavedJsonError::from(e.to_string()))
+        Ok(StationReply {
+            status,
+            text,
+            local: local.is_some(),
+        })
     }
 }
 
