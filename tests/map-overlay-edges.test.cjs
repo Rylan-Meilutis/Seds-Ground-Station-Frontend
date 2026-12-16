@@ -55,3 +55,15 @@ test('an area caption stays readable at the right edge without moving its anchor
     assert(position.visible);
     assert(item.x + position.dx >= 0 && item.x + position.dx + item.w <= view.width);
 });
+
+test('a garden boundary caption stays clear of the floating zoom buttons', () => {
+    const zoom = {x0:354, y0:203, x1:398, y1:291};
+    const viewport = {width:410, height:788, controls:[zoom]};
+    const garden = {x:405, y:275, w:176, h:19, kind:'area', role:'boundary', priority:1};
+    const [placed] = context.layoutMapOverlayLabels([garden], [], viewport);
+    assert(placed.visible);
+    const x = garden.x + placed.dx, y = garden.y + placed.dy;
+    assert(x >= 0 && x + garden.w <= viewport.width && y >= 0 && y + garden.h <= viewport.height);
+    assert(x + garden.w <= zoom.x0 || x >= zoom.x1 || y + garden.h <= zoom.y0 || y >= zoom.y1,
+        'floating map controls must leave the entire caption readable');
+});

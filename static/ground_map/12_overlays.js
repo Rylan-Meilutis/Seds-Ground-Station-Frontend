@@ -343,13 +343,32 @@ function mapOverlayBoxOverlap(a, b, pad) {
 /// to overlap something because no spot was free.
 function layoutMapOverlayLabels(items, obstacles, viewport) {
     const list = Array.isArray(items) ? items : [];
-    const placed = (Array.isArray(obstacles) ? obstacles : []).filter(Boolean).map(b => ({x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1}));
+    const controls = viewport?.controls || [];
+    const placed = [...(Array.isArray(obstacles) ? obstacles : []), ...controls].filter(Boolean);
     const order = list.map((_, i) => i).sort((a, b) => (list[a].priority - list[b].priority) || (a - b));
     const out = new Array(list.length);
     for (const i of order) {
         const item = list[i];
         const candidates = labelCandidatesInViewport(item, viewport);
         const boxAt = ([dx, dy]) => ({x0: item.x + dx, y0: item.y + dy, x1: item.x + dx + item.w, y1: item.y + dy + item.h});
+        // At the edges a control can cover every ordinary caption position. Also try
+        // the nearest positions just outside it, keeping the marker at its true point.
+        if (controls.length && item.x >= 0 && item.x <= viewport.width && item.y >= 0 && item.y <= viewport.height) {
+            const gap = MAP_OVERLAY_LABEL_PAD_PX + 1;
+            for (const [dx, dy] of candidates.slice()) {
+                const original = boxAt([dx,dy]);
+                for (const control of controls) {
+                    if (!mapOverlayBoxOverlap(original, control, MAP_OVERLAY_LABEL_PAD_PX)) continue;
+                    for (const offset of [
+                        [control.x0 - gap - item.w - item.x, dy], [control.x1 + gap - item.x, dy],
+                        [dx, control.y0 - gap - item.h - item.y], [dx, control.y1 + gap - item.y],
+                    ]) {
+                        const box = boxAt(offset);
+                        if (box.x0 >= 0 && box.y0 >= 0 && box.x1 <= viewport.width && box.y1 <= viewport.height) candidates.push(offset);
+                    }
+                }
+            }
+        }
         let chosen = null;
         let least = null;
         for (const candidate of candidates) {
@@ -470,12 +489,30 @@ function applyMapOverlayLabelState(entry) {
     if (el.dataset) el.dataset.declutter = entry.hidden ? (revealed ? "revealed" : "hidden") : (entry.crowded ? "crowded" : "placed");
 }
 
+// Floating controls share the Map stage, including the Rust-rendered view buttons outside
+// the map container. Measure them in the same CSS pixels as the projected captions.
+function mapOverlayControlBoxes(container) {
+    const stage = container?.closest?.(".gs26-map-stage");
+    if (!stage) return [];
+    const origin = container.getBoundingClientRect();
+    const boxes = [];
+    for (const element of stage.querySelectorAll(".gs26-map-view-buttons, .maplibregl-ctrl, .gs26-map-zoom-controls")) {
+        const rect = element.getBoundingClientRect();
+        if (rect.width && rect.height) boxes.push({
+            x0: rect.left - origin.left, y0: rect.top - origin.top,
+            x1: rect.right - origin.left, y1: rect.bottom - origin.top,
+        });
+    }
+    return boxes;
+}
+
 function layoutMapOverlayLabelsNow() {
     mapOverlayLabelLayoutFrame = null;
     if (!groundMap || typeof groundMap.project !== "function" || mapOverlayLabelEntries.length === 0) return;
     const project = groundMapProjector();
     const container = groundMap.getContainer?.();
-    const viewport = container && {width: container.clientWidth, height: container.clientHeight};
+    const viewport = container && {width: container.clientWidth, height: container.clientHeight,
+        controls: mapOverlayControlBoxes(container)};
     if (viewport && viewport.width > 0) {
         for (const entry of mapOverlayLabelEntries) {
             if (entry.wrapWidth !== viewport.width) {
@@ -608,7 +645,7 @@ function setGroundMapOverlays(providerId, overlays) {
 }
 
 /// SVG for the raster fallback map. `project(lat, lon)` gives container pixels.
-function rasterFallbackOverlaySvg(project, width, height) {
+function rasterFallbackOverlaySvg(project, width, height, container) {
     const overlays = mergedMapOverlays();
     if (overlays.length === 0) return null;
     const ns = "http://www.w3.org/2000/svg";
@@ -666,7 +703,8 @@ function rasterFallbackOverlaySvg(project, width, height) {
         return {x, y, w, h, lines, priority: mapOverlayLabelPriority(label), kind: label.kind, role: label.role};
     });
     // The static fallback has no hover: hidden labels are left out.
-    const layout = layoutMapOverlayLabels(items, mapOverlayLabelObstacles(project, labels), {width, height});
+    const viewport = {width, height, controls: mapOverlayControlBoxes(container)};
+    const layout = layoutMapOverlayLabels(items, mapOverlayLabelObstacles(project, labels), viewport);
     labels.forEach((label, i) => {
         const place = layout[i];
         if (!place.visible) return;
