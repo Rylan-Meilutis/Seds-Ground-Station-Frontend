@@ -52,7 +52,9 @@ impl FileMetadata {
         if let Self::Provided(details) = &mut self
             && let (Some(label), Some(program)) = (&details.provider, &details.program)
         {
-            details.provider = Some(provider_caption(label, program, current));
+            let (caption, build) = provider_caption(label, program, current);
+            details.provider = Some(caption);
+            details.build = build;
         }
         self
     }
@@ -99,6 +101,7 @@ impl GrainSource {
 pub(in crate::telemetry_dashboard) struct Details {
     provider: Option<String>,
     program: Option<ProgramIdentity>,
+    build: Option<String>,
     grain: Option<String>,
     source: Option<GrainSource>,
     file: Option<String>,
@@ -120,7 +123,7 @@ fn provider_caption(
     label: &str,
     program: &ProgramIdentity,
     cached: Option<&ProgramIdentity>,
-) -> String {
+) -> (String, Option<String>) {
     let cached = cached.filter(|other| {
         program.id == other.id
             && program
@@ -175,10 +178,10 @@ fn provider_caption(
     if let Some(value) = commit {
         extra.push(&value[..value.len().min(8)]);
     }
-    if !extra.is_empty() {
-        caption.push_str(&format!(" ({})", extra.join(", ")));
-    }
-    caption
+    (
+        caption,
+        (!extra.is_empty()).then(|| format!("({})", extra.join(", "))),
+    )
 }
 
 impl Details {
@@ -205,6 +208,7 @@ impl Details {
         };
         Self {
             provider: provider.map(str::to_owned),
+            build: None,
             program: setup
                 .get("provider")
                 .and_then(text)
@@ -381,7 +385,13 @@ pub(in crate::telemetry_dashboard) fn FileDetailsSection(
                     if details.has_rows() {
                         dl {
                             if let Some(provider) = &details.provider {
-                                dt {"Motor model"} dd {"{provider}"}
+                                dt {"Motor model"}
+                                dd {
+                                    "{provider}"
+                                    if let Some(build) = &details.build {
+                                        " " span {class:"gs26-file-build", "{build}"}
+                                    }
+                                }
                             }
                             if let Some(grain) = &details.grain {
                                 dt {"Grain"} dd {"{grain}"}
@@ -393,7 +403,7 @@ pub(in crate::telemetry_dashboard) fn FileDetailsSection(
                                 dt {"Motor file"} dd {"{file}"}
                             }
                             if let Some(version) = &details.version {
-                                dt {"File version (SHA-256)"}
+                                dt {"File version " span {class:"gs26-file-algorithm", "(SHA-256)"}}
                                 dd { code {"data-file-short-hash":"", {&version[..12]}} }
                             }
                         }
@@ -662,7 +672,8 @@ mod tests {
             html.find("Choose the sample in Settings.").unwrap()
                 < html.find("Motor model").unwrap()
         );
-        assert!(html.contains("FlightForge v1.4.0 (a1b2c3d4)"));
+        assert!(html.contains("FlightForge v1.4.0 "));
+        assert!(html.contains(r#"class="gs26-file-build">(a1b2c3d4)</span>"#));
         assert_eq!(html.matches("<dt>").count(), 1);
         for absent in [
             "Station note",
@@ -691,19 +702,26 @@ mod tests {
         };
         let caption =
             |build: &ProgramIdentity| provider_caption("Desk v1.4.0", &supplied, Some(build));
-        assert_eq!(caption(&other), "Desk v1.4.0");
+        assert_eq!(caption(&other), ("Desk v1.4.0".to_owned(), None));
         other.id = "example".into();
         other.version = Some("1.3.0".into());
-        assert_eq!(caption(&other), "Desk v1.4.0");
+        assert_eq!(caption(&other), ("Desk v1.4.0".to_owned(), None));
         other.version = Some("1.4.0".into());
-        assert_eq!(caption(&other), "Desk v1.4.0 (preview, ab012345)");
+        assert_eq!(
+            caption(&other),
+            (
+                "Desk v1.4.0".to_owned(),
+                Some("(preview, ab012345)".to_owned())
+            )
+        );
         let metadata = FileMetadata::from_catalog(&json!({"provider":{
             "id":"sample","label":"Desk","program_version":"v2.0.0",
             "program_release":"v2.0.0","program_commit":"cafe0011","api_version":"unrelated"
         }}))
         .for_display(None);
         let html = dioxus::ssr::render_element(rsx! { FileDetailsSection {metadata} });
-        assert!(html.contains("Desk v2.0.0 (cafe0011)"));
+        assert!(html.contains("Desk v2.0.0 "));
+        assert!(html.contains(r#"class="gs26-file-build">(cafe0011)</span>"#));
         assert!(!html.contains("unrelated"));
         assert!(!html.contains("data-file-short-hash"));
     }

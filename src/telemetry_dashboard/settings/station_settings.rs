@@ -351,7 +351,7 @@ const STATION_SETTINGS_CSS: &str = r#"
 .gs26-settings [data-station-select-id]{min-width:0;align-items:baseline}
 .gs26-settings [data-station-select-id]>.gs26-info-heading{align-items:center;flex-wrap:nowrap;min-width:0}
 .gs26-settings [data-station-select-id] .gs-form-label{margin:0}
-.gs26-settings [data-station-select-id] .gs26-info-button{flex:none;align-self:center}
+.gs26-settings [data-station-select-id] button.gs26-info-button{flex:none;align-self:center;width:max(28px,1.45em)!important;height:max(28px,1.45em)!important}
 .gs26-settings .gs26-choice-value{display:grid;gap:var(--gs-space-1);min-width:0;justify-items:start}
 .gs26-settings .gs26-choice-current,.gs26-settings [data-station-select-id] .gs-btn-row{display:flex;flex-wrap:wrap;gap:var(--gs-space-2);align-items:center;max-width:100%}
 .gs26-settings .gs26-choice-current span{overflow-wrap:anywhere}
@@ -359,6 +359,8 @@ const STATION_SETTINGS_CSS: &str = r#"
 .gs26-settings [data-station-select-id] .gs-btn[aria-pressed="true"]:enabled{color:var(--gs-surface);filter:none}
 .gs26-settings .gs26-choice-default{display:inline-block;white-space:nowrap;border:1px solid currentColor;border-radius:var(--gs-radius-sm);padding-inline:var(--gs-space-1);font-size:var(--gs-text-xs);line-height:1.35}
 .gs26-settings [data-station-file-details]{min-width:0;scroll-margin:var(--gs-space-3);overflow-wrap:anywhere}
+.gs26-settings .gs26-file-algorithm,.gs26-settings .gs26-file-build{display:inline-block;inline-size:max-content;max-inline-size:100%;vertical-align:baseline}
+.gs26-settings .gs26-file-build{font-size:var(--gs-text-sm)}
 .gs26-settings .gs26-file-refusal{display:flex;align-items:center;gap:var(--gs-space-2);flex-wrap:wrap;margin-block:var(--gs-space-2);overflow-wrap:break-word}
 .gs26-settings .gs26-file-refusal>p{flex:1 1 25em;min-width:0;margin:0;line-height:1.4}
 .gs26-settings .gs26-file-refusal>.gs-btn{flex:none;min-height:44px}
