@@ -385,21 +385,32 @@ try{
             ['reader-missing-grant',{admin:false,grant:false},d=>permissions(d,{grant:false})],
             ['viewer-explicit-grant',reader,async d=>{
                 await permissions(d,{grant:true});const items=[recording('cap-b')],opener=control(d,items[0]);
+                const name=await opener.getAttribute('aria-label');
+                assert(name);
+                const sameName=d.page.getByRole('button',{name,exact:true});
+                const initial=await sameName.count();
+                assert(initial>0);
+                const store=d.page.locator('.gs26-recording-store');
+                await store.evaluate(el=>el.setAttribute('aria-hidden','false'));
                 const dialog=await start(d,items);
                 const covered=await d.page.evaluate(()=>{
                     const nodes=[...document.querySelectorAll('[data-delete-kind]')];
                     return {
                         count:nodes.length,
-                        behind:nodes.every(node=>!!node.closest('[inert]')),
+                        behind:nodes.every(node=>!!node.closest('[inert]') && !!node.closest('[aria-hidden="true"]')),
                         uncovered:![...document.querySelectorAll('.gs26-header-row,[data-delete-review]')]
-                            .some(node=>node.closest('[inert]')),
+                            .some(node=>node.closest('[inert],[aria-hidden="true"]')),
                     };
                 });
                 assert(covered.count>0 && covered.behind,'Covered saved-data controls remain available');
                 assert(covered.uncovered,'Review or station header is inaccessible');
+                assert.equal(await sameName.count(),0,'A covered deletion control is still discoverable by role');
                 assert(await dialog.getByRole('button',{name:'Cancel',exact:true}).isVisible());
                 await closeAndReturn(d,opener,'cancel');
                 assert(await opener.evaluate(node=>!node.closest('[inert]')),'Collection was not restored');
+                assert.equal(await store.getAttribute('aria-hidden'),'false','Collection state was lost');
+                assert.equal(await sameName.count(),initial,'Controls stayed hidden after Cancel');
+                assert.equal(await d.page.locator('[data-fire-archive][aria-hidden="true"]').count(),0);
             }],
             ['double-click-protected',{},doubleClickProtected],
             ['grant-revoked',{},losesAccess],

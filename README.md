@@ -192,7 +192,8 @@ sizes, linked items and anything the station will keep. A protected record
 needs a second confirmation. For an accepted fire, read and acknowledge the
 effect the station describes. **Cancel** has focus when the review opens.
 The review keeps the station header accessible and takes the covered lists
-out of screen reader navigation until you close it.
+out of both keyboard and screen reader navigation. Closing the review restores
+the collection’s previous accessibility settings.
 Escape cancels until the deletion has been sent. Enter and Space never
 confirm deletion. The result lists each record separately. If a reply is
 lost, check the refreshed list before another attempt. If a permission check

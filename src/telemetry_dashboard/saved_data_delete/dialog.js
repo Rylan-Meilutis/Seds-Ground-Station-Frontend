@@ -12,15 +12,18 @@
     let closedResults=false;
     // The station header remains available. Limit the accessibility boundary
     // to saved-data collections, including a list that refreshes under review.
-    const covered=new Set();
+    const covered=new Map();
     const scopes=collections.join(',');
     const cover=element=>{
         if(element===root || element.inert || element.matches('style,script,template')) return;
         if(element.contains(root)){
             for(const child of element.children) cover(child);
         }else{
+            // Keep both keyboard and screen-reader navigation in sync.
+            // Preserve a collection's own accessibility state across Cancel.
+            covered.set(element,element.getAttribute('aria-hidden'));
             element.inert=true;
-            covered.add(element);
+            element.setAttribute('aria-hidden','true');
         }
     };
     const coverCollections=()=>{
@@ -105,7 +108,13 @@
             return;
         }
         mounted.disconnect();
-        for(const element of covered) element.inert=false;
+        for(const [element,previous] of covered){
+            if(element.getAttribute('aria-hidden')==='true'){
+                if(previous===null) element.removeAttribute('aria-hidden');
+                else element.setAttribute('aria-hidden',previous);
+            }
+            element.inert=false;
+        }
         covered.clear();
         observer.disconnect();
         window.removeEventListener('resize',place);
