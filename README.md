@@ -193,7 +193,13 @@ needs a second confirmation. For an accepted fire, read and acknowledge the
 effect the station describes. **Cancel** has focus when the review opens.
 Escape cancels until the deletion has been sent. Enter and Space never
 confirm deletion. The result lists each record separately. If a reply is
-lost, check the refreshed list before another attempt.
+lost, check the refreshed list before another attempt. If a permission check
+fails or the station refuses access during a review, all open panels withdraw
+deletion controls. If an individual item becomes unavailable at the final check,
+the review shows the station’s reason and stops before deleting any item.
+**Check permission again** reads access without reopening a review or
+submitting a deletion. Clear the
+selection if another device removed a selected run.
 
 FlightForge owns its saved runs. Its standalone catalogue uses the worker’s
 run-management permission (`run_simulations`) to delete one selected run.

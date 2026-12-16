@@ -1,7 +1,9 @@
 //! A new selection always starts with an unconfirmed station preview.
 //! Neither editing a selection nor reopening the dialog reuses a confirmation.
 use super::model::{DeleteRequest, DeleteResult, Flags, Item, Preview, Status};
-use super::{Controls, DELETE, PREVIEW, STYLE, check_access, plan_view};
+use super::{
+    Controls, DELETE, PREVIEW, STYLE, Unavailable, access_refused, check_access, plan_view,
+};
 use crate::telemetry_dashboard::{
     js_eval, list_keys, recording_download::ExportOwner,
     station_settings_request::post_captured_no_redirect,
@@ -44,11 +46,28 @@ fn eligible(plan: &Preview) -> bool {
         })
 }
 
-async fn preview(owner: Rc<ExportOwner>, body: &DeleteRequest) -> Result<Preview, String> {
+enum ReviewFailure {
+    Denied,
+    Invalid(String),
+}
+
+impl From<String> for ReviewFailure {
+    fn from(message: String) -> Self {
+        Self::Invalid(message)
+    }
+}
+
+async fn preview(owner: Rc<ExportOwner>, body: &DeleteRequest) -> Result<Preview, ReviewFailure> {
     let reply: Preview = post_captured_no_redirect(PREVIEW, body, Ok(owner))
         .await
-        .map_err(|_| {
-            "The station could not show what would be deleted. Nothing was deleted.".to_string()
+        .map_err(|error| {
+            if access_refused(&error) {
+                ReviewFailure::Denied
+            } else {
+                ReviewFailure::Invalid(
+                    "The station could not show what would be deleted. Nothing was deleted.".into(),
+                )
+            }
         })?;
     reply.validate(
         &body.items,
@@ -86,6 +105,13 @@ impl Request {
         true
     }
 
+    fn blocked(mut self, failure: ReviewFailure) {
+        match failure {
+            ReviewFailure::Denied => self.controls.revoke(Unavailable::Denied),
+            ReviewFailure::Invalid(reason) => self.step.set(Step::Message(reason)),
+        }
+    }
+
     fn start(mut self, items: Vec<Item>) {
         let Some(owner) = self.controls.owner() else {
             return;
@@ -97,16 +123,16 @@ impl Request {
             let response = async {
                 let body = DeleteRequest::new(items, Flags::default())?;
                 if !self.active() {
-                    return Err("The selection changed.".into());
+                    return Err(ReviewFailure::Invalid("The selection changed.".into()));
                 }
                 preview(owner, &body).await
             }
             .await;
             if self.active() {
-                self.step.set(match response {
-                    Ok(plan) => Step::Review(plan),
-                    Err(reason) => Step::Message(reason),
-                });
+                match response {
+                    Ok(plan) => self.step.set(Step::Review(plan)),
+                    Err(failure) => self.blocked(failure),
+                }
             }
         });
     }
@@ -156,25 +182,36 @@ impl Request {
             if !self.recheck(owner.clone()).await {
                 return;
             }
-            let checked=async {
-                if !self.active(){return Err("The selection changed.".to_string())}
-                let next=preview(owner.clone(),&body).await?;
-                if !first.same_plan(&next) || next.would_delete!=body.items.len() {
-                    return Err("The files or warnings changed. Nothing was deleted. Close this review and check the items again.".into());
-                }
-                Ok(())
-            }.await;
+            let checked = preview(owner.clone(), &body).await;
             if !self.active() {
                 return;
             }
-            if let Err(reason) = checked {
-                self.step.set(Step::Message(reason));
-                return;
+            match checked {
+                Err(failure) => {
+                    self.blocked(failure);
+                    return;
+                }
+                // Keep each refusal and its explanation visible. This read-only
+                // review has no confirmation button, including for mixed results.
+                Ok(next) if !eligible(&next) => {
+                    self.accepted.set(false);
+                    self.step.set(Step::Review(next));
+                    return;
+                }
+                Ok(next) if !first.same_plan(&next) || next.would_delete != body.items.len() => {
+                    self.step.set(Step::Message("The files or warnings changed. Nothing was deleted. Close this review and check the items again.".into()));
+                    return;
+                }
+                Ok(_) => {}
             }
             self.step.set(Step::Waiting);
             let response =
                 post_captured_no_redirect::<_, DeleteResult>(DELETE, &body, Ok(owner)).await;
             if !self.active() {
+                return;
+            }
+            if response.as_ref().is_err_and(|error| access_refused(error)) {
+                self.controls.revoke(Unavailable::Denied);
                 return;
             }
             let outcome = response.and_then(|reply| {

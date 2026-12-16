@@ -64,17 +64,34 @@ impl Unavailable {
     }
 }
 
+// The no-redirect transport prefixes each HTTP refusal with its status. Only
+// that prefix is authoritative. Do not interpret or show text from the body.
+fn access_refused(message: &str) -> bool {
+    message.starts_with("HTTP 401:") || message.starts_with("HTTP 403:")
+}
+
 async fn check_access(owner: Rc<ExportOwner>) -> Result<(), Unavailable> {
-    let read = recording_download::saved_json::<settings_access::Access>(
+    let read = recording_download::saved_json_classified::<settings_access::Access>(
         settings_access::PATH,
         owner.clone(),
+        Some(recording_download::ReadFailureText {
+            http: |status, _| format!("HTTP {status}:"),
+            invalid_json: Some("Invalid settings list"),
+        }),
     );
-    let grant = super::station_settings_request::bounded(read).await;
+    let grant =
+        super::station_settings_request::bounded(async { read.await.map_err(|e| e.message) }).await;
     match grant {
         Ok(access) if owner.is_current() && advertised(&access) => Ok(()),
         Ok(_) => Err(Unavailable::Denied),
+        Err(message) if access_refused(&message) => Err(Unavailable::Denied),
         Err(_) => Err(Unavailable::Unconfirmed),
     }
+}
+
+fn invalidate_grants() {
+    let next = (*INVALIDATED.peek()).wrapping_add(1);
+    *INVALIDATED.write() = next;
 }
 
 fn account() -> Option<(u64, String)> {
@@ -138,9 +155,14 @@ pub(super) fn use_controls(kind: Kind) -> Controls {
                     account: original,
                     owner,
                 })),
-                // A read-only visitor does not need a denied-action notice.
-                Err(Unavailable::Denied) => (),
-                Err(reason) => unavailable.set(Some(reason)),
+                Err(reason) => {
+                    // A second collection can discover a change while the first is
+                    // still mounted or awaiting its earlier access response.
+                    invalidate_grants();
+                    if reason == Unavailable::Unconfirmed {
+                        unavailable.set(Some(reason));
+                    }
+                }
             }
         });
     });
@@ -199,8 +221,7 @@ impl Controls {
     }
 
     fn revoke(mut self, reason: Unavailable) {
-        let next = (*INVALIDATED.peek()).wrapping_add(1);
-        *INVALIDATED.write() = next;
+        invalidate_grants();
         self.grant.set(None);
         self.selected.set(BTreeSet::new());
         self.unavailable.set(Some(reason));
@@ -300,6 +321,22 @@ impl Controls {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn only_a_direct_auth_refusal_is_treated_as_a_denied_delete() {
+        for failure in ["HTTP 401:", "HTTP 403: denied"] {
+            assert!(access_refused(failure));
+        }
+        for failure in [
+            "HTTP 4030: invalid",
+            "HTTP 409: HTTP 403: nested",
+            "Settings request timed out",
+            "decode failed at line 1",
+            "HTTP 500: not authorized",
+        ] {
+            assert!(!access_refused(failure));
+        }
+    }
 
     #[test]
     fn one_current_station_grant_is_required() {

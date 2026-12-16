@@ -19,6 +19,8 @@ const action=(d,name)=>d.page.locator(modal).locator(hook(name));
 const paint=page=>page.evaluate(async()=>{await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));});
 const reader={admin:false,grant:true};
 const followupOnly=process.argv.includes('--delete-follow-up-only');
+const refusalOnly=process.argv.includes('--delete-refusals-only');
+assert(!(followupOnly&&refusalOnly),'Select one focused mode');
 
 async function matrix(d,region,state){
     const page=d.page,root='[data-saved-data-frame]';
@@ -355,9 +357,11 @@ async function run(theme,name,options,test){
     const d=await openDeletion(browser,bundle,theme,options);
     d.theme=theme;
     try{
-        await d.tab('data-export');
-        await d.page.locator('.gs26-recording-store .gs26-capture').first().waitFor();
-        await d.accessReady();
+        if(!options.splitSetup){
+            await d.tab('data-export');
+            await d.page.locator('.gs26-recording-store .gs26-capture').first().waitFor();
+            await d.accessReady();
+        }
         await test(d);checks.push({theme,name});
     }finally{
         try{await d.finish();}finally{network.push({theme,name,calls:d.calls,...d.log});}
@@ -387,7 +391,9 @@ try{
             ['retry-transient-access',{},retryTransientAccess],
             ['failed-row-planned-links',{},failedLinkEffects],
         ];
-        for(const [name,options,test] of (followupOnly?followup:[...scenarios,...followup])){
+        const selected=refusalOnly?(await import('./lib/saved-data-refusals.mjs')).refusalCases(
+            {action,control,legacyRows,paint,quiet,start}):followupOnly?followup:[...scenarios,...followup];
+        for(const [name,options,test] of selected){
             try{await run(theme,name,options,test);}
             catch(e){errors.push({theme,name,error:e.stack??String(e)});console.error(theme,name,String(e));}
         }
@@ -398,7 +404,7 @@ try{
 }
 const bad=frames.filter(f=>f.headerOverlap>1||f.layout.doc>1||f.layout.out.length||f.text.error||f.text.overlaps.length||f.text.walls.length);
 assert.deepEqual(errors,[],'Synthetic deletion scenarios');
-assert.equal(checks.length,followupOnly?8:30);
-assert.equal(frames.length,followupOnly?0:120);
+assert.equal(checks.length,refusalOnly?12:followupOnly?8:30);
+assert.equal(frames.length,refusalOnly||followupOnly?0:120);
 assert.deepEqual(bad.map(f=>({state:f.state,theme:f.theme,width:f.width,scale:f.scale,layout:f.layout.out,text:f.text})),[],'Deletion review layout');
 console.log(checks.length+' scenarios, '+frames.length+' frames, no layout findings.');

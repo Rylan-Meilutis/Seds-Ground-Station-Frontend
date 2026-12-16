@@ -11,6 +11,7 @@ export const protectedOnly={protected:true,accepted_fire:false};
 export const both={protected:true,accepted_fire:true};
 export const changedFile='example/late-supplement.csv';
 export const partialReason='This sample is still being saved.';
+export const rawDenial='Synthetic diagnostic 403. Internal record detail.';
 const refused='Example protected capture.';
 const origin='http://127.0.0.1:43718';
 const api='/api/data/delete';
@@ -47,7 +48,7 @@ export function material(item,flags,changed=false) {
         bytes:files.reduce((n,f)=>n+f.bytes,0),files,linked:spec.linked};
 }
 const order=items=>items.map(i=>[i.kind,i.id]).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)));
-export async function openDeletion(browser,bundle,theme,{admin=true,grant=true}={}) {
+export async function openDeletion(browser,bundle,theme,{admin=true,grant=true,splitSetup=false}={}) {
     const overrides=structuredClone(Object.fromEntries(['/api/auth/session','/api/recordings','/api/recordings/store','/api/fire_archive','/api/station/settings/access'].map(k=>[k,responses[k]])));
     const viewer=overrides['/api/auth/session'].body;
     viewer.roles=admin?['admin']:[];
@@ -60,6 +61,8 @@ export async function openDeletion(browser,bundle,theme,{admin=true,grant=true}=
     const accessPath='/api/station/settings/access';
     const accessReply=overrides[accessPath];
     const advertisedAccess=accessReply.body;
+    if(splitSetup)for(const path of ['/api/sim/catalog','/api/sim/runs','/api/live_prediction'])
+        overrides[path]={status:503,body:{reason:'Synthetic saved-list access test.'}};
     const desk=await openReports(browser,bundle,theme,{responses:overrides});
     const page=desk.page;
     // Watch the original desk's response so an absent-grant assertion cannot pass during loading.
@@ -88,7 +91,16 @@ export async function openDeletion(browser,bundle,theme,{admin=true,grant=true}=
             const plans=body.items.map(item=>material(item,step.flags,step.changed));
             const total=rows=>rows.reduce((n,p)=>n+p.bytes,0);
             calls.push({path,items:body.items,protected:body.protected,accepted_fire:body.accepted_fire});
+            if(step.forbidden){
+                (desk.log.refusedPosts??=[]).push({path,status:403});
+                return await route.fulfill({status:403,json:{error:rawDenial}});
+            }
             if(path===api+'/preview'){
+                if(step.rowRefusal){
+                    assert.equal(plans.length,1);
+                    Object.assign(plans[0],{status:'refused',refusal:step.rowRefusal});
+                    (desk.log.refusedPosts??=[]).push({path,status:200,rowStatus:'refused'});
+                }
                 const ready=plans.filter(r=>r.status==='would_delete');
                 if(step.wait)await step.wait;
                 return await route.fulfill({json:{items:plans,would_delete:ready.length,total_bytes:total(ready),needs:[...new Set(plans.flatMap(r=>r.needs))]}});
@@ -112,6 +124,7 @@ export async function openDeletion(browser,bundle,theme,{admin=true,grant=true}=
     await page.route(origin+api+'/preview',handle);
     await page.route(origin+api,handle);
     return {...desk,calls,
+        accessSnapshot(){return structuredClone(accessReply);},
         accessAvailable(available){
             accessReply.status=available?200:503;
             accessReply.body=available?advertisedAccess:{reason:'Temporary fixture read failure.'};
