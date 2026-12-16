@@ -819,7 +819,6 @@ export const LOCATE_ACTIVE_BACKGROUND = '#1d4ed8', LOCATE_ACTIVE_TEXT = '#ffffff
 /** The tilt range: from nearly straight down to nearly level (radians from straight down). */
 export const PHI_MIN = 0.12, PHI_MAX = 1.52;
 export const normalizeDeg = d => ((d % 360) + 360) % 360;
-/** The camera's compass bearing (the direction it looks, degrees from north) for an orbit angle. */
 /** Update the viewer's compass-up camera and request another frame only while turning. */
 export function advanceDeviceCameraHeading(view, now, step) {
     if (view.follow !== 'user-up' || !Number.isFinite(view.heading)) {
@@ -833,6 +832,7 @@ export function advanceDeviceCameraHeading(view, now, step) {
     view.userCameraFrameAt = turning ? now : null;
     return turning;
 }
+/** The camera's compass bearing (the direction it looks, degrees from north) for an orbit angle. */
 export function bearingOfTheta(theta) {return normalizeDeg(theta * 180 / Math.PI - 90);}
 export function thetaOfBearing(bearing) {return Math.PI / 2 + bearing * Math.PI / 180;}
 export const clampPhi = phi => Math.max(PHI_MIN, Math.min(PHI_MAX, phi));

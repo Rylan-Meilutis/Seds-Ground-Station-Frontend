@@ -130,7 +130,6 @@ function installCustomGestureHooks() {
     try {
         const mapCanvas = groundMap.getCanvas ? groundMap.getCanvas() : null;
         if (mapCanvas && mapCanvas !== canvas) {
-
             mapCanvas.addEventListener("wheel", safeMapCallback("map canvas wheel follow zoom", zoomFollowFromWheel), {
                 capture: true, passive: false, signal
             });
@@ -142,7 +141,6 @@ function installCustomGestureHooks() {
     // (dragstart). Shift-drag turns and tilts, as MapLibre's right- and Ctrl-drag do.
     canvas.addEventListener("mousedown", safeMapCallback("map mousedown", (event) => {
         if (!groundMap || event.button !== 0) return;
-
         state.mouseDown = true;
         mapGestureActive = true;
         if (!event.shiftKey) return;
@@ -185,7 +183,6 @@ function installCustomGestureHooks() {
     canvas.addEventListener("touchstart", safeMapCallback("map touchstart", (event) => {
         if (!groundMap) return;
         mapGestureActive = true;
-
         state.twoTouch = event.touches.length === 2 ? {start: touchPoints(event.touches), intent: null} : null;
     }), {passive: true, signal});
 
@@ -340,7 +337,6 @@ function installMapHooks() {
     });
 
     onMap("dragstart", "map dragstart", (event) => {
-
         suppressHighResPrefetch(300);
         // Two fingers drift as they pinch: that keeps following (a two-finger slide ends it in
         // the touchmove hook). One finger or the mouse dragging ends it.
@@ -349,7 +345,6 @@ function installMapHooks() {
         unlockMapInteraction({force: true, dropFollow: true, dropOrientation: true});
     });
     onMap("zoomstart", "map zoomstart", () => {
-
         suppressHighResPrefetch(300);
         if (followUserEnabled && currentFollowUserZoomCenter()) {
             beginFollowZoomHold(900);
@@ -359,9 +354,6 @@ function installMapHooks() {
         unlockMapInteraction({force: true, dropFollow: false, dropOrientation: false});
     });
     onMap("rotatestart", "map rotatestart", () => {
-        if (!isInternalCameraUpdate()) {
-
-        }
         suppressHighResPrefetch(300);
         if (isInternalCameraUpdate()) return;
         suppressFollowCameraUntilMs = Date.now() + 1500;
@@ -386,7 +378,6 @@ function installMapHooks() {
 function resetMapObjects(options = {}) {
     const clearTileRuntimeCache = !!(options && options.clearTileRuntimeCache);
     const preservedUserVisual = currentUserMarkerVisualLatLng();
-
     cancelZoomButtonAnimation();
     zoomButtonTargetZoom = null;
     cancelFollowZoomAnimation();

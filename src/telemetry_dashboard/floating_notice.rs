@@ -1,7 +1,7 @@
-//! Floating connection notices stay in view without pushing
-//! it down. Each notice minimizes to a small chip that stays visible and
+//! Floating connection notices stay in view without pushing the page
+//! down. Each notice minimizes to a small chip that stays visible and
 //! expands again on a tap; the choice holds only for the problem it was made
-//! for, so a new problem (a new disconnect, a location lost again) always
+//! for, so a new problem (a new disconnect) always
 //! shows expanded. The stack sits at the bottom of the screen in the toast
 //! dock (under the toasts, never under each other), clear of the header
 //! (Abort) and, on the map, of the map's control column (docs/ui-text.md

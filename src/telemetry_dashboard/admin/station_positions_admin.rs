@@ -390,7 +390,6 @@ async fn device_location_bounded() -> LocationResult {
 fn valid_position(latitude: f64, longitude: f64) -> bool {
     crate::geo_position::valid_lat_lon(latitude, longitude)
 }
-/// Fills the draft from a measured position, marking it unsaved.
 /// Read one device fix for this foreground map. This does not edit a form or station settings.
 pub(in crate::telemetry_dashboard) async fn foreground_map_location()
 -> Result<((f64, f64), u64), String> {
@@ -416,6 +415,7 @@ pub(in crate::telemetry_dashboard) async fn foreground_map_location()
     ))
 }
 
+/// Fills the draft from a measured position, marking it unsaved.
 fn fill_measured(form: &mut Form, coordinate: Coordinate, source: &str) {
     let mut next = Form::from_coordinate(Some(Coordinate {
         altitude_m: coordinate.altitude_m.filter(|v| v.is_finite()),
