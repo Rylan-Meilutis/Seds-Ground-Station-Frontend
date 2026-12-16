@@ -17,6 +17,8 @@ mod telemetry_dashboard {
 #[path = "../src/telemetry_dashboard/flight/launch_site.rs"]
 mod launch_site;
 #[path = "../src/telemetry_dashboard/admin/station_positions_admin.rs"]
+// The live map's one-shot device fix is not part of this form preview.
+#[allow(dead_code)]
 mod station_positions_admin;
 async fn http_get_json<T: DeserializeOwned>(path: &str) -> Result<T, String> {
     #[cfg(target_arch = "wasm32")]

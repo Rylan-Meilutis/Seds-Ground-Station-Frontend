@@ -391,8 +391,7 @@ fn valid_position(latitude: f64, longitude: f64) -> bool {
     crate::geo_position::valid_lat_lon(latitude, longitude)
 }
 /// Read one device fix for this foreground map. This does not edit a form or station settings.
-pub(in crate::telemetry_dashboard) async fn foreground_map_location()
--> Result<((f64, f64), u64), String> {
+pub(crate) async fn foreground_map_location() -> Result<((f64, f64), u64), String> {
     let result = device_location_bounded().await;
     let reason = if result.failure == Some(LocationFailure::Denied)
         || result.error.as_deref() == Some(LocationFailure::Denied.message())
