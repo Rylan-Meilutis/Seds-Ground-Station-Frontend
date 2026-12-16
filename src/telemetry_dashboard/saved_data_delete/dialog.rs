@@ -1,6 +1,6 @@
 //! A new selection always starts with an unconfirmed station preview.
 //! Neither editing a selection nor reopening the dialog reuses a confirmation.
-use super::model::{DeleteRequest, DeleteResult, Flags, Item, Preview, Status};
+use super::model::{DeleteRequest, DeleteResult, Flags, Item, LinkAction, Preview, Status};
 use super::{
     Controls, DELETE, PREVIEW, STYLE, Unavailable, access_refused, check_access, plan_view,
 };
@@ -44,6 +44,17 @@ fn eligible(plan: &Preview) -> bool {
                     .iter()
                     .all(|file| files.insert(file.path.as_str()))
         })
+}
+
+fn deleted_reports(reply: &DeleteResult) -> BTreeSet<&str> {
+    reply
+        .results
+        .iter()
+        .filter(|row| row.status == Status::Deleted)
+        .flat_map(|row| &row.linked)
+        .filter(|link| link.kind == "burn_report" && link.action == LinkAction::Deleted)
+        .map(|link| link.id.as_str())
+        .collect()
 }
 
 enum ReviewFailure {
@@ -229,6 +240,9 @@ impl Request {
                         .selected
                         .write()
                         .retain(|id| !ids.contains(id));
+                    super::super::flight::burn_report_view::forget_deleted_reports(
+                        deleted_reports(&reply),
+                    );
                     self.step.set(Step::Finished(reply));
                     ids
                 }
@@ -381,5 +395,33 @@ fn Review(controls: Controls, turn: u64, on_finished: EventHandler<Vec<String>>)
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod report_removal_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn only_a_deleted_report_link_on_a_deleted_item_retires_a_reader() {
+        let row = |id: &str, status: &str, links: &[(&str, &str, &str)]| {
+            json!({
+                "id":id, "kind":"recording", "label":id, "status":status, "found":true,
+                "protected":false, "accepted_fire":false, "needs":[], "bytes":0, "files":[],
+                "linked": links.iter().map(|(kind, id, action)| json!({
+                    "kind":kind, "id":id, "label":id, "action":action, "note":""
+                })).collect::<Vec<_>>(),
+                "refusal": if status == "failed" {Some("Still in use.")} else {None}
+            })
+        };
+        let reply = serde_json::from_value(json!({
+            "deleted":1, "not_deleted":1, "bytes_freed":0,
+            "results":[
+                row("first", "deleted", &[("burn_report","gone","deleted"),("burn_report","kept","kept"),("csv","other","deleted")]),
+                row("second", "failed", &[("burn_report","planned","deleted")])
+            ]
+        })).unwrap();
+        assert_eq!(deleted_reports(&reply), BTreeSet::from(["gone"]));
     }
 }

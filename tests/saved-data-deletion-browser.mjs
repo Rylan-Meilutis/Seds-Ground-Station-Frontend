@@ -167,6 +167,7 @@ async function ordinary(d){
     assert(/deleted|removed/i.test(await review.innerText()),'Ordinary outcome missing');
     await closeAndReturn(d,null,'close');
     await opener.waitFor({state:'detached'});
+    await expectFocus(d,d.page.locator('.gs26-recording-store').getByRole('heading').first());
 }
 async function enterProtected(d,accepted){
     const next=action(d,'continue');
@@ -234,6 +235,8 @@ async function multiple(d,kind){
     await closeAndReturn(d,null,'close');
     await control(d,items[0]).waitFor({state:'detached'});
     assert(await control(d,items[1],'pick').isChecked(),'Failed item lost its selection');
+    const collection=kind==='recording'?'.gs26-recording-store':'[data-fire-archive]';
+    await expectFocus(d,d.page.locator(collection).getByRole('heading').first());
 }
 async function doubleClickProtected(d){
     await start(d,[recording('cap-a')]);

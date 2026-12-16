@@ -6,6 +6,10 @@
     opener?.removeAttribute('data-delete-return');
     const header=[...document.querySelectorAll('.gs26-header-row')];
     const pane=root.closest('[data-workspace-pane]');
+    const collections=['.gs26-recording-store','[data-fire-archive]','[data-sim-runs]'];
+    const collection=collections.find(selector=>opener?.closest(selector) || root.closest(selector)
+        || root.nextElementSibling?.matches(selector));
+    let closedResults=false;
     const place=()=>{
         let edge=0;
         for (const element of header) {
@@ -31,6 +35,9 @@
     // Treat a double-click as one action. A fresh pointer press is needed
     // after the protected review replaces Continue with the final button.
     root.addEventListener('click',event=>{
+        if(event.target.closest('[data-delete-close]') && root.querySelector('[data-delete-plan]')){
+            closedResults=true;
+        }
         if(event.detail>1 && (event.target.closest('[data-delete-protected],[data-delete-confirm]') ||
             (event.target.closest('[data-delete-cancel]') && root.querySelector('[data-delete-protected]')))){
             event.preventDefault();
@@ -81,8 +88,16 @@
         window.removeEventListener('resize',place);
         window.removeEventListener('keydown',keys,true);
         requestAnimationFrame(()=>{
-            if(opener?.isConnected && !opener.disabled && document.activeElement===document.body){
+            if(document.activeElement!==document.body) return;
+            // A successful refresh can remove the invoking row even after Close.
+            if(!closedResults && opener?.isConnected && !opener.disabled && opener!==document.body){
                 opener.focus({preventScroll:true});
+                return;
+            }
+            const heading=collection && (pane || document).querySelector(collection)?.querySelector('h2,h3,h4');
+            if(heading){
+                if(!heading.hasAttribute('tabindex')) heading.tabIndex=-1;
+                heading.focus();
             }
         });
     });

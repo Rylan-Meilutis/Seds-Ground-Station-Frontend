@@ -13,6 +13,8 @@ pub(crate) use presentation::{
     environment_notes, environment_rows, phase_notes, phase_rows, report_sections, summary_metrics,
 };
 mod catalog;
+mod reader;
+pub(in crate::telemetry_dashboard) use reader::forget_deleted_reports;
 
 pub(crate) const LIST_PATH: &str = "/api/burn_reports";
 
@@ -367,13 +369,12 @@ pub(in crate::telemetry_dashboard) fn BurnReportsPanel(
     theme: super::layout::ThemeConfig,
 ) -> Element {
     let factory = super::station_settings_request::use_factory();
-    let mut list = use_signal(|| None::<Result<List, String>>);
-    let mut selected = use_signal(|| None::<String>);
-    let mut detail = use_signal(|| None::<Result<Report, String>>);
-    let mut selection = use_signal(|| 0_u64);
+    let mut reader = reader::use_reader(factory);
     use_future(move || async move {
         loop {
-            list.set(Some(factory.get_archive::<List>(LIST_PATH).await));
+            let revision = reader.peek().index_revision;
+            let reply = factory.get_archive::<List>(LIST_PATH).await;
+            reader.write().receive_list(revision, reply);
             #[cfg(target_arch = "wasm32")]
             gloo_timers::future::TimeoutFuture::new(10_000).await;
             #[cfg(not(target_arch = "wasm32"))]
@@ -381,22 +382,18 @@ pub(in crate::telemetry_dashboard) fn BurnReportsPanel(
         }
     });
     let mut open = move |id: String| {
-        let request_id = (*selection.peek()).wrapping_add(1);
-        selection.set(request_id);
-        selected.set(Some(id.clone()));
-        detail.set(None);
+        let revision = reader.write().open(id.clone());
         let request = factory.get_archive::<Report>(&detail_path(&id));
         spawn(async move {
             let reply = request.await;
-            if *selection.peek() == request_id && selected.peek().as_deref() == Some(id.as_str()) {
-                let matched = reply.and_then(|report| selected_detail(&id, report));
-                detail.set(Some(matched));
-            }
+            reader.write().receive_detail(revision, &id, reply);
         });
     };
+    let current = reader.read();
     rsx! {
-        BurnReportsView { theme, list: list(), detail: detail(), selected: selected(), on_open: move |id: String| open(id),
-            on_back: move |_| { selected.set(None); detail.set(None); } }
+        BurnReportsView { theme, list: current.list.clone(), detail: current.detail.clone(),
+            selected: current.selected.clone(), on_open: move |id: String| open(id),
+            on_back: move |_| reader.write().close() }
     }
 }
 

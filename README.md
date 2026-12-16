@@ -201,6 +201,11 @@ the review shows the station’s reason and stops before deleting any item.
 submitting a deletion. Clear the
 selection if another device removed a selected run.
 
+When you close the results, focus returns to the collection heading. If the
+station confirms it deleted a linked report, the app closes that report in
+other open panes. A missing entry or a failed refresh leaves an open report
+in place.
+
 FlightForge owns its saved runs. Its standalone catalogue uses the worker’s
 run-management permission (`run_simulations`) to delete one selected run.
 The station’s bulk deletion and file preview cover station-owned records.
