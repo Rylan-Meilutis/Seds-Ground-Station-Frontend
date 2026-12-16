@@ -133,15 +133,18 @@ try {
     await run('retired-view-cannot-consent',async desk => {
         const {page,attempts,audits} = desk;
         const dialog = await reviewIndex(page);
+        const before = desk.stats();
         desk.replaceWithViewer();
         // A background account/view replacement can unmount Settings while the dialog
         // owns focus. Retire that view without sending a pointer through the backdrop.
-        await page.locator('.gs26-settings').getByRole('button',{name:'Close',exact:true})
-            .evaluate(button => button.click());
-        await page.locator('.gs26-settings').waitFor({state:'hidden'});
+        const overlay = page.locator('.gs26-settings-dialog');
+        await overlay.getByRole('button',{name:'Close',exact:true}).evaluate(button => button.click());
+        await overlay.waitFor({state:'detached'});
         if (await dialog.isVisible()) await dialog.getByTestId('setting-confirm-button').click();
         await settings(page);
         await row(page,index).getByText('Daily',{exact:true}).waitFor();
+        assert(desk.stats().accessReads > before.accessReads && desk.stats().catalogueReads > before.catalogueReads,
+            'The reopened viewer read its own grants and catalogue');
         assert.equal(await pick(page).count(),0);
         assert.deepEqual(attempts,[]);
         assert.deepEqual(audits,[]);
@@ -202,9 +205,9 @@ try {
         await dialogFor(page,paper).getByTestId('setting-confirm-button').click();
         await bounded(request.started);
         await paperRow(page).getByText('Saving…',{exact:true}).waitFor();
-        const modal = page.locator('.gs26-settings');
-        await modal.getByRole('button',{name:'Close',exact:true}).click();
-        await modal.waitFor({state:'hidden'});
+        const overlay = page.locator('.gs26-settings-dialog');
+        await overlay.getByRole('button',{name:'Close',exact:true}).click();
+        await overlay.waitFor({state:'detached'});
         const before = desk.stats();
         desk.replaceWithViewer();
         await settings(page);
