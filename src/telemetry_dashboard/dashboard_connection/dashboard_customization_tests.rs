@@ -108,7 +108,8 @@ fn check_replay_labels() {
         assert_eq!(personal.hidden, ["custom"]);
     }
     layout.main_tabs = vec!["vehicle".into(), "replay".into()];
-    let tabs = available_main_tabs(&layout, false, None);
+    let viewer = auth::PageAccess::from_session(&viewer_session());
+    let tabs = available_main_tabs(&layout, false, None, viewer);
     assert_eq!(tabs.iter().filter(|&&item| item == tab).count(), 1);
 }
 

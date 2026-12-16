@@ -161,8 +161,11 @@ In **Checklists**, choose **Read only** to browse the station’s lists without 
 Choose a list to see its items in the station’s order with their recorded status. If two
 lists share a name, the picker includes their IDs. List buttons wrap onto another row
 when their words need more space. **Update progress** returns to the
-existing check, sign-off and administration controls. Both views show the station’s
-reason when it refuses a read, or the HTTP status if it supplies no explanation.
+existing check, sign-off and administration controls. The two mode buttons appear
+when the station supplies a current checklist document, including an empty one.
+A temporary outage can leave the last received items available to read. A refusal
+clears those items and shows the station’s reason, or the HTTP status when no
+reason was supplied. The mode buttons return when the document is current again.
 
 ## Custom State dashboard
 

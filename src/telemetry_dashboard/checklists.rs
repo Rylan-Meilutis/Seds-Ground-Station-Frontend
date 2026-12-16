@@ -409,7 +409,7 @@ fn ChecklistContents(
            message.set(String::new());
        }},"Manage checklists"}}
       }
-      if draft.read().is_none() {
+      if current_document && draft.read().is_none() {
        div { class:"gs-btn-row", role:"group", "aria-label":"Checklist view",
         button { class:if !read_only() {"gs-btn gs-btn--primary"} else {"gs-btn gs-btn--ghost"}, "aria-pressed":(!read_only()).to_string(), onclick:move |_| read_only.set(false), "Update progress" }
         button { class:if read_only() {"gs-btn gs-btn--primary"} else {"gs-btn gs-btn--ghost"}, "aria-pressed":read_only().to_string(), onclick:move |_| read_only.set(true), "Read only" }
