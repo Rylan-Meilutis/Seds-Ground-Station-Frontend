@@ -119,6 +119,18 @@ impl NoticeColors {
     }
 }
 
+/// The station link notice is about this device's own connection: losing the
+/// station (or still connecting) is a warning for this viewer, never an error
+/// and never shared. A saved dashboard in place of the station's layout stays
+/// in the error colours.
+pub(crate) fn station_notice_colors(theme: &ThemeConfig, cached_layout: bool) -> NoticeColors {
+    if cached_layout {
+        NoticeColors::error(theme)
+    } else {
+        NoticeColors::warning(theme)
+    }
+}
+
 /// The bottom-right dock the floating notices share with the toasts
 /// (`.gs26-toast-dock`, fixed; no layout space). It keeps clear of the map's
 /// control column while the map shows and floats over the full-screen map.

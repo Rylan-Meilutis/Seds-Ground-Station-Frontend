@@ -51,8 +51,11 @@ Dismiss for the saved dashboard) and a simulation in progress
   the header, the page and the map keep their size), at most half the screen
   high, clear of the header and ABORT at the top and, on the map, of the map's
   control column. Over the full-screen map too.
-- The **–** button minimizes a notice to a chip that stays visible: a red
-  "Disconnected · retry N s" (or "Connecting…", "Saved dashboard"). A tap on the chip expands it.
+- The station link notice is about this device's own connection, so losing the station (or still
+  connecting) is a **warning** for this viewer in the warning colours, never an error, and it is never
+  shared with other devices. A saved dashboard in place of the station's layout stays in the error colours.
+- The **–** button minimizes a notice to a chip that stays visible: an amber
+  "Disconnected · retry N s" (or "Connecting…"; a red "Saved dashboard"). A tap on the chip expands it.
 - On the live Map, the top-left status group holds the altitude or no-fix chip and this device’s location status. Allow location asks this device for one foreground fix. The right-hand map controls remain accessible. The replay map does not offer live device permission.
 - A minimize holds only for that problem: once the station reconnects, its next disconnect shows expanded.
 - Data stays marked stale as before; nothing here changes what may be sent.

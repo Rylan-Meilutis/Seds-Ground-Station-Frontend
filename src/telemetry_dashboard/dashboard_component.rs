@@ -4531,7 +4531,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                     reload_button: dock_reload_button.clone(),
                                     connect_button: dock_connect_button.clone(),
                                     on_dismiss_cached: move |msg: String| layout_error_dismissed.set(Some(msg)),
-                                    colors: floating_notice::NoticeColors::error(&theme),
+                                    colors: floating_notice::station_notice_colors(&theme, layout_cached_error_banner.is_some()),
                                 }
                             }
                             sim_run_view::SimRunNotice { theme: theme.clone() }

@@ -122,3 +122,21 @@ fn location_notice_exposes_a_foreground_action_only_for_the_location() {
         "{html}"
     );
 }
+
+#[test]
+fn losing_the_station_is_a_local_warning_not_an_error() {
+    let theme = ThemeConfig::default();
+    assert_eq!(
+        station_notice_colors(&theme, false),
+        NoticeColors::warning(&theme),
+        "this device lost the station: a warning for this viewer"
+    );
+    assert_ne!(
+        station_notice_colors(&theme, false),
+        NoticeColors::error(&theme)
+    );
+    assert_eq!(
+        station_notice_colors(&theme, true),
+        NoticeColors::error(&theme)
+    );
+}
