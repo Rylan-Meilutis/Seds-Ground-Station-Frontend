@@ -221,7 +221,7 @@ A legacy recording whose only time is in its file name shows â€œfrom file nameâ€
 The picker keeps saved names and groups HITL captures under Test fire when
 the station identifies that purpose. Other HITL captures keep their station
 label. A selected title belongs to the station and sign-in that supplied it. Use **Full screen** to expand a Data chart
-or its chart panel and **Exit full screen** to return. Browsers
+or its chart panel and **Exit full screen** to return. The panel controls wrap onto another line when larger text needs more room. Browsers
 save through their download manager; native clients save to Downloads (or
 Documents) and display the path. The segment being written exports the rows
 committed when requested. Administrators can power off or reboot the connected

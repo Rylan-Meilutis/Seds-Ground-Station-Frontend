@@ -371,7 +371,7 @@ pub(super) fn DataGraphPanel(
     rsx! {
         div { id: "{panel_id}", style: "flex:0; width:100%; margin-top:6px;",
             div { style: "width:100%;",
-                div { style: "display:flex; justify-content:flex-end; gap:8px; margin-bottom:6px;",
+                div { class: "gs26-time-tools gs26-data-graph-tools", style: "justify-content:flex-end; margin-bottom:6px;",
                     button {
                         style: "padding:6px 12px; border-radius:999px; border:1px solid {theme.info_accent}; background:{theme.info_background}; color:{theme.info_text}; font-size:0.85rem; cursor:pointer;",
                         onclick: on_toggle_chart,
@@ -424,7 +424,7 @@ pub(super) fn DataGraphPanel(
 
                 rsx! {
                     div { style: "position:fixed; inset:0; z-index:9998; padding:16px; background:{theme.app_background}; display:flex; flex-direction:column; gap:12px;",
-                        div { style: "display:flex; align-items:center; justify-content:space-between; gap:12px;",
+                        div { class: "gs26-time-tools gs26-data-graph-tools", style: "justify-content:space-between; gap:12px;",
                             h2 { style: "margin:0; color:{theme.main_tab_accents.get(\"data\").map(String::as_str).unwrap_or(\"#f97316\")};", "{translate_text(\"Data Graph\")}" }
                             button {
                                 style: "padding:6px 12px; border-radius:999px; border:1px solid {theme.info_accent}; background:{theme.info_background}; color:{theme.info_text}; font-size:0.85rem; cursor:pointer;",

@@ -192,13 +192,13 @@ function selectedOptionWidth(field) {
     } finally {probe.remove();}
 }
 
-export async function capture(page,selector,state,theme,focus,selectedOption,checkFrame) {
+export async function capture(page,selector,state,theme,focus,selectedOption,checkFrame,scales=shots?[1,2]:[1]) {
     const region=page.locator(selector);
     await region.waitFor({state:'visible'});
     if(shots)await fs.mkdir(shots,{recursive:true});
     for(const [width,height] of (shots?[[1280,800],[430,932],[375,812],[320,800]]:[[430,932],[320,800]])){
         await page.setViewportSize({width,height});
-        for(const scale of (shots?[1,2]:[1])){
+        for(const scale of scales){
             await resizeText(region,scale);
             await region.scrollIntoViewIfNeeded();
             if(selectedOption){

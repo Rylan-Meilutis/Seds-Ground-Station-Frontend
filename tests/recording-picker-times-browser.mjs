@@ -27,6 +27,7 @@ async function check(theme, clock24h, state) {
     const release = deferred();
     let delayStore = false;
     let disconnect;
+    let notifyReconnected;
     const storeWithLabel = label => {
         const copy = structuredClone(store);
         copy.groups[0].captures[0].label = label;
@@ -37,7 +38,10 @@ async function check(theme, clock24h, state) {
         await context.addInitScript(value => localStorage.setItem('gs_clock_24h', value), clock24h ? 'on' : 'off');
         return context;
     }};
-    const app = await openStation(display, {theme, allowed: false, onSocket: close => {disconnect = close;}, reply: async (_, url) => {
+    const app = await openStation(display, {theme, allowed: false, onSocket: close => {
+        disconnect = close;
+        notifyReconnected?.();
+    }, reply: async (_, url) => {
         if (url === '/api/recordings') {
             if (state === 'loading') await release.promise;
             if (state === 'refused') return {status: 403, json: {reason: 'Reading is refused.'}};
@@ -77,8 +81,9 @@ async function check(theme, clock24h, state) {
             await trigger.click();
             const oldRequest = await pending;
             const oldFinished = oldRequest.response().then(response => response?.finished());
-            const reconnect = page.waitForEvent('websocket', {
-                predicate: socket => new URL(socket.url()).pathname === '/ws', timeout: 20000
+            const reconnect = new Promise((resolve, reject) => {
+                const timeout = setTimeout(() => reject(new Error('Synthetic station did not reconnect')), 20000);
+                notifyReconnected = () => {clearTimeout(timeout); resolve();};
             });
             await disconnect();
             await reconnect;
@@ -149,6 +154,31 @@ async function check(theme, clock24h, state) {
     }
 }
 
+// Check the touch target and the actual painted line boxes at normal and doubled text,
+// including fast runs without screenshots. Record every bad frame before reporting.
+async function captureChartControl(page, selector, state, theme, button) {
+    await capture(page, selector, state, theme, button, undefined, async frame => {
+        const geometry = await button.evaluate(node => {
+            const bounds = node.getBoundingClientRect();
+            const caption = document.createRange();
+            caption.selectNodeContents(node);
+            const lines = [...caption.getClientRects()].filter(rect => rect.width && rect.height);
+            return {
+                height: bounds.height,
+                lines: lines.length,
+                contained: lines.every(rect => rect.top >= bounds.top - 1 && rect.bottom <= bounds.bottom + 1
+                    && rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1),
+                separate: lines.every((rect, i) => i === 0 || rect.top >= lines[i - 1].bottom - 1),
+            };
+        });
+        if (geometry.height < 44 || !geometry.lines || !geometry.contained || !geometry.separate) {
+            const failure = JSON.stringify({...frame, ...geometry});
+            console.error('FAIL chart control caption', failure);
+            findings.push(failure);
+        }
+    }, [1, 2]);
+}
+
 try {
     for (const theme of ['light', 'dark']) {
         for (const clock24h of [true, false]) await check(theme, clock24h, 'saved');
@@ -163,12 +193,12 @@ try {
             await panel.waitFor();
             if (await panel.innerText() !== 'Full screen') findings.push(`${theme}: open chart panel caption`);
             await panel.evaluate(el => el.parentElement.setAttribute('data-picker-chart-tools', ''));
-            await capture(page, '[data-picker-chart-tools]', 'chart-tools', theme, panel);
+            await captureChartControl(page, '[data-picker-chart-tools]', 'chart-tools', theme, panel);
             await panel.click();
             const exit = page.getByRole('button', {name: /^Exit full ?screen$/i}).first();
             if (await exit.innerText() !== 'Exit full screen') findings.push(`${theme}: close chart panel caption`);
             await exit.evaluate(el => el.parentElement.setAttribute('data-picker-chart-exit', ''));
-            await capture(page, '[data-picker-chart-exit]', 'chart-exit', theme, exit);
+            await captureChartControl(page, '[data-picker-chart-exit]', 'chart-exit', theme, exit);
             await exit.click();
         } finally {
             app.assertIsolated();
