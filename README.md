@@ -1198,6 +1198,8 @@ files remain under `static/vendor/maplibre-gl` in the selected frontend checkout
 not in the parent GroundStation source.
 
 
+Warning and error indicators in the sidebar, tab navigation and status card pulse together using station network time. Before this device receives a clock sample, its indicators share one local rhythm. With reduced motion enabled, their highlight stays steady.
+
 In **Warnings** and **Errors**, the station can group a duplicate warning with the related active error. If the station identifies a reviewable board disconnection there, an administrator may choose **Acknowledge board outage**. Both viewers then see who reviewed the outage. The error keeps its original message and active indication until the station reports a change.
 
 When an outage needs review, the Errors button in the status header shows both the error count and the number of outages to review. At larger text sizes, this caption and the outage acknowledgement button wrap to keep their full labels readable.
