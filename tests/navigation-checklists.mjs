@@ -239,13 +239,12 @@ try {
   await profile.routeWebSocket(url=>url.pathname==='/ws',s=>s.onMessage(()=>{}));
   const mobile=await profile.newPage();await mobile.goto(origin+'/dashboard');
   const menu=mobile.locator('.gs26-header-menu-toggle');await menu.waitFor();
+  // Signing in and out lives in Settings > Account, not in Tools.
   const authButton=mobile.locator('.gs26-utility-menu button').filter({hasText:/sign (in|out)/i});
-  await authButton.waitFor({state:'attached'});
-  assert.equal(await authButton.count(),1,'account action stays in Tools');
   assert.equal(await mobile.getByText(/queue drops/i).count(),0,'queue counters are kept out of the regular UI');
-  assert.equal(await authButton.isVisible(),false,'account action follows the closed Tools/menu state');
   await menu.click();const panel=mobile.locator('#gs26-mobile-menu');
-  assert(await authButton.isVisible(),'account action is accessible in the expanded menu');
+  await panel.locator('.gs26-utility-menu').waitFor({state:'attached'});
+  assert.equal(await authButton.count(),0,'no account action in Tools');
   const bounds=await panel.boundingBox();
   assert(bounds.x>=0&&bounds.x+bounds.width<=390&&bounds.y+bounds.height<=844,'Tools dropdown fits viewport');
   assert.equal(await panel.locator('nav').count(),0,'Tools does not duplicate page navigation');
@@ -280,14 +279,21 @@ try {
    // A tap outside the open pop-out only closes it; Tools opens after.
    await menu.click({force:true});
    await mobile.locator('.gs26-navigation-backdrop').waitFor({state:'detached'});
-   assert.equal(await authButton.isVisible(),false,'the closing tap does not open Tools');
+   const reload=mobile.locator('.gs26-utility-menu button').filter({hasText:/^Reload$/});
+   assert.equal(await reload.isVisible(),false,'the closing tap does not open Tools');
    await menu.click();
-   assert(await authButton.evaluate(button=>{const rect=button.getBoundingClientRect();const hit=document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2);return hit===button||button.contains(hit);}), 'Tools authentication is on top once open');
-   await authButton.click();
+   assert(await reload.evaluate(button=>{const rect=button.getBoundingClientRect();const hit=document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2);return hit===button||button.contains(hit);}), 'Tools is on top once open');
+   await menu.click();
+   // Signing in is in Settings > Account.
+   const rail=mobile.getByRole('navigation',{name:'Mission navigation'});
+   if(!await rail.isVisible())await mobile.getByRole('button',{name:'Show navigation sidebar',exact:true}).click();
+   await mobile.getByRole('link',{name:'Settings',exact:true}).click();
+   await mobile.locator('[data-settings-tab="account"]').click();
+   await mobile.getByRole('button',{name:'Sign in',exact:true}).click();
    await mobile.waitForURL(/login/);
   }
   await profile.close();
  }
  Object.assign(session,originalSession);
- console.log('PASS: mobile menu dimensions, signed-out login through Tools, independent publisher/voice/manager tabs, saved tile ordering/resizing, stale revisions and live revocation');
+ console.log('PASS: mobile menu dimensions, signed-out login through Settings > Account, independent publisher/voice/manager tabs, saved tile ordering/resizing, stale revisions and live revocation');
 }finally{await browser.close();await new Promise(r=>server.close(r));}

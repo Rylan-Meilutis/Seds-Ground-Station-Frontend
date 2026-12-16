@@ -165,14 +165,16 @@ fixture+=`try {
   assert.equal(await body.locator('fieldset:disabled [data-station-parameter],[data-station-parameters-readonly],[data-planner-read-only]').count(),0,label+' '+name);
   return body;
  }
- // View only: nothing of the station's to change; only this device's proximity choice.
+ // View only: nothing of the station's to change; the proximity lock status.
  {
   session.roles=[];session.permissions.send_commands=false;session.allowed_commands=[];session.can_view_calibration=false;session.can_edit_calibration=false;
   const {context,page,errors}=await open(375,667);
   const list=await settings(page);
   assert.deepEqual(await sectionsOf(list),['Safety'],'view only: only the section it can use, no empty categories');
   const body=await visit(page,list,'Safety','view-only');
-  await body.locator('[data-proximity-user]').waitFor();
+  // The station's lock status; this device's choices are in Settings > Account.
+  await body.locator('[data-proximity-status]').waitFor();
+  assert.equal(await body.locator('[data-proximity-user]').count(),0,'this device is under Account');
   assert.equal(await body.locator('[data-proximity-enabled]').count(),0,'no station proximity settings');
   assert.equal(await body.locator('[data-station-parameter]').count(),0);
   if(artifacts)await page.screenshot({path:artifacts+'/settings-access-view-only.png',fullPage:true});
