@@ -1,5 +1,6 @@
 //! Publication of the station's main audience feed is an explicit manager action.
 use super::neutral_request_owner;
+use crate::telemetry_dashboard::list_keys;
 use dioxus::prelude::*;
 use serde::Deserialize;
 
@@ -136,7 +137,12 @@ fn StreamHistory(revision: u64) -> Element {
         button { class:"gs-btn gs-btn--ghost", aria_expanded:open().to_string(), onclick:move |_| open.toggle(),
             if open() { "Hide stream history" } else { "Stream history" }
         }
-        if open() { HistoryPage { key:"{revision}" } }
+        if open() {
+            // A new journal revision returns the open history to its latest page.
+            for (history_key, _) in list_keys::keyed([revision], u64::to_string) {
+                HistoryPage { key:"{history_key}" }
+            }
+        }
     }
 }
 
@@ -163,10 +169,13 @@ fn HistoryPage() -> Element {
                 .filter(|_| changes.len() == 100);
             rsx! {
                 ul { aria_label:"Stream history",
-                    for change in changes {
-                        { let verb=if change.live {"Started"} else {"Stopped"};
-                          let stamp=crate::telemetry_dashboard::format_timestamp_ms_local_datetime(change.at_ms);
-                          rsx!{li {key:"{change.revision}","{verb} by {change.by} · {stamp}"}}
+                    for (row_key, change) in list_keys::keyed(changes, |change| change.revision.to_string()) {
+                        li { key:"{row_key}",
+                            {
+                                let verb = if change.live { "Started" } else { "Stopped" };
+                                let stamp = crate::telemetry_dashboard::format_timestamp_ms_local_datetime(change.at_ms);
+                                format!("{verb} by {} · {stamp}", change.by)
+                            }
                         }
                     }
                 }
