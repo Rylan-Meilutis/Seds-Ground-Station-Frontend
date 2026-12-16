@@ -74,8 +74,14 @@ pub(in crate::telemetry_dashboard) fn GroundStationSettings(
                 }
             }
             for (current_revision, policy_view_key) in [(revision(), super::station_mode_observer::view_key())] {
+                if super::settings_access::site_reader_only(&known, admin, section.key()) {
+                    super::station_parameters::StationParameterCards {
+                        context:format!("{current_revision}-{policy_view_key}"), section:section.key().to_owned(), theme:theme.clone(), site_only:true,
+                    }
+                } else {
                 StationSettingsBody {key:"station-settings-{current_revision}-{policy_view_key}",layout:layout.clone(),action_policy,fill_targets,calibration_context,abort_only_mode,theme:theme.clone(),
                     on_reload:move |_|revision.set(revision().saturating_add(1)),
+                }
                 }
             }
         }
@@ -284,6 +290,15 @@ const STATION_SETTINGS_CSS: &str = r#"
 .gs26-settings .gs26-station-card h3{text-transform:none;letter-spacing:normal}
 .gs26-station-card label{text-transform:none!important;letter-spacing:normal!important}
 .gs26-station-card{gap:10px}
+.gs26-settings [data-site-preference-group]{display:grid;gap:var(--gs-space-3);min-inline-size:0}
+.gs26-settings [data-site-preferences] .gs-btn{height:auto!important;line-height:1.3!important;white-space:normal;overflow-wrap:anywhere;padding-block:var(--gs-space-2)!important}
+.gs26-settings [data-site-preferences] select[data-setting-select]{width:100%;max-width:100%;box-sizing:border-box}
+@media(max-width:375px){
+  .gs26-settings .gs-card[data-site-preferences]{padding-inline:var(--gs-space-2)!important}
+  .gs26-settings [data-site-preferences] .gs-btn{padding-inline:var(--gs-space-2)!important}
+  .gs26-settings [data-site-preferences] select[data-setting-select]{padding-inline:var(--gs-space-1)!important}
+}
+
 .gs26-station-card h3{margin:0;font-size:15px;line-height:1.3}
 .gs26-station-card>section,.gs26-station-card>div>section{min-width:0}
 .gs26-station-start,.gs26-station-card .gs26-station-pairing-link{justify-self:start;width:auto}
@@ -359,16 +374,37 @@ fn FillSourceSetting(
             }
         });
     });
+    let copy =
+        super::settings_access::presentation(&super::settings_access::ACCESS.read(), "fill_source");
+    let label = copy
+        .as_ref()
+        .map(|row| row.label.as_str())
+        .filter(|label| !label.trim().is_empty())
+        .unwrap_or("Fill cutoff loadcell")
+        .to_owned();
+    let help = copy
+        .as_ref()
+        .and_then(super::settings_access::Setting::help_text);
+    let mut options = vec![
+        super::form_controls::SelectOption::new("kg50", "50 kg loadcell (signed calibrated value)"),
+        super::form_controls::SelectOption::new(
+            "kg1000_absolute",
+            "1000 kg loadcell (absolute calibrated value)",
+        ),
+    ];
+    if let Some(copy) = &copy {
+        copy.describe_options(&mut options);
+    }
     rsx! {section {class:"gs-card gs26-station-card",
+            if let Some(help) = help {
+                div { class:"gs26-info-heading", super::info_modal::InfoButton { title:label.clone(), body:help.to_owned(), full_size:true } }
+            }
             super::form_controls::SettingSelect {
-                label: "Fill cutoff loadcell".to_string(),
+                label,
                 id: "fill-cutoff-loadcell".to_string(),
                 test_id: "fill-cutoff-loadcell".to_string(),
                 value: value.read().as_ref().map(|cfg|cfg.fill_source.clone()).unwrap_or_default(),
-                options: vec![
-                    super::form_controls::SelectOption::new("kg50", "50 kg loadcell (signed calibrated value)"),
-                    super::form_controls::SelectOption::new("kg1000_absolute", "1000 kg loadcell (absolute calibrated value)"),
-                ],
+                options,
                 disabled: disabled||busy()||!supported()||value.read().is_none(),
                 onchange:move|requested:String|{
                     if disabled||busy()||!supported(){return;}let Some(mut cfg)=value.read().clone()else{return;};
@@ -381,8 +417,35 @@ fn FillSourceSetting(
                     }busy.set(false);});
                 },
             }
-            if !message().is_empty(){p {role:"status",class:"gs26-station-note","{message}"}}
+            if !message().is_empty() {
+                if value.read().is_none() || !supported() {
+                    div {role:"status",class:"gs26-info-heading",
+                        span {"Source unavailable."}
+                        super::info_modal::InfoButton {
+                            title:"Source unavailable".to_string(), body:source_read_detail(&message()), full_size:true,
+                        }
+                    }
+                } else {
+                    p {role:"status",class:"gs26-station-note","{message}"}
+                }
+            }
         }}
+}
+
+fn source_read_detail(message: &str) -> String {
+    let body = message
+        .find('{')
+        .and_then(|start| serde_json::from_str::<serde_json::Value>(&message[start..]).ok());
+    body.as_ref()
+        .and_then(|body| {
+            ["reason", "message", "error"].into_iter().find_map(|key| {
+                body.get(key)?
+                    .as_str()
+                    .filter(|text| !text.trim().is_empty())
+            })
+        })
+        .unwrap_or(message)
+        .to_owned()
 }
 
 /// The station's MCP3564R reference setting (volts), as last loaded or saved

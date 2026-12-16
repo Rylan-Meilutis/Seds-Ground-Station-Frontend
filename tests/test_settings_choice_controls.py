@@ -31,6 +31,7 @@ CLIENT_SETTINGS = [
 STATION_SETTINGS = [
     "src/telemetry_dashboard/settings/station_settings.rs",
     "src/telemetry_dashboard/settings/station_parameters.rs",
+    "src/telemetry_dashboard/settings/station_parameters/site/view.rs",
     "src/telemetry_dashboard/settings/paired_settings.rs",
     "src/telemetry_dashboard/actions/actions_tab/mission_settings.rs",
 ]

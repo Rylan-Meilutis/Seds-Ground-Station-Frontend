@@ -1,0 +1,22 @@
+{
+  "choices": [
+    {
+      "label": "50 kg loadcell",
+      "value": "kg50"
+    },
+    {
+      "label": "1000 kg loadcell",
+      "value": "kg1000_absolute"
+    }
+  ],
+  "editable": false,
+  "help": "Sensor names reported by the station.",
+  "id": "fill_source",
+  "label": "Fill cutoff loadcell",
+  "requires": [
+    [
+      "send_commands"
+    ]
+  ],
+  "section": "loadcells"
+}

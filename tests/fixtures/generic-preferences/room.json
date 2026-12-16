@@ -1,0 +1,88 @@
+{
+  "version": 1,
+  "revision": 8,
+  "schema_revision": "layout-room-v2",
+  "parameters": [
+    {
+      "id": "site.room_view",
+      "label": "Room view",
+      "section": "network",
+      "group": "Room display",
+      "unit": "",
+      "type": "integer",
+      "min": 10,
+      "max": 40,
+      "step": 1,
+      "default": 20,
+      "value": 20,
+      "configured": false,
+      "help": "",
+      "edit_permission": "send_commands",
+      "editable": true,
+      "control": "choice",
+      "choices": [
+        {
+          "value": 40,
+          "label": "Standard"
+        },
+        {
+          "value": 20,
+          "label": "Standard"
+        },
+        {
+          "value": 10,
+          "label": "Summary"
+        },
+        {
+          "value": 30,
+          "label": "Detail"
+        }
+      ]
+    },
+    {
+      "id": "site.legend",
+      "label": "Legend",
+      "section": "network",
+      "group": "Room display",
+      "unit": "",
+      "type": "integer",
+      "min": 0,
+      "max": 1,
+      "step": 1,
+      "default": 0,
+      "value": 0,
+      "configured": false,
+      "help": "",
+      "edit_permission": "send_commands",
+      "editable": true,
+      "control": "boolean",
+      "choices": [
+        {
+          "value": 1,
+          "label": "Shown"
+        },
+        {
+          "value": 0,
+          "label": "Hidden"
+        }
+      ]
+    },
+    {
+      "id": "site.text_lines",
+      "label": "Maximum rows <example>",
+      "section": "network",
+      "group": "Room display",
+      "unit": "",
+      "type": "integer",
+      "min": 1,
+      "max": 8,
+      "step": 1,
+      "default": 3,
+      "value": 3,
+      "configured": false,
+      "help": "Show values < 2 & > 0",
+      "edit_permission": "send_commands",
+      "editable": false
+    }
+  ]
+}

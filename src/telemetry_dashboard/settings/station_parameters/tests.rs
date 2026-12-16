@@ -232,3 +232,19 @@ fn supply_warnings_decode_and_show_in_the_sections_they_name() {
     );
     assert!(warnings_in(&gse, "sequences").is_empty());
 }
+
+#[test]
+fn configured_preferences_never_enter_legacy_single_revision_writes() {
+    let list: List = serde_json::from_value(serde_json::json!({
+        "version":1,"revision":3,"schema_revision":"invented-settings",
+        "parameters":[{
+            "id":"site.rows","section":"network","label":"Display rows","group":"Display",
+            "type":"integer","min":1,"max":20,"value":5,"default":5,"editable":true
+        }]
+    }))
+    .unwrap();
+    assert!(
+        groups(&list, "network").is_empty(),
+        "a configured preference entered an editor that cannot pin its definition"
+    );
+}

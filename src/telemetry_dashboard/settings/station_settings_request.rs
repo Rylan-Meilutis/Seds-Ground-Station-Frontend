@@ -28,18 +28,24 @@ impl Verb {
     }
 }
 
+type FailureMessage = super::recording_download::HttpFailureMessage;
+
+fn http_failure(status: u16, body: &str) -> String {
+    format!(
+        "HTTP {status}: {}",
+        body.chars().take(200).collect::<String>()
+    )
+}
+
 /// A local station's answer, read exactly as a station response.
 fn local_result<T: DeserializeOwned>(
     verb: Verb,
     reply: super::station_link::Reply,
+    failure_message: FailureMessage,
 ) -> Result<T, String> {
     let text = reply.text();
     if !reply.ok() {
-        return Err(format!(
-            "HTTP {}: {}",
-            reply.status,
-            text.chars().take(200).collect::<String>()
-        ));
+        return Err(failure_message(reply.status, &text));
     }
     let text = if verb.empty_ok() && text.trim().is_empty() {
         "null"
@@ -130,17 +136,38 @@ pub(in crate::telemetry_dashboard) fn put_captured<B: Serialize, T: DeserializeO
     body: &B,
     owner: Result<Rc<ExportOwner>, String>,
 ) -> impl std::future::Future<Output = Result<T, String>> + 'static + use<B, T> {
+    put_captured_with_reason(path, body, owner, http_failure)
+}
+
+/// Decode the station's complete refusal for a settings PUT whose response
+/// may include a full catalog before the human-readable reason.
+pub(in crate::telemetry_dashboard) fn put_captured_with_reason<
+    B: Serialize,
+    T: DeserializeOwned + 'static,
+>(
+    path: &str,
+    body: &B,
+    owner: Result<Rc<ExportOwner>, String>,
+    failure_message: FailureMessage,
+) -> impl std::future::Future<Output = Result<T, String>> + 'static + use<B, T> {
     let path = path.to_owned();
-    let body = serde_json::to_string(body).map_err(|e| e.to_string());
+    let body = serde_json::to_vec(body).map_err(|e| e.to_string());
     async move {
-        bounded(send_verb(
+        #[cfg(not(target_arch = "wasm32"))]
+        let request =
+            send_owned_class(Verb::Put, &path, JSON, body?, owner?, true, failure_message);
+        #[cfg(target_arch = "wasm32")]
+        let request = send_owned_policy(
             Verb::Put,
             &path,
             JSON,
-            body?.into_bytes(),
+            body?,
             owner?,
-        ))
-        .await
+            true,
+            true,
+            failure_message,
+        );
+        bounded(request).await
     }
 }
 const JSON: &str = "application/json";
@@ -231,7 +258,16 @@ async fn send_verb_class<T: DeserializeOwned>(
 ) -> Result<T, String> {
     #[cfg(not(target_arch = "wasm32"))]
     {
-        send_owned_class(verb, path, content_type, body, owner, require_ordinary).await
+        send_owned_class(
+            verb,
+            path,
+            content_type,
+            body,
+            owner,
+            require_ordinary,
+            http_failure,
+        )
+        .await
     }
     #[cfg(target_arch = "wasm32")]
     {
@@ -243,6 +279,7 @@ async fn send_verb_class<T: DeserializeOwned>(
             owner,
             true,
             require_ordinary,
+            http_failure,
         )
         .await
     }
@@ -291,6 +328,7 @@ async fn post_owned_class<T: DeserializeOwned>(
         body.into_bytes(),
         owner,
         require_ordinary,
+        http_failure,
     )
     .await
 }
@@ -305,6 +343,7 @@ async fn send_owned_class<T: DeserializeOwned>(
     body: Vec<u8>,
     owner: Rc<ExportOwner>,
     require_ordinary: bool,
+    failure_message: FailureMessage,
 ) -> Result<T, String> {
     if require_ordinary {
         owner.check_ordinary()?;
@@ -312,7 +351,7 @@ async fn send_owned_class<T: DeserializeOwned>(
         owner.check()?;
     }
     if let Some(reply) = super::station_link::request(verb.name(), path, Some(&body)) {
-        return local_result(verb, reply);
+        return local_result(verb, reply, failure_message);
     }
     let base = if owner.base().is_empty() {
         "http://localhost:3000"
@@ -356,10 +395,7 @@ async fn send_owned_class<T: DeserializeOwned>(
         .map_err(|e| super::describe_write_failure(verb.name(), path, timeout, &e))?;
     owner.check()?;
     if !(200..300).contains(&status) {
-        return Err(format!(
-            "HTTP {status}: {}",
-            text.chars().take(200).collect::<String>()
-        ));
+        return Err(failure_message(status, &text));
     }
     let text = if verb.empty_ok() && text.trim().is_empty() {
         "null"
@@ -401,6 +437,7 @@ async fn post_owned_policy<T: DeserializeOwned>(
         owner,
         reject_redirects,
         require_ordinary,
+        http_failure,
     )
     .await
 }
@@ -413,6 +450,7 @@ async fn send_owned_policy<T: DeserializeOwned>(
     owner: Rc<ExportOwner>,
     reject_redirects: bool,
     require_ordinary: bool,
+    failure_message: FailureMessage,
 ) -> Result<T, String> {
     if require_ordinary {
         owner.check_ordinary()?;
@@ -420,7 +458,7 @@ async fn send_owned_policy<T: DeserializeOwned>(
         owner.check()?;
     }
     if let Some(reply) = super::station_link::request(verb.name(), path, Some(&body)) {
-        return local_result(verb, reply);
+        return local_result(verb, reply, failure_message);
     }
     let base = if owner.base().is_empty() {
         web_sys::window()
@@ -476,10 +514,7 @@ async fn send_owned_policy<T: DeserializeOwned>(
         .map_err(|e| e.to_string())?;
     owner.check()?;
     if !(200..300).contains(&status) {
-        return Err(format!(
-            "HTTP {status}: {}",
-            text.chars().take(200).collect::<String>()
-        ));
+        return Err(failure_message(status, &text));
     }
     let text = if verb.empty_ok() && text.trim().is_empty() {
         "null"
@@ -514,3 +549,36 @@ async fn bounded<T>(
 #[cfg(test)]
 #[path = "station_settings_request_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod put_refusal_tests {
+    use super::*;
+
+    #[test]
+    fn typed_settings_refusals_retain_the_complete_station_reason() {
+        let message = "Some settings changed since this list was opened.";
+        let payload = serde_json::json!({"current": "x".repeat(360), "reason":message});
+        let reply = || super::super::station_link::Reply {
+            status: 409,
+            body: payload.to_string().into_bytes(),
+            content_type: "application/json".into(),
+        };
+        let original =
+            local_result::<serde_json::Value>(Verb::Put, reply(), http_failure).unwrap_err();
+        assert_eq!(
+            original,
+            format!(
+                "HTTP 409: {}",
+                payload.to_string().chars().take(200).collect::<String>()
+            )
+        );
+        let decoded = local_result::<serde_json::Value>(Verb::Put, reply(), |_, text| {
+            serde_json::from_str::<serde_json::Value>(text).unwrap()["reason"]
+                .as_str()
+                .unwrap()
+                .into()
+        })
+        .unwrap_err();
+        assert_eq!(decoded, message);
+    }
+}

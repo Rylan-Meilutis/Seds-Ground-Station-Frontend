@@ -9,6 +9,8 @@ use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+mod site;
+
 pub(crate) const PATH: &str = "/api/station/parameters";
 
 /// The section keys this dashboard shows parameters in; any other key is
@@ -63,7 +65,8 @@ fn number() -> String {
     "number".into()
 }
 
-#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
+#[derive(Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(try_from = "site::WireList")]
 pub(crate) struct List {
     #[serde(default)]
     pub version: u32,
@@ -74,6 +77,7 @@ pub(crate) struct List {
     /// Set points the station says are above their regulator.
     #[serde(default)]
     pub warnings: Vec<SupplyWarning>,
+    site: site::Catalog,
 }
 
 /// A pressure set point above the regulator that feeds it, as the station
@@ -261,16 +265,43 @@ fn missing_route(error: &str) -> bool {
 pub(in crate::telemetry_dashboard) fn StationParameterCards(
     section: String,
     theme: super::layout::ThemeConfig,
+    #[props(default)] site_only: bool,
+    #[props(default)] context: String,
+) -> Element {
+    let mut reopen = use_signal(|| 0_u64);
+    let station = super::UrlConfig::base_http();
+    let account = super::settings_access::identity();
+    let key = format!("{station}|{account}|{section}|{context}|{}", reopen());
+    rsx! {
+        for (view_key, _) in crate::telemetry_dashboard::list_keys::keyed([key], String::clone) {
+            ParameterCatalogView {
+                key:"{view_key}", section:section.clone(), theme:theme.clone(), site_only,
+                on_reopen:move |_|reopen += 1,
+            }
+        }
+    }
+}
+
+#[component]
+fn ParameterCatalogView(
+    section: String,
+    theme: super::layout::ThemeConfig,
+    site_only: bool,
+    on_reopen: EventHandler<()>,
 ) -> Element {
     let factory = station_settings_request::use_factory();
     let mut list = use_signal(|| None::<Result<List, String>>);
     let mut reload = use_signal(|| 0_u64);
+    // A read that was already in flight when an explicit read-back completed
+    // cannot overwrite the newly confirmed rows with an older catalog.
+    let mut applied = use_signal(|| 0_u64);
     use_effect(move || {
         let _ = reload();
+        let generation = *applied.peek();
         spawn(async move {
-            match factory.get::<List>(PATH).await {
-                Err(_) if !factory.current() => {}
-                fetched => list.set(Some(fetched)),
+            let fetched = factory.get::<List>(PATH).await;
+            if factory.current() && generation == *applied.peek() {
+                list.set(Some(fetched));
             }
         });
     });
@@ -285,17 +316,41 @@ pub(in crate::telemetry_dashboard) fn StationParameterCards(
             if !matches!(&*list.peek(), Some(Ok(_))) {
                 continue;
             }
-            if let Ok(fetched) = factory.get::<List>(PATH).await {
-                if factory.current() && list.peek().as_ref() != Some(&Ok(fetched.clone())) {
-                    list.set(Some(Ok(fetched)));
+            let generation = *applied.peek();
+            let fetched = factory.get::<List>(PATH).await;
+            if !factory.current() || generation != *applied.peek() {
+                continue;
+            }
+            match fetched {
+                Ok(next) if list.peek().as_ref() != Some(&Ok(next.clone())) => {
+                    list.set(Some(Ok(next)))
                 }
+                Err(error) => {
+                    let old = list.peek().clone();
+                    if let Some(Ok(mut old)) = old
+                        && old.site.mark_stale(&error)
+                    {
+                        list.set(Some(Ok(old)));
+                    }
+                }
+                _ => {}
             }
         }
     });
     let current = list.read().clone();
     match current {
+        None if site_only || section == "network" => rsx! {
+            p { class:"gs-empty", role:"status", "data-site-preferences":"", "Loading station preferences…" }
+        },
         None => rsx! {},
         Some(Err(error)) if missing_route(&error) => rsx! {},
+        Some(Err(error)) if site_only || section == "network" => rsx! {
+            section { class:"gs-card gs26-station-card", "data-site-preferences":"", "data-station-parameters-error":"",
+                h3 { "Station preferences" }
+                p { class:"gs-notice gs-notice--warn", role:"alert", "{super::igt::refusal(&error)}" }
+                div {class:"gs-btn-row", button {r#type:"button", class:"gs-btn gs-btn--ghost", onclick:move |_|on_reopen.call(()), "Reload"} }
+            }
+        },
         Some(Err(error)) => rsx! {
             section { class: "gs-card gs26-station-card", "data-station-parameters-error": "",
                 p { role: "status", class: "gs-notice gs-notice--warn", style: "margin:0;",
@@ -308,12 +363,13 @@ pub(in crate::telemetry_dashboard) fn StationParameterCards(
                 .into_iter()
                 .map(|(name, items)| (name, items.into_iter().cloned().collect()))
                 .collect();
+            let cards = if site_only { Vec::new() } else { cards };
             let warnings: Vec<SupplyWarning> = warnings_in(&loaded, &section)
                 .into_iter()
                 .cloned()
                 .collect();
             rsx! {
-                if !warnings.is_empty() {
+                if !site_only && !warnings.is_empty() {
                     section { class: "gs-card gs26-station-card", "data-station-supply-warnings": "",
                         h3 { "Set point above its regulator" }
                         for (warning_key, warning) in crate::telemetry_dashboard::list_keys::keyed(warnings, |warning| warning.id.to_string()) {
@@ -325,6 +381,12 @@ pub(in crate::telemetry_dashboard) fn StationParameterCards(
                         p { class: "gs26-station-note",
                             "A warning only: the station refuses and changes nothing because of it. Raise the regulator or lower the set point."
                         }
+                    }
+                }
+                if loaded.site.visible(&section) {
+                    site::SitePreferences {
+                        catalog: loaded.site.clone(), section: section.clone(),
+                        on_loaded: move |next: List| { applied += 1; list.set(Some(Ok(next))); }, on_reopen,
                     }
                 }
                 for (name_key, (name, items)) in crate::telemetry_dashboard::list_keys::keyed(cards, |(name, _)| name.to_string()) {

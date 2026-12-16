@@ -1,0 +1,94 @@
+{
+  "parameters": [
+    {
+      "choices": [
+        {
+          "label": "0",
+          "value": 0.0
+        },
+        {
+          "label": "1",
+          "value": 1.0
+        },
+        {
+          "label": "2",
+          "value": 2.0
+        },
+        {
+          "label": "3",
+          "value": 3.0
+        }
+      ],
+      "configured": false,
+      "default": 1.0,
+      "edit_permission": "send_commands",
+      "editable": true,
+      "group": "Bench display",
+      "help": "Shared bench display preference.",
+      "id": "site.display_digits",
+      "label": "Decimal places",
+      "max": 3.0,
+      "min": 0.0,
+      "section": "network",
+      "step": 1.0,
+      "type": "integer",
+      "unit": "",
+      "updated_at_ms": null,
+      "updated_by": null,
+      "value": 1.0
+    },
+    {
+      "choices": [
+        {
+          "label": "Hidden",
+          "value": 0.0
+        },
+        {
+          "label": "Visible",
+          "value": 1.0
+        }
+      ],
+      "configured": false,
+      "control": "boolean",
+      "default": 1.0,
+      "edit_permission": "send_commands",
+      "editable": true,
+      "group": "Bench display",
+      "help": "Shared bench display preference.",
+      "id": "site.show_labels",
+      "label": "Show labels",
+      "max": 1.0,
+      "min": 0.0,
+      "section": "network",
+      "step": 1.0,
+      "type": "integer",
+      "unit": "",
+      "updated_at_ms": null,
+      "updated_by": null,
+      "value": 1.0
+    },
+    {
+      "configured": false,
+      "default": 1.0,
+      "edit_permission": "send_commands",
+      "editable": true,
+      "group": "Bench display",
+      "help": "Shared bench display preference.",
+      "id": "site.grid_spacing",
+      "label": "Display grid spacing",
+      "max": 5.0,
+      "min": 0.5,
+      "section": "network",
+      "step": 0.5,
+      "type": "number",
+      "unit": "",
+      "updated_at_ms": null,
+      "updated_by": null,
+      "value": 1.0
+    }
+  ],
+  "revision": 0,
+  "schema_revision": "0c1cf1a5d5b691a377a983379e53d85d29f209ccca4cbe880d9e55a8e9c9b35c",
+  "version": 1,
+  "warnings": []
+}

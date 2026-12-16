@@ -19,6 +19,10 @@ pub(crate) struct Setting {
     pub requires: Vec<Vec<String>>,
     #[serde(default)]
     pub editable: bool,
+    #[serde(default)]
+    help: Option<serde_json::Value>,
+    #[serde(default)]
+    choices: Option<serde_json::Value>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -34,6 +38,14 @@ impl Access {
     pub(crate) fn editable(&self, id: &str) -> bool {
         self.settings.iter().any(|s| s.id == id && s.editable)
     }
+    // Site preferences are also readable. Opening this section does not
+    // admit the account to any of its ordinary equipment editors.
+    fn site_visible(&self, section: &str) -> bool {
+        self.settings
+            .iter()
+            .any(|s| s.section == section && s.id.starts_with("parameter:site."))
+    }
+
     /// Whether any setting in `section` is editable.
     pub(crate) fn section_editable(&self, section: &str) -> bool {
         self.settings
@@ -62,7 +74,61 @@ pub(crate) fn shows(known: &Known, admin: bool, id: &str) -> bool {
 /// `section` is listed: always for an administrator, else when it holds at
 /// least one setting this account may change.
 pub(crate) fn section_shown(known: &Known, admin: bool, section: &str) -> bool {
-    admin || matches!(known, Known::Loaded(access) if access.section_editable(section))
+    admin
+        || matches!(known, Known::Loaded(access) if access.section_editable(section) || access.site_visible(section))
+}
+
+pub(super) fn site_reader_only(known: &Known, admin: bool, section: &str) -> bool {
+    !admin
+        && matches!(known, Known::Loaded(access) if access.site_visible(section)
+        && !access.settings.iter().any(|s| s.section == section && s.editable && !s.id.starts_with("parameter:site.")))
+}
+
+/// Station text can decorate an existing form. Unknown source values cannot
+/// add a choice, change its order or change whether it is selectable.
+pub(super) fn presentation(known: &Known, id: &str) -> Option<Setting> {
+    let Known::Loaded(catalog) = known else {
+        return None;
+    };
+    let mut found = catalog.settings.iter().filter(|row| row.id == id);
+    let row = found.next()?;
+    if found.next().is_some() || (row.help.is_none() && row.choices.is_none()) {
+        return None;
+    }
+    Some(row.clone())
+}
+
+impl Setting {
+    pub(super) fn help_text(&self) -> Option<&str> {
+        self.help
+            .as_ref()?
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+    }
+
+    pub(super) fn describe_options(&self, options: &mut [super::form_controls::SelectOption]) {
+        let Some(rows) = self.choices.as_ref().and_then(serde_json::Value::as_array) else {
+            return;
+        };
+        for option in options {
+            let mut matching = rows.iter().filter(|row| {
+                row.get("value").and_then(serde_json::Value::as_str) == Some(option.value.as_str())
+            });
+            let Some(row) = matching.next() else {
+                continue;
+            };
+            if matching.next().is_some() {
+                continue;
+            }
+            if let Some(label) = row
+                .get("label")
+                .and_then(serde_json::Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+            {
+                option.label = label.to_owned();
+            }
+        }
+    }
 }
 
 fn admin() -> bool {
@@ -238,5 +304,72 @@ mod tests {
         }
         // An id the station does not list is not shown.
         assert!(!shows(&known("operator"), false, "no_such_setting"));
+    }
+    #[test]
+    fn configured_station_preferences_have_a_view_only_section_without_equipment_access() {
+        let settings = vec![Setting {
+            id: "parameter:site.rows".into(),
+            section: "network".into(),
+            label: "Display rows".into(),
+            help: None,
+            choices: None,
+            requires: vec![],
+            editable: false,
+        }];
+        let visible = Known::Loaded(Access {
+            version: 1,
+            settings,
+        });
+        assert!(section_shown(&visible, false, "network"));
+        assert!(site_reader_only(&visible, false, "network"));
+        assert!(!shows(&visible, false, "parameter:site.rows"));
+        assert!(!section_shown(&visible, false, "weather"));
+        assert!(!site_reader_only(&visible, true, "network"));
+    }
+    #[test]
+    fn supplied_text_only_renames_the_forms_existing_fixed_options() {
+        let json = serde_json::json!({"settings":[{
+            "id":"fixture_source","section":"network","label":"Room reference","editable":true,
+            "help":"Show values < 2 & > 0.",
+            "choices":[{"value":"far","label":"North display"},{"value":"extra","label":"Extra"},
+            {"value":"near","label":"Indoor <span>"}]
+        }]});
+        let known = Known::Loaded(serde_json::from_value(json).unwrap());
+        let copy = presentation(&known, "fixture_source").unwrap();
+        assert_eq!(copy.help_text(), Some("Show values < 2 & > 0."));
+        use super::super::form_controls::SelectOption;
+        let mut options = vec![
+            SelectOption::new("near", "Near"),
+            SelectOption::new("far", "Far").disabled(true),
+        ];
+        copy.describe_options(&mut options);
+        assert_eq!(
+            options,
+            vec![
+                SelectOption::new("near", "Indoor <span>"),
+                SelectOption::new("far", "North display").disabled(true)
+            ]
+        );
+    }
+
+    #[test]
+    fn legacy_or_ambiguous_option_descriptions_keep_the_existing_text() {
+        use super::super::form_controls::SelectOption;
+        let known = |row| {
+            Known::Loaded(serde_json::from_value(serde_json::json!({"settings":[row]})).unwrap())
+        };
+        let mut row =
+            serde_json::json!({"id":"fixture_source","section":"network","label":"Room reference"});
+        assert!(presentation(&known(row.clone()), "fixture_source").is_none());
+        row["choices"] = serde_json::json!([{"value":"near","label":"First"},{"value":"near","label":"Second"},{"value":"far","label":" "}]);
+        let mut options = vec![
+            SelectOption::new("near", "Near"),
+            SelectOption::new("far", "Far"),
+        ];
+        let before = options.clone();
+        presentation(&known(row), "fixture_source")
+            .unwrap()
+            .describe_options(&mut options);
+        assert_eq!(options, before);
     }
 }

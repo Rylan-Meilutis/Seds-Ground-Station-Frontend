@@ -1716,3 +1716,9 @@ the station's wording) and the plan it came from. The regulator set pressures it
 plans against are the station parameters; changing one makes the plan stale and
 the station refuses to apply it until it is computed again. Shapes: [backend-contract.md](backend-contract.md) section 5.8.1; the
 station's documentation: GroundStation26 `docs/apogee-planner.md`.
+
+## Configured station preferences
+
+The ordinary station parameter catalog may add numeric or whole-number controls under `site.*`. A row can declare a finite set of labeled numeric choices, including a 0/1 switch. Use its stable `id`, the original value revision and the opaque `schema_revision` in a `PUT /api/station/parameters` following an explicit user save. The matching request member is `expected_schema_revision`. Only the server's `editable` rows can be written. After success, read `GET /api/station/parameters` again. Display a returned refusal, schema problem or saved-value explanation as supplied. An app talking to an older station keeps its existing parameter forms. [Wire example](backend-contract.md#configured-station-preferences)
+
+On the existing Loadcells source field, the optional `help` and `choices:[{"value":"…","label":"…"}]` of the `fill_source` settings-access row supply plain display text. Stable existing values determine matching. The app preserves its original field and option names when descriptions are absent.

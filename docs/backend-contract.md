@@ -2881,3 +2881,13 @@ section 5. WebSocket upgrades are listed as `GET`.
 - `GET /api/watch/status`
 - `POST /api/command`
 - `GET /tiles/{z}/{x}/{y}.jpg`
+
+## Configured station preferences
+
+Settings uses the established authenticated `GET /api/station/parameters` and `PUT /api/station/parameters` routes for the station-defined `site.` namespace. The server selects the category and supplies stable IDs, display labels, units, bounds and choices. The access entry is `parameter:<id>` in `GET /api/station/settings/access`. A read-only account can open a listed preference without gaining access to the other controls in its category.
+
+On this catalog, `revision` identifies the saved values and `schema_revision` is an opaque string for the definition. The editor preserves both revisions from the start of a draft. A definition can use `type: "number"` or `"integer"`, with optional `choices: [{"value":5,"label":"Compact"},{"value":10,"label":"Expanded"}]`. The two-state form uses `control:"boolean"`, integer 0 and 1, and labels supplied with its two choices. Numeric values identify options even if their labels match or their order changes. The app shows an optional `saved_value_error` alongside the station's current value if an older stored override no longer applies. A missing revision, malformed description, explicit `schema_error` or unknown control makes the new form read-only. Existing built-in rows remain available through their original contract.
+
+A user-initiated write looks like `{"expected_revision":4,"expected_schema_revision":"bench-a","values":{"site.display_rows":10}}`. Only changed preferences are included. A value of `null` restores the default. The station checks permission, allowed values and both revisions atomically. The app retains the complete HTTP refusal and reloads the authenticated catalog after a successful write. A background read started earlier cannot replace this confirmed response. A failed refresh preserves the last values with editing disabled. Only a matching read-back confirms the change. A hidden Settings page sends no new preference requests.
+
+The existing source picker under Loadcells uses optional display metadata on its `fill_source` access entry from `GET /api/station/settings/access`. The entry's `label` names the field, `help` is optional plain text, and each `choices` item carries a string `value` and a display `label`. A unique matching value can rename an option that the app already supports. Extra options, duplicate matches and blank names leave the supported list and its fallback labels intact. The view never uses these descriptions to select a value or grant access.
