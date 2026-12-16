@@ -173,13 +173,13 @@ fn summary(key: &str, value: &Value) -> Vec<(String, String)> {
             ];
         }
         "mission/gse_limits" => {
+            if value.as_object().is_none_or(|fields| fields.is_empty()) {
+                return Vec::new();
+            }
             let mut rows = vec![
                 (
                     "Cold Flow nitrogen target".into(),
-                    if value
-                        .get("cold_flow_target_psi")
-                        .is_some_and(Value::is_null)
-                    {
+                    if value.get("cold_flow_target_psi").is_none_or(Value::is_null) {
                         "Unset · Auto Cold Flow disabled".into()
                     } else {
                         number(value.get("cold_flow_target_psi"), 1, " psi")
@@ -491,6 +491,19 @@ mod tests {
         assert!(rows.contains(&("Saved profiles".into(), "0".into())));
         let rows = summary("mission/gse_limits", &json!({"pressure_ceiling_psi":null}));
         assert!(rows.contains(&("Pressure ceiling".into(), "Default".into())));
+    }
+
+    #[test]
+    fn legacy_and_explicitly_unset_saved_targets_keep_the_same_display_status() {
+        let mut saved = json!({"pressure_ceiling_psi":null});
+        let legacy = summary("mission/gse_limits", &saved);
+        saved["cold_flow_target_psi"] = Value::Null;
+        assert_eq!(legacy, summary("mission/gse_limits", &saved));
+        assert!(legacy.contains(&(
+            "Cold Flow nitrogen target".into(),
+            "Unset · Auto Cold Flow disabled".into(),
+        )));
+        assert!(summary("mission/gse_limits", &json!({})).is_empty());
     }
 
     #[test]
