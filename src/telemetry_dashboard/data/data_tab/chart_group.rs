@@ -157,9 +157,14 @@ pub(super) fn render_chart_group(
         view_h
     };
     let chart_shell_size_style = if use_per_series_scale {
-        format!("height:{rendered_chart_height}px;")
+        format!("height:{rendered_chart_height}px; padding-bottom:var(--gs-space-3);")
     } else {
         format!("aspect-ratio:{view_w}/{view_h};")
+    };
+    let drawing_size = if use_per_series_scale {
+        "flex:1 0 160px; min-width:160px;"
+    } else {
+        "flex:1 1 auto; min-width:0;"
     };
     let axis_inset = if use_per_series_scale {
         per_series_label_width + 6.0
@@ -187,67 +192,69 @@ pub(super) fn render_chart_group(
             if let Some(note) = super::super::data_chart::accel_filter_note(&chart_key) {
                 div { style: "font-size:12px; opacity:0.8; padding:4px 0;", "{note}" }
             }
-            div { class:"gs26-time-canvas-row", style: "display:flex; gap:6px; align-items:stretch; width:100%; min-width:0; overflow-x:auto; padding-bottom:12px; {chart_shell_size_style}",
-                if use_per_series_scale {
-                    {normalized_scale_labels_side(
-                        &legend_labels,
-                        &per_series_scales,
-                        per_series_label_width,
-                        pad_top,
-                        inner_h,
-                        rendered_chart_height,
-                        state_chart_labels_vertical,
-                        &scale_label_placements,
-                        scale_chip_width,
-                        &per_series_chip_style,
-                    )}
+            div { class: if use_per_series_scale {"gs26-series-scales"} else {"gs26-value-chart"},
+                if !use_per_series_scale {
+                    div { class:"gs26-value-scale",
+                        span { style:"top:{y_pct(pad_top + 6.0, view_h)};", "{y_max_s}" }
+                        span { style:"top:{y_pct(pad_top + inner_h / 2.0 + 4.0, view_h)}; transform:translateY(-50%);", "{y_mid_s}" }
+                        span { style:"top:{y_pct(view_h - pad_bottom + 1.0, view_h)}; transform:translateY(-100%);", "{y_min_s}" }
+                    }
                 }
-                div { class:"gs26-time-drawing", style: "position:relative; flex:1 0 160px; min-width:160px; height:100%;",
-                    ChartCanvas {
-                        key: canvas_identity_key.clone(),
-                        identity_key: canvas_identity_key.clone(),
-                        view_w: view_w,
-                        view_h: view_h,
-                        chunks: filtered_chunks,
-                        grid_left: Some(chart_left),
-                        grid_right: Some(chart_right),
-                        grid_top: Some(pad_top),
-                        grid_bottom: Some(view_h - pad_bottom),
-                        style: "position:absolute; inset:0; width:100%; height:100%; display:block;".to_string(),
-                    }
-                    div { style: "position:absolute; inset:0; pointer-events:none; font-size:clamp(8px, 1.8vw, 10px); color:{theme.text_muted};",
-                        if !use_per_series_scale {
-                            span { style: "position:absolute; left:{CHART_Y_LABEL_LEFT}px; top:{y_pct(pad_top + 6.0, view_h)}; max-width:{CHART_Y_LABEL_MAX_WIDTH}px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;", "{y_max_s}" }
-                            span { style: "position:absolute; left:{CHART_Y_LABEL_LEFT}px; top:{y_pct(pad_top + inner_h / 2.0 + 4.0, view_h)}; transform:translateY(-50%); max-width:{CHART_Y_LABEL_MAX_WIDTH}px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;", "{y_mid_s}" }
-                            span { style: "position:absolute; left:{CHART_Y_LABEL_LEFT}px; top:{y_pct(view_h - pad_bottom + 1.0, view_h)}; transform:translateY(-100%); max-width:{CHART_Y_LABEL_MAX_WIDTH}px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;", "{y_min_s}" }
-                        }
-                    }
-                    {crate::telemetry_dashboard::time_axis::cursor_line(chart_left, chart_right, view_w)}
-                    if use_per_series_scale && state_chart_labels_vertical {
-                        {normalized_scale_connector_overlay(
-                            &scale_label_placements,
-                            chart_left,
-                            DATA_CHART_VERTICAL_SCALE_LABEL_RAIL_GAP,
-                            scale_chip_width,
-                            view_w,
+                div { class:"gs26-time-canvas-row", style: "display:flex; gap:6px; align-items:stretch; width:100%; min-width:0; overflow-x:auto; {chart_shell_size_style}",
+                    if use_per_series_scale {
+                        {normalized_scale_labels_side(
+                            &legend_labels,
+                            &per_series_scales,
+                            per_series_label_width,
+                            pad_top,
+                            inner_h,
                             rendered_chart_height,
+                            state_chart_labels_vertical,
+                            &scale_label_placements,
+                            scale_chip_width,
+                            &per_series_chip_style,
                         )}
                     }
+                    div { class:"gs26-time-drawing", style: "position:relative; {drawing_size} height:100%;",
+                        ChartCanvas {
+                            key: canvas_identity_key.clone(),
+                            identity_key: canvas_identity_key.clone(),
+                            view_w: view_w,
+                            view_h: view_h,
+                            chunks: filtered_chunks,
+                            grid_left: Some(chart_left),
+                            grid_right: Some(chart_right),
+                            grid_top: Some(pad_top),
+                            grid_bottom: Some(view_h - pad_bottom),
+                            style: "position:absolute; inset:0; width:100%; height:100%; display:block;".to_string(),
+                        }
+                        {crate::telemetry_dashboard::time_axis::cursor_line(chart_left, chart_right, view_w)}
+                        if use_per_series_scale && state_chart_labels_vertical {
+                            {normalized_scale_connector_overlay(
+                                &scale_label_placements,
+                                chart_left,
+                                DATA_CHART_VERTICAL_SCALE_LABEL_RAIL_GAP,
+                                scale_chip_width,
+                                view_w,
+                                rendered_chart_height,
+                            )}
+                        }
+                    }
                 }
-            }
-            if span_min.is_finite() && span_min > 0.0 {
-                div { style: "margin-left:{axis_inset}px;",
-                    crate::telemetry_dashboard::time_axis::TimeAxis {
-                        source_id: format!("data.{chart_key}"),
-                        duration_ms: (f64::from(span_min) * 60_000.0).round() as i64,
-                        plot_left: chart_left, plot_right: chart_right, view_width: view_w
+                if span_min.is_finite() && span_min > 0.0 {
+                    div { class:"gs26-chart-time", style: "margin-left:{axis_inset}px;",
+                        crate::telemetry_dashboard::time_axis::TimeAxis {
+                            source_id: format!("data.{chart_key}"),
+                            duration_ms: (f64::from(span_min) * 60_000.0).round() as i64,
+                            plot_left: chart_left, plot_right: chart_right, view_width: view_w
+                        }
                     }
                 }
             }
             if !legend_rows.is_empty() {
-                div { style: "display:flex; flex-wrap:wrap; gap:8px; padding:6px 10px; background:rgba(2,6,23,0.75); border:1px solid {theme.border_soft}; border-radius:10px;",
+                div { style: "display:flex; flex-wrap:wrap; gap:8px; padding:6px 10px; background:var(--gs-surface-2); border:1px solid {theme.border_soft}; border-radius:10px;",
                     for (i, label) in legend_rows.iter() {
-                        div { style: "display:flex; align-items:center; gap:6px; font-size:12px; color:{theme.text_secondary};",
+                        div { style: "display:flex; align-items:center; gap:6px; font-size:12px; color:var(--gs-text);",
                             SeriesSwatch { index: *i }
                             "{translate_text(label)}"
                         }

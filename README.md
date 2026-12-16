@@ -309,13 +309,13 @@ Recordings panel shows the rolling store, the captures grouped by event type
 recording settings. Choose a recording and select **Download CSV**. Every
 recording choice (Data Export, map replay, recorded broadcast) opens one dialog:
 event captures first, grouped by local day and kind, then other recordings and
-rolling segments (collapsed by day), newest first, with a search field. The picker
+rolling segments (collapsed by day), newest first. Use **Search** to filter the list. The picker
 shows the saved station time in the local time zone and the chosen 12- or
 24-hour clock. The recording catalogue has no historical network clock offset.
 A legacy recording whose only time is in its file name shows “from file name”. Entries with no usable date stay under “Date unknown”.
 The picker keeps saved names and groups HITL captures under Test fire when
 the station identifies that purpose. Other HITL captures keep their station
-label. A selected title belongs to the station and sign-in that supplied it. Use **Full screen** to expand a Data chart
+label. A selected title belongs to the station and sign-in that supplied it. In a Data chart, the numeric scale has its own column beside the graph. The time axis stays aligned with the graph as text grows. Use **Full screen** to expand a Data chart
 or its chart panel and **Exit full screen** to return. The panel controls wrap onto another line when larger text needs more room. Browsers
 save through their download manager; native clients save to Downloads (or
 Documents) and display the path. The segment being written exports the rows
@@ -830,7 +830,7 @@ Theme notes:
 
 ## Reading a chart
 
-Data charts and connection interval history show elapsed time relative to the right edge of the sample window. The axis selects regular ticks in milliseconds, seconds or minutes to fit the available space. Select a point on the axis to read its time. Drag across an interval, pinch or scroll over the axis to zoom. With the axis focused, use the arrow keys to move the cursor, plus or minus to zoom, and 0 to reset. Full screen expands one chart. Connection history lists the time of each return after a recorded gap under Events.
+Data charts and connection interval history show elapsed time relative to the right edge of the sample window. The axis selects regular ticks in milliseconds, seconds or minutes to fit the available space. Select a point on the axis to read its time. Drag across an interval, pinch or scroll over the axis to zoom. With the axis focused, use the arrow keys to move the cursor, plus or minus to zoom, and 0 to reset. The legend names each series beside its line sample and follows the selected theme. Full screen expands one chart. In Connection diagnostics and Network Topology, the **Full screen** button grows when its label wraps. Connection history lists the time of each return after a recorded gap under Events.
 
 ## Telemetry Reseed Behavior
 

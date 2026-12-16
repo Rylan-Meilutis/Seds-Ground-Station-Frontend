@@ -404,6 +404,7 @@ pub fn NetworkTopologyTab(
                         "{translate_text(\"Zoom In\")}"
                     }
                     button {
+                        class: "gs26-network-fullscreen",
                         style: "padding:6px 10px; border-radius:10px; border:1px solid {theme.info_accent}; background:{theme.info_background}; color:{theme.info_text}; font-size:0.82rem; cursor:pointer;",
                         onclick: on_toggle_fullscreen,
                         "{translate_text(\"Full screen\")}"

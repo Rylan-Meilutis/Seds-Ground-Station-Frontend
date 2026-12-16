@@ -163,7 +163,7 @@ fn PickerDialog(
                 h2 { "{heading}" }
                 button { class:"gs-btn gs-btn--ghost", r#type:"button", onclick:move |_|onclose.call(()),"Close" }
             }
-            input { class:"gs-input", r#type:"search", aria_label:"Search recordings", placeholder:"Search recordings",
+            input { class:"gs-input", r#type:"search", aria_label:"Search recordings", placeholder:"Search",
                 value:"{search}", oninput:move |event|search.set(event.value()) }
             div { class:"gs26-picker-results",
                 if offer_live && !searching {

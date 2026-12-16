@@ -206,6 +206,7 @@ pub fn ConnectionStatusTab(
                                 {if *show_latency.read() { translate_text("Collapse") } else { translate_text("Expand") }}
                             }
                             button {
+                                class: "gs26-network-fullscreen",
                                 style: "padding:6px 12px; border-radius:999px; border:1px solid {theme.info_accent}; background:{theme.info_background}; color:{theme.info_text}; font-size:0.85rem; cursor:pointer;",
                                 onclick: toggle_latency_fullscreen,
                                 "{translate_text(\"Full screen\")}"

@@ -173,6 +173,30 @@
   .gs26-settings-icon-tile[aria-pressed=true] {outline:2px solid SelectedItem;outline-offset:-3px}
 }
 /* Time controls for sampled Data and connection-history charts. */
+/* Numeric values need their own space on the card. Sharing the plot's
+   column with its time axis keeps the cursor over the selected sample. */
+.gs26-series-scales {display:contents}
+.gs26-value-chart {
+  display:grid;
+  grid-template-columns:max-content minmax(0,1fr);
+  gap:var(--gs-space-2) var(--gs-space-1);
+  min-width:0;
+}
+.gs26-value-scale {
+  display:grid;
+  grid-template-rows:1fr;
+  place-items:start end;
+  color:var(--gs-text);
+  font-size:var(--gs-text-xs);
+  line-height:1.25;
+  font-variant-numeric:tabular-nums;
+}
+.gs26-value-scale > span {position:relative;grid-area:1/1;white-space:nowrap}
+.gs26-value-chart > .gs26-time-canvas-row {
+  font-size:var(--gs-text-xs);
+  min-height:6em;
+}
+.gs26-value-chart > .gs26-chart-time {grid-column:2;min-width:0}
 .gs26-time-axis {min-width:0;color:var(--gs-text);font-size:var(--gs-text-sm);font-variant-numeric:tabular-nums}
 .gs26-time-track {position:relative;min-height:44px;padding-block:var(--gs-space-2);touch-action:none;cursor:crosshair;box-sizing:border-box}
 .gs26-time-track:focus-visible {outline:2px solid var(--gs-accent);outline-offset:2px}
@@ -189,6 +213,7 @@
 .gs26-time-marker-area [data-time-cursor] {position:absolute;inset-block:0;border-left:2px solid currentColor}
 .gs26-time-tools {display:flex;align-items:center;gap:var(--gs-space-2);flex-wrap:wrap}
 .gs26-data-graph-tools > button,
+.gs26-dashboard-shell button.gs26-network-fullscreen,
 .gs26-time-axis button.gs-btn {height:auto!important;min-height:44px;line-height:1.4!important;max-width:100%}
 .gs26-time-axis summary {padding-block:var(--gs-space-2);cursor:pointer;min-height:44px;box-sizing:border-box}
 .gs26-time-axis ol {padding-inline-start:var(--gs-space-5);margin-block:var(--gs-space-1)}
