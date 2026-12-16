@@ -219,7 +219,8 @@ shows recorded network timestamps in the local time zone and the chosen 12- or
 24-hour clock. A legacy recording whose only time is in its file name shows
 “from file name”. Entries with no usable date stay under “Date unknown”.
 The picker keeps saved capture names and identifies a hardware HITL capture with
-the old generic title as “Test fire”. Use **Full screen** to expand a Data chart
+the old generic title as “Test fire”. A selected title belongs to the station
+and sign-in that supplied it. Use **Full screen** to expand a Data chart
 or its chart panel and **Exit full screen** to return. Browsers
 save through their download manager; native clients save to Downloads (or
 Documents) and display the path. The segment being written exports the rows

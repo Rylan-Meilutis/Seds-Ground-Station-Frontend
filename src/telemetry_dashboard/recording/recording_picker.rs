@@ -1,10 +1,12 @@
 //! One saved-recording chooser for Recordings, map replay and Studio.
 use crate::telemetry_dashboard::{
     RememberedDetails, js_eval, list_keys, neutral_request_owner,
+    recording_download::ExportOwner,
     replay::vehicle_replay::{Flights, Recording},
 };
 use catalogue::{Row, Section, Store, folders};
 use dioxus::prelude::*;
+use std::rc::Rc;
 
 mod catalogue;
 #[cfg(test)]
@@ -17,6 +19,26 @@ const CSS: &str = include_str!("recording_picker/picker.css");
 pub(in crate::telemetry_dashboard) enum Choice {
     Recording(String),
     Live,
+}
+
+struct ChosenTitle {
+    id: String,
+    title: String,
+    owner: Rc<ExportOwner>,
+}
+
+impl ChosenTitle {
+    fn remember(id: &str, title: String) -> Option<Self> {
+        Some(Self {
+            id: id.to_owned(),
+            title,
+            owner: ExportOwner::capture_observer_selected(|| true).ok()?,
+        })
+    }
+
+    fn for_recording(&self, id: &str) -> Option<&String> {
+        (self.id == id && self.owner.is_current()).then_some(&self.title)
+    }
 }
 
 #[component]
@@ -37,7 +59,7 @@ pub(in crate::telemetry_dashboard) fn RecordingPicker(
     #[props(default = "gs-btn")] class: &'static str,
 ) -> Element {
     let mut open = use_signal(|| false);
-    let mut chosen_title = use_signal(|| None::<(String, String)>);
+    let mut chosen_title = use_signal(|| None::<ChosenTitle>);
     let title = if runs_only {
         "Choose run".into()
     } else if live_selected {
@@ -63,8 +85,7 @@ pub(in crate::telemetry_dashboard) fn RecordingPicker(
         let cached = chosen_title.read();
         let cached = cached
             .as_ref()
-            .filter(|(id, _)| id == &selected)
-            .map(|(_, title)| title);
+            .and_then(|remembered| remembered.for_recording(&selected));
         match reported {
             Some((label, event, simulated)) => {
                 let title = match event {
@@ -74,10 +95,10 @@ pub(in crate::telemetry_dashboard) fn RecordingPicker(
                 };
                 // The open chooser can resolve the station's old generic title
                 // from its saved manifest. Keep an explicit station name first.
-                if title != label {
+                if event == "hitl" && simulated.is_none() && title != label {
                     cached.cloned().unwrap_or(title)
                 } else {
-                    label
+                    title
                 }
             }
             None => cached.cloned().unwrap_or_else(|| selected.clone()),
@@ -99,7 +120,7 @@ pub(in crate::telemetry_dashboard) fn RecordingPicker(
             PickerDialog { id, recordings, flights, selected:selected.clone(), clearable, runs_only, loading, unavailable, offer_live, live_selected,
                 onclose:close, onchoice:move |(choice, title)|{
                     chosen_title.set(match &choice {
-                        Choice::Recording(id) if !id.is_empty() => Some((id.clone(), title)),
+                        Choice::Recording(id) if !id.is_empty() => ChosenTitle::remember(id, title),
                         _ => None,
                     });
                     onchoice.call(choice);
@@ -132,7 +153,11 @@ fn PickerDialog(
     let groups = folders(
         &recordings,
         &flights,
-        store.read().as_ref().and_then(|v| v.as_ref().ok()),
+        store
+            .read()
+            .as_ref()
+            .filter(|_| authority.current())
+            .and_then(|v| v.as_ref().ok()),
         &search.read(),
         runs_only,
     );

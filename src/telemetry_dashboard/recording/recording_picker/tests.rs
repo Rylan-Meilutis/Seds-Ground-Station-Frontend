@@ -162,3 +162,52 @@ fn explicit_saved_provenance_distinguishes_hardware_and_simulated_hitl_titles() 
     assert_eq!(physical, ["Notebook", "Test fire"]);
     assert_ne!(kinds[&Kind::Hitl][0].title, "Test fire");
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_reused_recording_id_does_not_inherit_another_connections_title() {
+    use super::ChosenTitle;
+    use crate::{auth, telemetry_dashboard as dashboard};
+    use dioxus::prelude::*;
+
+    auth::hold_station_identity_for_test();
+    let mut dom = VirtualDom::new(|| rsx! { div {} });
+    dom.rebuild_in_place();
+    dom.in_scope(ScopeId::ROOT, || {
+        let prior_session = auth::current_session();
+        let prior_status = auth::current_status();
+        *dashboard::DASHBOARD_LIFE.write() = dashboard::DashboardLife::new_alive();
+        auth::set_current_session(auth::StoredAuthSession {
+            token: "fixture-reading-room".into(),
+            remember_me: false,
+            session: auth::SessionStatus {
+                authenticated: true,
+                username: Some("Desk librarian".into()),
+                permissions: auth::Permissions {
+                    view_data: true,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+        });
+
+        let previous = ChosenTitle::remember("same-id", "Reading room notebook".into()).unwrap();
+        assert_eq!(
+            previous.for_recording("same-id").map(String::as_str),
+            Some("Reading room notebook")
+        );
+        assert!(previous.for_recording("other-id").is_none());
+
+        *dashboard::WS_EPOCH.write() += 1;
+        assert!(previous.for_recording("same-id").is_none());
+        let current = ChosenTitle::remember("same-id", "Reading room list".into()).unwrap();
+        assert_eq!(
+            current.for_recording("same-id").map(String::as_str),
+            Some("Reading room list")
+        );
+        match prior_session {
+            Some(prior) => auth::set_current_session(prior),
+            None => auth::set_logged_out_status(prior_status),
+        }
+    });
+}
