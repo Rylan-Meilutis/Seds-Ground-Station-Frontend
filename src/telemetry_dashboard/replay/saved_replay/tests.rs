@@ -403,3 +403,25 @@ fn views_are_presented_from_the_served_view_profiles_not_their_ids() {
         .collect();
     assert_eq!(tabs, DEFAULT_TABS);
 }
+
+#[test]
+fn a_refreshed_recording_keeps_the_cursor_and_only_offered_views_and_tabs() {
+    let mut c = ReplayContext {
+        default_view: "desk".into(),
+        view_options: vec!["desk".into(), "map".into()],
+        start_ms: Some(500),
+        end_ms: Some(2500),
+        ..Default::default()
+    };
+    assert_eq!(
+        c.restore_cursor(1200, "map", "overview"),
+        (1200, "map".into(), "overview".into())
+    );
+    assert_eq!(
+        c.restore_cursor(8300, "retired", "retired"),
+        (2000, "desk".into(), "overview".into())
+    );
+    assert_eq!(c.restore_cursor(-200, "desk", "overview").0, 0);
+    c.end_ms = None;
+    assert_eq!(c.restore_cursor(1200, "desk", "overview").0, 0);
+}

@@ -156,6 +156,7 @@ pub(in crate::telemetry_dashboard) fn mode_family(ty: &str) -> bool {
             | "FlightState"
             | "LaunchClock"
             | "AlertConditions"
+            | "SessionChanged"
             | "DisconnectionNotesChanged"
             | "AlertReviewsChanged"
             | "BoardStatus"
@@ -185,6 +186,13 @@ mod mode_family_tests {
     #[test]
     fn disconnection_note_changes_require_the_current_station_message_owner() {
         assert!(super::mode_family("DisconnectionNotesChanged"));
+    }
+
+    #[test]
+    fn session_refresh_notices_use_the_current_station_envelope() {
+        let message: super::Metadata = serde_json::from_str(r#"{"ty":"SessionChanged"}"#).unwrap();
+        assert!(super::mode_family(&message.ty));
+        assert!(!super::mode_family("SessionStatus"));
     }
 
     #[test]

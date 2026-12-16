@@ -169,6 +169,10 @@ async fn actual_mode_readback_retires_queued_rows_but_closing_allows_matching_re
         let fresh = telemetry("owner-A:epoch-2", 9.);
         assert!(try_handle_ws_telemetry_message_fast(&fresh, notifications, history, unread));
         let rows = drain_telemetry_queue_for_frame(); assert_eq!(rows.len(), 1); assert_eq!(rows[0].values[0], Some(9.));
+        // Session invalidations do not carry grants and still belong to this connection.
+        assert!(incoming_epoch::PacketPermit::capture(r#"{"ty":"SessionChanged","epoch_scope":"mode","policy_epoch":"owner-A:epoch-2"}"#).is_ok());
+        assert!(incoming_epoch::PacketPermit::capture(r#"{"ty":"SessionChanged","epoch_scope":"mode","policy_epoch":"owner-A:epoch-1"}"#).is_err());
+        assert!(incoming_epoch::PacketPermit::capture(r#"{"ty":"SessionChanged"}"#).is_err());
         assert!(incoming_epoch::PacketPermit::capture(r#"{"ty":"ActionPolicy","epoch_scope":"independent","data":{}}"#).is_err());
         assert!(incoming_epoch::PacketPermit::capture(r#"{"ty":"Telemetry","epoch_scope":"mode","policy_epoch":"owner-A:epoch-2","policy_epoch":"owner-A:epoch-2","data":{}}"#).is_err());
     });

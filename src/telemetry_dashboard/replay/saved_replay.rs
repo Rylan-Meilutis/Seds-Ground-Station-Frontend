@@ -141,6 +141,31 @@ impl ReplayContext {
     pub(super) fn splits_bodies(&self, view: &str) -> bool {
         self.view(view).is_some_and(|v| v.split_bodies)
     }
+    fn span_ms(&self) -> i64 {
+        match (self.start_ms, self.end_ms) {
+            (Some(a), Some(b)) => b.saturating_sub(a).max(0),
+            _ => 0,
+        }
+    }
+
+    // A role change can reconnect the socket while a recording remains open.
+    // Keep only presentation choices still offered by the new response.
+    fn restore_cursor(&self, position: i64, view: &str, tab: &str) -> (i64, String, String) {
+        let view = self
+            .view_ids()
+            .into_iter()
+            .find(|v| v == view)
+            .unwrap_or_else(|| self.default_view.clone());
+        let tabs = self.tabs_for(&view);
+        let tab = tabs
+            .iter()
+            .find(|(id, _)| id == tab)
+            .or_else(|| tabs.iter().find(|(id, _)| id == "overview"))
+            .or_else(|| tabs.first())
+            .map_or_else(|| "overview".to_owned(), |(id, _)| id.clone());
+        (position.clamp(0, self.span_ms()), view, tab)
+    }
+
     /// The views the picker offers: the served options, else every described view.
     pub(super) fn view_ids(&self) -> Vec<String> {
         if self.view_options.is_empty() {
@@ -725,14 +750,24 @@ pub(in crate::telemetry_dashboard) fn SavedReplayView(
     if *id.peek() != recording {
         let mut id = id;
         id.set(recording.clone());
+        position.set(0);
+        tab.set("overview".into());
+        view.set(String::new());
+        show_review.set(false);
     }
 
     // Recorded context, overlay and alerts for this recording.
     use_effect(move || {
         let rec = id();
+        // These values were read under the previous session. Never show them
+        // while waiting for the refreshed recording or after a refusal.
         ctx.set(None);
         buffer.set(None);
-        position.set(0);
+        labels.set(BTreeMap::new());
+        overlay.set(Value::Null);
+        alerts.set(Vec::new());
+        message.set(String::new());
+        loading.set(false);
         playing.set(false);
         let owner =
             match ExportOwner::capture_selected(move || id.try_peek().is_ok_and(|r| *r == rec)) {
@@ -752,11 +787,19 @@ pub(in crate::telemetry_dashboard) fn SavedReplayView(
             if !owner.is_current() {
                 return;
             }
-            if let Ok(c) = &result {
-                view.set(c.default_view.clone());
-                tab.set("overview".into());
-            }
-            ctx.set(Some(result));
+            let c = match result {
+                Ok(c) => c,
+                Err(reason) => {
+                    ctx.set(Some(Err(reason)));
+                    return;
+                }
+            };
+            let (restored, chosen, shown) =
+                c.restore_cursor(*position.peek(), &view.peek(), &tab.peek());
+            position.set(restored);
+            view.set(chosen);
+            tab.set(shown);
+            ctx.set(Some(Ok(c)));
             if let Ok(v) = saved_json::<Value>(
                 &format!("/api/recordings/{}/replay/overlays", encoded(&rec)),
                 owner.clone(),
@@ -781,13 +824,15 @@ pub(in crate::telemetry_dashboard) fn SavedReplayView(
     // The layout of the chosen view (the recorded mode unless picked).
     use_effect(move || {
         let v = view();
-        if v.is_empty() {
+        if v.is_empty() || !matches!(&*ctx.read(), Some(Ok(_))) {
             return;
         }
         let rec = id.peek().clone();
-        let Ok(owner) =
-            ExportOwner::capture_selected(move || view.try_peek().is_ok_and(|now| *now == v))
-        else {
+        let selected = rec.clone();
+        let Ok(owner) = ExportOwner::capture_selected(move || {
+            id.try_peek().is_ok_and(|now| *now == selected)
+                && view.try_peek().is_ok_and(|now| *now == v)
+        }) else {
             return;
         };
         let v = view.peek().clone();
@@ -799,8 +844,10 @@ pub(in crate::telemetry_dashboard) fn SavedReplayView(
             .await
             {
                 Ok(layout) if owner.is_current() => labels.set(layout_labels(&layout)),
-                Ok(_) => {}
-                Err(e) => message.set(format!("Layout unavailable for this view: {e}")),
+                Err(e) if owner.is_current() => {
+                    message.set(format!("Layout unavailable for this view: {e}"))
+                }
+                _ => {}
             }
         });
     });
@@ -852,9 +899,11 @@ pub(in crate::telemetry_dashboard) fn SavedReplayView(
         let groups = fetch_groups(&c, &shown);
         let rec = id.peek().clone();
         let tab_now = shown.clone();
-        let Ok(owner) =
-            ExportOwner::capture_selected(move || tab.try_peek().is_ok_and(|t| *t == tab_now))
-        else {
+        let selected = rec.clone();
+        let Ok(owner) = ExportOwner::capture_selected(move || {
+            id.try_peek().is_ok_and(|now| *now == selected)
+                && tab.try_peek().is_ok_and(|t| *t == tab_now)
+        }) else {
             return;
         };
         loading.set(true);
@@ -886,10 +935,7 @@ pub(in crate::telemetry_dashboard) fn SavedReplayView(
         None => rsx! { p { role: "status", "Loading the recorded context…" } },
         Some(Err(e)) => rsx! { p { role: "status", "Replay unavailable: {e}" } },
         Some(Ok(c)) => {
-            let span = match (c.start_ms, c.end_ms) {
-                (Some(a), Some(b)) => (b - a).max(0),
-                _ => 0,
-            };
+            let span = c.span_ms();
             let at = c.start_ms.unwrap_or(0) + position();
             let frame = buffer
                 .read()
