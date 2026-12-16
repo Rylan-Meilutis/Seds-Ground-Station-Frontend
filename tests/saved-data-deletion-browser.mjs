@@ -20,7 +20,8 @@ const paint=page=>page.evaluate(async()=>{await document.fonts.ready;await new P
 const reader={admin:false,grant:true};
 const followupOnly=process.argv.includes('--delete-follow-up-only');
 const refusalOnly=process.argv.includes('--delete-refusals-only');
-assert(!(followupOnly&&refusalOnly),'Select one focused mode');
+const outcomesOnly=process.env.GS_SAVED_DATA_REVIEW==='outcomes';
+assert([outcomesOnly,refusalOnly,followupOnly].filter(Boolean).length<=1,'Select one focused mode');
 
 async function matrix(d,region,state){
     const page=d.page,root='[data-saved-data-frame]';
@@ -378,6 +379,48 @@ async function failedLinkEffects(d){
     await closeAndReturn(d,null,'close');
 }
 
+async function protectedAfterPreview(d){
+    await legacyRows(d);
+    const items=[recording(legacy)],opener=control(d,items[0]);
+    const review=await start(d,items);
+    d.preview(items);d.execute(items,plain,{newProtection:true});
+    await action(d,'confirm').click();
+    await waitForResult(d);
+    const row=review.locator(byId('plan',legacy));
+    assert.match(await review.innerText(),/Deleted 0\. Not deleted 1\. Freed 0 bytes\./);
+    assert((await row.innerText()).includes('This recording is now protected.'));
+    assert.equal(await action(d,'confirm').count(),0);
+    assert.equal(d.calls.length,3);
+    await matrix(d,review,'protection-changed');
+    assert(await row.getByRole('heading',{name:'Planned for deletion',exact:true}).isVisible(),
+        'Newly protected result must mark links as planned');
+    assert.equal(await row.getByRole('heading',{name:/^(Included in deletion|Kept)$/}).count(),0);
+    assert(await row.getByText('Not deleted. Confirmation required.',{exact:true}).isVisible());
+    await closeAndReturn(d,null,'close');
+    await legacyRows(d);
+    assert(await opener.isVisible());
+    assert.equal(d.calls.length,3);
+}
+
+async function sharedFile(d){
+    const items=['cap-b','cap-a'].map(recording);
+    for(const item of items)await control(d,item,'pick').check();
+    d.preview(items,plain,{sharedFile:true});
+    const bulk=d.page.locator(byId('kind','recording')+' '+hook('selected'));
+    await bulk.click();
+    const review=d.page.locator(modal);
+    await review.locator(byId('plan','cap-a')).waitFor();
+    await quiet(d);
+    assert.equal(await review.locator('[data-delete-plan]').count(),2);
+    assert.equal(await review.locator('[data-delete-confirm],[data-delete-continue],[data-delete-protected]').count(),0);
+    assert.equal(d.calls.length,1);
+    await matrix(d,review,'shared-file');
+    assert((await review.innerText()).includes('Cancel and choose only one of the records that share a file.'),
+        'Shared file must explain how to narrow the selection');
+    await closeAndReturn(d,bulk,'cancel');
+    assert.equal(d.calls.length,1);
+}
+
 async function run(theme,name,options,test){
     const d=await openDeletion(browser,bundle,theme,options);
     d.theme=theme;
@@ -441,8 +484,12 @@ try{
             ['retry-transient-access',{},retryTransientAccess],
             ['failed-row-planned-links',{},failedLinkEffects],
         ];
-        const selected=refusalOnly?(await import('./lib/saved-data-refusals.mjs')).refusalCases(
-            {action,control,legacyRows,paint,quiet,start}):followupOnly?followup:[...scenarios,...followup];
+        const outcomes=[
+            ['protected-after-preview',{},protectedAfterPreview],
+            ['shared-file',{},sharedFile],
+        ];
+        const selected=outcomesOnly?outcomes:refusalOnly?(await import('./lib/saved-data-refusals.mjs')).refusalCases(
+            {action,control,legacyRows,paint,quiet,start}):followupOnly?followup:[...scenarios,...followup,...outcomes];
         for(const [name,options,test] of selected){
             try{await run(theme,name,options,test);}
             catch(e){errors.push({theme,name,error:e.stack??String(e)});console.error(theme,name,String(e));}
@@ -454,7 +501,7 @@ try{
 }
 const bad=frames.filter(f=>f.headerOverlap>1||f.layout.doc>1||f.layout.out.length||f.text.error||f.text.overlaps.length||f.text.walls.length);
 assert.deepEqual(errors,[],'Synthetic deletion scenarios');
-assert.equal(checks.length,refusalOnly?12:followupOnly?8:30);
-assert.equal(frames.length,refusalOnly||followupOnly?0:120);
+assert.equal(checks.length,outcomesOnly?4:refusalOnly?12:followupOnly?8:34);
+assert.equal(frames.length,outcomesOnly?40:refusalOnly||followupOnly?0:160);
 assert.deepEqual(bad.map(f=>({state:f.state,theme:f.theme,width:f.width,scale:f.scale,layout:f.layout.out,text:f.text})),[],'Deletion review layout');
 console.log(checks.length+' scenarios, '+frames.length+' frames, no layout findings.');

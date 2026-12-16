@@ -196,7 +196,10 @@ The review keeps the station header accessible and takes the covered lists
 out of both keyboard and screen reader navigation. Closing the review restores
 the collection’s previous accessibility settings.
 Escape cancels until the deletion has been sent. Enter and Space never
-confirm deletion. The result lists each record separately. If a reply is
+confirm deletion. If two records share a file, cancel and select just one of
+them. The result lists each record separately. If the station requires new
+confirmation at the last step, the item was not deleted. Its links still
+describe the plan. Close the result and review the item again. If a reply is
 lost, check the refreshed list before another attempt. If a permission check
 fails or the station refuses access during a review, all open panels withdraw
 deletion controls. If an individual item becomes unavailable at the final check,
