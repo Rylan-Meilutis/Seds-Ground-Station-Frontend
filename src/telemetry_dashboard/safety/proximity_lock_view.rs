@@ -1030,8 +1030,11 @@ pub(in crate::telemetry_dashboard) fn ProximityUserSettings() -> Element {
             dl { style: "display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 12px;margin:0;",
                 dt { style: "font-weight:700;", "Location permission" }
                 dd { style: "margin:0;", "data-proximity-permission": "", "{permission_text(own.permission)}" }
-                dt { style: "font-weight:700;", "Your device reports" }
-                dd { style: "margin:0;", "data-proximity-own": "", "{state}" }
+                // With the lock off the notice above already says it; show it once.
+                if enabled || own.participation != Participation::StationOff {
+                    dt { style: "font-weight:700;", "Your device reports" }
+                    dd { style: "margin:0;", "data-proximity-own": "", "{state}" }
+                }
                 dt { style: "font-weight:700;", "Background" }
                 dd { style: "margin:0;", "{platform_note(platform())}" }
             }

@@ -119,6 +119,19 @@ fixture+=`try {
   assert.deepEqual(errors,[]);await context.close();
   session.roles=['admin'];session.permissions.send_commands=true;
  }
+ // With the station's lock off, Account > This device says so once.
+ {
+  const off=JSON.parse(fs.readFileSync('tests/fixtures/backend-contract/proximity/status-active.json','utf8'));
+  off.settings.enabled=false;globalThis.proximityStatus=off;
+  const {context,page,errors}=await open();
+  await page.getByRole('link',{name:'Settings',exact:true}).click();
+  const device=await account(page);
+  await device.getByText('The station has the proximity lock off. Nothing is sent.').waitFor();
+  assert.equal(await device.getByText('The station has the proximity lock off. Nothing is sent.').count(),1,'the lock-off line shows once');
+  assert.equal(await device.locator('[data-proximity-own]').count(),0);
+  globalThis.proximityStatus=null;
+  assert.deepEqual(errors,[]);await context.close();
+ }
 
  // Nothing about the lock is shown without an attempt: a stale/unknown device, someone near
  // the pad, the lock active — no toast, no banner, no line, on any page, for anyone.
