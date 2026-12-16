@@ -77,24 +77,10 @@ impl StationSection {
             Self::Power => "power",
         }
     }
-    /// The one-line summary under the category row.
-    pub(super) fn summary(self) -> &'static str {
-        match self {
-            Self::Mission => "Fill targets, flight profile, supply",
-            Self::Loadcells => "Zeroing, DAQ input, fill cutoff, reference",
-            Self::Sequences => "GSE sequences and pressure limits",
-            Self::Flight => "Apogee planner, simulations, signal loss",
-            Self::Weather => "Simulator weather sources, manual entry",
-            Self::Network => "Pairing, shared settings, clocks",
-            Self::Safety => "Proximity lock and safety rules",
-            Self::Mode => "Operating mode and simulation",
-            Self::Users => "Accounts, roles, permissions, passwords",
-            Self::Pairing => "RRLS or primary, extra hardware",
-            Self::Locations => "Stations, pad, FC launch site, rocket",
-            Self::SequenceAccess => "Who may run each sequence",
-            Self::PhysicalPanel => "Panel button assignments, press test",
-            Self::Power => "Reboot or power off the station",
-        }
+    /// The one-line summary under the category row: what the section holds
+    /// (section_descriptions, checked against the section's code).
+    pub(super) fn summary(self) -> String {
+        super::section_descriptions::station(self.key())
     }
     /// The category row's icon (an SVG path in a 24 x 24 box).
     pub(super) fn icon(self) -> &'static str {

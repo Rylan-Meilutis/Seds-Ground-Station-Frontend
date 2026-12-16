@@ -859,22 +859,22 @@ pub fn SettingsPage(
             {
                 let account_summary = super::account_settings::AccountView::of(crate::auth::current_session().as_ref()).summary();
                 let mut sections: Vec<(&'static str, String, String, &'static str)> = vec![
-                    ("account", "Account".to_string(), account_summary, "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M4 21c0-4 4-6 8-6s8 2 8 6"),
-                    ("layout", "Layout".to_string(), "Pages, dashboard cards, navigation".to_string(), "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"),
-                    ("general", settings_tab_general.clone(), "Viewing mode, language, time, theme".to_string(), "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1z"),
-                    ("map", settings_tab_map.clone(), "Units, your location, offline tiles".to_string(), "M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2z M9 3v16 M15 5v16"),
-                    ("telemetry", settings_tab_telemetry.clone(), "Network view, alerts, charts".to_string(), "M3 3v18h18 M5 16l4-7 4 5 6-9"),
-                    ("data", settings_tab_data.clone(), "Data filters".to_string(), "M4 6h16 M4 12h16 M4 18h10"),
-                    ("history", settings_tab_history.clone(), "How much history to keep and show".to_string(), "M3 12a9 9 0 1 0 3-6.7 M3 4v5h5 M12 7v5l3 3"),
-                    ("maintenance", settings_tab_maintenance.clone(), "Logs, caches, reset".to_string(), "M14 7l3-3 3 3-3 3 M4 20l9-9 M12 4l8 8"),
+                    ("account", "Account".to_string(), super::section_descriptions::account(&account_summary), "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M4 21c0-4 4-6 8-6s8 2 8 6"),
+                    ("layout", "Layout".to_string(), super::section_descriptions::client("layout"), "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"),
+                    ("general", settings_tab_general.clone(), super::section_descriptions::client("general"), "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1z"),
+                    ("map", settings_tab_map.clone(), super::section_descriptions::client("map"), "M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2z M9 3v16 M15 5v16"),
+                    ("telemetry", settings_tab_telemetry.clone(), super::section_descriptions::client("telemetry"), "M3 3v18h18 M5 16l4-7 4 5 6-9"),
+                    ("data", settings_tab_data.clone(), super::section_descriptions::client("data"), "M4 6h16 M4 12h16 M4 18h10"),
+                    ("history", settings_tab_history.clone(), super::section_descriptions::client("history"), "M3 12a9 9 0 1 0 3-6.7 M3 4v5h5 M12 7v5l3 3"),
+                    ("maintenance", settings_tab_maintenance.clone(), super::section_descriptions::client("maintenance"), "M14 7l3-3 3 3-3 3 M4 20l9-9 M12 4l8 8"),
                 ];
                 if show_watch_settings {
-                    sections.push(("watch", "Watch".to_string(), "Watch pages and voice".to_string(), "M8 2h8l1 4H7z M7 18h10l-1 4H8z M6 6h12v12H6z"));
+                    sections.push(("watch", "Watch".to_string(), super::section_descriptions::client("watch"), "M8 2h8l1 4H7z M7 18h10l-1 4H8z M6 6h12v12H6z"));
                 }
                 if can_choose_station {
-                    sections.push(("station", "Station".to_string(), "Choose a station".to_string(), super::settings_navigation::StationSection::Network.icon()));
+                    sections.push(("station", "Station".to_string(), super::section_descriptions::client("station"), super::settings_navigation::StationSection::Network.icon()));
                 }
-                sections.push(("about", "About".to_string(), "Version and credits".to_string(), "M12 3l9 5v8l-9 5-9-5V8z M12 11v6 M12 7v1"));
+                sections.push(("about", "About".to_string(), super::section_descriptions::client("about"), "M12 3l9 5v8l-9 5-9-5V8z M12 11v6 M12 7v1"));
                 let current = active_settings_tab.read().clone();
                 let current_label = sections.iter().find(|section| section.0 == current).map(|section| section.1.clone()).unwrap_or_default();
                 if current.is_empty() {
