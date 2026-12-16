@@ -218,3 +218,66 @@ fn without_the_actions_permission_no_row_offers_acknowledge_or_dismiss() {
     assert_eq!(offer(&active, true, false, true, false), None);
     assert_eq!(offer(&resolved, true, false, false, true), None);
 }
+
+fn counts(records: &[Record], acknowledged: &[&str]) -> CardCounts {
+    let acknowledged: BTreeSet<&str> = acknowledged.iter().copied().collect();
+    card_counts(
+        records,
+        &[],
+        &acknowledged,
+        &BTreeSet::new(),
+        &BTreeSet::new(),
+        0,
+        |_| false,
+    )
+}
+
+/// Rylan msg358/359: an acknowledged error leaves "Errors: N" (the block hides
+/// at 0) while it stays listed; a recurrence counts again.
+#[test]
+fn acknowledged_conditions_leave_the_card_counts_and_a_recurrence_counts_again() {
+    let unknown = record("1", ConditionState::Unknown, "tank");
+    assert_eq!(counts(&[unknown.clone()], &[]).errors, 1);
+    assert_eq!(
+        counts(&[unknown.clone()], &["desk:1"]),
+        CardCounts {
+            errors: 0,
+            warnings: 0
+        }
+    );
+    let mut warning = record("2", ConditionState::Active, "gateway");
+    warning.severity = Severity::Warning;
+    assert_eq!(counts(&[warning.clone()], &[]).warnings, 1);
+    assert_eq!(counts(&[warning.clone()], &["desk:2"]).warnings, 0);
+    // The cause cleared and came back: a new occurrence, not acknowledged.
+    let mut cleared = unknown.clone();
+    cleared.state = ConditionState::Resolved;
+    cleared.resolved_at_ms = Some(3);
+    let again = record("3", ConditionState::Active, "tank");
+    assert_eq!(counts(&[cleared, again], &["desk:1"]).errors, 1);
+}
+
+#[test]
+fn board_aborts_and_awaited_evidence_keep_their_counts() {
+    let abort = record("4", ConditionState::Active, "board_abort:AB");
+    let none = BTreeSet::new();
+    let acknowledged: BTreeSet<&str> = ["desk:4"].into();
+    let count = |acknowledged: &BTreeSet<&str>, dismissed: &BTreeSet<&str>, board| {
+        card_counts(
+            std::slice::from_ref(&abort),
+            &["gateway".to_string()],
+            acknowledged,
+            dismissed,
+            &none,
+            board,
+            |r| r.key == "board_abort:AB",
+        )
+    };
+    // The Abort and its condition are one error.
+    assert_eq!(count(&none, &none, 1).errors, 1);
+    // The board Abort keeps its own count until it is dismissed.
+    assert_eq!(count(&acknowledged, &none, 1).errors, 1);
+    // A dismissed Abort: as before, nothing.
+    assert_eq!(count(&acknowledged, &acknowledged, 0).errors, 0);
+    assert_eq!(count(&none, &none, 1).warnings, 1, "awaited, no row yet");
+}

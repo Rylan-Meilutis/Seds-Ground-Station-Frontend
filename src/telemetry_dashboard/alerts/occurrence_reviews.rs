@@ -257,6 +257,75 @@ pub(in crate::telemetry_dashboard) fn attention(
         .count()
 }
 
+/// The status card's "Errors: N" and "Warnings: N" counts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::telemetry_dashboard) struct CardCounts {
+    pub errors: usize,
+    pub warnings: usize,
+}
+
+/// What the status card counts: active or unknown conditions that nobody has
+/// acknowledged. An acknowledged one stays listed (grey) in its tab until its
+/// cause clears, but is no longer counted and no longer holds "Attention"; a
+/// recurrence is a new occurrence and counts again.
+///
+/// Errors: visible board Abort errors, plus unacknowledged error conditions,
+/// minus those of them that are the same Abort (`matches_board_abort`). A
+/// condition matched to a dismissed board Abort (`dismissed_aborts`) keeps its
+/// earlier treatment. Warnings: unacknowledged warnings that are not lower
+/// priority duplicates, plus awaited evidence that has no row yet.
+pub(in crate::telemetry_dashboard) fn card_counts(
+    records: &[Record],
+    awaiting_evidence: &[String],
+    acknowledged: &BTreeSet<&str>,
+    dismissed_aborts: &BTreeSet<&str>,
+    secondary_warnings: &BTreeSet<&str>,
+    board_abort_errors: usize,
+    matches_board_abort: impl Fn(&Record) -> bool,
+) -> CardCounts {
+    let open = |record: &&Record, severity| {
+        record.severity == severity && record.state != ConditionState::Resolved
+    };
+    let counted = |record: &Record| {
+        let id = record.occurrence_id.as_str();
+        !acknowledged.contains(id) || dismissed_aborts.contains(id)
+    };
+    let errors = records
+        .iter()
+        .filter(|r| open(r, Severity::Error) && counted(r))
+        .count();
+    let overlap = records
+        .iter()
+        .filter(|r| {
+            open(r, Severity::Error)
+                && r.state == ConditionState::Active
+                && counted(r)
+                && matches_board_abort(r)
+        })
+        .count();
+    let warnings = records
+        .iter()
+        .filter(|r| {
+            let id = r.occurrence_id.as_str();
+            open(r, Severity::Warning)
+                && !acknowledged.contains(id)
+                && !secondary_warnings.contains(id)
+        })
+        .count();
+    let awaited_without_row = awaiting_evidence
+        .iter()
+        .filter(|key| {
+            !records
+                .iter()
+                .any(|r| &r.key == *key && r.state == ConditionState::Unknown)
+        })
+        .count();
+    CardCounts {
+        errors: (board_abort_errors + errors).saturating_sub(overlap),
+        warnings: warnings + awaited_without_row,
+    }
+}
+
 fn board_outage(record: &Record) -> bool {
     record.key.starts_with("board_offline:")
         || record

@@ -132,9 +132,42 @@ impl StationStatus {
     }
 }
 
+/// Whether the status reads "Attention": something still alerts (blinks), or
+/// the card still counts an unacknowledged error or warning. Acknowledged
+/// items count for neither, so they alone leave the normal label.
+pub(in crate::telemetry_dashboard) fn needs_attention(
+    alerting: bool,
+    counts: crate::telemetry_dashboard::alerts::occurrence_reviews::CardCounts,
+) -> bool {
+    alerting || counts.errors + counts.warnings > 0
+}
+
 #[cfg(test)]
 mod station_status_tests {
-    use super::StationStatus;
+    use super::{StationStatus, needs_attention};
+    use crate::telemetry_dashboard::alerts::occurrence_reviews::CardCounts;
+
+    #[test]
+    fn only_unacknowledged_items_hold_attention() {
+        let none = CardCounts {
+            errors: 0,
+            warnings: 0,
+        };
+        // Every error acknowledged: counts 0, nothing alerting -> Nominal.
+        assert_eq!(
+            StationStatus::of(false, needs_attention(false, none)),
+            StationStatus::Nominal
+        );
+        let one = CardCounts {
+            errors: 1,
+            warnings: 0,
+        };
+        assert_eq!(
+            StationStatus::of(false, needs_attention(false, one)),
+            StationStatus::Attention
+        );
+        assert!(needs_attention(true, none));
+    }
 
     #[test]
     fn aborted_outranks_attention_and_nominal() {

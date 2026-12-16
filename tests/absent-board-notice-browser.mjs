@@ -267,9 +267,9 @@ async function run(engine,theme,input,editableLifecycle,scenario='office') {
         await confirm(admin).click();
         for (const client of clients) {
             await stamp(client).waitFor();
-            // Acknowledged: still listed and counted; its blinking stops on every client
-            // unless another unacknowledged error remains.
-            await counter(client,'Errors',String(activeErrors),afterAck);
+            // Acknowledged: still listed, no longer counted (msg358/359); its blinking
+            // stops on every client unless another unacknowledged error remains.
+            await counter(client,'Errors',String(activeErrors-1),afterAck);
             await icon(client,activeErrors,'acknowledged');
             assert.equal(await row(client).getAttribute('role'),'alert');
             assert.equal(await row(client).getAttribute('data-condition-state'),'Active');
@@ -283,7 +283,7 @@ async function run(engine,theme,input,editableLifecycle,scenario='office') {
         await observer.page.reload();
         await observer.tab('Errors');
         await stamp(observer).waitFor();
-        await counter(observer,'Errors',String(activeErrors),afterAck);
+        await counter(observer,'Errors',String(activeErrors-1),afterAck);
         assert.deepEqual(observer.writes,[]);
         if(editableLifecycle||output)await frames(admin.page,selector(condition.occurrence_id),editableLifecycle?'reviewed':scenario+'-reviewed',theme,condition.message);
         if(editableLifecycle){
@@ -294,7 +294,7 @@ async function run(engine,theme,input,editableLifecycle,scenario='office') {
             peer.notify();
             for(const client of clients){
                 await client.page.getByText(independent.message,{exact:true}).waitFor();
-                await counter(client,'Errors','2','error');
+                await counter(client,'Errors','1','error');
             }
             // A restored related service does not recover the independently disconnected reader.
             condition.state='resolved';condition.resolved_at_ms=condition.updated_at_ms+10;
@@ -305,8 +305,8 @@ async function run(engine,theme,input,editableLifecycle,scenario='office') {
                 await counter(client,'Errors','1','error');
                 await client.tab('Warnings');await stamp(client).waitFor();
                 assert.equal(await warning(client).getAttribute('data-condition-state'),'Active');
-                // An acknowledged (outage-noted) warning stays counted, without attention.
-                await counter(client,'Warnings','1','none');
+                // An acknowledged (outage-noted) warning stays listed, not counted.
+                await counter(client,'Warnings','0','none');
             }
             outage.state='resolved';outage.resolved_at_ms=outage.updated_at_ms+20;
             snapshot.active_display_occurrence_ids=[independent.occurrence_id];snapshot.outage_ack_targets=[];

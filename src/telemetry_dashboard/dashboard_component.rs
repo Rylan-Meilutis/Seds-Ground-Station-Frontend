@@ -2170,15 +2170,12 @@ pub(super) fn TelemetryDashboardInner() -> Element {
         active_board_error_count > 0,
         unacked_warning_count + unacked_error_count > 0,
     );
-    let condition_warning_count =
-        condition_status.active_warnings + condition_status.unknown_warnings;
-    let condition_error_count = condition_status.active_errors + condition_status.unknown_errors;
     let secondary_warnings = condition_view.lower_priority_warnings();
     let mut reviewed_warnings = std::collections::BTreeSet::new();
     let mut pending_error_outages = std::collections::BTreeSet::new();
     let mut noted_error_outages = std::collections::BTreeSet::new();
     // Active or unknown conditions acknowledged (outage note or shared or
-    // local review): still listed and counted, without attention.
+    // local review): still listed (grey), neither counted nor attention.
     let mut acknowledged_conditions = std::collections::BTreeSet::new();
     if let Some(snapshot) = condition_view.snapshot() {
         for record in &snapshot.records {
@@ -2244,18 +2241,6 @@ pub(super) fn TelemetryDashboardInner() -> Element {
         .iter()
         .filter(|record| record.severity == alert_conditions::Severity::Error)
         .count();
-    let board_abort_overlap = condition_records
-        .iter()
-        .filter(|record| {
-            record.state == alert_conditions::ConditionState::Active
-                && record.severity == alert_conditions::Severity::Error
-                && BOARD_ABORT_SIGNAL
-                    .read()
-                    .active_errors
-                    .iter()
-                    .any(|error| error.source == record.key && error.board == record.source)
-        })
-        .count();
     // A dismissed abort's matching condition record is dismissed with it.
     let dismissed_abort_ids = condition_records
         .iter()
@@ -2272,21 +2257,41 @@ pub(super) fn TelemetryDashboardInner() -> Element {
         })
         .map(|record| record.occurrence_id.as_str())
         .collect::<std::collections::BTreeSet<_>>();
-    let dismissed_abort_conditions = dismissed_abort_ids.len();
-    let condition_error_count = condition_error_count.saturating_sub(dismissed_abort_conditions);
-    let active_error_count =
-        (active_board_error_count + condition_error_count + dismissed_abort_conditions)
-            .saturating_sub(board_abort_overlap);
-    // Acknowledged warnings stay counted, as acknowledged errors do; only
-    // lower-priority duplicates leave the count.
-    let visible_condition_warnings =
-        condition_warning_count.saturating_sub(secondary_warnings.len());
     // Attention (blinking) is counted directly over the records: active or
     // unknown, not acknowledged, not matched to a dismissed board Abort.
     let all_condition_records = condition_view
         .snapshot()
         .map(|snapshot| snapshot.records.as_slice())
         .unwrap_or(&[]);
+    // The card counts only what nobody acknowledged: an acknowledged error or
+    // warning stays listed in its tab until its cause clears, and its block
+    // hides once nothing else is counted.
+    let counts_with = |acknowledged: &std::collections::BTreeSet<&str>| {
+        occurrence_reviews::card_counts(
+            all_condition_records,
+            condition_view
+                .snapshot()
+                .map(|snapshot| snapshot.awaiting_evidence.as_slice())
+                .unwrap_or(&[]),
+            acknowledged,
+            &dismissed_abort_ids,
+            &secondary_warnings,
+            active_board_error_count,
+            |record| {
+                BOARD_ABORT_SIGNAL
+                    .read()
+                    .active_errors
+                    .iter()
+                    .any(|error| error.source == record.key && error.board == record.source)
+            },
+        )
+    };
+    let card_counts = counts_with(&acknowledged_conditions);
+    // Every listed active or unknown error, acknowledged or not: the Errors
+    // icon's accessible description still names them.
+    let listed_error_count = counts_with(&std::collections::BTreeSet::new()).errors;
+    let active_error_count = card_counts.errors;
+    let visible_condition_warnings = card_counts.warnings;
     let condition_error_attention = occurrence_reviews::attention(
         all_condition_records,
         alert_conditions::Severity::Error,
@@ -2338,7 +2343,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
         ),
     };
     let error_review_description = errors_tab::outage_attention_description(
-        active_error_count,
+        listed_error_count,
         pending_error_outages.len(),
         noted_error_outages.len(),
     );
@@ -2419,13 +2424,11 @@ pub(super) fn TelemetryDashboardInner() -> Element {
     } else {
         "display:none;".to_string()
     };
-    // An acknowledged condition that is still active or unconfirmed stops
-    // blinking but never reads as Nominal.
+    // Only unacknowledged items hold "Attention": once every error and
+    // warning is acknowledged the status returns to its normal label.
     let station_status = StationStatus::of(
         mission_phase::current_state(&flight_state.read()).aborted,
-        active_warning_alert
-            || active_error_alert
-            || condition_error_count + condition_warning_count > 0,
+        status::needs_attention(active_warning_alert || active_error_alert, card_counts),
     );
     let status_label = translate_text(station_status.label());
     let status_label_style = station_status.style();
@@ -4205,7 +4208,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                             dismissed_error_ts,
                                         }
                                     }
-                                    // Acknowledged warnings stay counted without attention.
+                                    // Acknowledged warnings are not counted; the block hides at 0.
                                     if warning_tab_attention || visible_condition_warnings > 0 {
                                     button {
                                         onclick:move |_|active_main_tab.set(MainTab::Warnings),

@@ -145,8 +145,12 @@ try {
                     await ui.page.getByText(`Acknowledged by ${admin}`, {exact: false}).first().waitFor();
                     await waitFor(async () => await alertOf(ui, 'Errors') === 'none', 'blinking stops on every client');
                     await occurrence(ui, 'session-a:8').waitFor();
-                    assert.equal(await ui.page.locator('.gs26-status-value').first().textContent(), 'Attention',
-                        'an acknowledged unconfirmed error never reads as Nominal');
+                    // msg358/359: acknowledged, it leaves the count (the Errors block
+                    // hides at 0) and the status returns to its normal label.
+                    await waitFor(async () => await ui.page.locator('.gs26-status-value').first().textContent() === 'Nominal',
+                        'only acknowledged items: the normal status label');
+                    assert.equal(await ui.page.locator('.gs26-status-count').filter({hasText: /^Errors: /}).getAttribute('data-active'), 'false',
+                        'the Errors block hides once every error is acknowledged');
                 }
                 await shots(b, theme, 'restart-errors-acknowledged');
                 // Another restart: the note from the earlier run is history and
@@ -193,8 +197,8 @@ try {
                 assert.equal(peer.posts.length, 1);
                 assert.deepEqual(peer.posts[0].body, {authority: 'office', occurrence_id: 'office:1', action: 'acknowledge'});
                 for (const ui of [a, b]) {
-                    assert.equal(await warningCount(ui).textContent(), 'Warnings: 1', 'an acknowledged warning stays counted');
-                    assert.equal(await warningCount(ui).getAttribute('data-alert'), 'none', 'without attention');
+                    assert.equal(await warningCount(ui).count(), 0, 'an acknowledged warning leaves the count; the block hides at 0');
+                    await occurrence(ui, 'office:1').waitFor();
                 }
                 await shots(a, theme, 'warnings-acknowledged');
                 // Dismiss a resolved error from B: it leaves A's list too.
