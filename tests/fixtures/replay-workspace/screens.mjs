@@ -4,7 +4,7 @@ import {large} from '../../lib/phone-width.mjs';
 import {auditText} from '../../lib/text-audit.mjs';
 
 export const heights={320:568,375:667,430:932,768:1024,1280:800};
-export async function capture(page,selector,label,receipt,out){
+export async function capture(page,selector,label,receipt,out,beforeScreenshot){
     const region=page.locator(selector);
     await region.waitFor({state:'visible'});
     const sample=region.locator('button:not([hidden]),input,h2,h3,summary').filter({visible:true}).first();
@@ -15,6 +15,7 @@ export async function capture(page,selector,label,receipt,out){
         try{
             if(factor===2)await large(page,selector,true,2);
             await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+            if (beforeScreenshot) await beforeScreenshot(factor);
             const scale=(await font())/normal;
             const audit=await page.evaluate(auditText,{root:selector});
             // The shared text audit excludes dialogs. Check their rendered line boxes as well.
@@ -41,9 +42,30 @@ export async function capture(page,selector,label,receipt,out){
             const ok=Math.abs(scale-factor)<.015 && !audit.error && !audit.walls.length && !audit.overlaps.length &&
                 geometry.documentOverflow<=1 && !geometry.horizontal && !geometry.outside.length;
             receipt.frames.push({file,label,factor,actualScale:scale,geometry,
-                textAudit:{walls:audit.walls.length,overlaps:audit.overlaps.length,error:!!audit.error},ok});
+                textAudit:{walls:audit.walls.length,overlaps:audit.overlaps.length,error:!!audit.error,
+                    wallExamples:audit.walls.slice(0,12),overlapExamples:audit.overlaps.slice(0,12)},ok});
         }finally{if(factor===2)await large(page,selector,false);}
     }
+}
+// Scoped to the fixture's saved player and catalogue. Leave unrelated page contents out of receipts.
+export function failurePage(page){
+    return page.evaluate(()=>{
+        const root=document.querySelector('[data-replay-workspace]');
+        const readingRows=[...document.querySelectorAll('[data-replay-observations="sensors"] [data-replay-reading-state]')];
+        return {
+            tab:document.querySelector('[data-workspace-pane="primary"]')?.dataset.workspaceTab,
+            online:navigator.onLine,
+            drawer:document.querySelector('#gs26-sidebar-navigation')?.dataset.popout,
+            recording:root?.dataset.recording,atMs:root?.dataset.atMs,playing:root?.dataset.playing,
+            timelineMs:root?.querySelector('[data-r1-at-ms]')?.dataset.r1AtMs,
+            pickerIds:[...document.querySelectorAll('[data-replay-pick]')].map(el=>el.dataset.replayPick).slice(0,12),
+            archiveIds:[...document.querySelectorAll('.gs26-recording-store [data-replay-open]')].map(el=>el.dataset.replayOpen).slice(0,12),
+            sensors:readingRows.slice(0,12).map(el=>({quality:el.dataset.replayReadingState,
+                label:el.querySelector('dt')?.textContent.trim().slice(0,80),
+                value:el.querySelector('dd > span')?.textContent.trim().slice(0,80)})),
+            status:[...(root?.querySelectorAll('[role=status]')??[])].slice(0,6).map(el=>el.textContent.trim().slice(0,120)),
+        };
+    });
 }
 export async function waitFor(check,message,timeout=7000){
     const end=Date.now()+timeout;

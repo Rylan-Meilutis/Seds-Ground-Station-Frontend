@@ -824,7 +824,7 @@ burn's charts with the station's `label`, whatever their `kind`. A flight or bur
 | POST, DELETE | `/api/sim/presets`, `/api/sim/presets/{id}` | POST `{name, request}` → 201 `{id, name, builtin:false, request}`; DELETE a saved one (the station's own: 404) | Simulator page: Save preset | send_commands | K |
 | GET | `/api/los_prediction` | → `LosState` ([5.8.1](#581-flight-plans-loss-of-signal-prediction-and-map-overlays)), polled every 2 s on the Map tab | Map tab card and overlay; phone watch relay | view_data | K (no card; 404 polls every 30 s) |
 | PUT | `/api/los_prediction/settings` | `{enabled, timeout_s}` (2–60 s) → any | Settings → Flight → Loss-of-signal prediction | admin | M |
-| POST | `/api/los_prediction/simulate` | `{last_fix: {t_ms, lat_deg, lon_deg, alt_msl_m, ve_mps?, vn_mps?, vu_mps?}, phase, elapsed_s, site?}` → `LosState` with `state: "predicting"` | legacy signal-loss simulation tool | view_data | M |
+| POST | `/api/los_prediction/simulate` | `{last_fix: {t_ms, lat_deg, lon_deg, alt_msl_m, ve_mps?, vn_mps?, vu_mps?}, phase, elapsed_s, site?}` → `LosState` with `state: "predicting"` | Legacy simulation service. The read-only Replay page never calls this route. | view_data | M |
 
 See [recorded-vehicle-replay.md](recorded-vehicle-replay.md) and GroundStation26
 `docs/backend/data-capture.md`, `docs/backend/rolling-recording.md`.
@@ -2879,7 +2879,7 @@ A lost response must never trigger an automatic repeat.
 - `POST /api/sim/presets`
 - `GET /api/los_prediction`
 - `PUT /api/los_prediction/settings`
-- `POST /api/los_prediction/simulate`
+- `POST /api/los_prediction/simulate` (legacy service, unused by Replay)
 
 5.9 Station settings, modes, system and administration
 

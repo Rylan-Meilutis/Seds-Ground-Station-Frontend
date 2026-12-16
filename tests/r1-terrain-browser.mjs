@@ -1,9 +1,11 @@
 // Synthetic saved fixes and one invented rectangular footprint. The closed peer
 // serves only the compiled app and its bundled modules, with no map tile server.
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import {desk} from './fixtures/replay-workspace/peer.mjs';
 import {first,localDocument} from './fixtures/replay-workspace/archive.mjs';
 import {heights,waitFor} from './fixtures/replay-workspace/screens.mjs';
+import {large} from './lib/phone-width.mjs';
 
 const width=Number(process.env.GS_REPLAY_WIDTH||430);
 const theme=process.env.GS_REPLAY_THEME||'light';
@@ -16,7 +18,8 @@ const z=15,x=17500,y=15400,n=2**z;
 const longitude=(x+.5)/n*360-180;
 const latitude=Math.atan(Math.sinh(Math.PI*(1-2*(y+.5)/n)))*180/Math.PI;
 const points=[0,1000,8000,12000].map((offset,i)=>({timestamp_ms:first.start_ms+offset,
-    latitude:latitude+i*.0001,longitude,altitude_m:3+i,break_before:i===2}));
+    latitude:latitude+i*.0001,longitude,altitude_m:3+i,break_before:i===2,
+    ...(i<2?{velocity_ned:i===0?[0,0,0]:[3,4,0]}:{})}));
 const trajectory={points,events:[]};
 function varint(value) {
     const result=[];
@@ -58,10 +61,40 @@ async function chooseMap(page,pane=1) {
     return page.locator('[data-replay-pane]').filter({has:button}).locator('[data-r1-terrain]');
 }
 
+async function checkLayout(page,holder){
+    const selector='[data-replay-pane]:has([data-r1-terrain])';
+    const follow=holder.locator('[data-terrain-follow]');
+    const fontSize=()=>follow.evaluate(el=>parseFloat(getComputedStyle(el).fontSize));
+    const normal=await fontSize();
+    for(const factor of [1,2]){
+        try{
+            if(factor===2)await large(page,selector,true,2);
+            await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+            assert.ok(Math.abs(await fontSize()/normal-factor)<.015,'Measured Follow caption scale');
+            const geometry=await holder.evaluate(pane=>{
+                const rect=el=>el.getBoundingClientRect();
+                const paneBox=rect(pane),frame=rect(pane.querySelector('[data-terrain-frame]'));
+                const follow=rect(pane.querySelector('[data-terrain-follow]'));
+                const chooser=rect(pane.querySelector('.gs-section-header'));
+                const credits=rect(pane.querySelector('[data-terrain-credits]'));
+                const chips=[...pane.querySelectorAll('[data-terrain-chip]')].filter(e=>!e.hidden).map(rect);
+                return {sameRow:Math.min(follow.bottom,chooser.bottom)>Math.max(follow.top,chooser.top) && chooser.right<=follow.left+1,
+                    frameFits:frame.width>0 && frame.height>0 && frame.top>=Math.max(follow.bottom,chooser.bottom)-1 &&
+                        frame.bottom<=paneBox.bottom+1 && frame.bottom<=credits.top+1,
+                    chipsFit:chips.length===3 && chips.every(c=>c.top>=frame.top-1 && c.bottom<=frame.bottom+1 && c.left>=frame.left-1 && c.right<=frame.right+1),
+                    creditFits:credits.bottom<=paneBox.bottom+1 && credits.right<=paneBox.right+1};
+            });
+            assert.deepEqual(geometry,{sameRow:true,frameFits:true,chipsFit:true,creditFits:true},'Map, controls and attribution fit at '+factor+'×');
+            if(process.env.GS_UI_ARTIFACTS)await holder.screenshot({path:path.join(process.env.GS_UI_ARTIFACTS,['saved-terrain',theme,width,factor+'x'].join('-')+'.png')});
+        }finally{if(factor===2)await large(page,selector,false);}
+    }
+}
+
 let peer;
 try {
     peer=await desk(browser,{width,height:heights[width],theme});
     const page=peer.page;
+    await page.addInitScript(()=>localStorage.setItem('gs_map_distance_units','metric'));
     await peer.open(first.id);
     await page.locator('[data-r1-scrubber]').waitFor();
     const tiles=await raster(page);
@@ -93,7 +126,7 @@ try {
         const map=await openFile(name,extras);
         await waitFor(async()=>await map.getAttribute('data-scenery-state')==='unavailable','Finished examining '+name);
         assert.equal(await map.getAttribute('data-terrain-mode'),'wireframe');
-        await map.getByText('3D scenery unavailable. Showing the recorded wireframe.',{exact:true}).waitFor();
+        await map.getByText('Map unavailable. Showing recorded track.',{exact:true}).waitFor();
         assert.equal(await map.locator('canvas:visible').count(),1);
         assert.equal(await map.locator('[data-terrain-credits]').isVisible(),false);
     }
@@ -101,18 +134,37 @@ try {
     await waitFor(async()=>await map.getAttribute('data-scenery-state')==='ready','Actual DEM, raster and footprint rendered',20000);
     assert.equal(await map.getAttribute('data-terrain-mode'),'cached');
     assert.equal(await map.locator('canvas:visible').count(),1);
-    await map.getByText('Map attribution',{exact:true}).click();
+    await map.getByRole('note',{name:'Map attribution',exact:true}).waitFor({state:'visible'});
     assert.match(await map.locator('[data-terrain-sources]').innerText(),/Invented grid/);
     assert.match(await map.locator('[data-terrain-sources]').innerText(),/Invented rectangle/);
+    const holder=page.locator('[data-replay-pane]').filter({has:page.locator('[data-r1-terrain]')}).first();
+    const follow=holder.getByRole('button',{name:'Follow',exact:true});
+    assert.equal(await follow.getAttribute('aria-pressed'),'false');
+    await map.getByText('Altitude 3 m',{exact:true}).waitFor();
+    await map.getByText('Speed 0 m/s',{exact:true}).waitFor();
     const surface=map.getByRole('img',{name:'Recorded 3D track'});
     const before=await surface.screenshot();
     await surface.focus();await surface.press('ArrowRight');
     assert.notDeepEqual(await surface.screenshot(),before,'Rotating the rendered scene changes the pixels');
     assert.equal(await map.getAttribute('data-map-cursor'),String(first.start_ms));
     const scrub=page.locator('[data-r1-scrubber]');
-    await scrub.press('ArrowRight');await scrub.press('ArrowRight');
+    await scrub.press('ArrowRight');
+    await map.getByText('Altitude 4 m',{exact:true}).waitFor();
+    await map.getByText('Speed 5 m/s',{exact:true}).waitFor();
+    const freeCamera=await surface.screenshot();
+    await follow.click();assert.equal(await follow.getAttribute('aria-pressed'),'true');
+    assert.notDeepEqual(await surface.screenshot(),freeCamera,'Following the second saved fix moves the 3D camera');
+    assert.equal(await map.getAttribute('data-map-cursor'),String(first.start_ms+1000),'Follow leaves replay time unchanged');
+    await checkLayout(page,holder);
+    await scrub.press('ArrowRight');
     await waitFor(async()=>await map.getAttribute('data-map-cursor')===String(first.start_ms+2000),'The external cursor advanced');
     assert.equal(await map.getAttribute('data-recorded-fix'),'','No marker across an explicit recording break');
+    assert.equal(await follow.isDisabled(),true);
+    for(const key of ['altitude','speed'])assert.equal(await map.locator('[data-terrain-chip="'+key+'"]').isVisible(),false);
+    await scrub.press('End');
+    await map.getByText('Altitude 6 m',{exact:true}).waitFor();
+    assert.equal(await map.locator('[data-terrain-chip="speed"]').isVisible(),false,'Missing recorded velocity stays absent');
+    await follow.click();assert.equal(await follow.getAttribute('aria-pressed'),'false');
     await scrub.press('Home');
     await waitFor(async()=>await map.getAttribute('data-recorded-fix')===String(first.start_ms),'The recorded marker rewound');
     // Run the same complete bundle in a webview without WebGL. Count actual image
@@ -138,6 +190,12 @@ try {
         return {raster,outline};
     });
     assert.ok(pixels.raster>100 && pixels.outline>2,'Saved imagery and the synthetic footprint are painted');
+    await scrub.press('ArrowRight');
+    await flat.getByText('Altitude 4 m',{exact:true}).waitFor();
+    const flatSurface=flat.getByRole('img',{name:'Recorded 2D map'}),unlocked=await flatSurface.screenshot();
+    await follow.click();
+    assert.notDeepEqual(await flatSurface.screenshot(),unlocked,'Following the same saved fix moves the 2D map');
+    assert.equal(await flat.getAttribute('data-map-cursor'),String(first.start_ms+1000));
     const distant=points.map((p,i)=>i===points.length-1?{...p,latitude:p.latitude+.5}:p);
     const edge=await openFile('coverage-edge',{terrain,buildings,terrain_tiles:tiles,trajectory:{points:distant}});
     await waitFor(async()=>await edge.getAttribute('data-terrain-mode')==='flat','First fix lies within the saved map',20000);
@@ -184,6 +242,8 @@ try {
     const ready=await chooseMap(station);
     await waitFor(async()=>await ready.getAttribute('data-scenery-state')==='ready','Station-owned persistent DEM and cached raster reached the renderer',20000);
     assert.equal(await ready.getAttribute('data-map-recording'),first.id);
+    await ready.getByText('Altitude 10 ft',{exact:true}).waitFor();
+    await ready.getByText('Speed 0 ft/s',{exact:true}).waitFor();
     assert.equal(peer.state.cacheMisses,0,'An offline R1 station replay made no raster GET');
     assert.ok(!peer.state.reads.some(p=>/^\/api\/(?:terrain|buildings)/.test(p)),'Cached terrain never made an API read');
     console.log('R1 map passed file and station cache reuse, missing imagery/buildings, rotation, gap and rewind at '+width+' px in '+theme+'.');

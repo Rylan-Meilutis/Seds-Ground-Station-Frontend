@@ -38,9 +38,14 @@ export async function desk(browser,{theme,width,height,publishedBase=false,saved
     const ctx=await browser.newContext({viewport:{width,height},colorScheme:theme,timezoneId:'UTC',
         locale:'en-US',serviceWorkers:'block',hasTouch:width<=768});
     const state={cacheMisses:0,embeddedShell:0,allowArchiveEntry:false,viewData:true,denied:null,holds:new Map(),reads:[],violations:[],pageErrors:0,connections:0,closed:0};
+    const started=performance.now();
+    const elapsed=()=>Math.round(performance.now()-started);
+    const contextReads=[],socketEvents=[];
     const sockets=new Set();
     await ctx.addInitScript(({origin,viewer,theme})=>{
         if(location.origin!==origin)return;
+        // The private network namespace has no uplink. The browser can reach this synthetic station.
+        Object.defineProperty(navigator,'onLine',{configurable:true,get:()=>true});
         localStorage.setItem('gs_theme_preset',theme==='light'?'light':'default');
         localStorage.setItem('navigation-style','sidebar');
         localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),
@@ -54,11 +59,16 @@ export async function desk(browser,{theme,width,height,publishedBase=false,saved
         if(u.origin!==origin.replace('http:','ws:')||u.pathname!=='/ws'){
             state.violations.push('unexpected socket');socket.close({code:1000,reason:'Closed fixture'});return;
         }
-        state.connections++;sockets.add(socket);
+        const connection=++state.connections;
+        sockets.add(socket);
+        socketEvents.push({event:'open',connection,ms:elapsed()});
         socket.onMessage(message=>{
             if(!['ping','pong'].includes(String(message).toLowerCase()))state.violations.push('unexpected outbound socket frame');
         });
-        socket.onClose(()=>{state.closed++;sockets.delete(socket)});
+        socket.onClose(()=>{
+            state.closed++;sockets.delete(socket);
+            socketEvents.push({event:'closed',connection,ms:elapsed()});
+        });
     });
     const interval=setInterval(()=>{
         for(const socket of sockets)socket.send(JSON.stringify({ty:'NetworkTime',data:{timestamp_ms:1893456000000}}));
@@ -90,12 +100,18 @@ export async function desk(browser,{theme,width,height,publishedBase=false,saved
             catch(e){if(e.code!=='ENOENT')throw e; return reject('unpackaged static asset '+p);}
         }
         state.reads.push(p);
+        const recording=/^\/api\/recordings\/([^/]+)\/replay\/context$/.exec(p);
+        const contextRead=recording && {recording:recording[1],connection:state.connections,requestedMs:elapsed()};
+        if(contextRead)contextReads.push(contextRead);
         const gate=state.holds.get(p);
         if(gate){gate.arrived.resolve();await gate.release.promise;}
         let response;
         try{response=archiveReply(u,state);}
         catch{state.violations.push('invalid archive read '+p);return route.fulfill({status:400,json:{reason:'Unknown archive read.'}});}
-        if(response)return route.fulfill(response);
+        if(response){
+            if(contextRead)Object.assign(contextRead,{status:response.status??200,repliedMs:elapsed()});
+            return route.fulfill(response);
+        }
         const common={
             '/api/auth/session':state.viewData?session:{authenticated:false,anonymous:true,permissions:{view_data:false}},
             '/api/terrain/status':{available:false},'/api/map_config':{},'/api/antenna/status':{},
@@ -114,7 +130,7 @@ export async function desk(browser,{theme,width,height,publishedBase=false,saved
     });
     const page=await ctx.newPage();page.setDefaultTimeout(5500);
     page.on('pageerror',()=>state.pageErrors++);
-    return {page,state,
+    return {page,state,contextReads,socketEvents,
         async open(recording=null){
             const url=new URL('/dashboard',origin);if(recording!==null)url.searchParams.set('replay',recording);
             await page.goto(url.href,{waitUntil:'domcontentloaded'});
@@ -130,7 +146,10 @@ export async function desk(browser,{theme,width,height,publishedBase=false,saved
             state.holds.set(pathname,{arrived,release});
             return {arrived:arrived.promise,release:()=>{state.holds.delete(pathname);release.resolve();}};
         },
-        closeSockets(){for(const socket of [...sockets]){sockets.delete(socket);socket.close({code:1000,reason:'Archive desk reconnected'});}},
+        closeSockets(){
+            socketEvents.push({event:'requested close',connection:state.connections,ms:elapsed()});
+            for(const socket of [...sockets]){sockets.delete(socket);socket.close({code:1000,reason:'Archive desk reconnected'});}
+        },
         async close(){
             clearInterval(interval);for(const h of state.holds.values())h.release.resolve();
             await ctx.close();

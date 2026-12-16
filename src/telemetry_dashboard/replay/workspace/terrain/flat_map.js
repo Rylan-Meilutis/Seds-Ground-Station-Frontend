@@ -85,14 +85,14 @@
                 kind: 'flat', canvas, dispose,
                 covers: gps => coversLocal(project(gps)),
                 attribution: [modules.terrain.IMAGERY_ATTRIBUTION, buildingData.attribution].filter(Boolean).join(' · '),
-                draw(index, marker, angle) {
+                draw(index, marker, angle, anchor) {
                     const w = Math.max(1,surface.clientWidth), h = Math.max(1,surface.clientHeight);
                     const dpr = Math.min(devicePixelRatio || 1, 2);
                     if (canvas.width !== Math.round(w*dpr) || canvas.height !== Math.round(h*dpr)) {
                         canvas.width = Math.round(w*dpr); canvas.height = Math.round(h*dpr);
                     }
                     const scale = Math.min(w,h) / (2 * span);
-                    const focus = points[Math.max(0,marker < 0 ? index : marker)];
+                    const focus = points[anchor];
                     ctx.setTransform(dpr,0,0,dpr,0,0);
                     ctx.clearRect(0,0,w,h);
                     ctx.translate(w/2,h/2); ctx.rotate(angle-.72); ctx.scale(scale,scale);

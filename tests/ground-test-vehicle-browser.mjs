@@ -33,7 +33,9 @@ const watch = (page) => {
     const u = new URL(r.url());
     if (u.protocol === 'blob:' || u.protocol === 'data:') return;
     if (['document', 'script', 'stylesheet', 'font', 'image'].includes(r.resourceType()) && u.origin === new URL(base).origin && !u.pathname.startsWith('/api')) return;
-    if (/\.(wasm|js|glb|json)$/.test(u.pathname) && u.pathname.startsWith('/assets/')) return;
+    if (r.method()==='GET' && u.origin===new URL(base).origin && !u.search &&
+        (u.pathname==='/wasm/groundstation_frontend_bg.wasm' ||
+         (/\.(wasm|js|glb|json)$/.test(u.pathname) && u.pathname.startsWith('/assets/')))) return;
     requests.push(r.method() + ' ' + r.url());
   });
 };

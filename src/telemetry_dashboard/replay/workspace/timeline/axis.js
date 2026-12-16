@@ -106,7 +106,7 @@
         rail.gs26DisposeTicks();
         active.delete(id);
     }
-    if (typeof module === 'object' && module.exports) module.exports = {axisTicks, fitLabel, networkTick};
+    if (typeof module === 'object' && module.exports) module.exports = {axisTicks, fitLabel, networkTick, layoutLabels};
     if (typeof window !== 'undefined' && !window.gs26ReplayTicks) {
         window.gs26ReplayTicks = {mount, dispose, active: new Map()};
     }

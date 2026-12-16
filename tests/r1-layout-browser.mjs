@@ -44,14 +44,38 @@ async function count(page,n){
 async function matched(page,name,selector){
     await capture(page,selector,name,receipt,out);
 }
+async function dragStart(target,axis,delta){
+    // A bounding box can be partly scrolled away or painted under the transport.
+    // Only start on a point where the intended surface actually receives input.
+    await target.evaluate(el=>el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'}));
+    const point=await target.evaluate((el,{axis,delta})=>{
+        const b=el.getBoundingClientRect();
+        const left=Math.max(0,b.left), right=Math.min(innerWidth,b.right);
+        const top=Math.max(0,b.top), bottom=Math.min(innerHeight,b.bottom);
+        for(const fy of [.5,.25,.75,.1,.9])for(const fx of [.5,.25,.75,.1,.9]){
+            const x=(1-fx)*left+fx*right, y=(1-fy)*top+fy*bottom;
+            const endX=x+(axis==='x'?delta:0), endY=y+(axis==='y'?delta:0);
+            if(endX<0||endX>=innerWidth||endY<0||endY>=innerHeight)continue;
+            const hit=document.elementFromPoint(x,y);
+            if(hit&&el.contains(hit)&&!hit.closest('button,input,select,a,.gs-section-header'))return {x,y};
+        }
+        return null;
+    },{axis,delta});
+    assert.ok(point,'An unobscured drag origin must be reachable on '+target);
+    return point;
+}
 async function pointerDrag(page,handle,axis,delta){
-    await handle.scrollIntoViewIfNeeded();
-    const box=await handle.boundingBox();
-    assert.ok(box);
-    const x=box.x+box.width/2,y=box.y+box.height/2;
+    const {x,y}=await dragStart(handle,axis,delta);
     await page.mouse.move(x,y);await page.mouse.down();
     await page.mouse.move(x+(axis==='x'?delta:0),y+(axis==='y'?delta:0),{steps:8});
     await page.mouse.up();
+}
+async function touchDrag(cdp,target,delta){
+    const {x,y}=await dragStart(target,'x',delta);
+    const touch=(type,points)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:points});
+    await touch('touchStart',[{x,y}]);
+    for(let i=1;i<=4;i++)await touch('touchMove',[{x:x+delta*i/4,y}]);
+    await touch('touchEnd',[]);
 }
 async function cameraMenu() {
     // Both authorized clips start after the paused cursor. Inspecting the index
@@ -111,6 +135,25 @@ try{
     await p.locator('[data-r1-scrubber]').press('End');
     const identity=p.locator('[data-replay-workspace]');
     await waitFor(async()=>Number(await identity.getAttribute('data-at-ms'))===first.end_ms,'Shared cursor at end');
+    const cursorWitness=await identity.evaluateHandle((workspace,end)=>{
+        const clock=workspace.querySelector('[data-r1-at-ms]');
+        const scrubber=workspace.querySelector('[data-r1-scrubber]');
+        const outside=new Set();
+        const observe=rows=>{
+            for(const row of rows)for(const value of [row.oldValue,row.target.getAttribute(row.attributeName)]){
+                if(value!==end)outside.add(value);
+            }
+        };
+        const observer=new MutationObserver(observe);
+        observer.observe(workspace,{attributes:true,attributeFilter:['data-at-ms'],attributeOldValue:true});
+        observer.observe(clock,{attributes:true,attributeFilter:['data-r1-at-ms'],attributeOldValue:true});
+        return ()=>{
+            observe(observer.takeRecords());
+            observer.disconnect();
+            return {outside:[...outside],mounted:workspace.isConnected&&clock.isConnected&&scrubber.isConnected,
+                at:workspace.dataset.atMs,clock:clock.dataset.r1AtMs,scrubber:scrubber.value};
+        };
+    },String(first.end_ms));
     dlg=await dialog(p,'Edit layout','Edit layout');
     await button(dlg,'Top / bottom').click();
     await p.keyboard.press('Escape');await dlg.waitFor({state:'hidden'});
@@ -128,6 +171,18 @@ try{
     await p.locator(panes).first().evaluate(el=>el.dataset.continuity='observed');
     const vertical=p.getByRole('separator',{name:'Left and right pane sizes'});
     const horizontal=p.getByRole('separator',{name:'Top and bottom pane sizes'});
+    await waitFor(()=>p.locator(root).evaluate(el=>{
+        const slot=el.parentElement;
+        if(!slot.matches('.gs26-r1-content'))return false;
+        const style=getComputedStyle(slot);
+        const allocated=slot.clientHeight-parseFloat(style.paddingTop)-parseFloat(style.paddingBottom);
+        const available=allocated-el.querySelector('.gs26-replay-layout-tools').getBoundingClientRect().height-
+            parseFloat(getComputedStyle(el).rowGap);
+        const drawn=el.querySelector('.gs26-replay-canvas').getBoundingClientRect().height;
+        const separator=el.querySelector('[role=separator][aria-orientation=horizontal]');
+        const atMinimum=separator&&separator.getAttribute('aria-valuemin')===separator.getAttribute('aria-valuemax');
+        return Math.abs(drawn-available)<=2||(drawn>available&&atMinimum);
+    }),'The desktop grid uses its allocated content slot or its minimum pane heights');
     const val=async handle=>Number(await handle.getAttribute('aria-valuenow'));
     const before=await val(vertical);
     await vertical.focus();await vertical.press('ArrowRight');
@@ -151,6 +206,8 @@ try{
     check(device.selection.Named===title && Object.keys(device.named).length===1,'Named layout resides in this device');
     check(!JSON.stringify(device).includes(first.id),'Preferences omit the recording identity');
 
+    const touch=await p.context().newCDPSession(p);
+    await touch.send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
     for(const width of [430,375,320]){
         receipt.width=width;
         await p.setViewportSize({width,height:heights[width]});
@@ -170,10 +227,25 @@ try{
         await pointerDrag(p,pager.locator('[role=status]'),'x',-60);
         await pager.getByText('Pane 3 of 3',{exact:true}).waitFor();
         check(await button(pager,'Next').isDisabled(),'Last page boundary at '+width);
+        await pager.focus();await pager.press('ArrowLeft');
+        await pager.getByText('Pane 2 of 3',{exact:true}).waitFor();
+        await touchDrag(touch,surface,60);
+        check((await pager.textContent()).includes('Pane 2 of 3'),'Touch inside a pane stays with its view at '+width);
+        await touchDrag(touch,pager.locator('[role=status]'),-60);
+        await pager.getByText('Pane 3 of 3',{exact:true}).waitFor();
+        check(await button(pager,'Next').isDisabled(),'A touch swipe reaches the last page at '+width);
         await matched(p,'swipe',root);
         check(Number(await identity.getAttribute('data-at-ms'))===first.end_ms,'Phone paging preserves the cursor at '+width);
     }
+    await touch.send('Emulation.setTouchEmulationEnabled',{enabled:false});await touch.detach();
+    const witness=await cursorWitness.evaluate(finish=>finish());
+    await cursorWitness.dispose();
+    const expected=String(first.end_ms);
+    assert.deepEqual(witness,{outside:[],mounted:true,at:expected,clock:expected,scrubber:expected},
+        'Workspace, displayed clock and scrubber stay on the selected instant across layout edits');
+    receipt.checks.push('No transient cursor change across pane edits, gestures and orientation');
     const layoutBeforeReload=await read(p);
+    check(layoutBeforeReload.layout.selected===Number(original[2]),'Last visible pane ID persisted before reload');
     await p.reload();await p.locator(panes).first().waitFor();
     await p.getByText('Pane 3 of 3',{exact:true}).waitFor();
     check((await p.locator(panes).first().getAttribute('data-replay-pane'))===original[2],'Last pane restored after reload');

@@ -474,6 +474,8 @@ pub(super) struct Frame {
     pub latest: BTreeMap<(String, String), Sample>,
     pub ambiguous_types: std::collections::BTreeSet<String>,
 }
+// Reference scan used to verify the indexed reader on arbitrary seeks.
+#[cfg(test)]
 pub(super) fn frame_at(seeds: &[Sample], rows: &[Sample], at_ms: i64) -> Frame {
     let mut latest: BTreeMap<(String, String), Sample> = BTreeMap::new();
     for s in seeds

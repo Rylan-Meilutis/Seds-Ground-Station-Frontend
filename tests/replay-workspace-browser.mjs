@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {desk} from './fixtures/replay-workspace/peer.mjs';
 import {active,attachment,empty,first,localDocument,mark,rolling,saved,savedRun,second} from './fixtures/replay-workspace/archive.mjs';
-import {capture,heights,waitFor} from './fixtures/replay-workspace/screens.mjs';
+import {capture,failurePage,heights,waitFor} from './fixtures/replay-workspace/screens.mjs';
 
 const ROOT='[data-replay-workspace]', PICK='[data-replay-picker]', BANNER='[data-replay-banner]';
 const before='c50acfca46114bda52fa5969a42261435ab4fe80';
@@ -44,10 +44,13 @@ async function preset(page,name){
     const dialog=page.getByRole('dialog',{name:'Choose layout'});
     await dialog.getByLabel('Layouts on this device',{exact:true}).selectOption({label:name});await button(dialog,'Use layout').click();
 }
+function shelfReading(page,quality){
+    return page.locator('[data-replay-observations="sensors"] [data-replay-reading-state="'+quality+'"]')
+        .filter({has:page.locator('dt').filter({hasText:/^Shelf depth$/})});
+}
 async function expectReading(page,value){
-    const sensors=page.locator('[data-replay-observations="sensors"]');
-    await sensors.locator('[data-replay-reading-state="recorded"]').filter({hasText:'Shelf depth'})
-        .filter({hasText:new RegExp('\\b'+value+'(?:\\.0+)?\\b')}).waitFor();
+    const cell=shelfReading(page,'recorded').locator('dd > span');
+    await cell.and(page.getByText(value+' cm',{exact:true})).waitFor();
 }
 async function openPage(peer){
     await peer.open(); await peer.tab(publishedBase?'3D replay':'Replay');
@@ -57,12 +60,16 @@ async function run(name,fn){
     result.cases.push(item);
     const peer=await desk(browser,{width,height,theme,publishedBase});
     try{await fn(peer);item.pass=true;}
-    catch(e){item.error=String(e.message).split('\n').filter(Boolean).slice(0,3).join(' ').slice(0,340);}
+    catch(e){
+        item.error=String(e.message).split('\n').filter(Boolean).slice(0,3).join(' ').slice(0,340);
+        if(!peer.page.isClosed())item.failurePage=await failurePage(peer.page).catch(()=>({unavailable:true}));
+    }
     finally{
         try{await peer.close();}catch(e){item.pass=false;item.transportError=String(e.message).split('\n')[0];}
         item.transport={reads:Object.fromEntries([...new Set(peer.state.reads)].sort().map(p=>[p,peer.state.reads.filter(r=>r===p).length])),
             violations:peer.state.violations,pageErrors:peer.state.pageErrors,connections:peer.state.connections,
-            cacheMisses:peer.state.cacheMisses,embeddedShell:peer.state.embeddedShell};
+            cacheMisses:peer.state.cacheMisses,embeddedShell:peer.state.embeddedShell,
+            contextReads:peer.contextReads,socketEvents:peer.socketEvents};
     }
     console.log(item.pass?'PASS':'FAIL',name,item.error||item.transportError||'');
 }
@@ -76,8 +83,10 @@ async function visual(peer){
         return;
     }
     await p.locator(ROOT).waitFor();
-    assert.equal(await p.locator('#gs26-sidebar-navigation').getByRole('link',{name:'Replay',exact:true}).count(),1);
-    assert.equal(await p.locator('#gs26-sidebar-navigation').getByRole('link',{name:'3D replay',exact:true}).count(),0);
+    // openPage selected the visible accessible link. On a phone its drawer is now closed.
+    const rail=p.locator('#gs26-sidebar-navigation');
+    assert.equal(await rail.locator('a[aria-label="Replay"][aria-current="page"]').count(),1);
+    assert.equal(await rail.locator('a[aria-label="3D replay"]').count(),0);
     await capture(p,ROOT,'opening',result,out);
     await picker(p);await row(p,first).waitFor();
     await capture(p,PICK,'picker',result,out);
@@ -117,7 +126,7 @@ async function playback(peer){
     await scrub.press('Home');await position(p,first.start_ms);await expectReading(p,17);
     await scrub.press('ArrowRight');await position(p,first.start_ms+1000);
     await scrub.press('ArrowRight');await position(p,first.start_ms+2000);
-    await p.locator('[data-replay-observations="sensors"] [data-replay-reading-state="stale"]').waitFor();
+    await shelfReading(p,'stale').locator('dd > span').and(p.getByText('Sample expired',{exact:true})).waitFor();
     await p.locator('[data-r1-events]').click();
     const event=p.locator('[data-r1-event-id="shelf-note"]');
     await event.getByText(mark,{exact:true}).waitFor();await event.locator('[data-r1-jump]').focus();
@@ -131,6 +140,8 @@ async function playback(peer){
     const stopped=await p.locator(ROOT).getAttribute('data-at-ms');
     await preset(p,'3D + overview');
     assert.equal(await p.locator(ROOT).getAttribute('data-at-ms'),stopped,'Changing layout preserves the paused recording time');
+    assert.equal(peer.contextReads.filter(r=>r.recording===first.id).length,1,
+        'Playing, seeking and changing panes on a healthy connection keep the same saved recording');
 }
 async function layoutAndKeyboard(peer){
     const p=peer.page;await openPage(peer);await choose(p,first);await preset(p,'Single view');
@@ -170,14 +181,20 @@ async function oldReplyAndAccess(peer){
         await waitFor(()=>peer.state.reads.includes(routePath),'The previous recording read was actually held');
         await choose(p,second);await position(p,second.start_ms);
     }finally{hold.release();}
+    await waitFor(()=>peer.contextReads.some(r=>r.recording===first.id&&r.status===200),
+        'The held response was released after the second recording opened');
     await chooseView(p,'Sensors');await expectReading(p,34);
-    const connections=peer.state.connections;peer.closeSockets();
+    const connections=peer.state.connections,readsBeforeClose=peer.contextReads.length;
+    peer.closeSockets();
     await waitFor(()=>peer.state.connections>connections,'A fresh synthetic socket replaces the retired connection',20000);
+    await waitFor(()=>peer.contextReads.slice(readsBeforeClose).some(r=>r.recording===second.id&&r.status===200),
+        'The selected recording was authorized again after the explicit disconnect');
     assert.equal(await p.locator(ROOT).getAttribute('data-recording'),second.id);
     await expectReading(p,34);
     peer.state.denied=first.id;
     await picker(p);await row(p,first).click();
     await p.locator(ROOT).getByText(/withdrawn|access denied|do not have permission|forbidden|unavailable|not authorized|403/i).first().waitFor();
+    assert.ok(peer.contextReads.some(r=>r.recording===first.id&&r.status===403),'The fixture refused the selected recording');
     assert.equal(await p.locator('[data-replay-reading-state="recorded"]').count(),0,'Previous values are retired on refusal');
     assert.equal(await p.locator('[data-r1-scrubber]').count(),0,'Refused recordings have no active clock');
     peer.state.denied=null;await choose(p,first);await position(p,first.start_ms);
@@ -199,7 +216,8 @@ async function launchFromArchivePages(peer){
     await dialog.locator('[data-recording-id="'+savedRun.id+'"]').click();
     await selected(p,savedRun);await position(p,savedRun.start_ms);
     await p.locator('[data-replay-close]').click();await peer.tab('Data Export');
-    await p.locator('[data-replay-open="'+first.id+'"]').click();
+    const capture=p.locator('.gs26-recording-store .gs26-capture').filter({has:p.getByText(first.label,{exact:true})});
+    await capture.locator('[data-replay-open="'+first.id+'"]').click();
     await selected(p,first);await position(p,first.start_ms);
 }
 async function localFile(peer){

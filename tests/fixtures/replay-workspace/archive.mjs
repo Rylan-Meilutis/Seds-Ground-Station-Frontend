@@ -48,14 +48,26 @@ export function localDocument() {
             start_ms:first.start_ms,end_ms:first.end_ms,upper_id:3,replay_context:context(first),
             layout,boards:[{sender_id:'Shelf',board_label:'Shelf meter'}],samples:readings(first),alerts:[],overlays:{}}))};
 }
+function recordingStore() {
+    const groups=[
+        ['manual','Notebook recordings'],
+        ['last_five_minutes','Last 5 minutes'],
+        ['hitl','Saved studies'],
+    ].map(([event_type,title])=>({
+        event_type,title,captures:saved.filter(row=>row.event_type===event_type).map(row=>({
+            id:row.id,event_type:row.event_type,title:row.title,label:row.label,bytes:row.bytes,
+            manifest:{label:row.label,station_mode:'normal',event_start_ms:row.start_ms,event_end_ms:row.end_ms,
+                window_start_ms:row.start_ms,window_end_ms:row.end_ms},
+            attachments:row.id===first.id ? [{id:attachment.id,bytes:attachment.bytes}] : [],
+        })),
+    }));
+    return {always_on:false,is_admin:false,groups,legacy:[],in_progress:[],
+        captures_bytes:saved.reduce((bytes,row)=>bytes+row.bytes,attachment.bytes)};
+}
 export function archiveReply(url, state) {
     const path=url.pathname;
     if(path==='/api/recordings')return {json:[rolling,...saved,active,attachment]};
-    if(path==='/api/recordings/store')return {json:{always_on:true,is_admin:false,groups:[{
-        event_type:'manual',title:'Notebook',captures:saved.map(row=>({...row,
-            attachments:row.id===first.id ? [{id:attachment.id}] : [],
-            manifest:{label:row.label,station_mode:'normal',event_start_ms:row.start_ms,event_end_ms:row.end_ms,
-                window_start_ms:row.start_ms,window_end_ms:row.end_ms}}))}]}};
+    if(path==='/api/recordings/store')return {json:recordingStore()};
     const match=/^\/api\/recordings\/([^/]+)\/replay(?:\/(context|layout|window|overlays|alerts|trajectory|video|events))?$/.exec(path);
     if(!match)return null;
     const row=archives.get(decodeURIComponent(match[1]));

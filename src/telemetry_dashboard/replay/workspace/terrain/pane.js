@@ -2,7 +2,7 @@
 (() => {
     if (window.GS26RecordedTerrain) return;
     const GAP_MS = 5000;
-    const wireNote = '3D scenery unavailable. Showing the recorded wireframe.';
+    const wireNote = 'Map unavailable. Showing recorded track.';
     const within = (n,lo,hi) => Number.isFinite(n) && n>=lo && n<=hi;
 
     function recordedRows(points) {
@@ -15,7 +15,10 @@
                 || !within(p.longitude,-180,180) || !within(p.altitude_m,-20000,10000000)
                 || (Math.abs(p.latitude)<1e-6 && Math.abs(p.longitude)<1e-6)
                 || (last && p.timestamp_ms<=last.t)) { broken=true; continue; }
-            rows.push({t:p.timestamp_ms, gps:[p.latitude,p.longitude,p.altitude_m],
+            const velocity=p.velocity_ned;
+            const speed=Array.isArray(velocity) && velocity.length===3 && velocity.every(Number.isFinite)
+                ? Math.hypot(...velocity) : null;
+            rows.push({t:p.timestamp_ms, gps:[p.latitude,p.longitude,p.altitude_m], speed,
                 start:broken || p.break_before===true || (last && p.timestamp_ms-last.t>GAP_MS)});
             broken=false;
         }
@@ -47,7 +50,7 @@
         return c;
     }
 
-    function drawWire(canvas, path, index, marker, yaw, extent) {
+    function drawWire(canvas, path, index, marker, yaw, extent, anchor) {
         const ctx=canvas.getContext('2d');
         if (!ctx) return;
         const w=canvas.clientWidth||1,h=canvas.clientHeight||1,dpr=Math.min(devicePixelRatio||1,2);
@@ -58,7 +61,9 @@
         const style=getComputedStyle(canvas),ink=style.color || '#576778';
         const accent=style.getPropertyValue('--gs-accent').trim() || ink;
         const scale=Math.min(w*.38,h*.37)/extent, sn=Math.sin(yaw),cs=Math.cos(yaw);
-        const xy=([x,y,z])=>[w*.5+(x*cs-z*sn)*scale,h*.63+((x*sn+z*cs)*.42-y*.88)*scale];
+        const [cx,cy,cz]=path[anchor]?.p || [0,0,0];
+        const xy=([x,y,z])=>[w*.5+((x-cx)*cs-(z-cz)*sn)*scale,
+            h*.63+(((x-cx)*sn+(z-cz)*cs)*.42-(y-cy)*.88)*scale];
         ctx.lineWidth=1;ctx.strokeStyle=ink;ctx.globalAlpha=.24;ctx.beginPath();
         for (let i=-4;i<=4;i++) {
             const q=extent*i/4;
@@ -103,6 +108,21 @@
         const credits=root.querySelector('[data-terrain-credits]');
         if(credits)credits.hidden=true;
         const rows=recordedRows(source.points), origin=rows[0]?.gps;
+        const followButton=root.ownerDocument?.getElementById(root.id+'-follow');
+        const altitude=root.querySelector('[data-terrain-chip="altitude"]');
+        const speed=root.querySelector('[data-terrain-chip="speed"]');
+        const north=root.querySelector('[data-terrain-chip="north"]');
+        const bearing=root.querySelector('[data-terrain-bearing]');
+        const unit=source.metric?'m':'ft', scale=source.metric?1:1/.3048;
+        let following=false, anchor=0;
+        if(followButton)followButton.hidden=!rows.length;
+        if(north)north.hidden=!rows.length;
+        function reading(element,label,metres,suffix){
+            if(!element)return;
+            const available=Number.isFinite(metres);
+            element.hidden=!available;
+            element.textContent=available?label+' '+Math.round(metres*scale).toLocaleString()+' '+unit+suffix:'';
+        }
         const wire=canvasFor(surface), life=new AbortController();
         const path=rows.map(row=>({start:row.start,p:localPoint(row.gps,origin)}));
         const extent=Math.max(25,...path.map(v=>Math.hypot(...v.p)));
@@ -113,6 +133,18 @@
             if(!active())return;
             const {index,marker}=position(rows,t);
             const shown=ground && ground.covers(rows[Math.max(index,0)].gps);
+            if(following && marker>=0)anchor=marker;
+            if(followButton){
+                followButton.setAttribute('aria-pressed',String(following));
+                followButton.disabled=marker<0;
+            }
+            reading(altitude,'Altitude',rows[marker]?.gps[2],'');
+            reading(speed,'Speed',rows[marker]?.speed,'/s');
+            if(bearing){
+                const northAngle=shown && ground.kind==='flat'?yaw-.72:
+                    Math.atan2(Math.sin(yaw),Math.cos(yaw)*(shown?2/Math.sqrt(13):.42));
+                bearing.style.transform='rotate('+northAngle+'rad)';
+            }
             root.dataset.mapRecording=source.recording;
             root.dataset.mapCursor=Number.isFinite(t)?String(t):'';
             root.dataset.recordedFix=marker<0?'':String(rows[marker].t);
@@ -125,9 +157,14 @@
             wire.style.display=shown?'none':'block';
             if(ground)ground.canvas.style.display=shown?'block':'none';
             if(credits)credits.hidden=!shown || !ground.attribution;
-            if(shown)ground.draw(index,marker,yaw);
-            else drawWire(wire,path,index,marker,yaw,extent);
+            if(shown)ground.draw(index,marker,yaw,anchor);
+            else drawWire(wire,path,index,marker,yaw,extent,anchor);
         }
+        followButton?.addEventListener('click',()=>{
+            if(position(rows,t).marker<0)return;
+            following=!following;
+            render();
+        },{signal:life.signal});
         const listen=(ev,fn)=>surface.addEventListener(ev,fn,{signal:life.signal});
         surface.tabIndex=0;
         surface.style.touchAction='pan-y';
@@ -281,13 +318,13 @@
             const ink=getComputedStyle(surface).getPropertyValue('--gs-accent').trim()||getComputedStyle(surface).color;
             const geometry=new T.BufferGeometry();
             geometry.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
-            line=new T.LineSegments(geometry,new T.LineBasicMaterial({color:ink}));
-            dot=new T.Mesh(new T.SphereGeometry(Math.max(1,span*.013),10,6),new T.MeshBasicMaterial({color:ink}));
-            scene.add(line,dot);
+            line=new T.LineSegments(geometry,new T.LineBasicMaterial({color:ink,depthTest:false,depthWrite:false}));
+            dot=new T.Mesh(new T.SphereGeometry(Math.max(1,span*.013),10,6),new T.MeshBasicMaterial({color:ink,depthTest:false,depthWrite:false}));
+            line.renderOrder=1;dot.renderOrder=2;scene.add(line,dot);
             const camera=new T.OrthographicCamera(-span,span,span,-span,1,span*16+120000);
             let lastWidth=0,lastHeight=0;
             const attribution=[ground.attribution,layer.data?.attribution].filter(Boolean).join(' · ');
-            return {dispose,attribution,kind:'webgl',canvas,covers,draw(index,marker,yaw){
+            return {dispose,attribution,kind:'webgl',canvas,covers,draw(index,marker,yaw,anchor){
                 if(signal.aborted)return;
                 const width=Math.max(1,surface.clientWidth),height=Math.max(1,surface.clientHeight),aspect=width/height;
                 if(width!==lastWidth||height!==lastHeight){
@@ -295,8 +332,7 @@
                     camera.left=-span*Math.max(aspect,1);camera.right=-camera.left;
                     camera.top=span/Math.min(aspect,1);camera.bottom=-camera.top;camera.updateProjectionMatrix();
                 }
-                const fix=points[Math.max(0,marker<0?index:marker)];
-                target.set(fix[0],ground.heightAt(fix[0],fix[2]),fix[2]);
+                target.set(...points[anchor]);
                 camera.position.set(target.x+Math.sin(yaw)*span*3,target.y+span*2,target.z+Math.cos(yaw)*span*3);
                 camera.lookAt(target);
                 geometry.setDrawRange(0,ends[index]||0);

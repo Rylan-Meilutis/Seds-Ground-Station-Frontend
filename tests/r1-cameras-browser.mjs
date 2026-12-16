@@ -50,6 +50,39 @@ async function frame(page, key, offset, colour) {
     }, {key, offset, colour});
 }
 
+const cameraStates = {
+    'paused-camera': {key: 'camera:Desk', at: 1500, offset: 2.5, colour: 'red'},
+    'saved-main-stream': {key: 'program:Mix', at: 1500, offset: 1.2, colour: 'blue'},
+    gap: {key: 'camera:Desk', at: 7000},
+};
+
+// Resolve the live DOM after a responsive layout change, including at double text.
+// A screenshot must actually show this source or its gap at the requested time.
+async function visibleCamera(page, expected) {
+    const camera = '[data-replay-pane="1"] [data-replay-camera="' + expected.key + '"]';
+    const cursor = first.start_ms + expected.at;
+    await page.locator('[data-r1-at-ms="' + cursor + '"]').waitFor({state: 'attached'});
+    if (expected.colour) {
+        await frame(page, expected.key, expected.offset, expected.colour);
+    } else {
+        await page.locator(camera + ' [data-camera-gap]').filter({hasText: 'Next video at'}).waitFor();
+        assert.equal(await page.locator(camera + ' video').count(), 0);
+    }
+    const selector = camera + (expected.colour ? ' video' : ' [data-camera-gap]');
+    await page.waitForFunction(({selector, cursor}) => {
+        const target = document.querySelector(selector);
+        if (!target || document.querySelector('[data-r1-at-ms]')?.dataset.r1AtMs !== String(cursor)) return false;
+        const exposed = () => {
+            const rect = target.getBoundingClientRect();
+            const x = (rect.left + rect.right) / 2, y = (rect.top + rect.bottom) / 2;
+            return rect.width > 0 && rect.height > 0 && x >= 0 && y >= 0 && x < innerWidth && y < innerHeight &&
+                target.contains(document.elementFromPoint(x, y));
+        };
+        if (!exposed()) target.scrollIntoView({behavior: 'instant', block: 'center', inline: 'nearest'});
+        return exposed();
+    }, {selector, cursor}, {timeout: 7000});
+}
+
 async function picture(page, theme, state) {
     if (!process.env.GS_UI_ARTIFACTS || process.env.GS_VIDEO_STEADY === '1') return;
     const folder = path.join(process.env.GS_UI_ARTIFACTS, 'r1-cameras');
@@ -59,10 +92,13 @@ async function picture(page, theme, state) {
         for (const [w, h] of Object.entries(heights)) {
             const width = Number(w);
             await page.setViewportSize({width, height: h});
-            await page.locator('[data-replay-camera]').scrollIntoViewIfNeeded();
-            if (state !== 'gap') await page.waitForFunction(() =>
-                document.querySelector('[data-replay-camera] video')?.readyState >= 2);
-            await capture(page, '[data-replay-pane]', state, {theme, width, frames: evidence.frames}, folder);
+            const checked = [];
+            await capture(page, '[data-replay-pane="1"]', state, {theme, width, frames: evidence.frames}, folder,
+                async factor => {
+                    await visibleCamera(page, cameraStates[state]);
+                    checked.push(factor);
+                });
+            assert.deepEqual(checked, [1, 2], 'Both screenshots showed the requested source and instant at ' + width);
         }
     } finally {
         await page.setViewportSize(original);
@@ -72,14 +108,17 @@ async function picture(page, theme, state) {
 async function exercise(browser, theme, width, height) {
     const peer = await desk(browser, {width, height, theme, savedCameraAccess: true});
     const page = peer.page;
+    let reads;
+    let stage = 'open';
     try {
-        const reads = await cameraReads(page);
+        reads = await cameraReads(page);
         await peer.open(first.id);
         await layout(page, 'Single view');
         await choose(page, 'Desk');
         await seek(page, 1500);
         await frame(page, 'camera:Desk', 2.5, 'red');
-        await picture(page, theme, 'paused-camera');
+        stage = 'paused-camera';
+        await picture(page, theme, stage);
         assert.equal(reads.indices, 1);
         assert.ok(reads.assets.includes('Desk/1.mp4'));
         assert.ok(!reads.assets.includes('Mix/4.mp4'));
@@ -98,7 +137,8 @@ async function exercise(browser, theme, width, height) {
         await frame(page, 'program:Mix', 1.2, 'blue');
         await page.waitForFunction(el => el.paused && !el.isConnected && !el.hasAttribute('src'), oldVideo);
         await oldVideo.dispose();
-        await picture(page, theme, 'saved-main-stream');
+        stage = 'saved-main-stream';
+        await picture(page, theme, stage);
         assert.ok(reads.assets.includes('Mix/4.mp4'));
 
         await choose(page, 'Desk');
@@ -113,7 +153,8 @@ async function exercise(browser, theme, width, height) {
         await gap.filter({hasText: 'Next video at'}).waitFor();
         assert.equal(await page.locator('[data-replay-camera] video').count(), 0);
         assert.ok(!reads.assets.includes('Desk/3.mp4'));
-        await picture(page, theme, 'gap');
+        stage = 'gap';
+        await picture(page, theme, stage);
         await seek(page, 9500);
         await frame(page, 'camera:Desk', .5, 'blue');
         assert.equal(reads.indices, 1, 'Pane changes, play, pause, gaps and seeks share one index');
@@ -131,6 +172,14 @@ async function exercise(browser, theme, width, height) {
         }
         await peer.page.getByRole('button', {name: 'Close replay', exact: true}).click();
         await page.locator('[data-replay-camera] video').waitFor({state: 'detached'});
+    } catch (error) {
+        // Synthetic archive identities only. Distinguish an index re-read on the
+        // same open from a whole archive refresh or a new connection.
+        console.error('Camera lifecycle', JSON.stringify({
+            theme, stage, viewport: page.viewportSize(), indexReads: reads?.indices,
+            contexts: peer.contextReads, sockets: peer.socketEvents,
+        }));
+        throw error;
     } finally {
         await peer.close();
     }
@@ -224,6 +273,14 @@ async function concurrentCameras(browser) {
             assert.equal(await page.locator('[data-replay-camera] video').count(), 2);
         };
         await both();
+        const pausedVideo = await page.locator('[data-replay-camera="camera:Desk"] video').elementHandle();
+        await page.waitForResponse(response => new URL(response.url()).pathname === '/api/auth/session' &&
+            response.status() === 200, {timeout: 15000});
+        await both();
+        assert.ok(await pausedVideo.evaluate(el => el.isConnected && el.paused),
+            'A refresh of the same session retains its existing paused decoder');
+        await pausedVideo.dispose();
+        assert.equal(reads.indices, 1, 'A routine session refresh retains this archive index');
         if (process.env.GS_VIDEO_STEADY === '1') {
             await page.waitForTimeout(6000); // Straddle multiple ordinary shell clock refreshes.
             await both();

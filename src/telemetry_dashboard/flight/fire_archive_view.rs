@@ -940,6 +940,13 @@ mod tests {
     fn render(can_review: bool, fires: Vec<Fire>) -> String {
         let mut dom = VirtualDom::new_with_props(
             |(can_review, fires): (bool, Vec<Fire>)| {
+                use crate::telemetry_dashboard::{
+                    DashboardCustomization, MainTab, replay::workspace,
+                };
+                let active = use_signal(|| MainTab::Vehicle);
+                let settings = use_signal(DashboardCustomization::default);
+                let visible = use_memo(|| vec![MainTab::Vehicle]);
+                workspace::use_navigation(active, settings, visible);
                 rsx! {
                     FireArchiveView { theme: super::super::layout::ThemeConfig::default(),
                         archive: Some(Ok(Archive { fires })),

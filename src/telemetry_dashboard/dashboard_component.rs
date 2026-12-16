@@ -6,9 +6,11 @@ pub(crate) use commands::*;
 mod status;
 pub(in crate::telemetry_dashboard) use status::*;
 
-// =====================================================================// OUTER component: owns “real mount” lifetime & publishes it into DASHBOARD_LIFE
+// ============================================================================
+// OUTER component: owns “real mount” lifetime & publishes it into DASHBOARD_LIFE
 // INNER component is keyed for native “reload UI” without tripping outer Drop.
-// =====================================================================#[component]
+// ============================================================================
+#[component]
 /// Outer dashboard component that owns the real mount lifetime.
 pub fn TelemetryDashboard() -> Element {
     // Create once per real mount

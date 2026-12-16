@@ -54,6 +54,34 @@ fn timeline_shows_recorded_milliseconds_and_elapsed_across_midnight() {
     assert_eq!(with_millis("00:00:00", 0), "00:00:00.000");
     assert_eq!(with_millis("--:--:--", i64::MAX), "--:--:--");
     assert_eq!(elapsed_label(3_601_002), "1:00:01.002");
-    assert_eq!(elapsed_label(7), "0:00.007");
+    assert_eq!(elapsed_label(7), "0.007 s");
+    assert_eq!(elapsed_label(250), "0.25 s");
+    assert_eq!(elapsed_label(12_000), "12 s");
+    assert_eq!(elapsed_label(30_000), "30 s");
+    assert_eq!(elapsed_label(65_000), "1:05");
     assert_eq!(Interval::new(1000, 2000).unwrap().fraction(1250), 0.25);
+}
+
+#[test]
+fn the_scrubber_sits_between_its_event_marks_and_time_ticks_with_elapsed_of_duration() {
+    fn app() -> Element {
+        rsx! {
+            Timeline {
+                start_ms:1000, end_ms:31000, at_ms:13000, playing:false, speed:1.0,
+                events:vec![note("entry", 8000)],
+                on_seek:|_| {}, on_play:|_| {}, on_speed:|_| {}
+            }
+        }
+    }
+    let mut dom = VirtualDom::new(app);
+    dom.rebuild_in_place();
+    let html = dioxus::ssr::render(&dom);
+    let timeline = html.split("data-r1-timeline=").nth(1).unwrap();
+    let event = timeline.find("data-r1-marker-ms=").unwrap();
+    let slider = timeline.find("data-r1-scrubber=").unwrap();
+    let ticks = timeline.find("data-r1-ticks=").unwrap();
+    assert!(event < slider && slider < ticks);
+    assert!(timeline.contains("12 s of 30 s"));
+    assert!(!timeline.contains("class=\"gs26-r1-buttons\""));
+    assert!(!timeline.contains("class=\"gs26-r1-transport\""));
 }

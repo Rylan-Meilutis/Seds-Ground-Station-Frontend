@@ -65,7 +65,7 @@ async function readingGeometry(page,width,factor){
     const art=await page.locator('.gs26-recorded-art svg:has([data-reading="meter"])').boundingBox();
     assert.ok(art && label.y>=art.y-1 && value.y+value.height<=art.y+art.height+1,
         `Archived reading clipped by its diagram at ${width}px and ${factor*100}%`);
-    const choice=await page.getByRole('combobox',{name:'Recorded diagram',exact:true}).boundingBox();
+    const choice=await page.getByRole('group',{name:'Recorded diagram',exact:true}).boundingBox();
     assert.ok(choice && choice.x>=-1 && choice.x+choice.width<=width+1,
         'Recorded diagram choice exceeds '+width+'px at '+factor*100+'%');
     const fits=await page.locator('[data-replay-choose]').evaluate(button=>{
@@ -176,7 +176,7 @@ async function lateReply(chrome,theme,resource){
         await showOverview(player);
         await reading(page,17);
         await player.getByRole('slider',{name:'Recording time'}).press('End');
-        await player.getByRole('combobox',{name:'Recorded diagram',exact:true}).selectOption('test_fire');
+        await player.getByRole('group',{name:'Recorded diagram',exact:true}).getByRole('button',{name:'Shelf',exact:true}).click();
         await cursor(player,summer.end_ms);
         await reading(page,28);
         hold.release();
@@ -185,7 +185,7 @@ async function lateReply(chrome,theme,resource){
         await selected(page,summer);
         await cursor(player,summer.end_ms);
         await reading(page,28);
-        assert.equal(await player.getByRole('combobox',{name:'Recorded diagram',exact:true}).inputValue(),'test_fire');
+        await player.getByRole('group',{name:'Recorded diagram',exact:true}).getByRole('button',{name:'Shelf',pressed:true,exact:true}).waitFor();
         assert.equal(await page.locator(replaySelector+'[data-recording="'+winter.id+'"]').count(),0);
         assertArchiveReads(app,mark,[summer]);
         app.assertReadOnly();console.log('PASS',theme,'late '+resource+' left the selected archive and cursor intact');
@@ -247,12 +247,12 @@ try{
             await slider.press('End');
             await cursor(player,summer.end_ms);
             await reading(app.page,28);
-            const view=player.getByRole('combobox',{name:'Recorded diagram',exact:true});
-            assert.deepEqual(await view.locator('option').allTextContents(),['Journal','Shelf']);
-            assert.equal(await view.inputValue(),'normal');
+            const view=player.getByRole('group',{name:'Recorded diagram',exact:true});
+            assert.deepEqual(await view.getByRole('button').allTextContents(),['Journal','Shelf']);
+            await view.getByRole('button',{name:'Journal',exact:true,pressed:true}).waitFor();
             const diagrams=player.locator(overviewSelector).getByRole('group',{name:'Diagram',exact:true});
             await diagrams.getByRole('button',{name:'Journal sheet',exact:true,pressed:true}).waitFor();
-            await view.selectOption('test_fire');
+            await view.getByRole('button',{name:'Shelf',exact:true}).click();
             await diagrams.getByRole('button',{name:'Shelf sheet',exact:true,pressed:true}).waitFor();
             await player.locator('[data-replay-details][data-replay-stage="test_fire"][data-recorded-mode="hitl"]').waitFor();
             await cursor(player,summer.end_ms);

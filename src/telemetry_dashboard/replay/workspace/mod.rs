@@ -19,7 +19,7 @@ pub(super) use portable::PortableReplay;
 use serde::{Deserialize, Serialize};
 use std::rc::Rc;
 
-const CSS: &str = include_str!("workspace.css");
+const CSS: &str = include_str!("../replay_view.css");
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) enum View {
@@ -106,8 +106,7 @@ impl Navigation {
             })
         });
         if deleted {
-            self.generation.with_mut(|n| *n = n.wrapping_add(1));
-            self.selected.set(None);
+            self.retire();
             self.previous.set(None);
         }
     }

@@ -95,7 +95,6 @@ fn SelectedCamera(
         }
     };
     rsx! {
-        style { {include_str!("../saved_video/player.css")} }
         section {class:"gs-replay-camera","aria-label":"{track.label}","data-replay-camera":"{id}", {content} }
     }
 }

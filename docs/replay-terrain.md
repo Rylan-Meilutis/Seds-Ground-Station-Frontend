@@ -2,6 +2,8 @@
 
 Choose **3D flight** in a replay pane to see a saved track. The workspace scrubber selects the time for every pane. The line ends at the latest saved fix at or before that time. A known gap clears the position marker and breaks the line. Drag sideways or focus the map and press Left or Right to rotate it. Rotation leaves the replay time unchanged.
 
+Use **Follow** to keep the current recorded position in view as the timeline advances. Turn it off to see the whole track. The pane indicates north and shows altitude and speed when the recording supplies them. In a gap, the pane clears those readings and pauses tracking until the next recorded position.
+
 The station view looks for a covering heightmap, imagery and nearby building footprints in the selected station’s C13 map cache. The optional finer heightmap uses the same cache. A portable replay uses the trajectory and map data retained in that file. Both paths use the map’s bundled terrain and building renderer. Map attribution is available below a textured scene.
 
 A device without WebGL2 draws the same cached raster, saved building footprints and track on a top-down 2D map. The pane shows the recorded wireframe when a fix leaves the cached area or the source lacks imagery, terrain or buildings. Rewinding into coverage restores the map. A recording without a saved fix shows an empty state. Switching recordings retires the preceding pane and its pending cache reads.

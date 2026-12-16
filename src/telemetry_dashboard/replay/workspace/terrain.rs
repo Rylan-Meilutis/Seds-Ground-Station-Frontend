@@ -1,5 +1,7 @@
 //! Recording-only map. The parent supplies recorded time and selects the recording.
-use crate::telemetry_dashboard::map_3d::FlightTrack;
+use crate::telemetry_dashboard::{
+    dashboard_storage::MAP_DISTANCE_UNITS_STORAGE_KEY, map_3d::FlightTrack, persist,
+};
 use dioxus::prelude::*;
 use serde_json::{Value, json};
 use std::{
@@ -37,9 +39,11 @@ pub(crate) fn RecordedTerrainPane(
         ));
     });
     use_effect(use_reactive!(|(recording_id, track, cache, bundle)| {
+        let metric =
+            persist::get_string(MAP_DISTANCE_UNITS_STORAGE_KEY).as_deref() == Some("metric");
         let host = host.clone();
         let generation = NEXT_MAP.fetch_add(1, Ordering::Relaxed);
-        let source = json!({"generation":generation, "recording":recording_id, "points":track.points,"mayHaveGround":bundle.is_some() || cache.is_some()});
+        let source = json!({"generation":generation, "recording":recording_id, "points":track.points,"metric":metric,"mayHaveGround":bundle.is_some() || cache.is_some()});
         document::eval(&format!(
             "{BRIDGE}\nconst root=document.getElementById('{host}');if(root)window.GS26RecordedTerrain.mount(root,{source});"
         ));
@@ -126,12 +130,28 @@ pub(crate) fn RecordedTerrainPane(
         ));
     }));
     rsx! {
-        div { id, "data-r1-terrain": pane_id, style:"min-width:0;max-width:100%;",
-            div { "data-terrain-surface":"", role:"img", aria_label:"Recorded 3D track", aria_keyshortcuts:"ArrowLeft ArrowRight",
-                style:"position:relative;width:100%;height:clamp(14rem,36vh,34rem);overflow:hidden;" }
-            p { class:"gs-lead", "data-terrain-note":"", "No recorded position at this time." }
+        button {
+            id:"{id}-follow", r#type:"button", class:"gs-btn gs-btn--ghost", "data-terrain-follow":"",
+            aria_controls:"{id}", aria_describedby:"{id}-note", aria_pressed:"false", hidden:true,
+            "Follow"
+        }
+        div { id:"{id}", "data-r1-terrain": pane_id,
+            div { "data-terrain-frame":"",
+                div { "data-terrain-surface":"", role:"img", aria_label:"Recorded 3D track",
+                    aria_keyshortcuts:"ArrowLeft ArrowRight" }
+                div { "data-terrain-bar":"",
+                    div { "data-terrain-readings":"",
+                        span { "data-terrain-chip":"altitude", hidden:true }
+                        span { "data-terrain-chip":"speed", hidden:true }
+                    }
+                    span { "data-terrain-chip":"north", hidden:true, aria_label:"North", "N "
+                        span { "data-terrain-bearing":"", aria_hidden:true, style:"display:inline-block", "↑" }
+                    }
+                }
+            }
+            p { id:"{id}-note", class:"gs-lead", "data-terrain-note":"", "No recorded position at this time." }
             div { "data-terrain-credits":"", hidden:true,
-                small { "data-terrain-sources":"", aria_label:"Map attribution" }
+                span { "data-terrain-sources":"", role:"note", aria_label:"Map attribution" }
             }
         }
     }

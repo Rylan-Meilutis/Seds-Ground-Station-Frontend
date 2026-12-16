@@ -52,14 +52,6 @@ pub(crate) enum Mode {
 }
 
 impl Mode {
-    pub fn label(self) -> &'static str {
-        match self {
-            Mode::Flight => "Flight",
-            Mode::TestFire => "Test fire",
-            Mode::GroundTest => "Integrated ground test",
-            Mode::Hitl => "Hardware in the loop",
-        }
-    }
     /// The `mode` the offline 3D player understands.
     pub fn player_mode(self) -> &'static str {
         if self == Mode::TestFire {

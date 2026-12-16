@@ -290,18 +290,18 @@ fn asset_url(path: &str) -> String {
     format!("{}{path}", UrlConfig::base_http())
 }
 
-/// A module of station_ui/rendering/three by file name (the replay page's player imports two).
+/// A module of station_ui/rendering/three by file name.
 pub(crate) fn three_module_url(name: &str) -> String {
     asset_url(&format!("/assets/three/{name}"))
 }
 
 fn module_url() -> String {
-    asset_url("/assets/three/map-3d.js")
+    three_module_url("map-3d.js")
 }
 
 /// The shared flight path module the 2D map draws the track with (the 3D view imports it itself).
 fn trajectory_path_url() -> String {
-    asset_url("/assets/three/trajectory-path.js")
+    three_module_url("trajectory-path.js")
 }
 
 /// The script that hands the flight track to the 2D map (and, through its event, the 3D view),

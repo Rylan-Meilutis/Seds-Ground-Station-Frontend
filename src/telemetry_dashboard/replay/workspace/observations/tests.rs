@@ -114,8 +114,15 @@ fn labelled_channels_work_without_a_diagram_and_keep_literal_markup_as_text() {
         Value::Null,
         labels,
     );
-    assert!(markup.contains("&lt;em&gt;Meter&lt;/em&gt;") && !markup.contains("<em>Meter</em>"));
-    assert!(markup.contains("gs-ovr") && markup.contains("OVR"));
+    // Dioxus SSR uses decimal character references. Both spellings display the same label.
+    assert!(
+        markup.contains("<dt>&#60;em&#62;Meter&#60;/em&#62;</dt>")
+            || markup.contains("<dt>&lt;em&gt;Meter&lt;/em&gt;</dt>"),
+        "the archived channel label must be escaped text inside its own term: {markup}"
+    );
+    assert!(!markup.contains("<em>Meter</em>"));
+    assert!(markup.contains(r#"data-replay-reading-state="over-range""#));
+    assert!(markup.contains(r#"class="gs-ovr""#) && markup.contains(">OVR</span>"));
 }
 
 #[test]

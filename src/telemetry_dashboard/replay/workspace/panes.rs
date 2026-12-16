@@ -211,7 +211,6 @@ pub(super) fn Panes(
         .count();
     let shown = dialog();
     rsx! {
-        style { {include_str!("panes/layout.css")} }
         section { id:"{root}", class:"gs26-replay-panes", aria_label:"Replay panes",
             onmounted:move |_| {
                 spawn(async move {
@@ -256,7 +255,7 @@ pub(super) fn Panes(
                 p { class:"gs-disabled-reason", role:"status", "This device could not save the layout." }
             }
             if pager {
-                nav { class:"gs26-replay-pager", aria_label:"Replay pages", "data-replay-pager":"",
+                nav { class:"gs26-replay-pager", aria_label:"Replay pages", tabindex:"-1", "data-replay-pager":"",
                     button { r#type:"button", class:"gs-btn gs-btn--ghost", aria_label:"Previous", disabled:position==0,
                         onclick:move |_|apply.call(Action::Page(-1)), "Previous" }
                     span { role:"status", "Pane {position+1} of {panes.len()}" }

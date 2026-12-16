@@ -9,10 +9,18 @@ const signal = controller.signal;
 const send = value => { if (!signal.aborted) dioxus.send(value); };
 const size = () => Number.parseFloat(getComputedStyle(root).fontSize) || 16;
 const phone = window.matchMedia('(max-width: 700px)');
+const parent = root.parentElement;
+const tools = root.querySelector('.gs26-replay-layout-tools');
 let lastSize = '';
 function measure() {
     const unit = size(), width = root.clientWidth / unit;
-    const height = Math.max(22, window.innerHeight * 0.58 / unit);
+    const gap = Number.parseFloat(getComputedStyle(root).rowGap) || 0;
+    let available = window.innerHeight - Math.max(0, root.getBoundingClientRect().top);
+    if (parent.classList.contains('gs26-r1-content')) {
+        const style = getComputedStyle(parent);
+        available = parent.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+    }
+    const height = Math.max(0, available - tools.getBoundingClientRect().height - gap) / unit;
     const narrow = phone.matches || width < 32;
     const signature = [width, height, narrow].join('/');
     if (width > 0 && signature !== lastSize) {
@@ -22,7 +30,8 @@ function measure() {
 }
 const observer = new ResizeObserver(measure);
 observer.observe(root);
-observer.observe(root.querySelector('.gs26-replay-layout-tools'));
+observer.observe(tools);
+observer.observe(parent);
 window.addEventListener('resize', measure, {signal});
 phone.addEventListener('change', measure, {signal});
 let active = null, frame = 0;
@@ -38,14 +47,16 @@ root.addEventListener('pointerdown', event => {
     const handle = event.target.closest('[data-replay-divider]');
     const pager = event.target.closest('[data-replay-pager]');
     if (!handle && (!pager || event.target.closest('button'))) return;
-    const target = handle || pager;
+    const target = handle || event.target;
     let offset = 0;
     if (handle) {
         const bounds = handle.getBoundingClientRect();
         offset = (handle.getAttribute('aria-orientation') === 'vertical' ? event.clientX - bounds.left : event.clientY - bounds.top) / size();
         handle.focus();
-        event.preventDefault();
     }
+    // Do not start native text selection on the counter. Buttons and pane content
+    // keep their usual interactions; vertical touch scrolling uses the pager's pan-y.
+    event.preventDefault();
     active = {pointer:event.pointerId, target, handle, x:event.clientX, y:event.clientY, offset, moved:false};
     target.setPointerCapture(event.pointerId);
 }, {signal});
@@ -60,6 +71,7 @@ root.addEventListener('pointermove', event => {
 }, {signal});
 function end(event) {
     if (!active || active.pointer !== event.pointerId) return;
+    if (event.type === 'lostpointercapture' && event.target !== active.target) return;
     const {handle, x, y, moved} = active;
     cancelAnimationFrame(frame);
     if (handle) {
@@ -75,6 +87,16 @@ function end(event) {
     active = null;
 }
 for (const event of ['pointerup','pointercancel','lostpointercapture']) root.addEventListener(event,end,{signal});
+root.addEventListener('keydown', event => {
+    const pager = event.target.closest('[data-replay-pager]');
+    if (!pager || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const step = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
+    if (!step) return;
+    event.preventDefault();
+    event.stopPropagation();
+    pager.focus({preventScroll:true});
+    send({kind:'Page',step});
+}, {signal});
 observers.set(root.id, () => {
     cancelAnimationFrame(frame);
     observer.disconnect();

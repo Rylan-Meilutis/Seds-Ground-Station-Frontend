@@ -7,7 +7,6 @@ use dioxus::prelude::*;
 use serde::Deserialize;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-const CSS: &str = include_str!("timeline/timeline.css");
 const SPEEDS: [f64; 6] = [0.25, 0.5, 1.0, 2.0, 4.0, 8.0];
 static NEXT_TIMELINE: AtomicUsize = AtomicUsize::new(1);
 
@@ -85,17 +84,21 @@ fn date_label(timestamp_ms: i64) -> String {
 fn elapsed_label(ms: i64) -> String {
     let seconds = ms / 1000;
     let minutes = seconds / 60;
-    let fraction = ms % 1000;
-    let secs = seconds % 60;
-    if minutes < 60 {
-        format!("{minutes}:{secs:02}.{fraction:03}")
+    let mut value = if minutes == 0 {
+        seconds.to_string()
+    } else if minutes < 60 {
+        format!("{minutes}:{:02}", seconds % 60)
     } else {
-        format!(
-            "{}:{:02}:{secs:02}.{fraction:03}",
-            minutes / 60,
-            minutes % 60
-        )
+        format!("{}:{:02}:{:02}", minutes / 60, minutes % 60, seconds % 60)
+    };
+    let fraction = ms % 1000;
+    if fraction != 0 {
+        value.push_str(format!(".{fraction:03}").trim_end_matches('0'));
     }
+    if minutes == 0 {
+        value.push_str(" s");
+    }
+    value
 }
 
 #[component]
@@ -129,40 +132,47 @@ pub(super) fn Timeline(
     let clock = clock_label(at);
     let date = date_label(at);
     let elapsed = elapsed_label(at.saturating_sub(start_ms));
+    let duration = elapsed_label(end_ms.saturating_sub(start_ms));
+    let crosses_date = date_label(start_ms) != date_label(end_ms);
     let count = rows.read().len();
     let instant = start_ms == end_ms;
     let button = if playing { "Pause" } else { "Play" };
     rsx! {
-        style { "{CSS}" }
         section { class:"gs26-r1-timeline", "data-r1-timeline":"", aria_label:"Replay timeline",
-            TickRail { id, bounds, rows }
-            input {
-                class:"gs26-r1-range", r#type:"range", min:"{start_ms}", max:"{end_ms}", step:"1",
-                value:"{at}", disabled:instant, aria_label:"Recording time", aria_valuetext:"{date} {clock}",
-                aria_describedby:"r1-keys-{id}", "data-r1-scrubber":"",
-                oninput:move |event| {
-                    if let Ok(time) = event.value().parse::<i64>() {
-                        on_seek.call(time.clamp(start_ms, end_ms));
-                    }
-                },
-                onkeydown:move |event| {
-                    if let Some(time) = bounds.keyboard(&event.key(), at) {
-                        event.prevent_default();
-                        event.stop_propagation();
-                        on_seek.call(time);
+            TickRail { id, bounds, rows, progress:bounds.fraction(at),
+                input {
+                    class:"gs26-r1-range", r#type:"range", min:"{start_ms}", max:"{end_ms}", step:"1",
+                    value:"{at}", disabled:instant, aria_label:"Recording time", aria_valuetext:"{date} {clock}",
+                    aria_describedby:"r1-keys-{id}", "data-r1-scrubber":"",
+                    oninput:move |event| {
+                        if let Ok(time) = event.value().parse::<i64>() {
+                            on_seek.call(time.clamp(start_ms, end_ms));
+                        }
+                    },
+                    onkeydown:move |event| {
+                        if let Some(time) = bounds.keyboard(&event.key(), at) {
+                            event.prevent_default();
+                            event.stop_propagation();
+                            on_seek.call(time);
+                        }
                     }
                 }
             }
             span { id:"r1-keys-{id}", class:"gs26-r1-sr",
                 "Arrow keys move one second. Home and End move to the first and last recorded times."
             }
-            div { class:"gs26-r1-transport",
-                div { class:"gs26-r1-clock",
-                    strong { "data-r1-at-ms":"{at}", "{clock}" }
-                    span { "Network time · {date}" }
+            div { class:"gs26-r1-timeline-bar",
+                div { class:"gs26-r1-readout",
+                    span { class:"gs26-r1-clock-label", title:"{date}", "Network time"
+                        if crosses_date { " · {date}" }
+                    }
+                    strong { "data-r1-at-ms":"{at}", title:"{date} {clock}", "{clock}" }
+                    span { class:"gs26-r1-elapsed",
+                        span { class:"gs26-r1-sr", "Elapsed " }
+                        "{elapsed} of {duration}"
+                    }
                 }
-                div { class:"gs26-r1-elapsed", span { "Elapsed" } strong { "{elapsed}" } }
-                div { class:"gs26-r1-buttons",
+                div { class:"gs26-r1-timeline-actions",
                     button { r#type:"button", class:"gs-btn gs-btn--primary", disabled:instant,
                         "data-r1-play":"", onclick:move |_|on_play.call(!playing), "{button}" }
                     select { aria_label:"Playback speed", "data-r1-speed":"", value:"{speed}", disabled:instant,
@@ -189,31 +199,48 @@ pub(super) fn Timeline(
 }
 
 #[component]
-fn TickRail(id: usize, bounds: Interval, rows: Memo<Vec<Event>>) -> Element {
+fn TickRail(
+    id: usize,
+    bounds: Interval,
+    rows: Memo<Vec<Event>>,
+    progress: f64,
+    children: Element,
+) -> Element {
     let clock24 = *PREFERRED_CLOCK_24H.read();
     use_drop(move || js_eval(&format!("window.gs26ReplayTicks?.dispose({id});")));
     rsx! {
         div {
-            id:"r1-rail-{id}", class:"gs26-r1-rail", aria_hidden:"true",
+            id:"r1-rail-{id}", class:"gs26-r1-rail",
             "data-start-ms":"{bounds.start}", "data-end-ms":"{bounds.end}", "data-clock24":"{clock24}",
             onmounted:move |_| {
                 let scripts = concat!(include_str!("../../../../assets/browser/time_axis.js"), "\n",
                     include_str!("timeline/axis.js"));
                 js_eval(&format!("{scripts}\nwindow.gs26ReplayTicks.mount({id});"));
             },
-            if !rows.read().is_empty() {
-                div { class:"gs26-r1-markers",
-                    for (marker_key, event) in list_keys::keyed(rows.read().iter(), |event| format!("{}-{}", event.timestamp_ms, event.id)) {
-                        span { key:"{marker_key}", class:"gs26-r1-mark",
-                            "data-r1-marker-ms":"{event.timestamp_ms}",
-                            "data-r1-at-end":"{bounds.start < bounds.end && event.timestamp_ms == bounds.end}",
-                            style:"left:{100.0 * bounds.fraction(event.timestamp_ms)}%;",
-                            span { "{event.label}" }
-                        }
-                    }
+            EventMarkers { bounds, rows }
+            div { class:"gs26-r1-scrub-line",
+                div { class:"gs26-r1-progress", aria_hidden:"true",
+                    span { style:"width:{100.0 * progress}%;" }
+                }
+                {children}
+            }
+            div { class:"gs26-r1-ticks", "data-r1-ticks":"", aria_hidden:"true" }
+        }
+    }
+}
+
+#[component]
+fn EventMarkers(bounds: Interval, rows: Memo<Vec<Event>>) -> Element {
+    rsx! {
+        div { class:"gs26-r1-markers", aria_hidden:"true",
+            for (marker_key, event) in list_keys::keyed(rows.read().iter(), |event| format!("{}-{}", event.timestamp_ms, event.id)) {
+                span { key:"{marker_key}", class:"gs26-r1-mark",
+                    "data-r1-marker-ms":"{event.timestamp_ms}",
+                    "data-r1-at-end":"{bounds.start < bounds.end && event.timestamp_ms == bounds.end}",
+                    style:"left:{100.0 * bounds.fraction(event.timestamp_ms)}%;",
+                    span { "{event.label}" }
                 }
             }
-            div { class:"gs26-r1-ticks", "data-r1-ticks":"" }
         }
     }
 }

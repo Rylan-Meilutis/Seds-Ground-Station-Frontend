@@ -58,6 +58,47 @@ function observeTrace() {
     }
 }
 
+// Sample the rendered cursor in its own monotonic time domain. A slow browser
+// command or a clamped final frame must not be counted as playback at a rate.
+async function measuredRate(root, rate, activate) {
+    const probe = await root.evaluateHandle((el, {rate, end}) => {
+        const samples = [];
+        let finish;
+        const result = new Promise(resolve => { finish = resolve; });
+        const read = () => {
+            if (Number(el.querySelector('[data-r1-speed]')?.value) !== rate) return;
+            const cursor = Number(el.dataset.atMs);
+            if (cursor >= end) { stop('reached end'); return; }
+            if (el.dataset.playing !== 'true' || cursor === samples.at(-1)?.cursor) return;
+            if (samples.length && cursor < samples.at(-1).cursor) { stop('moved backwards'); return; }
+            samples.push({cursor, wall: performance.now()});
+            if (samples.length >= 3 && samples.at(-1).wall - samples[0].wall >= 600) stop('measured');
+        };
+        const observer = new MutationObserver(read);
+        observer.observe(el, {attributes: true, attributeFilter: ['data-at-ms', 'data-playing']});
+        const timeout = setTimeout(() => stop('timed out'), 8000);
+        function stop(reason) {
+            observer.disconnect();
+            clearTimeout(timeout);
+            finish({reason, samples, cursor: el.dataset.atMs, playing: el.dataset.playing, speed: el.querySelector('[data-r1-speed]')?.value});
+        }
+        return {result, close: () => stop('closed')};
+    }, {rate, end});
+    try {
+        await activate();
+        const reading = await probe.evaluate(value => value.result);
+        const evidence = JSON.stringify(reading);
+        assert.equal(reading.reason, 'measured', rate + '× needs several advancing, nonterminal cursor samples: ' + evidence);
+        const first = reading.samples[0], last = reading.samples.at(-1);
+        const slope = (last.cursor - first.cursor) / (last.wall - first.wall);
+        assert.ok(slope >= rate * .75 && slope <= rate * 1.25, rate + '× measured ' + slope.toFixed(2) + '×: ' + evidence);
+        return slope;
+    } finally {
+        await probe.evaluate(value => value.close());
+        await probe.dispose();
+    }
+}
+
 async function run(width,height) {
     const peer=await desk(browser,{theme:'light',width,height});
     const page=peer.page, root=page.locator('[data-replay-workspace]');
@@ -138,12 +179,15 @@ async function run(width,height) {
         await range.press('Home');await checkAt(start,start);
         const speed=timeline.locator('[data-r1-speed]'),play=timeline.locator('[data-r1-play]');
         assert.deepEqual(await speed.locator('option').evaluateAll(list=>list.map(o=>Number(o.value))),[.25,.5,1,2,4,8]);
-        await speed.selectOption('4');await play.click();
-        await waitFor(async()=>await root.getAttribute('data-playing')==='true','Playback began');
-        const t0=await time();await page.waitForTimeout(750);const t1=await time();
-        assert.ok(t1-t0>1600 && t1-t0<5400,'4× advances the shared cursor');
-        await speed.selectOption('8');const t2=await time();await page.waitForTimeout(500);
-        assert.ok((await time())-t2>2300,'8× advances faster');
+        await speed.selectOption('4');
+        const rate4=await measuredRate(root,4,()=>play.click());
+        const rate8=await measuredRate(root,8,async()=>{
+            // Reuse the whole interval while changing speed on a running player.
+            await range.press('Home');
+            assert.equal(await root.getAttribute('data-playing'),'true','Seeking during playback keeps it running');
+            await speed.selectOption('8');
+        });
+        assert.ok(rate8>rate4*1.5,'8× must be faster than 4× (measured '+rate8.toFixed(2)+'× and '+rate4.toFixed(2)+'×)');
         await play.click();await waitFor(async()=>await root.getAttribute('data-playing')==='false','Paused');
         const paused=await time();await page.waitForTimeout(400);assert.equal(await time(),paused);
         assert.equal(peer.state.cacheMisses,0,'Cache miss used the wireframe without requesting imagery');

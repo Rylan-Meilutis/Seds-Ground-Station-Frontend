@@ -106,7 +106,6 @@ pub(super) fn Observations(
     };
     rsx! {
         section {class:"gs26-replay-observations","data-replay-observations":kind,
-            style { {include_str!("observations/panes.css")} }
             {body}
         }
     }

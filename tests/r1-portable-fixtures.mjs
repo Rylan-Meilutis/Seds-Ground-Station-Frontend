@@ -62,7 +62,7 @@ function storedZip(entries) {
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 
 export function reachabilityFixture() {
-    const replay = notebook('Archived notebook');
+    const replay = {...notebook('Archived notebook'), recording: 'event.manual.notebook.db'};
     const csv = Buffer.from('timestamp_ms,sender_id,data_type,value\n' +
         replay.samples.map(row => [row.timestamp_ms, row.sender_id, row.data_type, row.values[0]].join(',')).join('\n') + '\n');
     const parts = {'replay.json': Buffer.from(JSON.stringify(replay)), 'data/telemetry.csv': csv};

@@ -38,18 +38,18 @@ pub(super) fn StationPage(
     use_effect(move || {
         let current = revision();
         let id = request.clone();
-        if !selected.valid() {
-            state.set(Some(Err(
-                "Recording access changed. Choose a recording again.".into(),
-            )));
-            return;
-        }
         state.set(None);
         let guard = selected.clone();
-        let owner = ExportOwner::capture_selected(move || {
-            guard.valid() && revision.try_peek().is_ok_and(|r| *r == current)
-        });
+        // Only a new open revision starts an archive read. Check the captured
+        // selection inside that task so incidental signal writes cannot start a
+        // second load. The owner watcher below still reauthorizes on a real change.
         spawn(async move {
+            if !revision.try_peek().is_ok_and(|r| *r == current) {
+                return;
+            }
+            let owner = ExportOwner::capture_selected(move || {
+                guard.valid() && revision.try_peek().is_ok_and(|r| *r == current)
+            });
             let result = match owner {
                 Ok(owner) if owner.is_current() => archive::open(id, owner).await,
                 _ => Err("Recording access changed. Choose a recording again.".to_string()),
@@ -364,19 +364,44 @@ pub(super) fn Player(
             "data-replay-source":source,"data-at-ms":"{at}","data-playing":"{playing}",
             Banner{title,start:Some(start),simulated,on_choose,on_file,on_close}
             if ctx.hitl && views.len()>1 {
-                label {class:"gs26-r1-drawing","Recorded diagram"
-                    select {class:"gs-input",value:"{profile_id}",onchange:move |event|profile.set(event.value()),
-                        for (view_key, id) in list_keys::keyed(views,Clone::clone) {
-                            option {key:"{view_key}",value:id.clone(),selected:id==profile_id,"{ctx.view_label(&id)}"}
+                div {class:"gs-btn-row gs26-r1-drawing",role:"group",aria_label:"Recorded diagram",
+                    if views.len()<=3 {
+                        span {class:"gs-form-label","Recorded diagram"}
+                        for index in [0usize,1,2] {
+                            if let Some(id)=views.get(index) {
+                                button { r#type:"button",class:"gs-btn gs-btn--ghost",
+                                    aria_pressed:*id==profile_id,
+                                    onclick:{let id=id.clone();move |_|profile.set(id.clone())},
+                                    "{ctx.view_label(id)}"
+                                }
+                            }
+                        }
+                    } else {
+                        label {class:"gs26-r1-drawing","Recorded diagram"
+                            select {class:"gs-input",value:"{profile_id}",onchange:move |event|profile.set(event.value()),
+                                for (view_key, id) in list_keys::keyed(views.iter(),|id|(*id).clone()) {
+                                    option {key:"{view_key}",value:id.clone(),selected:*id==profile_id,"{ctx.view_label(id)}"}
+                                }
+                            }
                         }
                     }
                 }
             }
-            if let Some(note)=doc.event_note {small {class:"gs-lead","{note}"}}
-            if let Some(reason)=status {small {role:"status",class:"gs-lead","{reason}"}}
-            panes::Panes{choices:choices(),render:draw,revision,camera_ranges:doc.cameras.ranges()}
-            if let Some(media) = doc.file.as_ref().and_then(|file| file.media.as_ref()).filter(|m|recorded_media_view::has_file_voice(m)) {
-                recorded_media_view::FileVoice { media:media.clone(), at_ms:at, playing, speed }
+            div {class:"gs26-r1-content",
+                if let Some(note)=doc.event_note {small {class:"gs-lead","{note}"}}
+                if let Some(reason)=status {small {role:"status",class:"gs-lead","{reason}"}}
+                panes::Panes{choices:choices(),render:draw,revision,camera_ranges:doc.cameras.ranges()}
+                if let Some(media) = doc.file.as_ref().and_then(|file| file.media.as_ref()).filter(|m|recorded_media_view::has_file_voice(m)) {
+                    recorded_media_view::FileVoice { media:media.clone(), at_ms:at, playing, speed }
+                }
+                crate::telemetry_dashboard::RememberedDetails {
+                    section_id:"replay.recorded_details", class:"gs-card gs26-r1-details", summary:rsx!{"Recorded details"},
+                    if show_metadata {
+                        RecordedDetails {ctx:ctx.clone(),view:profile_id,frame:(*frame).clone(),labels:doc.labels.clone(),overlay:doc.overlay.as_ref().clone(),
+                        alerts:doc.events.iter().filter(|e|matches!(e.kind.as_str(),"alert"|"warning"|"error"))
+                           .map(|e|serde_json::json!({"timestamp_ms":e.timestamp_ms,"message":e.label,"severity":e.kind})).collect::<Vec<_>>()}
+                    }
+                }
             }
             div {class:"gs26-r1-transport",
                 timeline::Timeline {
@@ -399,14 +424,6 @@ pub(super) fn Player(
                         clock.set(Clock{at,changed:now,speed:value,playing:playing && at<end});
                         position.set(at);
                     },
-                }
-            }
-            crate::telemetry_dashboard::RememberedDetails {
-                section_id:"replay.recorded_details", class:"gs-card gs26-r1-details", summary:rsx!{"Recorded details"},
-                if show_metadata {
-                    RecordedDetails {ctx:ctx.clone(),view:profile_id,frame:(*frame).clone(),labels:doc.labels.clone(),overlay:doc.overlay.as_ref().clone(),
-                    alerts:doc.events.iter().filter(|e|matches!(e.kind.as_str(),"alert"|"warning"|"error"))
-                       .map(|e|serde_json::json!({"timestamp_ms":e.timestamp_ms,"message":e.label,"severity":e.kind})).collect::<Vec<_>>()}
                 }
             }
         }

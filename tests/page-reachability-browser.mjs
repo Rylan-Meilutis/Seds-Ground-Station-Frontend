@@ -46,7 +46,8 @@ async function downloadRecording(manifest,expected) {
  const replies=new Map([
   ['/api/auth/session',session],['/api/station-modes',load('station-modes/snapshot.json')],
   ['/api/station/settings/access',load('settings-access/viewer.json')],
-  ['/api/layout',{version:1,main_tabs:['state','data-export'],connection_tab:{sections:[]},actions_tab:{actions:[]},state_tab:{states:[]},data_tab:{tabs:[]}}],
+  // The station advertises data; the app adds Data Export to its page list.
+  ['/api/layout',{version:1,main_tabs:['state','data'],connection_tab:{sections:[]},actions_tab:{actions:[]},state_tab:{states:[]},data_tab:{tabs:[]}}],
   ['/api/recordings',[{id:recording,kind:'capture',event_type:'manual',active:false,label:'Archived notebook',bytes:entry.bytes}]],
   ['/api/recordings/store',{groups:[]}],['/api/burn_reports',{reports:[]}],
  ]);
@@ -55,6 +56,8 @@ async function downloadRecording(manifest,expected) {
  try {
   await context.addInitScript(({session,origin})=>{
    if(location.origin!==origin)return;
+   // Loopback stays reachable inside the browser's isolated network namespace.
+   Object.defineProperty(navigator,'onLine',{configurable:true,get:()=>true});
    localStorage.setItem('navigation-style','tabs');
    localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),
     session:{token:'synthetic-csv-reader',session,remember_me:true}}]}));
@@ -83,12 +86,14 @@ async function downloadRecording(manifest,expected) {
   });
   const p=await context.newPage();p.on('pageerror',e=>errors.push(e.message));
   await p.goto(origin+'/dashboard');
+  await p.locator('[data-workspace-pane="primary"]').waitFor();
   await p.getByRole('button',{name:/Choose tab/}).click();
   await p.locator('#dashboard-tab-picker').getByRole('button',{name:'Data Export',exact:true}).click();await shown(p,'data-export');
   await chooseRecording(p,p.getByRole('button',{name:'Recording to download'}),recording);
   const [download]=await Promise.all([p.waitForEvent('download',{timeout:30000}),p.getByRole('button',{name:'Download full recording CSV'}).click()]);
   const downloaded=fs.readFileSync(await download.path());
   assert.deepEqual(reads,[entry.route]);assert.deepEqual(violations,[]);
+  assert.equal(download.suggestedFilename(),recording.slice(0,-3)+'.csv');
   assert(downloaded.equals(expected),'the selected recording downloads byte for byte');
   assert.equal(createHash('sha256').update(downloaded).digest('hex'),entry.sha256,'download matches the archive manifest');
  } finally {clearInterval(timer);await context.close();}

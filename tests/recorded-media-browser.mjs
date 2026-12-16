@@ -12,6 +12,10 @@ const base = new URL(process.env.GS_PREVIEW_URL || 'http://127.0.0.1:19096');
 assert.ok(['localhost', '127.0.0.1', '[::1]'].includes(base.hostname), 'Use a local synthetic preview');
 const shots = process.env.GS_UI_ARTIFACTS;
 const frames = [];
+// The generated MP4 changes colour at 2 s. Sample inside each solid span,
+// clear of the transition and the fragmented H.264 stream's presentation delay.
+const cameraStartMs = -400;
+const cameraSelector = '[data-replay-camera="camera:Desk"] video';
 
 function wav(durationMs) {
     const samples = durationMs * 16;
@@ -35,7 +39,7 @@ function mediaFile(title) {
             bytes: bytes.length, media_type: kind === 'voice' ? 'audio/wav' : 'video/mp4',
             timing: kind === 'voice' ? 'name_unix_ms_and_length' : 'name_local_time_and_last_write'});
     }
-    add('video', 'Desk', '1.mp4', 0, 4500, cameraBytes);
+    add('video', 'Desk', '1.mp4', cameraStartMs, 4500, cameraBytes);
     add('voice', 'crew', (firstTime + 1000) + '-7.wav', 1000, 4100, wav(3100));
     add('voice', 'crew', (firstTime + 2000) + '-8.wav', 2000, 2200, wav(200));
     add('voice', 'crew', (firstTime + 4500) + '-9.wav', 4500, 4750, Buffer.from('invented invalid audio'));
@@ -75,6 +79,57 @@ async function recordedCamera(page) {
     dialog = page.getByRole('dialog', {name: 'Choose view'});
     await dialog.getByLabel('View', {exact: true}).selectOption({label: 'Desk'});
     await dialog.getByRole('button', {name: 'Use view', exact: true}).click();
+}
+
+async function cameraAt(page, recordingOffsetMs, colour) {
+    const video = page.locator(cameraSelector);
+    await video.scrollIntoViewIfNeeded();
+    assert.equal(await video.getAttribute('aria-label'), 'Recorded video Desk');
+    const expected = (recordingOffsetMs - cameraStartMs) / 1000;
+    await page.waitForFunction(({selector, expected}) => {
+        const v = document.querySelector(selector);
+        return v?.src.startsWith('blob:') && v.readyState >= 2 && !v.seeking &&
+            v.paused && v.muted && Math.abs(v.currentTime - expected) < .1;
+    }, {selector: cameraSelector, expected});
+    await page.waitForFunction(({selector, colour}) => {
+        const v = document.querySelector(selector);
+        if (!v || v.seeking || v.readyState < 2) return false;
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 1;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(v, 0, 0, 1, 1);
+        const [red, , blue] = ctx.getImageData(0, 0, 1, 1).data;
+        return colour === 'red' ? red > 150 && blue < 70 : blue > 150 && red < 70;
+    }, {selector: cameraSelector, colour});
+}
+
+async function mediaEvidence(page) {
+    return page.evaluate(selector => {
+        const video = document.querySelector(selector);
+        const voice = document.querySelector('[data-replay-voice]');
+        const rect = el => el?.getBoundingClientRect().toJSON();
+        let pixel;
+        if (video?.readyState >= 2 && video.videoWidth) {
+            const canvas = document.createElement('canvas');
+            canvas.width = canvas.height = 1;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(video, 0, 0, 1, 1);
+            pixel = [...ctx.getImageData(0, 0, 1, 1).data];
+        }
+        const labels = [...(voice?.querySelectorAll('h3,p,span') ?? [])].flatMap(el => {
+            const text = document.createRange();
+            text.selectNodeContents(el);
+            return [...text.getClientRects()].filter(r => r.width && r.height).map(r => {
+                const x = r.left + r.width / 2, y = r.top + r.height / 2;
+                const hit = document.elementFromPoint(x, y);
+                return {box:r.toJSON(), hit:hit?.tagName, voiceOwnsCenter:hit ? voice.contains(hit) : null};
+            });
+        });
+        return {clock:document.querySelector('[data-r1-at-ms]')?.dataset.r1AtMs,
+            camera:video && {box:rect(video), pixel, blob:video.src.startsWith('blob:'), at:video.currentTime,
+                ready:video.readyState, seeking:video.seeking, paused:video.paused, muted:video.muted},
+            voice:rect(voice), labels};
+    }, cameraSelector);
 }
 
 async function audioAt(page, speaker, offset, duration) {
@@ -139,12 +194,17 @@ async function exercise(browser, theme, width, height) {
         const snap = async state => {
             if (!shots) return;
             await voice.scrollIntoViewIfNeeded();
+            if (width === 320 && (state === 'voice-before' || state === 'voice-overlap')) {
+                const file = path.join(shots, [state, theme, width, '1x'].join('-') + '.json');
+                await fs.writeFile(file, JSON.stringify(await mediaEvidence(page), null, 2) + '\n');
+            }
             await capture(page, '[data-replay-voice]', state, {theme, width, frames}, shots);
         };
         await voice.getByText(/Next voice at/).waitFor();
         await snap('voice-before');
         await seek(page, 999);
         assert.equal(await voice.locator('audio').count(), 0);
+        await cameraAt(page, 999, 'blue');
         await seek(page, 1000);
         const first = await audioAt(page, 7, 0, 3.1);
         await seek(page, 2100);
@@ -152,16 +212,8 @@ async function exercise(browser, theme, width, height) {
         await voice.getByText('Voice chat · speaker 7', {exact: true}).waitFor();
         await voice.getByText('Voice chat · speaker 8', {exact: true}).waitFor();
         assert.equal(await voice.locator('audio').count(), 2);
-        const video = page.locator('[data-replay-camera="camera:Desk"] video');
-        await page.waitForFunction(() => {
-            const v = document.querySelector('[data-replay-camera="camera:Desk"] video');
-            if (!v || !v.src.startsWith('blob:') || v.readyState < 2 || v.seeking || Math.abs(v.currentTime - 2.1) > .1) return false;
-            const c = document.createElement('canvas'); c.width = c.height = 1;
-            const ctx = c.getContext('2d'); ctx.drawImage(v, 0, 0, 1, 1);
-            const [red, , blue] = ctx.getImageData(0, 0, 1, 1).data;
-            return red > 150 && blue < 70;
-        });
-        assert.equal(await video.getAttribute('aria-label'), 'Recorded video Desk');
+        await page.waitForFunction(el => el.paused && el.muted && Math.abs(el.currentTime - 1.1) < .035, first.handle);
+        await cameraAt(page, 2100, 'red');
         await snap('voice-overlap');
         if (shots && theme === 'dark' && width === 1280)
             await page.screenshot({path: path.join(shots, 'recorded-media.png')});
@@ -217,7 +269,12 @@ async function exercise(browser, theme, width, height) {
         assert.deepEqual(errors, []);
         assert.deepEqual(requests, [], 'No station, external or live-media requests');
     } catch (error) {
-        if (shots) await page.screenshot({path: path.join(shots, 'recorded-media-failure-' + width + '.png')}).catch(() => {});
+        if (shots) {
+            await mediaEvidence(page).then(evidence => fs.writeFile(
+                path.join(shots, 'recorded-media-failure-' + width + '.json'), JSON.stringify(evidence, null, 2) + '\n',
+            )).catch(() => {});
+            await page.screenshot({path: path.join(shots, 'recorded-media-failure-' + width + '.png')}).catch(() => {});
+        }
         throw error;
     } finally {
         await context.close();
