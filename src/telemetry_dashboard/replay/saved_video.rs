@@ -118,8 +118,8 @@ fn VideoIndex(recording: String, at_ms: i64, playing: bool, speed: f64) -> Eleme
                     if tracks.is_empty() {p{class:"gs-empty","No saved video from {utc_label(index.start_ms)} to {utc_label(index.end_ms)}."}}
                     if !tracks.is_empty() {
                         div {class:"gs-btn-row",role:"group","aria-label":"Video sources",
-                            for (key,track) in super::list_keys::keyed(tracks.clone(),|(role,stream)|format!("{role}/{stream}")) {
-                                label {key:"{key}", class:"gs-form-label",
+                            for (track_key,track) in super::list_keys::keyed(tracks.clone(),|(role,stream)|format!("{role}/{stream}")) {
+                                label {key:"{track_key}", class:"gs-form-label",
                                     input {r#type:"checkbox",checked:chosen.contains(&track),
                                         onchange:{let track=track.clone();let mut next=chosen.clone();move |e|{
                                             if e.checked(){next.insert(track.clone());}else{next.remove(&track);}
@@ -130,17 +130,19 @@ fn VideoIndex(recording: String, at_ms: i64, playing: bool, speed: f64) -> Eleme
                             }
                         }
                         div {class:"gs-replay-video-grid",
-                            for (key,track) in super::list_keys::keyed(chosen.iter(),|(role,stream)|format!("{role}/{stream}")) {
+                            for (track_key,track) in super::list_keys::keyed(chosen.iter(),|(role,stream)|format!("{role}/{stream}")) {
                                 {
                                     let clips:Vec<_>=index.clips.iter().filter(|c|c.track()==*track).collect();
                                     let current=clips.iter().rev().find(|c|c.covers(at_ms)).copied();
                                     let label=if track.0=="program"{"Program"}else{&track.1};
                                     let previous=clips.iter().filter(|c|c.end_ms<=at_ms).map(|c|c.end_ms).max().unwrap_or(index.start_ms);
                                     let next=clips.iter().filter(|c|c.start_ms>at_ms).map(|c|c.start_ms).min().unwrap_or(index.end_ms);
-                                    rsx!{article {key:"{key}",class:"gs-card",
+                                    rsx!{article {key:"{track_key}",class:"gs-card",
                                         h4 {"{label}"}
                                         if let Some(c)=current {
-                                            Segment {key:"{key}/{c.file}",clip:c.clone(),at_ms,playing,speed}
+                                            for (segment_key, clip) in super::list_keys::keyed([c], |clip| format!("{track_key}/{}", clip.file)) {
+                                                Segment { key: "{segment_key}", clip: clip.clone(), at_ms, playing, speed }
+                                            }
                                             p {class:"gs-section-label","{utc_label(c.start_ms)} – {utc_label(c.end_ms)}"}
                                             if c.timing=="name_as_utc" {p{class:"gs-empty","Times estimated from the filename."}}
                                         } else {

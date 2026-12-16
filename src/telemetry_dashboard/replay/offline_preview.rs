@@ -394,7 +394,9 @@ pub fn OfflinePreview(
                 }
             }
             if !current.session.is_demo() && let Some(recording) = current.recording_id() {
-                super::saved_video::VideoPanel {key:"file-video-{file_revision}",recording,at_ms:p.position,playing:!p.paused,speed:p.speed}
+                for (file_key, (_, recording)) in super::list_keys::keyed([(file_revision(), recording)], |(revision, _)| format!("file-video-{revision}")) {
+                    super::saved_video::VideoPanel { key: "{file_key}", recording, at_ms: p.position, playing: !p.paused, speed: p.speed }
+                }
             }
             if !file_status().is_empty() { p { class: "gs-notice gs-notice--warn gs26-local-file-status", role: "status", "{file_status}" } }
             div { class: "gs26-local-dashboard",
