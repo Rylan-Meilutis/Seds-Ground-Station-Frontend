@@ -251,6 +251,7 @@ pub(crate) fn near_heightmap_path(lat: f64, lon: f64, low_power: bool) -> String
     )
 }
 
+#[cfg(test)]
 impl TerrainStatus {
     /// Offline coverage around the checked point, in percent (DEM, imagery).
     pub fn coverage_percent(&self) -> (u32, u32) {

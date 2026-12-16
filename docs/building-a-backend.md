@@ -808,7 +808,7 @@ The Map tab has a 2D/3D button on the map. For real ground in 3D, serve:
   from finer elevation data if you have it, or the same data resampled. As the
   3D camera moves it also asks for the 3 km block under the camera (the same
   `extent_m=3000` request around another point of the 12 km grid).
-- `GET /api/terrain/status`: coverage, shown on the About page. The app also
+- `GET /api/terrain/status`: coverage used by the Map tab. The app also
   keys its caches of tiles, heightmaps and buildings with it (DEM tile counts
   per zoom, imagery and buildings counts); you may add a `data_version` string
   that changes whenever your offline data changes, for exact invalidation. The

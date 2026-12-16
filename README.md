@@ -356,7 +356,7 @@ The app uses WebSocket for:
 - Settings › Ground Station › Weather (accounts with `simulator_settings` or command permission): the station's generic list of weather sources (station-collected, weather provider, manual), provider refresh and the fill-system barometer channel, plus the manual weather entry (surface values and a winds-aloft table); saved with the user and time, inputs to predictions only
 - Actions tab: while the station is between the fill and the launch, the status area shows "Est. apogee from current fill: X m (target Y m)" from the station's post-fill estimate (a prediction, read-only), and below it the impulse needed with the margin and the predicted liquid and vapour burn times
 - Raw streams tab: every decoded stream with live values and rates, the external read-only feed's connection details and administrator-issued stream viewer tokens
-- Built-in version page showing app/build/package runtime information
+- Version shows the app build, packages, runtime and credits supplied by the station.
 - Localized UI support through translation catalog and on-demand translation routes
 - Ground Station / App wording in user-facing copy instead of internal `backend` / `frontend` terminology
 
