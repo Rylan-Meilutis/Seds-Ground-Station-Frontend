@@ -354,7 +354,7 @@ pub(crate) fn SignInForm(back_route: Option<Route>) -> Element {
 
     rsx! {
         form {
-            class: "gs-fit",
+            class: "gs-fit gs26-sign-in",
             style: "display:grid; min-width:0; gap:var(--gs-space-3);",
                     onsubmit: move |evt| {
                         evt.prevent_default();

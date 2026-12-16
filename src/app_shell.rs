@@ -125,7 +125,7 @@ fn shell_button_alt_style(theme: &ThemeConfig) -> String {
 
 fn shell_input_style(theme: &ThemeConfig, margin_bottom: bool) -> String {
     format!(
-        "width:100%; padding:12px; border-radius:12px; border:1px solid {}; background:{}; color:{}; outline:none;{}",
+        "width:100%; padding:12px; border-radius:12px; border:1px solid {}; background:{}; color:{};{}",
         theme.border,
         theme.app_background,
         theme.text_primary,
