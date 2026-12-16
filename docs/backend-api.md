@@ -1748,5 +1748,8 @@ false displays “No burn detected” and true permits display of independently
 supplied impulse and duration (including zero). Current legacy indexes omit
 this boolean and show “Burn result unavailable”. A missing scalar and a
 provisional or final label do not establish a burn outcome. Independently
-reported peak values retain their supplied N or kgf units. No preview image
-is available in the existing index.
+reported peak values retain their supplied N or kgf units. When the index supplies
+`curve_preview`, a card draws the saved pairs of seconds and newtons in order.
+Two to 32 finite samples with increasing times form a preview. An explicit
+negative outcome, missing samples or an unusable preview leaves the card
+without a chart. The list makes one read for all cards.

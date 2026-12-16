@@ -1,4 +1,4 @@
-// Gallery navigation and text only. The mock archive supplies no raw samples.
+// The mock archive supplies only invented index and detail records.
 import assert from 'node:assert/strict';
 import {browser, openApp, capture, themes} from './fixtures/saved-report-grid/browser.mjs';
 const gallery='[data-saved-report-grid]';
@@ -78,6 +78,34 @@ async function catalog(chromium,theme){
         await region.waitFor();assert.equal(await report.count(),0);
     });
 }
+async function recordedPreview(chromium, theme) {
+    const curve_preview = [[0, 0], [1, 2], [2, 1], [3, 3]];
+    const rows = [
+        {...entries[0], curve_preview, peak_thrust_n: 3, peak_thrust_kgf: 0.3},
+        {...entries[1], curve_preview},
+        {...entries[2], curve_preview: [[2, 0], [1, 1]]},
+        {...entries[3], curve_preview}
+    ];
+    await group(chromium, theme, {rows}, async app => {
+        await app.tab('Motor & flight');
+        const region = app.page.locator(gallery);
+        await region.waitFor();
+        const card = id => region.locator(`[data-archive-report-id="${id}"]`);
+        const preview = card('c').getByRole('img', {name:'Recorded thrust curve'});
+        assert.equal(await preview.count(), 1, 'A supplied recorded preview must appear on its card.');
+        const points = await preview.locator('polyline').getAttribute('points');
+        assert.equal(points.trim().split(/\s+/).length, curve_preview.length);
+        assert.match(await card('c').innerText(), /Reported peak 3 N/);
+        assert.match(await card('c').innerText(), /Reported peak 0.3 kgf/);
+        assert.equal(await card('b').locator('svg').count(), 0, 'No-burn row');
+        assert.equal(await card('a').locator('svg').count(), 0, 'Invalid preview');
+        assert.match(await card('d').innerText(), /Burn result unavailable/);
+        assert.equal(await card('d').getByRole('img', {name:'Recorded thrust curve'}).count(), 1);
+        assert.equal(app.reads.filter(path => path.startsWith(listPath + '/')).length, 0);
+        await capture(app.page, gallery, 'recorded-preview', theme);
+    });
+}
+
 async function states(chromium,theme){
     for(const [label,rows,code,word] of [['empty',[],200,'No saved reports'],['denied',entries,403,'Folder unavailable.']]){
         await group(chromium,theme,{rows,listCode:code},async app=>{
@@ -107,6 +135,7 @@ const chromium=await browser();
 try{
     for(const theme of themes){
         if(process.env.GS_GRID_BASELINE==='1'){await before(chromium,theme);continue;}
+        await recordedPreview(chromium,theme); console.log('PASS',theme,'recorded previews, supplied units and outcomes');
         await catalog(chromium,theme);console.log('PASS',theme,'archive navigation, date grouping, details and orphan widths');
         await states(chromium,theme);console.log('PASS',theme,'empty, loading and denied reads');
     }

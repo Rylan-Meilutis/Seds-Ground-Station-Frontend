@@ -32,3 +32,9 @@
   padding: .05rem .45rem;
   font-size: .875em;
 }
+
+.gs26-report-preview {
+  display: block;
+  width: 100%;
+  height: var(--gs-space-6);
+}

@@ -19,12 +19,68 @@ pub(crate) struct Card {
     burn_time_s: Option<f64>,
     peak_thrust_n: Option<f64>,
     peak_thrust_kgf: Option<f64>,
+    #[serde(
+        deserialize_with = "read_preview",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    curve_preview: Vec<[f64; 2]>,
+}
+
+/// An unusable optional preview must leave the rest of the report index readable.
+fn read_preview<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Vec<[f64; 2]>, D::Error> {
+    let value = serde_json::Value::deserialize(input)?;
+    if !value
+        .as_array()
+        .is_some_and(|items| (2..=32).contains(&items.len()))
+    {
+        return Ok(Vec::new());
+    }
+    let points = serde_json::from_value::<Vec<[f64; 2]>>(value).unwrap_or_default();
+    if points.iter().flatten().any(|value| !value.is_finite())
+        || points.windows(2).any(|pair| pair[1][0] <= pair[0][0])
+    {
+        return Ok(Vec::new());
+    }
+    Ok(points)
+}
+
+fn fraction(value: f64, low: f64, high: f64) -> f64 {
+    if low == high {
+        0.5
+    } else if (high - low).is_finite() {
+        (value - low) / (high - low)
+    } else {
+        (value * 0.5 - low * 0.5) / (high * 0.5 - low * 0.5)
+    }
 }
 
 impl Card {
     fn timestamp(&self) -> Option<OffsetDateTime> {
         OffsetDateTime::from_unix_timestamp_nanos(i128::from(self.created_ms?) * 1_000_000).ok()
     }
+    fn preview_points(&self) -> Option<String> {
+        if self.burn_detected == Some(false) {
+            return None;
+        }
+        let points = &self.curve_preview;
+        let first = points.first()?[0];
+        let last = points.last()?[0];
+        let min = points.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min);
+        let max = points
+            .iter()
+            .map(|p| p[1])
+            .fold(f64::NEG_INFINITY, f64::max);
+        let coordinates: Vec<_> = points
+            .iter()
+            .map(|&[time, value]| {
+                let x = fraction(time, first, last) * 100.0;
+                let y = (1.0 - fraction(value, min, max)) * 32.0;
+                format!("{x:.2},{y:.2}")
+            })
+            .collect();
+        Some(coordinates.join(" "))
+    }
+
     fn title(&self) -> &str {
         if self.capture_label.trim().is_empty() {
             &self.id
@@ -84,6 +140,12 @@ pub(super) fn Catalog(cards: Vec<Card>, on_open: EventHandler<String>) -> Elemen
                                             if let Some(value)=row.burn_time_s { span { "Duration {value} s" } }
                                         },
                                     }
+                                    if let Some(points)=row.preview_points() {
+                                        svg { class:"gs26-report-preview", view_box:"-1 -1 102 34",
+                                            preserve_aspect_ratio:"none", role:"img", "aria-label":"Recorded thrust curve",
+                                            polyline { points:"{points}", fill:"none", stroke:"var(--gs-accent)", stroke_width:"2", "vector-effect":"non-scaling-stroke" }
+                                        }
+                                    }
                                     if let Some(value)=row.peak_thrust_n { span { "Reported peak {value} N" } }
                                     if let Some(value)=row.peak_thrust_kgf { span { "Reported peak {value} kgf" } }
                                 }
@@ -100,6 +162,45 @@ pub(super) fn Catalog(cards: Vec<Card>, on_open: EventHandler<String>) -> Elemen
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn supplied_previews_use_recorded_coordinates_without_guessing_an_outcome() {
+        let card: Card =
+            serde_json::from_value(json!({"curve_preview": [[10,-2],[11,1],[14,0]]})).unwrap();
+        assert_eq!(card.burn_detected, None);
+        assert_eq!(
+            card.preview_points().as_deref(),
+            Some("0.00,32.00 25.00,0.00 100.00,10.67")
+        );
+        let no_burn = Card {
+            burn_detected: Some(false),
+            ..card
+        };
+        assert!(no_burn.preview_points().is_none());
+        let flat: Card = serde_json::from_value(json!({"curve_preview":[[0,0],[1,0]]})).unwrap();
+        assert_eq!(
+            flat.preview_points().as_deref(),
+            Some("0.00,16.00 100.00,16.00")
+        );
+    }
+
+    #[test]
+    fn malformed_or_long_previews_leave_catalogue_entries_available() {
+        for value in [
+            json!(null),
+            json!({"points": []}),
+            json!([[0, 1]]),
+            json!([[0, 1], [1, null]]),
+            json!([[0, 1], [0, 2]]),
+            json!([[1, 1], [0, 2]]),
+            json!((0..33).map(|n| [n, 1]).collect::<Vec<_>>()),
+        ] {
+            let card: Card =
+                serde_json::from_value(json!({"id":"paper", "curve_preview":value})).unwrap();
+            assert_eq!(card.id, "paper");
+            assert!(card.preview_points().is_none());
+        }
+    }
 
     #[test]
     fn sorts_station_dates_with_duplicate_labels_and_keeps_undated_rows() {
