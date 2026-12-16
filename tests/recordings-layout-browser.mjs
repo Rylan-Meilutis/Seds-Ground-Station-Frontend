@@ -1,0 +1,154 @@
+// Real Data Export page and the station responses invented for saved-report review.
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {cases, openReports} from './fixtures/report-layout/desk.mjs';
+import {large} from './lib/phone-width.mjs';
+import {auditText} from './lib/text-audit.mjs';
+
+const {chromium} = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const bundle = path.resolve(process.env.GS_UI_BUNDLE || 'target/dx/groundstation_frontend/debug/web/public');
+const output = process.env.GS_UI_ARTIFACTS;
+const evidence = [];
+const baseline = process.argv.includes('--capture-before');
+if (baseline) assert(output, '--capture-before needs GS_UI_ARTIFACTS');
+const browser = await chromium.launch({headless: true, executablePath: process.env.CHROME_BINARY});
+
+async function before(first, second) {
+    const next = await second.elementHandle();
+    assert(next);
+    try {
+        assert(await first.evaluate((element, following) =>
+            Boolean(element.compareDocumentPosition(following) & Node.DOCUMENT_POSITION_FOLLOWING), next));
+    } finally {
+        await next.dispose();
+    }
+}
+
+async function measure(page, selector, name, theme) {
+    const region = page.locator(selector);
+    for (const width of [320, 430, 1280]) {
+        await page.setViewportSize({width, height: width === 430 ? 932 : 800});
+        for (const scale of [1, 2]) {
+            if (scale === 2) await large(page, selector, true, scale);
+            try {
+                await region.evaluate(element => element.scrollIntoView({block: 'start', behavior: 'instant'}));
+                await page.evaluate(async () => {
+                    await document.fonts.ready;
+                    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                });
+                const geometry = await region.evaluate(element => {
+                    const box = element.getBoundingClientRect();
+                    const buttons = element.matches('button') ? [element] : [...element.querySelectorAll('button')];
+                    const clipped = buttons.filter(button => {
+                        if (!button.getClientRects().length) return false;
+                        const range = document.createRange();
+                        range.selectNodeContents(button);
+                        const bounds = button.getBoundingClientRect();
+                        return [...range.getClientRects()].some(rect => rect.width > 0 && (
+                            rect.left < bounds.left - 1 || rect.right > bounds.right + 1 ||
+                            rect.top < bounds.top - 1 || rect.bottom > bounds.bottom + 1
+                        ));
+                    });
+                    return {left: box.left, right: box.right, clipped: clipped.map(b => b.innerText)};
+                });
+                const frame = [name, theme, width, scale * 100].join('-');
+                const text = await page.evaluate(auditText, {root: selector});
+                evidence.push({frame, width, ...geometry, ...text});
+                if (!baseline) {
+                    assert(geometry.left >= -1 && geometry.right <= width + 1, frame);
+                    assert.deepEqual(geometry.clipped, [], frame);
+                    assert.deepEqual(text, {walls: [], overlaps: []}, frame);
+                }
+                if (output) await page.screenshot({path: path.join(output, frame + '.png'), animations: 'disabled'});
+            } finally {
+                if (scale === 2) await large(page, selector, false);
+            }
+        }
+    }
+}
+
+try {
+    if (output) await fs.mkdir(output, {recursive: true});
+    for (const theme of ['light', 'dark']) {
+        const desk = await openReports(browser, bundle, theme);
+        try {
+            const {page} = desk;
+            const pane = await desk.tab('data-export');
+            const selection = pane + (baseline ? ' .gs26-recording-export-buttons' : ' section[aria-label="Recording selection"]');
+            const studio = page.locator(pane + ' .gs26-recording-preview');
+            const picker = page.getByRole('button', {name: 'Recording to download', exact: true});
+            const full = page.getByRole('button', {name: 'Download full recording CSV', exact: true});
+            await page.locator(selection).waitFor();
+            await page.locator(pane + ' .gs26-capture').first().waitFor();
+            assert.equal(await picker.getAttribute('data-recording-picked'), '');
+            assert(await full.isDisabled());
+            assert(await page.getByRole('button', {name: 'Replay selected recording', exact: true}).isDisabled());
+            assert.equal(await studio.count(), 0);
+            assert.equal(await full.locator('xpath=..').locator('#recording-picker-export').count(), 1);
+            for (const section of ['[data-burn-reports]', '[data-fire-archive]', '.gs26-recording-store']) {
+                const list = page.locator(pane + ' ' + section);
+                assert.equal(await list.count(), 1);
+                if (!baseline) await before(picker, list);
+            }
+            const other = baseline ? page.locator(pane) : page.getByRole('region', {name: 'Other exports', exact: true});
+            for (const label of ['Recovery history', 'Checklists']) {
+                assert.equal(await other.getByRole('heading', {name: label, exact: true}).count(), 1);
+            }
+            if (output) {
+                const title = page.locator(pane).getByRole('heading', {name: 'Data Export', exact: true});
+                for (const width of [320, 430, 1280]) {
+                    await page.setViewportSize({width, height: width === 430 ? 932 : 800});
+                    await title.evaluate(element => element.scrollIntoView({block: 'start', behavior: 'instant'}));
+                    await page.screenshot({path: path.join(output, 'recordings-page-' + theme + '-' + width + '.png'), animations: 'disabled'});
+                }
+            }
+            await measure(page, selection, 'recording-choice-empty', theme);
+
+            const record = cases.records.find(row => row.case === 'accepted');
+            await picker.click();
+            const dialog = page.getByRole('dialog', {name: 'Choose a recording'});
+            await dialog.getByRole('searchbox').fill(record.label);
+            await dialog.locator('[data-recording-id="' + record.captureId + '"]').click();
+            await dialog.waitFor({state: 'hidden'});
+            await studio.waitFor();
+            assert.equal(await picker.getAttribute('data-recording-picked'), record.captureId);
+            assert(await full.isEnabled());
+            const format = studio.getByRole('combobox', {name: 'File format', exact: true});
+            const submit = studio.getByRole('button', {name: 'Export selected data', exact: true});
+            const load = studio.getByRole('button', {name: 'Load / refresh graphs', exact: true});
+            assert(await submit.isDisabled());
+            await before(picker, load);
+            await before(load, format);
+            if (!baseline) {
+                await before(format, studio.getByRole('heading', {name: '3. Download', exact: true}));
+                await before(submit, studio.getByRole('region', {name: 'Portable replay'}));
+                await before(studio, page.getByRole('region', {name: 'SD files and diagnostics'}));
+            }
+            await measure(page, selection, 'recording-choice-selected', theme);
+
+            const read = page.waitForRequest(req => new URL(req.url()).pathname === '/api/recordings/report');
+            await load.click();
+            const request = JSON.parse(new URL((await read).url()).searchParams.get('request'));
+            assert.equal(request.recording, record.captureId);
+            assert.equal(request.format, 'preview');
+            await page.getByText(/Archive catalogue count/).first().waitFor();
+            await format.selectOption('xlsx');
+            assert.equal(await format.inputValue(), 'xlsx');
+            assert(await submit.isEnabled());
+            await submit.evaluate(button => button.setAttribute('data-recording-export-probe', ''));
+            const download = baseline ? '[data-recording-export-probe]' : '[role="group"][aria-label="Download selected data"]';
+            await measure(page, pane + ' ' + download, 'recording-download', theme);
+            assert.deepEqual(desk.log.writes, []);
+            assert.deepEqual(desk.log.socketWrites, []);
+            assert.deepEqual(desk.log.foreign, []);
+            assert.deepEqual(desk.log.errors, []);
+        } finally {
+            await desk.close();
+        }
+    }
+} finally {
+    await browser.close();
+    if (output) await fs.writeFile(path.join(output, 'measurements.json'), JSON.stringify(evidence, null, 2) + '\n');
+}
+console.log(baseline ? 'Captured baseline recording layout' : 'PASS recording selection, export format and download layout');

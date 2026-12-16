@@ -228,6 +228,36 @@ pub fn SystemClockSettings() -> Element {
        }
 }
 
+const RECORDING_LAYOUT_CSS: &str = "
+[data-recording-downloads] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--gs-space-3);
+}
+[data-recording-downloads] .gs26-recording-export-buttons {
+    display: flex;
+    flex-wrap: wrap;
+}
+[data-recording-downloads] .gs26-recording-export-buttons > button {
+    width: auto;
+    max-width: 100%;
+}
+[data-recording-downloads] .gs26-recording-export-buttons > .gs26-picker-trigger {
+    height: auto !important;
+    white-space: normal;
+    line-height: 1.4 !important;
+    overflow-wrap: anywhere;
+    overflow: visible;
+    text-overflow: clip;
+}
+[data-recording-downloads] > .gs-card {
+    justify-self: start;
+    max-inline-size: 100%;
+    grid-template-columns: minmax(0, 1fr);
+}
+[data-recording-downloads] .gs26-recording-export-buttons ~ p { margin: 0; }
+";
+
 #[component]
 pub fn RecordingDownloads(theme: ThemeConfig) -> Element {
     let mut recordings = use_signal(Vec::<Recording>::new);
@@ -310,70 +340,79 @@ pub fn RecordingDownloads(theme: ThemeConfig) -> Element {
         });
     });
     rsx! {
-        section { style:"border:1px solid {theme.border};border-radius:10px;padding:10px;color:{theme.text_primary};background:{theme.panel_background};",
+        section { "data-recording-downloads": "",
+            style { {RECORDING_LAYOUT_CSS} }
             h2 { "Data Export" }
-            p { style:"margin:0 0 8px;color:{theme.text_muted};font-size:13px;", "Pick a recording, then the data to export." }
-            super::super::recording_store_view::RecordingStorePanel { theme: theme.clone(), on_select: move |id: String| {
-                if id != selected() { downloading.set(false); selection_epoch.set(selection_epoch().saturating_add(1)); selected.set(id); }
-                refresh += 1;
-            }, on_replay: move |id: String| replaying.set(Some(id)), on_review: move |id: String| reviewing.set(Some(id)) }
+            section { class: "gs-card", aria_label: "Recording selection",
+                header { class: "gs-section-header", h3 { "1. Choose a recording" } }
+                crate::telemetry_dashboard::RememberedDetails { section_id: "export.whats_included", class:"gs-info", summary: rsx! {"What's included"},
+                    div {
+                        p { "Available in Test Fire, HITL, Integrated ground test and normal mode. The station records all the time into a rolling store; launches, aborts and every station sequence are also saved as protected event captures. Pick any of them below." }
+                        p { class:"gs26-igt-export-note", "Integrated ground test recordings: the full CSV ends with a data_provenance column. simulated marks replayed flight data (SIM_SAMPLE rows, and FC flight states while the FC replayed); real marks board data; ground_station marks station rows. Other recordings keep the usual columns." }
+                        p { "Full recording CSV includes every saved row with source identity, receive/source timestamps, values and payload bytes. Select channels and a formatter below to focus the export. A rolling segment that is still being written exports the rows committed so far; event captures are complete once listed." }
+                    }
+                }
+                div { class:"gs26-recording-export-buttons gs-btn-row",
+                    RecordingPicker { id:"recording-picker-export", label:"Recording to download",
+                        selected:selected(), recordings:recordings(), clearable:true, disabled:loading() || downloading(), unavailable:list_unavailable(),
+                        onchoice:move |choice| {
+                            if let Choice::Recording(next) = choice && next != selected() {
+                                downloading.set(false); selection_epoch.set(selection_epoch().saturating_add(1)); selected.set(next);
+                            }
+                        }
+                    }
+                    button { class:"gs-btn gs-btn--ghost", disabled:loading() || downloading(), onclick:move |_| refresh += 1,
+                        if loading() { "Refreshing…" } else { "Refresh recordings" }
+                    }
+                    button { class:"gs-btn", disabled:selected.read().is_empty() || downloading(), onclick:move |_| {
+                        let id = selected();
+                        let original_id = id.clone();
+                        let original_epoch = selection_epoch();
+                        let owner = match ExportOwner::capture_selected(move || {
+                            original_epoch != u64::MAX
+                                && selection_epoch.try_peek().is_ok_and(|epoch| *epoch == original_epoch)
+                                && selected.try_peek().is_ok_and(|current| *current == original_id)
+                        }) { Ok(owner) => owner, Err(error) => { status.set(error); return; } };
+                        downloading.set(true);
+                        status.set("Downloading CSV…".into());
+                        spawn(async move {
+                            let path = download_path(&id);
+                            let result = match path { Ok(path) => download_csv_path_owned(&path, &format!("{}.csv", id.trim_end_matches(".db")), owner.clone()).await, Err(error) => Err(error) };
+                            if owner.is_current() { status.set(result.unwrap_or_else(|error| format!("Download failed: {error}"))); downloading.set(false); }
+                        });
+                    }, if downloading() { "Downloading…" } else { "Download full recording CSV" } }
+                    button { class:"gs-btn gs-btn--ghost", disabled: selected.read().is_empty(), onclick: move |_| replaying.set(Some(selected())), "Replay selected recording" }
+                }
+                p { role:"status", style:"overflow-wrap:anywhere;", "{status}" }
+            }
+            if !selected.read().is_empty() {
+                div {key:"recording-tools-{selected}-{selection_epoch}",
+                    super::super::report_studio::ReportStudio {recording:selected()}
+                    section { aria_label: "SD files and diagnostics",
+                        header { class: "gs-section-header", h3 { "SD files and diagnostics" } }
+                        super::super::sd_recording_import::SDRecordingImport {recording:selected(),onimport:move |id:String| {if id != selected() {downloading.set(false);selection_epoch.set(selection_epoch().saturating_add(1));selected.set(id);}refresh+=1;}}
+                        recording_diagnostics_view::RecordedDiagnostics {recording:selected()}
+                    }
+                }
+            } else { p { class: "gs-empty", "Select a recording first, then choose the data to export." } }
             if let Some(id) = replaying() {
                 super::super::saved_replay::SavedReplayView { key: "{id}", recording: id.clone(), theme: theme.clone(), on_close: move |_| replaying.set(None) }
             }
             if let Some(id) = reviewing() {
                 super::super::flight_review_view::RecordingReviewPanel { key: "{id}", theme: theme.clone(), recording: id.clone(), on_close: move |_| reviewing.set(None) }
             }
+            super::super::recording_store_view::RecordingStorePanel { theme: theme.clone(), on_select: move |id: String| {
+                if id != selected() { downloading.set(false); selection_epoch.set(selection_epoch().saturating_add(1)); selected.set(id); }
+                refresh += 1;
+            }, on_replay: move |id: String| replaying.set(Some(id)), on_review: move |id: String| reviewing.set(Some(id)) }
             super::super::burn_report_view::BurnReportsPanel { theme: theme.clone() }
             super::super::fire_archive_view::FireArchivePanel { theme: theme.clone() }
-            crate::telemetry_dashboard::RememberedDetails { section_id: "export.whats_included", class:"gs-info", summary: rsx! {"What's included"},
-                div {
-                    p { "Available in Test Fire, HITL, Integrated ground test and normal mode. The station records all the time into a rolling store; launches, aborts and every station sequence are also saved as protected event captures. Pick any of them below." }
-                    p { class:"gs26-igt-export-note", "Integrated ground test recordings: the full CSV ends with a data_provenance column. simulated marks replayed flight data (SIM_SAMPLE rows, and FC flight states while the FC replayed); real marks board data; ground_station marks station rows. Other recordings keep the usual columns." }
-                    p { "Full recording CSV includes every saved row with source identity, receive/source timestamps, values and payload bytes. Select channels and a formatter below to focus the export. A rolling segment that is still being written exports the rows committed so far; event captures are complete once listed." }
-                }
+            section { class: "gs-card", aria_label: "Other exports",
+                header { class: "gs-section-header", h3 { "Other exports" } }
+                RecoveryHistoryExport {}
+                ChecklistExport {}
+                crate::telemetry_dashboard::RememberedDetails { section_id: "export.legacy_csv", summary: rsx! { "Legacy CSV / clock settings" }, RangeAndClock {} }
             }
-            div { class:"gs26-recording-export-buttons", style:"display:flex;gap:8px;flex-wrap:wrap;",
-                RecordingPicker { id:"recording-picker-export", label:"Recording to download",
-                    selected:selected(), recordings:recordings(), clearable:true, disabled:loading() || downloading(), unavailable:list_unavailable(),
-                    onchoice:move |choice| {
-                        if let Choice::Recording(next) = choice && next != selected() {
-                            downloading.set(false); selection_epoch.set(selection_epoch().saturating_add(1)); selected.set(next);
-                        }
-                    }
-                }
-                button { disabled:loading() || downloading(), onclick:move |_| refresh += 1,
-                    if loading() { "Refreshing…" } else { "Refresh recordings" }
-                }
-                button { disabled:selected.read().is_empty() || downloading(), onclick:move |_| {
-                    let id = selected();
-                    let original_id = id.clone();
-                    let original_epoch = selection_epoch();
-                    let owner = match ExportOwner::capture_selected(move || {
-                        original_epoch != u64::MAX
-                            && selection_epoch.try_peek().is_ok_and(|epoch| *epoch == original_epoch)
-                            && selected.try_peek().is_ok_and(|current| *current == original_id)
-                    }) { Ok(owner) => owner, Err(error) => { status.set(error); return; } };
-                    downloading.set(true);
-                    status.set("Downloading CSV…".into());
-                    spawn(async move {
-                        let path = download_path(&id);
-                        let result = match path { Ok(path) => download_csv_path_owned(&path, &format!("{}.csv", id.trim_end_matches(".db")), owner.clone()).await, Err(error) => Err(error) };
-                        if owner.is_current() { status.set(result.unwrap_or_else(|error| format!("Download failed: {error}"))); downloading.set(false); }
-                    });
-                }, if downloading() { "Downloading…" } else { "Download full recording CSV" } }
-                button { disabled: selected.read().is_empty(), onclick: move |_| replaying.set(Some(selected())), "Replay selected recording" }
-            }
-            RecoveryHistoryExport {}
-            ChecklistExport {}
-            if !selected.read().is_empty() {
-                div {key:"recording-tools-{selected}-{selection_epoch}",
-                    super::super::sd_recording_import::SDRecordingImport {recording:selected(),onimport:move |id:String| {if id != selected() {downloading.set(false);selection_epoch.set(selection_epoch().saturating_add(1));selected.set(id);}refresh+=1;}}
-                    super::super::report_studio::ReportStudio {recording:selected()}
-                    recording_diagnostics_view::RecordedDiagnostics {recording:selected()}
-                }
-            } else { p { "Select a recording first, then choose the data to export." } }
-            crate::telemetry_dashboard::RememberedDetails { section_id: "export.legacy_csv", summary: rsx! { "Legacy CSV / clock settings" }, RangeAndClock {} }
-            p { role:"status", style:"overflow-wrap:anywhere;", "{status}" }
         }
     }
 }
@@ -383,7 +422,7 @@ pub(super) fn ChecklistExport() -> Element {
     let mut busy = use_signal(|| false);
     let mut message = use_signal(String::new);
     rsx! { section {
-        h3 { "Checklists" }
+        h4 { "Checklists" }
         div {style:"display:flex;gap:8px;flex-wrap:wrap;",
             for (path, file, label) in [("/api/checklists/export", "checklists.json", "Export checklists"), ("/api/checklists/export.csv", "checklist-signoffs.csv", "Export sign-offs CSV")] {
                 button {disabled:busy(),onclick:move |_| {
@@ -407,7 +446,7 @@ pub(super) fn RecoveryHistoryExport() -> Element {
     let mut busy = use_signal(|| false);
     let mut message = use_signal(String::new);
     rsx! { section { class:"gs26-recovery-export",
-        h3 { "Recovery history" }
+        h4 { "Recovery history" }
         div { style:"display:flex;gap:8px;flex-wrap:wrap;",
             for kind in ["json", "csv"] {
                 button { disabled:busy(), onclick:move |_| {

@@ -186,12 +186,15 @@ Data Export shows the station’s reason under the affected archive or report he
 when a list cannot be read. At larger text sizes the recording chooser and
 export buttons wrap their captions.
 
-**Data Export** now includes channel graphs and CSV/Excel/PDF reports. Select a
-recording (or all recordings), optionally enter UTC date bounds, and load the
-preview. Select channels and use the start/end sliders to highlight a time window,
-or export the entire loaded span. Preview graphs are downsampled; exported data
-is not. Excel contains charts and data sheets; PDF contains graphs and full selected
-data tables. Reports include recorded regression coefficients/tare/provenance,
+**Data Export** opens with the recording picker. Download the full recording CSV
+beside the picker, or load the recording’s graphs, choose channels, a time
+window and a file format, then select **Export selected data**. Portable replay
+files and the selected recording’s SD files and diagnostics follow. Recordings,
+burn reports and the fire archive retain their own sections. **Other exports**
+contains recovery history, checklists and the date-range CSV. Preview graphs use
+fewer samples. Downloads include the selected recorded data. Excel contains
+charts and data sheets. PDF contains graphs and full selected data tables.
+Reports include recorded regression coefficients/tare/provenance,
 or explicitly labelled inferred/unavailable metadata for older recordings.
 
 Install the backend report libraries with `python3 scripts/setup-report-export.py`
