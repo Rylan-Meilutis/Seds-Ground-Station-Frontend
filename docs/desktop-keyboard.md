@@ -15,6 +15,7 @@ Esc exits a document-fullscreen graph or closes the shortcut list. Other
 dialogs retain their own close and cancellation handlers. While typing in
 an editable field, page shortcuts leave the field’s keystrokes untouched.
 The shortcut layer sends no station requests. Opened views keep their existing read behavior.
+No shortcut or menu entry sends a command, ABORT included: `tests/test_desktop_shortcuts_no_commands.py` holds them to local actions and to the Settings opener and sidebar links.
 
 Windows handles Alt+F4 for the active window. On Linux the app uses the
 requested F11 full-screen binding; KDE's general shortcut list also defines
