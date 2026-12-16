@@ -238,6 +238,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
     let recording_status = use_signal(RecordingStatusMsg::idle);
     let fill_targets = use_signal(|| None::<FillTargetsConfig>);
     let network_time = use_signal(|| None::<NetworkTimeSync>);
+    use_alert_pulse_clock(network_time);
     let launch_clock = use_signal(|| None::<LaunchClockMsg>);
     use_effect(move || {
         let (session, anchor) = recovery_marker::dashboard_clock();

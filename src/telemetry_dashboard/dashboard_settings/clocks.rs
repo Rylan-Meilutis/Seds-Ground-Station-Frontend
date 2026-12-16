@@ -1,5 +1,20 @@
-//! Network time and launch clock badges.
+//! Network time, alert presentation and launch clock badges.
 use super::*;
+
+/// Project the existing station sample when it changes. The browser handles
+/// newly visible alert overlays without a tick or a per-element timer.
+pub(in crate::telemetry_dashboard) fn use_alert_pulse_clock(
+    network_time: Signal<Option<NetworkTimeSync>>,
+) {
+    let clock = use_hook(|| document::eval(include_str!("alert_pulse_clock.js")));
+    use_effect(move || {
+        let network_now = network_time().map(compensated_network_time_ms);
+        let _ = clock.send(network_now);
+    });
+    use_drop(move || {
+        let _ = clock.send("stop");
+    });
+}
 
 #[component]
 pub(in crate::telemetry_dashboard) fn NetworkTimeBadge(
