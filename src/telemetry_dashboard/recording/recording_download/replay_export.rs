@@ -358,6 +358,9 @@ fn standalone_html_export_carries_terrain_and_imagery() {
     // replay-scene.js took the 3D map's camera and view-switch math (out of map-3d.js, which
     // was at the line limit): 4 KiB as a JSON string.
     let map_view_math = 4 * 1024;
+    // ... and the 2D/3D surface handoff (the previous view stays until the next one has
+    // imagery) and the compass-up camera step: 6 KiB as a JSON string.
+    let view_handoff = 6 * 1024;
     assert!(
         html.len()
             < data.to_string().len()
@@ -369,6 +372,7 @@ fn standalone_html_export_carries_terrain_and_imagery() {
                 + tone_and_blend
                 + three_r187
                 + map_view_math
+                + view_handoff
                 + 4096,
         "terrain stays within its cap: html {} data {}",
         html.len(),
