@@ -428,6 +428,9 @@ pub(in crate::telemetry_dashboard) fn handle_ws_message(
             }
         }
 
+        WsInMsg::DisconnectionNotesChanged => {
+            super::network::disconnection_notes::condition_row::refresh()
+        }
         WsInMsg::AlertConditions(snapshot) => {
             ALERT_CONDITION_VIEW
                 .write()

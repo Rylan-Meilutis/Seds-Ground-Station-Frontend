@@ -125,10 +125,46 @@ pub(in crate::telemetry_dashboard) fn post_captured_independent<
     body: &B,
     owner: Result<Rc<ExportOwner>, String>,
 ) -> impl std::future::Future<Output = Result<T, String>> + 'static + use<B, T> {
-    let path = path.to_owned();
-    let body = serde_json::to_string(body).map_err(|e| e.to_string());
-    async move { bounded(post_owned_class(&path, body?, owner?, false)).await }
+    post_independent_with_reason(path, body, owner, http_failure)
 }
+/// Keep the station's complete response available to a caller with a documented refusal format.
+pub(in crate::telemetry_dashboard) fn post_independent_with_reason<
+    B: Serialize,
+    T: DeserializeOwned + 'static,
+>(
+    path: &str,
+    body: &B,
+    owner: Result<Rc<ExportOwner>, String>,
+    failure_message: FailureMessage,
+) -> impl std::future::Future<Output = Result<T, String>> + 'static + use<B, T> {
+    let path = path.to_owned();
+    let body = serde_json::to_vec(body).map_err(|error| error.to_string());
+    async move {
+        #[cfg(not(target_arch = "wasm32"))]
+        let request = send_owned_class(
+            Verb::Post,
+            &path,
+            JSON,
+            body?,
+            owner?,
+            false,
+            failure_message,
+        );
+        #[cfg(target_arch = "wasm32")]
+        let request = send_owned_policy(
+            Verb::Post,
+            &path,
+            JSON,
+            body?,
+            owner?,
+            true,
+            false,
+            failure_message,
+        );
+        bounded(request).await
+    }
+}
+
 /// A JSON `PUT` (station settings) with the caller's captured owner. An
 /// empty success reply reads as `null`.
 pub(in crate::telemetry_dashboard) fn put_captured<B: Serialize, T: DeserializeOwned + 'static>(

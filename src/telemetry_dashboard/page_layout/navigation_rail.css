@@ -109,3 +109,11 @@
  .gs26-header-auth{min-width:0;flex-shrink:1}
  .gs26-header-auth button{max-width:clamp(90px,30vw,160px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 }
+
+
+/* Keep a pending review count visible alongside the Errors icon in a narrow rail. */
+.gs26-navigation-rail[data-collapsed=true] a:has(> [data-error-review-count]) {
+  flex-wrap:wrap;
+  gap:var(--gs-space-1);
+  padding-inline:var(--gs-space-1);
+}

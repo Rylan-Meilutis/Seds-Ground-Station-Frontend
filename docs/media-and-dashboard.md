@@ -366,3 +366,9 @@ Dashboard measurement extrema reuse the configured Data view's `show_min_max`: s
 Live Data-history extrema summarize retained representative samples, not every raw or batched input value: the existing Data store retains one representative per source/sender receipt bucket. This presentation change does not alter that ingestion policy.
 
 These shared visibility policies also apply to Trend extrema: a matching explicit `show_min_max:false` or boolean metadata suppresses its min/max text in both live and launch views. The Trend card, measurement and plot remain visible. This intentionally replaces the previous unconditional Trend extrema display; unconfigured or conflicting metadata retains the prior Trend-only fallback.
+
+### Disconnected devices in Errors
+
+An active loss has one row with the station's device name. On stations with disconnection notes, an administrator can acknowledge that occurrence. Other viewers see who acknowledged it and when. The row still reports the device as disconnected until the station records recovery. A later loss has its own review. Earlier stations retain their read-only condition row.
+
+When the station supplies the same cause ID for an active warning and active error from the same issuing authority, the current notice list shows the error. Independent occurrences at the same severity remain visible. If the error clears while the warning is still active, the original warning reappears with its original time and occurrence. Ordinary history, receipts and station condition state remain available.

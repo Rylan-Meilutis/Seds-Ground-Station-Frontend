@@ -242,7 +242,10 @@ pub(super) fn ChecklistsTab(theme: ThemeConfig) -> Element {
             match http_get_json_classified::<Document>(
                 "/api/checklists",
                 owner.clone(),
-                Some(read_failure_message),
+                Some(super::recording_download::ReadFailureText {
+                    http: read_failure_message,
+                    invalid_json: None,
+                }),
             )
             .await
             {

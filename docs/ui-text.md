@@ -27,6 +27,8 @@ the installed base only; flashing resets the board"), the HITL retraction
 note from the station, "Disconnected from Ground Station" on Network Topology.
 Why a control is disabled is a short `.gs-disabled-reason` beside it.
 
+The Connection page keeps “Not connected” visible after an administrator confirms seeing an outage. The row then shows “Not connected (acknowledged)” and the station reports who recorded the note and when. A confirmation opens within the page, with keyboard focus on Cancel.
+
 ## Floating notices
 
 A problem that must stay in view but would otherwise push the page down

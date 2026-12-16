@@ -1,4 +1,5 @@
 //! Explicit condition state is independent of historical event acknowledgments.
+mod priority;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -23,6 +24,12 @@ pub struct Record {
     pub key: String,
     pub occurrence_id: String,
     pub authority: String,
+    #[serde(
+        default,
+        deserialize_with = "priority::reported_cause",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub cause_id: Option<String>,
     pub severity: Severity,
     pub source: String,
     pub message: String,
@@ -55,6 +62,18 @@ pub struct Snapshot {
     pub awaiting_evidence: Vec<String>,
     pub persistence_error: Option<String>,
     pub records: Vec<Record>,
+    #[serde(
+        default,
+        deserialize_with = "priority::optional_list",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub active_display_occurrence_ids: Option<Vec<String>>,
+    #[serde(
+        default,
+        deserialize_with = "priority::optional_list",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub outage_ack_targets: Option<Vec<priority::OutageTarget>>,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RowTone {
@@ -438,6 +457,7 @@ mod tests {
             key: "board_offline:DAQ".into(),
             occurrence_id: "epoch:1".into(),
             authority: "epoch".into(),
+            cause_id: None,
             severity: Severity::Error,
             source: "DAQ".into(),
             message: "Board offline".into(),
@@ -449,6 +469,8 @@ mod tests {
     }
     fn snapshot(state: Option<ConditionState>) -> Snapshot {
         Snapshot {
+            active_display_occurrence_ids: None,
+            outage_ack_targets: None,
             version: 1,
             authority: "epoch".into(),
             revision: 1,

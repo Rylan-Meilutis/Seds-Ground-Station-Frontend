@@ -54,6 +54,8 @@ pub(super) fn TelemetryDashboardInner() -> Element {
     let dashboard_customization = use_signal(load_dashboard_customization);
     let cards = use_signal(custom_dashboard::load_cards);
     use_context_provider(|| cards);
+    let outage_report = network::disconnection_notes::condition_row::use_outage_report();
+    use_context_provider(|| outage_report);
     // The layout editor (Settings → Layout) over Settings; closing it returns there.
     let layout_editor_target = use_signal(|| None::<String>);
     let streamer_mode = use_signal(|| persist::get_or(&streamer_mode_key(), "off") == "on");
@@ -2170,6 +2172,31 @@ pub(super) fn TelemetryDashboardInner() -> Element {
     let condition_warning_count =
         condition_status.active_warnings + condition_status.unknown_warnings;
     let condition_error_count = condition_status.active_errors + condition_status.unknown_errors;
+    let secondary_warnings = condition_view.lower_priority_warnings();
+    let mut reviewed_warnings = std::collections::BTreeSet::new();
+    let mut pending_error_outages = std::collections::BTreeSet::new();
+    let mut noted_error_outages = std::collections::BTreeSet::new();
+    if let Some(snapshot) = condition_view.snapshot() {
+        for record in &snapshot.records {
+            if let Some((id, reviewed)) = outage_report.review_status(&condition_view, record) {
+                match record.severity {
+                    alert_conditions::Severity::Error if !reviewed => {
+                        pending_error_outages.insert(id);
+                    }
+                    alert_conditions::Severity::Error => {
+                        noted_error_outages.insert(id);
+                    }
+                    alert_conditions::Severity::Warning
+                        if reviewed
+                            && !secondary_warnings.contains(record.occurrence_id.as_str()) =>
+                    {
+                        reviewed_warnings.insert(record.occurrence_id.as_str());
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
     let condition_unknown_event = warnings
         .read()
         .iter()
@@ -2222,12 +2249,14 @@ pub(super) fn TelemetryDashboardInner() -> Element {
     let active_error_count =
         (active_board_error_count + condition_error_count + dismissed_abort_conditions)
             .saturating_sub(board_abort_overlap);
+    let visible_condition_warnings =
+        condition_warning_count.saturating_sub(secondary_warnings.len() + reviewed_warnings.len());
     let warn_count_label = if !condition_status.snapshot_current
-        && unacked_warning_count + condition_warning_count == 0
+        && unacked_warning_count + visible_condition_warnings == 0
     {
         "?".into()
     } else {
-        format_capped_alert_count(unacked_warning_count + condition_warning_count)
+        format_capped_alert_count(unacked_warning_count + visible_condition_warnings)
     };
     // The badge counts active errors only. Resolved and reviewed history stays
     // in the Errors tab; the badge lists it until this viewer dismisses it.
@@ -2252,6 +2281,20 @@ pub(super) fn TelemetryDashboardInner() -> Element {
             reviewed_error_times.iter().copied(),
             *dismissed_error_ts.read(),
         ),
+    );
+    let error_badge_label = match pending_error_outages.len() {
+        0 => error_badge.label.clone(),
+        1 => format!("{} · 1 outage to review", error_badge.label),
+        count => format!(
+            "{} · {} outages to review",
+            error_badge.label,
+            format_capped_alert_count(count)
+        ),
+    };
+    let error_review_description = errors_tab::outage_attention_description(
+        active_error_count,
+        pending_error_outages.len(),
+        noted_error_outages.len(),
     );
     let error_dismiss_cutoff =
         errors_tab::dismiss_cutoff(condition_records, reviewed_error_times.iter().copied());
@@ -2279,16 +2322,33 @@ pub(super) fn TelemetryDashboardInner() -> Element {
     let active_error_alert = (has_unacked_errors && has_errors)
         || active_board_error_count > 0
         || condition_error_count > 0;
+    let error_tab_attention = active_error_alert;
     let active_warning_alert = (has_unacked_warnings && has_warnings)
-        || condition_warning_count > 0
+        || visible_condition_warnings > 0
         || !condition_status.snapshot_current
         || condition_unknown_event;
+    let latest_visible_warning = warnings
+        .read()
+        .iter()
+        .filter(|w| {
+            w.condition.as_ref().is_none_or(|link| {
+                !matches!(
+                    condition_view.event_projection(Some(link), false),
+                    alert_conditions::EventProjection::Represented
+                ) || (!secondary_warnings.contains(link.condition_occurrence_id.as_str())
+                    && !reviewed_warnings.contains(link.condition_occurrence_id.as_str()))
+            })
+        })
+        .max_by_key(|w| w.timestamp_ms)
+        .map(|w| (w.timestamp_ms, w.message.clone()));
+    let visible_warning_ts = latest_visible_warning.as_ref().map_or(0, |w| w.0);
     let border_style = "1px solid transparent";
     let app_alert_effect = "none";
     let app_alert_animation = "";
     let warnings_tab_icon_opacity = "1";
     let errors_tab_icon_opacity = "1";
-    let warnings_tab_icon_style = if active_warning_alert {
+    let warning_tab_attention = active_warning_alert;
+    let warnings_tab_icon_style = if warning_tab_attention {
         format!(
             "margin-left:6px; width:1.2em; display:inline-flex; justify-content:center; color:#facc15; opacity:{warnings_tab_icon_opacity};"
         )
@@ -2297,7 +2357,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
     } else {
         "display:none; animation:none;".to_string()
     };
-    let errors_tab_icon_style = if active_error_alert {
+    let errors_tab_icon_style = if error_tab_attention {
         format!(
             "margin-left:6px; width:1.2em; display:inline-flex; justify-content:center; color:#ef4444; opacity:{errors_tab_icon_opacity};"
         )
@@ -3670,8 +3730,9 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                             navigation_rail::NavigationRail {
                                 items:visible_tabs().into_iter().map(|tab|navigation_rail::NavigationItem{id:main_tab_to_str(tab).into(),label:main_tab_label(&layout,tab)}).collect(),
                                 sidebar,
-                                warning_alert:active_warning_alert,
-                                error_alert:active_error_alert,
+                                warning_alert:warning_tab_attention,
+                                error_alert:error_tab_attention,
+                                error_review_description:error_review_description.clone(),pending_outage_reviews:pending_error_outages.len(),
                                 active:main_tab_to_str(*active_main_tab.read()).to_string(),
                                 title:navigation_title(layout.branding.app_name.as_deref(),auth::station_name),
                                 on_navigate:move|id:String|{active_main_tab.set(main_tab_from_str(&id));tabs_expanded.set(false);},
@@ -4056,13 +4117,13 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                         for tab in visible_tabs() {
                                             button {
                                                 key: "main-tab-{main_tab_to_str(tab)}",
-                                                "data-alert":if tab==MainTab::Warnings && active_warning_alert {"warning"}else if tab==MainTab::Errors && active_error_alert {"error"}else{"none"},
+                                                "data-alert":if tab==MainTab::Warnings && warning_tab_attention {"warning"}else if tab==MainTab::Errors && error_tab_attention {"error"}else{"none"},
                                                 "aria-current": if *active_main_tab.read() == tab { "page" } else { "false" },
                                                 style: if *active_main_tab.read() == tab { tab_style_active(&main_tab_accent(main_tab_to_str(tab), "#38bdf8")) } else { tab_style_inactive.clone() },
                                                 onclick: move |_| { active_main_tab.set(tab); tabs_expanded.set(false); },
                                                 "{main_tab_label(&layout, tab)}"
                                                 if tab == MainTab::Warnings { span { style:"{warnings_tab_icon_style}", " ⚠" } }
-                                                if tab == MainTab::Errors { span { style:"{errors_tab_icon_style}", " ⛔" } }
+                                                if tab == MainTab::Errors { span { style:"{errors_tab_icon_style}", role:"img", "aria-label":error_review_description.clone(), title:error_review_description.clone(), "data-error-attention-icon":"true", " ⛔" } errors_tab::OutageReviewCount {count:pending_error_outages.len()} }
                                                 if tab == MainTab::Notifications { span { style:"{notifications_tab_icon_style}", " ●" } }
                                             }
                                         }
@@ -4079,12 +4140,12 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                     span { class: "gs26-status-value", style: "{status_label_style}", "{status_label}" }
                                     button {
                                         onclick:move |_|active_main_tab.set(MainTab::Errors),
-                                        "data-alert":if active_error_alert {"error"}else{"none"},
+                                        "data-alert":if error_tab_attention {"error"}else{"none"},
                                         class: "gs26-status-count",
                                         disabled:!error_badge.visible,
                                         "data-active": if error_badge.visible { "true" } else { "false" },
                                         style: "{errors_status_style}",
-                                        {format!("{}: {}", translate_text("Errors"), error_badge.label)}
+                                        {format!("{}: {}", translate_text("Errors"), error_badge_label)}
                                     }
                                     if error_badge.dismissible > 0 {
                                         errors_tab::DismissResolvedErrorsButton {
@@ -4093,10 +4154,10 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                             dismissed_error_ts,
                                         }
                                     }
-                                    if active_warning_alert {
+                                    if warning_tab_attention {
                                     button {
                                         onclick:move |_|active_main_tab.set(MainTab::Warnings),
-                                        "data-alert":if active_warning_alert {"warning"}else{"none"},
+                                        "data-alert":if warning_tab_attention {"warning"}else{"none"},
                                         class: "gs26-status-count",
                                         disabled:!has_warnings,
                                         "data-active": if has_warnings { "true" } else { "false" },
@@ -4104,8 +4165,8 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                         {format!("{}: {}", translate_text("Warnings"), warn_count_label)}
                                     }
                                     }
-                                    if active_warning_alert {
-                                        warnings_tab::ClearWarningsButton {latest_warning_ts,ack_warning_ts}
+                                    if active_warning_alert && visible_warning_ts > *ack_warning_ts.read() {
+                                        warnings_tab::ClearWarningsButton {latest_warning_ts: visible_warning_ts,ack_warning_ts}
                                     }
                                 }
                                 {
@@ -4404,6 +4465,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                         WarningsTab {
                                             warnings,
                                             ack_warning_ts,
+                                            latest_visible_warning_ts:visible_warning_ts,
                                             theme: theme.clone(),
                                         }
                                     }
@@ -4474,11 +4536,11 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                             floating_notice::LocationNotice { colors: floating_notice::NoticeColors::warning(&theme) }
                             sim_run_view::SimRunNotice { theme: theme.clone() }
                         }
-                        if active_warning_alert && latest_warning_ts > *warning_toast_dismissed.read() && !workspace.contains(MainTab::Warnings) {
-                            super::toast::ToastFrame {key:"warning-{latest_warning_ts}",severity:"warning",ttl_ms:None,role:"alert".to_string(),class:"gs26-warning-toast gs26-message-card",
+                        if active_warning_alert && visible_warning_ts > *warning_toast_dismissed.read() && !workspace.contains(MainTab::Warnings) {
+                            super::toast::ToastFrame {key:"warning-{visible_warning_ts}",severity:"warning",ttl_ms:None,role:"alert".to_string(),class:"gs26-warning-toast gs26-message-card",
                                 style:"font-family:{dashboard_font_stack};width:100%;padding:12px;box-sizing:border-box;border:1px solid #a68a42;background:#302711;color:#fff3c4;display:flex;gap:10px;align-items:center;",
-                                dismiss_label:"Dismiss warning notification",on_close:move |_|warning_toast_dismissed.set(latest_warning_ts),
-                                div {class:"gs26-message-body",style:"flex:1;min-width:0;overflow-wrap:anywhere;",strong {"Warning"} if let Some(warning)=warnings.read().iter().max_by_key(|w|w.timestamp_ms) {p {style:"margin:4px 0;","{warning.message}"}}}
+                                dismiss_label:"Dismiss warning notification",on_close:move |_|warning_toast_dismissed.set(visible_warning_ts),
+                                div {class:"gs26-message-body",style:"flex:1;min-width:0;overflow-wrap:anywhere;",strong {"Warning"} if let Some((_,text))=&latest_visible_warning {p {style:"margin:4px 0;","{text}"}}}
                                 button {style:"font-family:inherit;",onclick:move |_|active_main_tab.set(MainTab::Warnings),"View"}
                             }
                         }

@@ -5,7 +5,11 @@ use super::{
 };
 #[component]
 pub(super) fn ConditionRows(severity: Severity, theme: ThemeConfig) -> Element {
+    let outages = try_consume_context::<
+        crate::telemetry_dashboard::network::disconnection_notes::condition_row::OutageReport,
+    >();
     let view = super::ALERT_CONDITION_VIEW.read();
+    let lower_warnings = view.lower_priority_warnings();
     let board_abort = super::BOARD_ABORT_SIGNAL.read().active_errors.clone();
     let mut records = view
         .snapshot()
@@ -15,6 +19,7 @@ pub(super) fn ConditionRows(severity: Severity, theme: ThemeConfig) -> Element {
                 .iter()
                 .filter(|record| {
                     record.severity == severity
+                        && !lower_warnings.contains(record.occurrence_id.as_str())
                         && !(record.state == super::alert_conditions::ConditionState::Active
                             && board_abort.iter().any(|error| {
                                 error.source == record.key && error.board == record.source
@@ -28,25 +33,27 @@ pub(super) fn ConditionRows(severity: Severity, theme: ThemeConfig) -> Element {
     records.sort_by_key(|record| {
         std::cmp::Reverse(record.resolved_at_ms.unwrap_or(0).max(record.raised_at_ms))
     });
-    let summary = view.summary(false, false);
+
     rsx! {
-        if severity==Severity::Warning && !summary.snapshot_current {
-            div {class:"gs26-condition-status-unconfirmed",role:"status",style:"border:1px solid {theme.warning_border};color:{theme.warning_text};padding:10px;border-radius:var(--gs-radius-lg,14px);",
-                "Current condition status is not confirmed yet. Acknowledging events does not confirm recovery."
-            }
+        if severity == Severity::Warning && view.snapshot().is_none() {
+            p {class:"gs-empty",role:"status","Waiting for station status."}
         }
-        if severity==Severity::Error && view.typed_history_unconfirmed() {
-            div {class:"gs26-condition-history-unconfirmed",role:"status",style:"color:{theme.text_muted};padding:10px;",
+        if severity == Severity::Error && view.typed_history_unconfirmed() {
+            div {class:"gs26-condition-history-unconfirmed", role:"status", style:"color:{theme.text_muted};padding:10px;",
                 "Condition history is not confirmed yet. No complete current status is available."
             }
         }
-        for (record_key, record) in crate::telemetry_dashboard::list_keys::keyed(records, |record| record.occurrence_id.to_string()) {
+        for (record_key, record) in crate::telemetry_dashboard::list_keys::keyed(records, |record| format!("{}:{}:{}", record.source, record.authority, record.occurrence_id)) {
             {let tone=record.tone();let resolved=tone==RowTone::Resolved;
             let (border,background,color)=match tone {
                 RowTone::Resolved=>(theme.border.clone(),theme.panel_background.clone(),theme.text_secondary.clone()),
                 RowTone::Error=>(theme.error_border.clone(),theme.error_background.clone(),theme.error_text.clone()),
                 RowTone::Warning|RowTone::Unknown=>(theme.warning_border.clone(),theme.warning_background.clone(),theme.warning_text.clone()),
             };
+            let note = outages.and_then(|data|data.row_for(&view,&record));
+            if let Some((owner,can_acknowledge,row)) = note.clone().filter(|_|severity==Severity::Warning) {
+                rsx! { crate::telemetry_dashboard::network::disconnection_notes::condition_row::OfflineNotice {key:"{record_key}",record,row,can_acknowledge,owner} }
+            } else {
             rsx! {div {key:"{record_key}",class:"gs26-condition-row","data-condition-key":"{record.key}","data-occurrence-id":"{record.occurrence_id}","data-condition-state":record.state_label(),
                 role:if resolved {"status"}else{"alert"},
                 style:"border:1px solid {border};background:{background};color:{color};padding:10px;border-radius:var(--gs-radius-lg,14px);",
@@ -54,7 +61,12 @@ pub(super) fn ConditionRows(severity: Severity, theme: ThemeConfig) -> Element {
                 div {"{record.message}"}
                 small {"Raised {format_timestamp_ms_clock(record.raised_at_ms)}"}
                 if let Some(at)=record.resolved_at_ms {small {style:"display:block;","Resolved {format_timestamp_ms_clock(at)}"}}
-            }}}
+                if let Some((owner,can_acknowledge,row))=note {
+                    crate::telemetry_dashboard::network::disconnection_notes::condition_row::OfflineNotice {
+                        record:record.clone(),row,can_acknowledge,owner,linked:true
+                    }
+                }
+            }}}}
         }
     }
 }

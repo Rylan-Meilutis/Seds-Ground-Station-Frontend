@@ -352,6 +352,7 @@ The app uses WebSocket for:
 - Settings controls for data cache, map tile cache, map tile prefetch, cache storage budget, and manual map tile prefetch
 - Launch clock badge and launch clock synchronization from both HTTP and WebSocket updates
 - Sender-aware multi-series charts and per-series scaling for state/data graphs
+- On **Connection**, Disconnected boards shows each current outage, when it began and whether an administrator has acknowledged it. Acknowledging records who saw that occurrence. The board stays marked disconnected until the station reports recovery. Refresh checks for notes recorded by another administrator.
 - Network topology graph with configurable flow animation and layout direction
 - System overview tab (id `live-diagrams`): P&ID-style flight, test fire, integrated ground test and network views with valve states, flow and stale ages, also selectable as audience programme scenes ([docs/live-diagrams.md](docs/live-diagrams.md))
 - The dashboard has one simulator entry. It is named **FlightForge** when the station offers the FlightForge pages in its top-level provider field and **Simulator** otherwise. Both the sidebar and tab picker follow the same choice. Older stations open their built-in Simulator.
@@ -986,3 +987,8 @@ atomically and the version stamp is updated after both assets validate.
 strings are rejected; HTTP is restricted to loopback test fixtures. Generated
 files remain under `static/vendor/maplibre-gl` in the selected frontend checkout,
 not in the parent GroundStation source.
+
+
+In **Warnings** and **Errors**, the station can group a duplicate warning with the related active error. If the station identifies a reviewable board disconnection there, an administrator may choose **Acknowledge board outage**. Both viewers then see who reviewed the outage. The error keeps its original message and active indication until the station reports a change.
+
+When an outage needs review, the Errors button in the status header shows both the error count and the number of outages to review. At larger text sizes, this caption and the outage acknowledgement button wrap to keep their full labels readable.

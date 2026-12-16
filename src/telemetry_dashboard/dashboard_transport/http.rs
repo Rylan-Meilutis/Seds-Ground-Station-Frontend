@@ -27,7 +27,7 @@ pub(in crate::telemetry_dashboard) fn http_get_json_classified<
 >(
     path: &str,
     owner: Result<std::rc::Rc<recording_download::ExportOwner>, String>,
-    failure_message: Option<recording_download::HttpFailureMessage>,
+    failure_message: Option<recording_download::ReadFailureText>,
 ) -> impl std::future::Future<Output = Result<T, recording_download::SavedJsonError>> + 'static + use<T>
 {
     let path = if path.starts_with('/') {

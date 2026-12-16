@@ -156,6 +156,7 @@ pub(in crate::telemetry_dashboard) fn mode_family(ty: &str) -> bool {
             | "FlightState"
             | "LaunchClock"
             | "AlertConditions"
+            | "DisconnectionNotesChanged"
             | "BoardStatus"
             | "BoardAbort"
             | "NetworkTopology"
@@ -180,6 +181,11 @@ pub(in crate::telemetry_dashboard) fn mode_family(ty: &str) -> bool {
 
 #[cfg(test)]
 mod mode_family_tests {
+    #[test]
+    fn disconnection_note_changes_require_the_current_station_message_owner() {
+        assert!(super::mode_family("DisconnectionNotesChanged"));
+    }
+
     #[test]
     fn mission_phase_and_flight_maxima_are_current_station_messages() {
         for ty in [

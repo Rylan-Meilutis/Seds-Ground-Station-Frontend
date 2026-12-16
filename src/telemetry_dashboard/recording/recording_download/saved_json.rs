@@ -3,6 +3,12 @@ use super::*;
 
 pub(in crate::telemetry_dashboard) type HttpFailureMessage = fn(u16, &str) -> String;
 
+#[derive(Clone, Copy)]
+pub(in crate::telemetry_dashboard) struct ReadFailureText {
+    pub http: HttpFailureMessage,
+    pub invalid_json: Option<&'static str>,
+}
+
 pub(in crate::telemetry_dashboard) struct SavedJsonError {
     pub message: String,
     pub transient: bool,
@@ -43,7 +49,7 @@ pub(in crate::telemetry_dashboard) fn saved_json<T: serde::de::DeserializeOwned>
 pub(in crate::telemetry_dashboard) fn saved_json_classified<T: serde::de::DeserializeOwned>(
     path: &str,
     owner: std::rc::Rc<ExportOwner>,
-    failure_message: Option<HttpFailureMessage>,
+    failure_message: Option<ReadFailureText>,
 ) -> impl std::future::Future<Output = Result<T, SavedJsonError>> + use<T> {
     // Capture synchronously, before the async function's first poll.
     let context = super::super::incoming_epoch::context_for_path(path, owner.has_ordinary_policy());
@@ -84,7 +90,7 @@ pub(super) fn saved_json_captured<T: serde::de::DeserializeOwned>(
     path: &str,
     owner: std::rc::Rc<ExportOwner>,
     context: Result<Option<super::super::incoming_epoch::ReadContext>, String>,
-    failure_message: Option<HttpFailureMessage>,
+    failure_message: Option<ReadFailureText>,
 ) -> impl std::future::Future<Output = Result<T, SavedJsonError>> + use<T> {
     let request = saved_response_captured(path, owner, context);
     async move {
@@ -95,7 +101,7 @@ pub(super) fn saved_json_captured<T: serde::de::DeserializeOwned>(
         } = request.await?;
         if !(200..300).contains(&status) {
             let message = match failure_message {
-                Some(format_message) => format_message(status, &text),
+                Some(format) => (format.http)(status, &text),
                 None if local => text.chars().take(300).collect(),
                 None => format!(
                     "Export request failed ({status}): {}",
@@ -107,7 +113,14 @@ pub(super) fn saved_json_captured<T: serde::de::DeserializeOwned>(
                 transient: !local && temporary_http_status(status),
             });
         }
-        serde_json::from_str(&text).map_err(|e| SavedJsonError::from(e.to_string()))
+        serde_json::from_str(&text).map_err(|error| {
+            SavedJsonError::from(
+                failure_message
+                    .and_then(|format| format.invalid_json)
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| error.to_string()),
+            )
+        })
     }
 }
 

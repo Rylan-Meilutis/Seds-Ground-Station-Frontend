@@ -5,6 +5,13 @@
 .gs26-dashboard-shell .gs26-title-tab-toggle { border-radius: var(--gs-radius) !important; font-weight: 650 !important; min-height: 40px; }
 .gs26-status-shell { border-radius: var(--gs-radius-lg) !important; padding: 6px 12px !important; }
 .gs26-status-row, .gs26-status-flight { font-size: var(--gs-text-sm); }
+.gs26-status-row button[data-alert="error"] {
+  min-width: min(12ch, 100%) !important;
+  max-width: 100%;
+  height: auto !important;
+  line-height: 1.5 !important;
+  white-space: normal;
+}
 .gs26-network-time-label { color: var(--gs-text-muted); font-size: var(--gs-text-xs); text-transform: uppercase; letter-spacing: .05em; }
 
 /* Phones: two compact rows (state left, clocks right) instead of four centred lines. */
@@ -27,6 +34,7 @@
 }
 @media (max-width: 380px) {
   .gs26-status-network { display: none; }
+  .gs26-status-row:has(button[data-alert="error"]) { grid-column: 1 / -1 !important; }
 }
 
 /* Phone landscape: the header must not take the whole screen. Keep the tab

@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "authority": "bench-station",
+  "revision": 6,
+  "complete": true,
+  "evaluated": [
+    {
+      "key": "board_offline:VB",
+      "source": "VB"
+    },
+    {
+      "key": "station_heartbeat_enqueue",
+      "source": "station"
+    },
+    {
+      "key": "tank_overpressure_protection_degraded:VB",
+      "source": "VB"
+    }
+  ],
+  "awaiting_evidence": [],
+  "persistence_error": null,
+  "history_integrity": null,
+  "records": [
+    {
+      "key": "board_offline:VB",
+      "cause_id": "board_offline:VB",
+      "occurrence_id": "bench-station:1",
+      "authority": "bench-station",
+      "severity": "warning",
+      "source": "VB",
+      "message": "Bench connection",
+      "state": "active",
+      "raised_at_ms": 1730000000000,
+      "updated_at_ms": 1730000000000,
+      "resolved_at_ms": null
+    },
+    {
+      "key": "tank_overpressure_protection_degraded:VB",
+      "cause_id": "board_offline:VB",
+      "occurrence_id": "bench-station:2",
+      "authority": "bench-station",
+      "severity": "error",
+      "source": "VB",
+      "message": "Tank overpressure protection degraded: no fresh tank pressure reading. Nitrous fill, N2 pressurisation and Turbocharge are refused until it is trusted again; Abort, vent and dump stay available.",
+      "state": "active",
+      "raised_at_ms": 1730000001000,
+      "updated_at_ms": 1730000001000,
+      "resolved_at_ms": null
+    }
+  ],
+  "active_display_occurrence_ids": [
+    "bench-station:2"
+  ],
+  "outage_ack_targets": [
+    {
+      "condition_authority": "bench-station",
+      "condition_occurrence_id": "bench-station:1",
+      "outage_authority": "bench-station",
+      "outage_occurrence_id": "bench-station:1",
+      "source": "VB"
+    },
+    {
+      "condition_authority": "bench-station",
+      "condition_occurrence_id": "bench-station:2",
+      "outage_authority": "bench-station",
+      "outage_occurrence_id": "bench-station:1",
+      "source": "VB"
+    }
+  ]
+}

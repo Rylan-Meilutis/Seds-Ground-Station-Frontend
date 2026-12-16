@@ -223,6 +223,65 @@ pub(in crate::telemetry_dashboard) fn error_badge(
     }
 }
 
+#[component]
+pub(in crate::telemetry_dashboard) fn OutageReviewCount(count: usize) -> Element {
+    rsx! { if count>0 {
+        sup { class:"gs-badge gs-badge--danger", "aria-hidden":"true", "data-error-review-count":"true", "{capped(count)}" }
+    } }
+}
+
+#[cfg(test)]
+#[test]
+fn errors_icon_draws_the_pending_count_and_removes_it_after_review() {
+    let render = |count| {
+        let mut dom =
+            VirtualDom::new_with_props(OutageReviewCount, OutageReviewCountProps { count });
+        dom.rebuild_in_place();
+        dioxus::ssr::render(&dom)
+    };
+    let pending = render(1);
+    assert!(pending.contains("data-error-review-count=\"true\""));
+    assert!(pending.contains(">1</sup>"));
+    assert!(!render(0).contains("data-error-review-count"));
+}
+
+pub(in crate::telemetry_dashboard) fn outage_attention_description(
+    active: usize,
+    pending: usize,
+    reviewed: usize,
+) -> Option<String> {
+    if pending == 0 && reviewed == 0 {
+        return None;
+    }
+    let error_noun = if active == 1 { "error" } else { "errors" };
+    let mut description = format!("{} active {error_noun}.", capped(active));
+    for (count, state) in [(pending, "awaiting review"), (reviewed, "acknowledged")] {
+        if count > 0 {
+            let noun = if count == 1 { "outage" } else { "outages" };
+            description.push_str(&format!(" {} board {noun} {state}.", capped(count)));
+        }
+    }
+    Some(description)
+}
+
+#[cfg(test)]
+#[test]
+fn active_error_icon_keeps_severity_and_announces_the_outage_review_count() {
+    assert_eq!(
+        outage_attention_description(1, 1, 0).as_deref(),
+        Some("1 active error. 1 board outage awaiting review.")
+    );
+    assert_eq!(
+        outage_attention_description(1, 0, 1).as_deref(),
+        Some("1 active error. 1 board outage acknowledged.")
+    );
+    assert_eq!(
+        outage_attention_description(2, 1, 1).as_deref(),
+        Some("2 active errors. 1 board outage awaiting review. 1 board outage acknowledged.")
+    );
+    assert!(outage_attention_description(1, 0, 0).is_none());
+}
+
 /// Resolved error conditions plus already-reviewed error events newer than
 /// the operator's dismissal. Active and unknown conditions never count here.
 pub(in crate::telemetry_dashboard) fn undismissed_error_history(
@@ -355,6 +414,7 @@ mod badge_tests {
             key: "board_abort:FC".into(),
             occurrence_id: format!("epoch:{}", resolved_at_ms.unwrap_or(0)),
             authority: "epoch".into(),
+            cause_id: None,
             severity: Severity::Error,
             source: "FC".into(),
             message: "FC reports Abort".into(),

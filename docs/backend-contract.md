@@ -551,6 +551,10 @@ The command vocabulary is backend-defined (`layout.actions_tab`,
 
 ### 5.6 Boards, network health, recovery, SD and bench tools
 
+The Connection page reads `GET /api/alerts/disconnections` with viewing permission. The station returns its current outages and its `can_acknowledge` decision. Confirming an individual outage records an administrator’s note via `POST /api/alerts/disconnections`. Label, occurrence identity, note author and timestamps all come from the station. The independent active alert and board state continue to be displayed. [Wire fields and refusals](backend-api.md#get-apialertsdisconnections-and-post-apialertsdisconnections)
+
+
+
 | Method | Path | Body / response | Used by | Permission | On failure |
 | --- | --- | --- | --- | --- | --- |
 | GET | `/api/board-recovery/status` | → recovery `Status` (`boards[]`, permissions, mode capability, operation, confirmation) | Connectivity recovery ([board-recovery-ui.md](board-recovery-ui.md)) | view_data | C |
@@ -2912,3 +2916,11 @@ On this catalog, `revision` identifies the saved values and `schema_revision` is
 A user-initiated write looks like `{"expected_revision":4,"expected_schema_revision":"bench-a","values":{"site.display_rows":10}}`. Only changed preferences are included. A value of `null` restores the default. The station checks permission, allowed values and both revisions atomically. The app retains the complete HTTP refusal and reloads the authenticated catalog after a successful write. A background read started earlier cannot replace this confirmed response. A failed refresh preserves the last values with editing disabled. Only a matching read-back confirms the change. A hidden Settings page sends no new preference requests.
 
 The existing source picker under Loadcells uses optional display metadata on its `fill_source` access entry from `GET /api/station/settings/access`. The entry's `label` names the field, `help` is optional plain text, and each `choices` item carries a string `value` and a display `label`. A unique matching value can rename an option that the app already supports. Extra options, duplicate matches and blank names leave the supported list and its fallback labels intact. The view never uses these descriptions to select a value or grant access.
+
+### Condition display and board-outage review
+
+The optional `active_display_occurrence_ids` in `GET /api/alerts/conditions` and the corresponding WebSocket snapshot identifies the current active rows the station selects for display. Known secondary warnings stay in the condition journal. Every active error, unknown condition and independent warning stays visible. An older, disconnected or inconsistent snapshot leaves all active conditions visible. A separate source awaiting evidence does not invalidate a current selection for an evaluated row. A record listed as awaiting its own evidence remains visible, with no outage association. The Warnings page and header use the same newest visible event for Clear warnings.
+
+Optional `outage_ack_targets` entries carry `condition_authority`, `condition_occurrence_id`, `outage_authority`, `outage_occurrence_id` and the outage’s `source`. The app joins both active, evaluated records and the current `GET /api/alerts/disconnections` row. The administrator’s explicit confirmation uses the board outage identity and records the existing review note. The related error retains its active count, severity, text and alert indication. An older response without links can still offer review directly on an identified offline warning.
+
+The [synthetic outage snapshot](../tests/fixtures/valve-board-outage.json) shows both records from the station status publisher. The error appears in `active_display_occurrence_ids`, and its acknowledgement target identifies the offline warning. Both occurrences remain in `records`.

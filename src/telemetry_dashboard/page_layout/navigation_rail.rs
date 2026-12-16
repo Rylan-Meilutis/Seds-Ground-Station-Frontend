@@ -220,6 +220,8 @@ pub(in crate::telemetry_dashboard) fn NavigationRail(
     sidebar: SidebarState,
     warning_alert: bool,
     error_alert: bool,
+    error_review_description: Option<String>,
+    pending_outage_reviews: usize,
 ) -> Element {
     let collapsed = sidebar.column_collapsed();
     let popout_open = sidebar.popout_open();
@@ -247,7 +249,7 @@ pub(in crate::telemetry_dashboard) fn NavigationRail(
         if items.iter().any(|item|group(&item.id)==category) {
          div {class:"gs26-navigation-group",p {"{category}"}
           for item in items.iter().filter(|item|group(&item.id)==category) {
-           NavigationLink {item:item.clone(),active:active.clone(),on_navigate:move |id|{sidebar.close_popout();on_navigate.call(id);},warning_alert,error_alert}
+           NavigationLink {item:item.clone(),active:active.clone(),on_navigate:move |id|{sidebar.close_popout();on_navigate.call(id);},warning_alert,error_alert,error_review_description:error_review_description.clone(),pending_outage_reviews}
           }
          }
         }
@@ -289,11 +291,18 @@ fn NavigationLink(
     on_navigate: EventHandler<String>,
     warning_alert: bool,
     error_alert: bool,
+    error_review_description: Option<String>,
+    pending_outage_reviews: usize,
 ) -> Element {
     let id = item.id.clone();
+    let review = (id == "errors")
+        .then_some(error_review_description)
+        .flatten();
     rsx! {
-        a {href:"#",title:item.label.clone(),"aria-label":item.label.clone(),"data-alert":if item.id=="warnings" && warning_alert {"warning"}else if item.id=="errors" && error_alert {"error"}else{"none"},"aria-current":if active==id {"page"}else{"false"},onclick:move |e|{e.prevent_default();on_navigate.call(id.clone());},
-         svg {view_box:"0 0 24 24","aria-hidden":"true",path {d:icon(&item.id)}} span {"{item.label}"}
+        a {href:"#",title:review.clone().unwrap_or_else(||item.label.clone()),"aria-description":review.clone(),"aria-label":item.label.clone(),"data-alert":if item.id=="warnings" && warning_alert {"warning"}else if item.id=="errors" && error_alert {"error"}else{"none"},"aria-current":if active==id {"page"}else{"false"},onclick:move |e|{e.prevent_default();on_navigate.call(id.clone());},
+         svg {view_box:"0 0 24 24", role:review.as_ref().map(|_|"img"),"aria-hidden":review.is_none().then_some("true"),"aria-label":review.clone(),"data-error-attention-icon":(item.id=="errors").then_some("true"),path {d:icon(&item.id)}}
+         if item.id=="errors" {super::errors_tab::OutageReviewCount {count:pending_outage_reviews}}
+         span {"{item.label}"}
         }
     }
 }

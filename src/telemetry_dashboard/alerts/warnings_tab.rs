@@ -4,14 +4,9 @@ use super::{AlertMsg, format_timestamp_ms_clock, prelude::*};
 pub fn WarningsTab(
     warnings: Signal<Vec<AlertMsg>>,
     ack_warning_ts: Signal<i64>,
+    latest_visible_warning_ts: i64,
     theme: ThemeConfig,
 ) -> Element {
-    let latest_warning_ts = warnings
-        .read()
-        .iter()
-        .map(|w| w.timestamp_ms)
-        .max()
-        .unwrap_or(0);
     let ack_timestamp_ms = *ack_warning_ts.read();
     let condition_view = super::ALERT_CONDITION_VIEW.read().clone();
     let shown = super::alert_conditions::newest_first(warnings.read().iter().filter(|event| {
@@ -28,7 +23,7 @@ pub fn WarningsTab(
         div { class:"gs26-message-history", style: "padding:4px 0 0 0; color:{theme.text_primary}; height:100%; box-sizing:border-box;",
             div { style: "display:flex; align-items:center; gap:10px; margin:0 0 8px 0;",
                 h2 { style: "margin:0; color:{theme.text_primary}; flex:1;", "{translate_text(\"Warnings\")}" }
-                ClearWarningsButton { latest_warning_ts, ack_warning_ts }
+                ClearWarningsButton { latest_warning_ts:latest_visible_warning_ts, ack_warning_ts }
 
             }
 

@@ -158,7 +158,7 @@ async fn actual_mode_readback_retires_queued_rows_but_closing_allows_matching_re
         assert_eq!(&*flight.read(), "Unknown", "actual owned admission cleared mounted current facts");
         assert!(notifications.read().is_empty(), "old live popup cannot supply a fresh new-domain action");
         assert_eq!(history.read()[0].id, 41, "immutable history cache survives current-domain clearing");
-        let conditions = alert_conditions::Snapshot { version: 1, authority: "new-domain-condition-authority".into(), revision: 1,
+        let conditions = alert_conditions::Snapshot { active_display_occurrence_ids: None, outage_ack_targets: None, version: 1, authority: "new-domain-condition-authority".into(), revision: 1,
             complete: true, evaluated: Vec::new(), awaiting_evidence: Vec::new(), persistence_error: None, records: Vec::new() };
         assert_eq!(ALERT_CONDITION_VIEW.write().ingest(condition_connection, conditions), alert_conditions::Ingest::Accepted,
             "matching new-domain conditions use the SAME live socket token, without reconnect");

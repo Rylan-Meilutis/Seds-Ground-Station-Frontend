@@ -55,6 +55,11 @@
 @media(max-width:600px){.gs26-utility-menu{width:100%}.gs26-utility-menu>div{position:static;box-shadow:none;margin-top:6px;min-width:0}}
 
 
+[data-board-notice="true"][role="group"] > button.gs-btn--ghost {
+  height: auto !important;
+  line-height: 1.5 !important;
+}
+
 /* Alerts keep the text readable instead of squeezing it between action buttons. */
 .gs26-dashboard-shell :is([role=alert],[role=status]) {min-width:0;max-width:100%;overflow-wrap:anywhere;word-break:normal}
 .gs26-message-history {min-width:0;max-width:100%;overflow:auto;padding:12px !important;line-height:1.5}
