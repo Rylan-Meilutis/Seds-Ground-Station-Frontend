@@ -220,7 +220,7 @@ shows the saved station time in the local time zone and the chosen 12- or
 A legacy recording whose only time is in its file name shows “from file name”. Entries with no usable date stay under “Date unknown”.
 The picker keeps saved names and groups HITL captures under Test fire when
 the station identifies that purpose. Other HITL captures keep their station
-label. A selected title belongs to the station and sign-in that supplied it. Use **Full screen** to expand a Data chart
+label. A selected title belongs to the station and sign-in that supplied it. In a Data chart, the numeric scale has its own column beside the graph. The time axis stays aligned with the graph as text grows. Use **Full screen** to expand a Data chart
 or its chart panel and **Exit full screen** to return. The panel controls wrap onto another line when larger text needs more room. Browsers
 save through their download manager; native clients save to Downloads (or
 Documents) and display the path. The segment being written exports the rows

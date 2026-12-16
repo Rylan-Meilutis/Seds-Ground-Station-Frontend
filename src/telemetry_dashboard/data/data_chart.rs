@@ -99,8 +99,6 @@ pub const CHART_GRID_LEFT: f64 = 96.0;
 pub const CHART_GRID_RIGHT_PAD: f64 = 20.0;
 pub const CHART_GRID_TOP: f64 = 20.0;
 pub const CHART_GRID_BOTTOM_PAD: f64 = 52.0;
-pub const CHART_Y_LABEL_LEFT: f64 = 10.0;
-pub const CHART_Y_LABEL_MAX_WIDTH: f64 = 64.0;
 
 // Only this many most-recent buckets are kept (hard cap besides HISTORY_MS).
 // Keep enough to cover the full HISTORY_MS window at BUCKET_MS granularity.
