@@ -288,7 +288,16 @@ pub fn RecordingDownloads(theme: ThemeConfig, on_open_reports: EventHandler<()>)
         list_unavailable.set(true);
     };
     // The recording open in the saved-data replay (never live data).
-    let mut replaying = use_signal(|| None::<String>);
+    let replay_page = use_context::<crate::telemetry_dashboard::replay::workspace::Navigation>();
+    let open_replay = use_callback(move |id: String| {
+        let title = recordings
+            .peek()
+            .iter()
+            .find(|row| row.id == id)
+            .and_then(|row| row.label.clone())
+            .unwrap_or_else(|| id.clone());
+        replay_page.open(id, title);
+    });
     let mut reviewing = use_signal(|| None::<String>);
     use_future(move || async move {
         loop {
@@ -413,7 +422,7 @@ pub fn RecordingDownloads(theme: ThemeConfig, on_open_reports: EventHandler<()>)
                             if owner.is_current() { status.set(result.unwrap_or_else(|error| format!("Download failed: {error}"))); downloading.set(false); }
                         });
                     }, if downloading() { "Downloading…" } else { "Download full recording CSV" } }
-                    button { class:"gs-btn gs-btn--ghost", disabled: loading() || selected.read().is_empty(), onclick: move |_| replaying.set(Some(selected())), "Replay selected recording" }
+                    button { class:"gs-btn gs-btn--ghost", disabled: loading() || selected.read().is_empty(), onclick: move |_| open_replay.call(selected()), "Replay selected recording" }
                 }
                 p { role:"status", style:"overflow-wrap:anywhere;", "{status}" }
             }
@@ -430,9 +439,6 @@ pub fn RecordingDownloads(theme: ThemeConfig, on_open_reports: EventHandler<()>)
                     }
                 }
             } else { p { class: "gs-empty", "Select a recording first, then choose the data to export." } }
-            if let Some(id) = replaying() {
-                super::super::saved_replay::SavedReplayView { key: "{id}", recording: id.clone(), theme: theme.clone(), on_close: move |_| replaying.set(None) }
-            }
             if let Some(id) = reviewing() {
                 super::super::flight_review_view::RecordingReviewPanel { key: "{id}", theme: theme.clone(), recording: id.clone(), on_close: move |_| reviewing.set(None) }
             }
@@ -446,13 +452,9 @@ pub fn RecordingDownloads(theme: ThemeConfig, on_open_reports: EventHandler<()>)
                     selected.set(String::new());
                 }
                 if reviewing().is_some_and(|id|ids.contains(&id)) {reviewing.set(None);}
-                if replaying().is_some_and(|id|ids.iter().any(|target|
-                    target==&id || super::super::saved_replay::merge_sd_id(target)==id
-                        || super::super::saved_replay::sd_only_id(target)==id)) {
-                    replaying.set(None);
-                }
+                replay_page.forget_deleted(&ids);
                 refresh+=1;
-            }, on_replay: move |id: String| replaying.set(Some(id)), on_review: move |id: String| reviewing.set(Some(id)) }
+            }, on_replay: move |id: String| open_replay.call(id), on_review: move |id: String| reviewing.set(Some(id)) }
             if crate::auth::can_view_data() {
                 section { class:"gs-card", aria_label:"Burn reports", "data-saved-reports-link":"",
                     header { class:"gs-section-header", h3 { "Burn reports" } }

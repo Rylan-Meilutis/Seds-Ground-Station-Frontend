@@ -593,40 +593,45 @@ async fn fresh_device_connect_page_opens_a_replay_file_without_demo_mode() {
         "nothing replay-related exists on the Connect page"
     );
 
-    let bundle = include_bytes!("../tests/fixtures/backend-contract/replay-bundle/flight.gsreplay");
-    crate::opened_file::offer_from("flight.gsreplay".into(), bundle.to_vec(), None);
+    let journal = serde_json::json!({
+        "format":"seds-replay", "version":1, "recording":"journal",
+        "label":"Notebook pages", "samples":[
+            {"id":1,"timestamp_ms":1000,"data_type":"COUNT","sender_id":"Desk","values":[3]}
+        ]
+    });
+    crate::opened_file::offer_from(
+        "journal.json".into(),
+        journal.to_string().into_bytes(),
+        None,
+    );
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         tokio::time::sleep(Duration::from_millis(5)).await;
         dom.process_events();
         dom.render_immediate_to_vec();
-        if dioxus::ssr::render(&dom).contains("Replay: flight.gsreplay") {
+        assert!(
+            !telemetry_dashboard::station_link::is_local(),
+            "a file never installs a local station"
+        );
+        let html = dioxus::ssr::render(&dom);
+        assert!(!html.contains("Demo mode") && !html.contains("class=\"gs26-local-dashboard\""));
+        if html.contains("data-replay-workspace") && html.contains("Notebook pages") {
             break;
         }
-        assert!(Instant::now() < deadline, "the replay did not open");
+        assert!(Instant::now() < deadline, "the file workspace did not open");
     }
     dom.in_scope(ScopeId::APP, || {
         assert_eq!(dioxus::history::history().current_route(), "/preview")
     });
     let html = dioxus::ssr::render(&dom);
-    assert!(!html.contains("Demo mode"), "no demo on the way");
+    assert_eq!(html.matches("data-replay-banner=").count(), 1);
+    assert!(html.contains("data-replay-close") && html.contains("data-replay-file"));
     assert!(!html.contains("Back to demo"));
-    assert!(html.contains("Back to connection"));
     assert_eq!(
         telemetry_dashboard::local_station::live_sessions(),
-        1,
-        "only the replay's session"
+        0,
+        "the projected file releases its original Session"
     );
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while !telemetry_dashboard::station_link::is_local() {
-        assert!(
-            Instant::now() < deadline,
-            "the replay's station was not selected"
-        );
-        tokio::time::sleep(Duration::from_millis(5)).await;
-        dom.process_events();
-        dom.render_immediate_to_vec();
-    }
     drop(dom);
     assert!(
         !telemetry_dashboard::station_link::is_local(),

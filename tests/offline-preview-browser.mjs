@@ -1,41 +1,8 @@
-// Demo mode and replay files at /preview of the web bundle: the live
-// dashboard's own tabs, connected to a station answered in the page, with no
-// station, no credentials, an empty browser profile and zero network.
-import {chooseRecording} from './lib/choose-recording.mjs';
+// The offline demo dashboard and the detached, file-backed Replay workspace.
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import crypto from 'node:crypto';
-import zlib from 'node:zlib';
-import {fileURLToPath} from 'node:url';
+import {expectFile, firstTime, lastTime, notebookBundle, portableFile, replaceFile} from './r1-portable-fixtures.mjs';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');
 const base=(process.env.GS_PREVIEW_URL||'http://127.0.0.1:19096').replace(/\/$/,'');
-const fixture=name=>fileURLToPath(new URL(`./fixtures/backend-contract/${name}`,import.meta.url));
-// The contract bundle with derived/stations.json (GET /api/antenna/status at export) added.
-function bundleWithStations(){
- const zip=fs.readFileSync(fixture('replay-bundle/flight.gsreplay'));const files=new Map();
- const end=zip.lastIndexOf(Buffer.from([0x50,0x4b,0x05,0x06]));let at=zip.readUInt32LE(end+16);
- for(let i=0;i<zip.readUInt16LE(end+10);i++){
-  const method=zip.readUInt16LE(at+10),size=zip.readUInt32LE(at+20),nameLen=zip.readUInt16LE(at+28),extra=zip.readUInt16LE(at+30),comment=zip.readUInt16LE(at+32),local=zip.readUInt32LE(at+42);
-  const name=zip.toString('utf8',at+46,at+46+nameLen);at+=46+nameLen+extra+comment;
-  const start=local+30+zip.readUInt16LE(local+26)+zip.readUInt16LE(local+28),data=zip.subarray(start,start+size);
-  files.set(name,method===8?zlib.inflateRawSync(data):Buffer.from(data));
- }
- const stations=Buffer.from(JSON.stringify({gpsd_configured:true,ground_station:{latitude:31.7535,longitude:-102.0505,altitude_m:884,age_ms:800,stale:false,source:'GroundStation GPS',manual:false},
-  rocket:{latitude:31.76,longitude:-102.04,age_ms:400,stale:false,source:'RF',manual:false},rrls:{latitude:31.7552,longitude:-102.0418,age_ms:0,stale:false,source:'Saved RRLS (manual)',manual:true},rssi:null}));
- const manifest=JSON.parse(files.get('manifest.json'));
- manifest.entries.push({path:'derived/stations.json',route:'/api/antenna/status',bytes:stations.length,media_type:'application/json',sha256:crypto.createHash('sha256').update(stations).digest('hex')});
- files.set('manifest.json',Buffer.from(JSON.stringify(manifest)));files.set('derived/stations.json',stations);
- const parts=[],central=[];let offset=0;
- for(const [name,data] of files){
-  const n=Buffer.from(name),h=Buffer.alloc(30),c=Buffer.alloc(46),crc=zlib.crc32(data);
-  h.writeUInt32LE(0x04034b50,0);h.writeUInt16LE(20,4);h.writeUInt32LE(crc,14);h.writeUInt32LE(data.length,18);h.writeUInt32LE(data.length,22);h.writeUInt16LE(n.length,26);
-  c.writeUInt32LE(0x02014b50,0);c.writeUInt16LE(20,4);c.writeUInt16LE(20,6);c.writeUInt32LE(crc,16);c.writeUInt32LE(data.length,20);c.writeUInt32LE(data.length,24);c.writeUInt16LE(n.length,28);c.writeUInt32LE(offset,42);
-  parts.push(h,n,data);central.push(c,n);offset+=30+n.length+data.length;
- }
- const dir=Buffer.concat(central),e=Buffer.alloc(22);
- e.writeUInt32LE(0x06054b50,0);e.writeUInt16LE(files.size,8);e.writeUInt16LE(files.size,10);e.writeUInt32LE(dir.length,12);e.writeUInt32LE(offset,16);
- return Buffer.concat([...parts,dir,e]);
-}
 const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_BINARY});
 const shots=process.env.GS_UI_ARTIFACTS;
 try {
@@ -88,57 +55,29 @@ try {
  await page.getByRole('button',{name:/^Vent/}).first().click();
  await page.getByText(/acknowledged\. Nothing was sent; no station is connected\./).first().waitFor();
  const popupShownAt=Date.now();
- // A replay bundle on a fresh device: the same tabs, from the file.
- await page.getByLabel('Open replay file').setInputFiles(fixture('replay-bundle/flight.gsreplay'));
- await page.getByText('Replay: flight.gsreplay',{exact:true}).waitFor();
- // That popup's auto-dismiss ends with the replaced dashboard.
- assert(Date.now()-popupShownAt<5000,'the demo popup is still pending when the replay replaces the dashboard');
- await page.waitForTimeout(6000);assert.deepEqual(errors,[],'a replaced dashboard leaves no task behind');
- await open('Dashboard');await open('Data');await open('System overview');await open('Map');await open('Replay');
- await open('Firmware Update',['Board firmware does not report its build','Flight Computer (FC)']);
- await open('Motor & flight');
- assert(!/Export request failed|Not available offline/.test(await page.locator('.gs26-local-dashboard').innerText()),'the recorded review, not an error');
- // Abort is answered by the replay station: read-only, nothing sent.
- await page.getByRole('button',{name:'ABORT'}).first().click();
- const confirm=page.getByRole('dialog').getByRole('button',{name:/abort/i});
- if(await confirm.count())await confirm.first().click();
- await page.getByText(/Replay is read-only: .* was not sent\./).first().waitFor();
- // The station's CSV export comes back out of the bundle byte for byte.
- const recording=JSON.parse(fs.readFileSync(fixture('replay-bundle/flight.manifest.json'),'utf8')).source.recording;
- await open('Data Export');
- await chooseRecording(page,page.getByRole('button',{name:'Recording to download'}),recording);
- const [download]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Download full recording CSV'}).click()]);
- assert(fs.readFileSync(await download.path()).equals(fs.readFileSync(fixture('replay-bundle/flight.csv'))),'bundle CSV export equals the station CSV');
- // A bundle with the station positions at export: the map, the 3D map and the
- // Replay place the ground station and RRLS from it.
- await page.getByLabel('Open replay file').setInputFiles({name:'stations.gsreplay',mimeType:'application/octet-stream',buffer:bundleWithStations()});
- await page.getByText('Replay: stations.gsreplay',{exact:true}).waitFor();
- await open('Map');
- await page.waitForFunction(()=>Array.isArray(window.__gs26_pending_stations)&&window.__gs26_pending_stations.length===2,null,{timeout:20000});
- assert.deepEqual(await page.evaluate(()=>window.__gs26_pending_stations),[{role:'gs',lat:31.7535,lon:-102.0505,live:true,alt_m:884,alt_ref:'unknown'},{role:'rrls',lat:31.7552,lon:-102.0418,live:false,alt_m:null,alt_ref:'unknown'}]);
- // The coordinates are listed on the Data tab (the layout's GPS category), not over the map.
- assert.equal(await page.locator('.gs26-map-stations, .gs26-positions-card').count(),0,'no coordinates on the map tab');
- await open('Data');
- await page.locator('[aria-label="Data categories"] button').filter({hasText:/GPS/}).first().dispatchEvent('click');
- await page.locator('.gs26-positions-card [data-position="GS"]').waitFor({timeout:20000});
- const positions=await page.locator('.gs26-positions-card').innerText();
- assert.match(positions,/RRLS\s+31\.75520, -102\.04180 · saved, manual entry/);
- // A replay answers without the export moment's rocket fix (LocalStation::recorded_stations).
- assert.doesNotMatch(positions,/Rocket/);
- await open('Replay');
- const stationsRecording=JSON.parse(fs.readFileSync(fixture('replay-bundle/flight.manifest.json'),'utf8')).source.recording;
- await chooseRecording(page,page.locator('.gs26-replay-source'),stationsRecording);
- await page.waitForFunction(r=>window.__gs26Replay?.key==='rec:'+r&&window.__gs26_flight_track?.points?.length>1,stationsRecording,{timeout:60000});
- // The replay is the Map page's map: the bundle's station markers are on it too.
- await page.waitForFunction(()=>Array.isArray(window.__gs26_pending_stations)&&window.__gs26_pending_stations.length===2,null,{timeout:20000});
- // A portable replay file too.
- await page.getByLabel('Open replay file').setInputFiles(fixture('replay-export/flight.json'));
- await page.getByText('Replay: flight.json',{exact:true}).waitFor();
- await open('Data');
+ // Opening a saved file releases the demo and its outstanding popup.
+ await page.getByLabel('Open replay file').setInputFiles(notebookBundle('Notebook archive'));
+ const cursor = await expectFile(page, 'Notebook archive');
+ assert(Date.now()-popupShownAt<5000,'the demo popup was pending when replaced');
+ await page.waitForTimeout(6000);
+ assert.deepEqual(errors, [], 'unmounting the demo retires delayed UI updates');
+ assert.equal(await cursor.inputValue(), String(firstTime), 'the file opens paused');
+ await cursor.press('End');
+ await page.waitForFunction(end => document.querySelector('[data-r1-scrubber]')?.value === String(end), lastTime);
+ for (const width of [390,1280]) {
+  await page.setViewportSize({width,height:844});
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'file fits '+width);
+  if(shots)await page.screenshot({path:`${shots}/local-station-replay-${width}.png`});
+ }
+ await replaceFile(page, portableFile('Second notebook'));
+ await expectFile(page, 'Second notebook');
+ assert.equal(await page.getByText('Notebook archive',{exact:true}).count(),0);
  if(shots)await page.screenshot({path:`${shots}/local-station-replay-file.png`});
- await page.getByRole('button',{name:'Back to demo'}).click();await page.getByText('Demo mode — no station connected',{exact:true}).waitFor();
+ await page.locator('[data-replay-close]').click();
+ await page.getByText('Demo mode — no station connected',{exact:true}).waitFor();
+ await open('Dashboard');
  assert.equal(await page.evaluate(()=>JSON.stringify({...localStorage})),stored,'demo and replays do not change stored preferences');
  assert.deepEqual(requests,[],'no network requests');assert.deepEqual(ws.filter(u=>new URL(u).pathname!=='/_dioxus'),[],'no WebSocket');
  assert.deepEqual(errors,[]);
- console.log('PASS: demo and replay files run the live dashboard tabs on a local station (dashboard, data, diagrams, connection, checklists, exports, Replay, map, actions, firmware, motor & flight), the clock runs, commands are acknowledged locally, the bundle CSV export equals the station CSV, two widths, zero network, unchanged storage');
+ console.log('PASS: demo dashboard, file handoff, paused cursor, file replacement and return to demo at two widths with zero network and unchanged storage');
 } catch(e) {if(shots)await (await browser.contexts()[0].pages())[0].screenshot({path:`${shots}/failure.png`}).catch(()=>{});throw e;} finally {await browser.close();}

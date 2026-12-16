@@ -1,0 +1,20 @@
+.gs26-replay-observations { container-type: inline-size; min-width: 0; color: var(--gs-text); }
+.gs26-replay-observation-values, .gs26-replay-observations figure { margin: 0; min-width: 0; }
+.gs26-replay-observation-values > div { display: grid; align-items: baseline; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: var(--gs-space-2); padding-block: var(--gs-space-1); border-bottom: 1px solid var(--gs-line); }
+.gs26-replay-observation-values dt, .gs26-replay-observation-values dd { margin: 0; min-width: 0; }
+.gs26-replay-observation-values dd { font-variant-numeric: tabular-nums; }
+.gs26-replay-observations small { display: block; color: var(--gs-text-muted); font-size: var(--gs-text-sm); }
+.gs26-replay-observations figure + figure { margin-top: var(--gs-space-3); }
+.gs26-replay-observations figcaption .gs-badge { margin-inline-start: var(--gs-space-1); }
+.gs26-replay-plot { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--gs-space-1); font-size: var(--gs-text-xs); font-variant-numeric: tabular-nums; }
+.gs26-replay-plot-range, .gs26-replay-plot-ticks { display: flex; justify-content: space-between; }
+.gs26-replay-plot-range { flex-direction: column; }
+.gs26-replay-plot-ticks { grid-column: 2; gap: var(--gs-space-1); flex-wrap: wrap; }
+.gs26-replay-plot svg { display: block; width: 100%; height: clamp(3rem, 7vh, 5rem); }
+.gs26-replay-observations [data-replay-chart-value] { margin: 0; }
+@container (max-width: 26em) {
+  .gs26-replay-observation-values > div { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}
+.gs26-replay-plot-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: var(--gs-space-2); }
+.gs26-replay-plot-heading [data-replay-chart-value] { color: var(--gs-text-muted); }
+.gs26-replay-observation-values .gs-badge { height: auto; max-width: 100%; white-space: normal; line-height: 1.4; }

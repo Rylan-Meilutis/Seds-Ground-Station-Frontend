@@ -93,9 +93,7 @@ use recovery::{recovery_marker, recovery_search_view, recovery_status, searched_
 pub(crate) use replay::offline_preview;
 #[cfg(test)]
 use replay::vehicle_replay;
-use replay::{
-    bundle_media_options, recorded_media_view, recorded_replay_controls, replay_view, saved_replay,
-};
+use replay::{bundle_media_options, recorded_media_view, recorded_replay_controls, saved_replay};
 use safety::{about_safety, proximity_lock_view};
 pub(crate) use safety::{proximity_lock, proximity_native};
 use sequence::{cold_flow, sequence_indicator, sequence_progress_host, sequence_progress_model};

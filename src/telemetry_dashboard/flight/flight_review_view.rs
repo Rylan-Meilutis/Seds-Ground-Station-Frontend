@@ -792,15 +792,15 @@ pub(crate) fn LiveReviewView(
     }
 }
 
-/// The archived player is mounted under the selected station recording ID.
+/// A saved run opens on the same read-only Replay page as a recording.
 #[component]
 pub(crate) fn FlightReviewTab(theme: ThemeConfig) -> Element {
     use crate::telemetry_dashboard::{
-        list_keys, neutral_request_owner,
+        neutral_request_owner,
         recording::recording_picker::{Choice, RecordingPicker},
         replay::vehicle_replay::Recording,
     };
-    let mut recording = use_signal(|| None::<String>);
+    let replay_page = use_context::<crate::telemetry_dashboard::replay::workspace::Navigation>();
     let authority = neutral_request_owner::use_factory();
     let listed = use_resource(move || authority.get::<Vec<Recording>>("/api/recordings"));
     if !authority.current() {
@@ -812,29 +812,22 @@ pub(crate) fn FlightReviewTab(theme: ThemeConfig) -> Element {
         .and_then(|result| result.as_ref().ok())
         .cloned()
         .unwrap_or_default();
+    let titles = rows.clone();
     let choose = rsx! {
         RecordingPicker {
             id:"saved-run-picker", label:"Choose run", runs_only:true, recordings: rows,
-            selected:recording().unwrap_or_default(), loading:catalog.is_none(),
+            selected:String::new(), loading:catalog.is_none(),
             unavailable:catalog.as_ref().is_some_and(Result::is_err),
             onchoice:move |choice| if let Choice::Recording(id)=choice && authority.current() {
-                recording.set(Some(id));
+                let label = titles.iter().find(|row|row.id==id).and_then(|row|row.label.clone()).unwrap_or_else(||id.clone());
+                replay_page.open(id,label);
             },
         }
     };
     rsx! {
         div { "data-saved-run-view":"", style:"height:100%;width:100%;overflow:auto;box-sizing:border-box;padding:10px;display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-content:start;min-width:0;color:{theme.text_primary};",
-            if recording().is_none() {
-                {choose.clone()}
-                LiveFlightReview {theme:theme.clone()}
-            } else {
-                for (run_key, id) in list_keys::keyed(recording(), Clone::clone) {
-                    super::saved_replay::SavedReplayView {
-                        key:"{run_key}", recording:id.clone(), theme:theme.clone(),
-                        header_action:choose.clone(), on_close:move |_|recording.set(None)
-                    }
-                }
-            }
+            {choose}
+            LiveFlightReview {theme}
         }
     }
 }

@@ -1,0 +1,200 @@
+// Closed archive fixture against a compiled player. Each desk has its own
+// device preferences. The fixture itself rejects external requests and writes.
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {desk} from './fixtures/replay-workspace/peer.mjs';
+import {first} from './fixtures/replay-workspace/archive.mjs';
+import {capture,heights,waitFor} from './fixtures/replay-workspace/screens.mjs';
+
+const pin=process.env.GS_UI_REVISION, theme=process.env.GS_REPLAY_THEME;
+const out=process.env.GS_UI_ARTIFACTS;
+assert.ok(/^[a-f0-9]{40}$/.test(pin) && ['light','dark'].includes(theme) && out);
+assert.deepEqual(await fs.readdir(out),[], 'Use an empty artifact directory');
+const {chromium}=await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const browser=await chromium.launch({headless:true, executablePath:process.env.CHROME_BINARY});
+const opened=[];
+const root='.gs26-replay-panes', panes='[data-replay-pane]', modal='dialog.gs26-replay-dialog[open]';
+const storage='gs26_replay_layouts_v1', title='Notebook split';
+const receipt={pin,theme,width:1280,frames:[],checks:[]};
+const button=(scope,name)=>scope.getByRole('button',{name,exact:true});
+const read=page=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)),storage);
+const check=(value,note)=>{assert.ok(value,note);receipt.checks.push(note);};
+const option=(dlg,name,label)=>dlg.getByLabel(name,{exact:true}).selectOption({label});
+async function openDesk(){
+    const peer=await desk(browser,{theme,width:1280,height:800});
+    opened.push(peer);
+    await peer.open(first.id);
+    await peer.page.locator(panes).first().waitFor();
+    return peer.page;
+}
+async function dialog(page,trigger,name){
+    await button(page,trigger).click();
+    const dlg=page.getByRole('dialog',{name,exact:true});await dlg.waitFor();return dlg;
+}
+async function choose(page,name){
+    const dlg=await dialog(page,'Choose layout','Choose layout');
+    await option(dlg,'Layouts on this device',name);
+    await button(dlg,'Use layout').click();
+    await dlg.waitFor({state:'hidden'});
+}
+async function count(page,n){
+    await waitFor(async()=>await page.locator(panes).count()===n,'Expected '+n+' mounted panes');
+}
+async function matched(page,name,selector){
+    await capture(page,selector,name,receipt,out);
+}
+async function pointerDrag(page,handle,axis,delta){
+    await handle.scrollIntoViewIfNeeded();
+    const box=await handle.boundingBox();
+    assert.ok(box);
+    const x=box.x+box.width/2,y=box.y+box.height/2;
+    await page.mouse.move(x,y);await page.mouse.down();
+    await page.mouse.move(x+(axis==='x'?delta:0),y+(axis==='y'?delta:0),{steps:8});
+    await page.mouse.up();
+}
+async function cameraMenu() {
+    // Both authorized clips start after the paused cursor. Inspecting the index
+    // and showing either gap must not fetch an asset or start any video.
+    const peer=await desk(browser,{theme,width:1280,height:800,savedCameraAccess:true});
+    opened.push(peer);
+    const p=peer.page, origin='http://127.0.0.1:43219';
+    const indexURL=origin+'/api/recordings/'+encodeURIComponent(first.id)+'/replay/video';
+    const clip=(stream,role,from,to)=>({stream,role,file:'1.mp4',bytes:128,
+        timing:'name_local_time_and_last_write',start_ms:first.start_ms+from,end_ms:first.start_ms+to});
+    const mediaReads=[];
+    let indices=0;
+    p.on('request',req=>{if(new URL(req.url()).pathname.startsWith('/api/media-assets/'))mediaReads.push(req.url());});
+    await p.route(indexURL,route=>{
+        assert.equal(route.request().method(),'GET');indices++;
+        return route.fulfill({json:{recording:first.id,start_ms:first.start_ms,end_ms:first.end_ms,
+            clips:[clip('Desk','camera',2000,5000),clip('Mix','program',4000,8000)]}});
+    });
+    await peer.open(first.id);
+    const trigger=button(p,'Cameras (2)');await trigger.waitFor();
+    await choose(p,'Single view');
+    const picker=await dialog(p,'Choose view for pane 1','Choose view');
+    await option(picker,'View','Sensors');await button(picker,'Use view').click();
+    const original=p.locator(panes).first();
+    await original.evaluate(el=>{el.dataset.cameraMenuWitness='retained';});
+    const at=await p.locator('[data-replay-workspace]').getAttribute('data-at-ms');
+    const dlg=await dialog(p,'Cameras (2)','Cameras');
+    const deskRow=dlg.locator('[data-replay-camera-choice="camera:Desk"]');
+    const mixRow=dlg.locator('[data-replay-camera-choice="program:Mix"]');
+    const range=deskRow.locator('[data-replay-camera-range]');
+    const times=text=>Array.from(text.matchAll(/\d{1,2}:\d{2}:(\d{2})/g),m=>m[1]);
+    assert.deepEqual(times(await range.innerText()),['02','05'],'Desk range uses its own recorded start and end');
+    assert.deepEqual(times(await mixRow.locator('[data-replay-camera-range]').innerText()),['04','08']);
+    check(await dlg.locator('[data-replay-camera-choice]').count()===2,'Camera manager lists available saved roles');
+    await button(deskRow,'Show Desk').press('Enter');await count(p,2);
+    await button(deskRow,'Hide Desk').waitFor();
+    check(await button(deskRow,'Hide Desk').evaluate(el=>document.activeElement===el),'Toggling a feed keeps keyboard focus on its row');
+    await button(mixRow,'Show Main stream · Mix').click();await count(p,3);
+    const mixId=await p.locator(panes).filter({has:p.locator('[data-replay-camera="program:Mix"]')}).getAttribute('data-replay-pane');
+    await button(deskRow,'Hide Desk').press('Space');await count(p,2);
+    check(await p.locator('[data-replay-pane="'+mixId+'"] [data-replay-camera="program:Mix"]').count()===1,
+        'Hiding one camera leaves the other feed in its pane');
+    await button(mixRow,'Hide Main stream · Mix').click();await count(p,1);
+    await p.keyboard.press('Escape');await dlg.waitFor({state:'hidden'});
+    await waitFor(()=>trigger.evaluate(el=>el===document.activeElement),'Camera dialog restores keyboard focus');
+    check(await original.getAttribute('data-camera-menu-witness')==='retained','Non-camera pane keeps its DOM across Show and Hide');
+    check(await p.locator('[data-replay-workspace]').getAttribute('data-at-ms')===at,'Showing saved feeds preserves the paused instant');
+    check(indices===1 && mediaReads.length===0,'Camera picker and gap panes use the saved index without media requests');
+    check(!JSON.stringify(await read(p)).includes('1.mp4'),'Camera layout preference omits file references');
+}
+
+try{
+    const p=await openDesk();
+    await choose(p,'Single view');await count(p,1);
+    let dlg=await dialog(p,'Choose view for pane 1','Choose view');
+    await option(dlg,'View','Sensors');await button(dlg,'Use view').click();
+    await p.locator('[data-r1-scrubber]').press('End');
+    const identity=p.locator('[data-replay-workspace]');
+    await waitFor(async()=>Number(await identity.getAttribute('data-at-ms'))===first.end_ms,'Shared cursor at end');
+    dlg=await dialog(p,'Edit layout','Edit layout');
+    await button(dlg,'Top / bottom').click();
+    await p.keyboard.press('Escape');await dlg.waitFor({state:'hidden'});
+    await count(p,1);
+    check(await button(p,'Edit layout').evaluate(el=>el===document.activeElement),'Cancel restores editor trigger focus');
+    dlg=await dialog(p,'Edit layout','Edit layout');
+    await button(dlg,'Left / right').click();
+    await button(dlg,'Top / bottom').click();
+    await dlg.getByLabel('Layout name',{exact:true}).fill(title);
+    await matched(p,'editor',modal);
+    await button(dlg,'Save layout').click();
+    await count(p,3);
+    const ids=()=>p.locator(panes).evaluateAll(rows=>rows.map(row=>row.dataset.replayPane));
+    const original=await ids();
+    await p.locator(panes).first().evaluate(el=>el.dataset.continuity='observed');
+    const vertical=p.getByRole('separator',{name:'Left and right pane sizes'});
+    const horizontal=p.getByRole('separator',{name:'Top and bottom pane sizes'});
+    const val=async handle=>Number(await handle.getAttribute('aria-valuenow'));
+    const before=await val(vertical);
+    await vertical.focus();await vertical.press('ArrowRight');
+    await waitFor(async()=>await val(vertical)>before,'Vertical divider responds to Right');
+    const beforeDrag=await val(vertical);
+    await pointerDrag(p,vertical,'x',-70);
+    await waitFor(async()=>await val(vertical)<beforeDrag,'Pointer updates a vertical divider');
+    const beforeHeight=await val(horizontal);
+    await horizontal.focus();await horizontal.press('ArrowDown');
+    await waitFor(async()=>await val(horizontal)>beforeHeight,'Horizontal divider responds to Down');
+    await horizontal.press('Home');
+    await waitFor(async()=>await val(horizontal)===Number(await horizontal.getAttribute('aria-valuemin')),'Keyboard minimum');
+    check((await p.locator(panes).first().getAttribute('data-continuity'))==='observed','Same pane DOM survives resizing');
+    check(Number(await identity.getAttribute('data-at-ms'))===first.end_ms,'Divider changes preserve the recorded instant');
+    await matched(p,'nested-desktop',root);
+    dlg=await dialog(p,'Edit layout','Edit layout');
+    await button(dlg,'Remove pane').click();
+    await button(dlg,'Cancel').click();await count(p,3);
+    check(JSON.stringify(original)===JSON.stringify(await ids()),'Cancel restores all three original pane IDs');
+    const device=await read(p);
+    check(device.selection.Named===title && Object.keys(device.named).length===1,'Named layout resides in this device');
+    check(!JSON.stringify(device).includes(first.id),'Preferences omit the recording identity');
+
+    for(const width of [430,375,320]){
+        receipt.width=width;
+        await p.setViewportSize({width,height:heights[width]});
+        await button(p,'Stack').click();await count(p,3);
+        await matched(p,'stack',root);
+        await button(p,'Swipe').click();await count(p,1);
+        const pager=p.getByRole('navigation',{name:'Replay pages'});
+        for(let i=0;i<2 && await button(pager,'Previous').isEnabled();i++)await button(pager,'Previous').click();
+        await pager.getByText('Pane 1 of 3',{exact:true}).waitFor();
+        check(await button(pager,'Previous').isDisabled(),'First page boundary at '+width);
+        await button(pager,'Next').focus();await button(pager,'Next').press('Enter');
+        await pager.getByText('Pane 2 of 3',{exact:true}).waitFor();
+        // A horizontal gesture originating inside a pane stays with its view.
+        const surface=p.locator(panes).first();
+        await pointerDrag(p,surface,'x',-60);
+        check((await pager.textContent()).includes('Pane 2 of 3'),'Content gesture stays on page at '+width);
+        await pointerDrag(p,pager.locator('[role=status]'),'x',-60);
+        await pager.getByText('Pane 3 of 3',{exact:true}).waitFor();
+        check(await button(pager,'Next').isDisabled(),'Last page boundary at '+width);
+        await matched(p,'swipe',root);
+        check(Number(await identity.getAttribute('data-at-ms'))===first.end_ms,'Phone paging preserves the cursor at '+width);
+    }
+    const layoutBeforeReload=await read(p);
+    await p.reload();await p.locator(panes).first().waitFor();
+    await p.getByText('Pane 3 of 3',{exact:true}).waitFor();
+    check((await p.locator(panes).first().getAttribute('data-replay-pane'))===original[2],'Last pane restored after reload');
+    await p.setViewportSize({width:1280,height:800});receipt.width=1280;
+    await count(p,3);
+    check(JSON.stringify((await read(p)).layout)===JSON.stringify(layoutBeforeReload.layout),'Desktop restores saved split fractions after rotation');
+
+    const other=await openDesk();
+    const otherDialog=await dialog(other,'Choose layout','Choose layout');
+    check(await otherDialog.getByRole('option',{name:title,exact:true}).count()===0,'Independent device does not inherit the saved layout');
+    check((await read(other))===null,'First use makes no preference write');
+    await button(otherDialog,'Cancel').click();
+    await choose(other,'Cameras + graphs');
+    await other.getByText('This saved video source is unavailable.',{exact:true}).waitFor();
+    check(await button(other,'Choose view for pane 1').isVisible(),'Unavailable saved camera retains a replacement picker');
+
+    check(await other.getByRole('button',{name:/^Cameras \(\d+\)$/}).count()===0,'A recording with no available camera has no camera menu');
+    await cameraMenu();
+    assert.ok(receipt.frames.every(frame=>frame.ok),'Every captured state passes both measured text scales and geometry checks');
+} finally {
+    try {for(const peer of opened)await peer.close();}
+    finally {await browser.close();await fs.writeFile(path.join(out,'layout-checks.json'),JSON.stringify(receipt,null,2));}
+}
+console.log('PASS: '+receipt.checks.length+' layout assertions; '+receipt.frames.length+' measured frames.');

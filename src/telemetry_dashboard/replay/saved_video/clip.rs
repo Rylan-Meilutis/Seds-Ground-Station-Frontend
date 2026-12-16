@@ -1,7 +1,7 @@
 use serde::Deserialize;
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
-pub(super) struct Clip {
+pub(in crate::telemetry_dashboard::replay) struct Clip {
     pub stream: String,
     pub file: String,
     pub role: String,
@@ -12,19 +12,22 @@ pub(super) struct Clip {
     pub timing: String,
 }
 impl Clip {
-    pub fn track(&self) -> (String, String) {
-        (self.role.clone(), self.stream.clone())
-    }
     pub fn covers(&self, at: i64) -> bool {
         self.start_ms <= at && at < self.end_ms
     }
-    pub fn valid(&self) -> bool {
+    pub fn overlaps_recording(&self, start: i64, end: i64) -> bool {
+        self.covers(start) || (start..=end).contains(&self.start_ms)
+    }
+    pub fn valid_stream(&self) -> bool {
         let stream = self.stream.as_bytes();
         !stream.is_empty()
             && stream.len() <= 64
             && stream
                 .iter()
                 .all(|b| b.is_ascii_alphanumeric() || matches!(*b, b'-' | b'_'))
+    }
+    pub fn valid(&self) -> bool {
+        self.valid_stream()
             && self.file.strip_suffix(".mp4").is_some_and(|s| {
                 !s.is_empty()
                     && s.len() <= 80
@@ -41,7 +44,7 @@ impl Clip {
     }
 }
 #[derive(Clone, Deserialize, PartialEq)]
-pub(super) struct Index {
+pub(in crate::telemetry_dashboard::replay) struct Index {
     pub recording: String,
     pub start_ms: i64,
     pub end_ms: i64,
@@ -53,7 +56,7 @@ impl Index {
             return Err("Station returned a different capture or invalid video times.".into());
         }
         self.clips
-            .retain(|c| c.valid() && c.start_ms <= self.end_ms && c.end_ms > self.start_ms);
+            .retain(|c| c.valid() && c.overlaps_recording(self.start_ms, self.end_ms));
         self.clips
             .sort_by(|a, b| (a.start_ms, &a.file).cmp(&(b.start_ms, &b.file)));
         Ok(self)

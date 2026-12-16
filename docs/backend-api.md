@@ -1782,6 +1782,10 @@ On the existing Loadcells source field, the optional `help` and `choices:[{"valu
 
 The Settings page reads the station’s `GET /api/station/motor-prediction` select descriptors with its existing ViewData access. Choice labels, counts, reasons and configured status come from the response. Both Settings and Checklists use the same response. Settings displays the station’s ordered select descriptors, while Checklists reads file provenance from its separate `setup` field. Even a descriptor marked editable is read-only on these surfaces. The station’s separately authorized `PUT` is outside both readers.
 
+## Video in a saved recording
+
+The saved-replay viewer reads the selected recording’s closed camera segments from `GET /api/recordings/{id}/replay/video`. The response includes the covered UTC intervals and any recorded Program identity. The existing authenticated MP4 read supplies the selected clip. See [Recorded video in saved replay](backend-contract.md#recorded-video-in-saved-replay).
+
 ## Saved report index
 
 Motor & flight lists saved reports from `GET /api/burn_reports`, grouped by their
@@ -1825,7 +1829,3 @@ matching IDs from `GET /api/recordings/store`. Selecting a recording uses the
 existing recording-scoped replay context and window reads. Switching IDs
 unmounts the old reader. A returned context must declare the selected ID and
 read-only replay. The context may include an optional `configuration_id` label.
-
-## Video in a saved recording
-
-The saved-replay viewer reads the selected recording’s closed camera segments from `GET /api/recordings/{id}/replay/video`. The response includes the covered UTC intervals and any recorded Program identity. The existing authenticated MP4 read supplies the selected clip. See [Recorded video in saved replay](backend-contract.md#recorded-video-in-saved-replay).

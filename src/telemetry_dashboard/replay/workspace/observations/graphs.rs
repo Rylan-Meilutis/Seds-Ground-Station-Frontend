@@ -1,0 +1,319 @@
+//! Plots accept absolute network milliseconds from this recording. Only the
+//! coordinates of the drawing are scaled. Displayed observations come from the archive.
+use crate::telemetry_dashboard::dashboard_messages::{
+    format_timestamp_ms_clock, format_timestamp_ms_local_datetime,
+};
+use dioxus::prelude::*;
+use serde_json::Value;
+use std::fmt::Write;
+
+#[derive(Clone, PartialEq)]
+struct Trace {
+    label: String,
+    unit: String,
+    source: String,
+    simulated: bool,
+    line: String,
+    low: f64,
+    high: f64,
+    points: Vec<(i64, Option<f64>)>,
+    issue: Option<&'static str>,
+}
+
+fn position(at: i64, start: i64, end: i64) -> f64 {
+    if start == end {
+        return 500.0;
+    }
+    (i128::from(at) - i128::from(start)) as f64 / (i128::from(end) - i128::from(start)) as f64
+        * 1000.0
+}
+
+fn points(doc: &Value, start: i64, end: i64) -> Result<Vec<(i64, Option<f64>)>, &'static str> {
+    let mut result = Vec::new();
+    let mut prior = None;
+    let rows = doc.as_array().ok_or("No timestamped points were saved.")?;
+    for row in rows {
+        let pair = row
+            .as_array()
+            .filter(|p| p.len() == 2)
+            .ok_or("The saved time or value is unavailable.")?;
+        let time = pair[0]
+            .as_i64()
+            .ok_or("The saved network time is unavailable.")?;
+        let value = if pair[1].is_null() {
+            None
+        } else {
+            Some(
+                pair[1]
+                    .as_f64()
+                    .filter(|v| v.is_finite())
+                    .ok_or("The saved value is unreadable.")?,
+            )
+        };
+        if let Some((t, v)) = prior {
+            if time < t || (time == t && value != v) {
+                return Err("Recorded time is ambiguous for this series.");
+            }
+            if time == t {
+                continue;
+            }
+        }
+        prior = Some((time, value));
+        if (start..=end).contains(&time) {
+            result.push((time, value));
+        }
+    }
+    if !result.iter().any(|(_, v)| v.is_some()) {
+        return Err("No samples in the recording interval.");
+    }
+    Ok(result)
+}
+
+fn prepare(doc: &Value, thrust: bool, start: i64, end: i64) -> Trace {
+    let text = |name: &str| doc[name].as_str().unwrap_or_default().trim().to_string();
+    let mut trace = Trace {
+        label: if thrust {
+            "Thrust".into()
+        } else {
+            text("label")
+        },
+        unit: if thrust { "N".into() } else { text("unit") },
+        source: text("source"),
+        simulated: doc["simulated"].as_bool() == Some(true),
+        line: String::new(),
+        low: 0.0,
+        high: 0.0,
+        points: vec![],
+        issue: None,
+    };
+    if trace.label.is_empty() {
+        trace.label = "Unnamed saved series".into();
+    }
+    match points(&doc["points"], start, end) {
+        Err(issue) => trace.issue = Some(issue),
+        Ok(rows) => {
+            let mut values = rows.iter().filter_map(|(_, v)| *v);
+            if let Some(first) = values.next() {
+                (trace.low, trace.high) =
+                    values.fold((first, first), |(lo, hi), v| (lo.min(v), hi.max(v)));
+            }
+            // Normalising first also handles finite extremes either side of zero.
+            let bound = trace.low.abs().max(trace.high.abs());
+            let mut gap = true;
+            for (t, v) in &rows {
+                let Some(v) = v else {
+                    gap = true;
+                    continue;
+                };
+                let x = position(*t, start, end);
+                let y = if trace.low == trace.high {
+                    50.0
+                } else {
+                    96.0 - 92.0 * (v / bound - trace.low / bound)
+                        / (trace.high / bound - trace.low / bound)
+                };
+                if gap {
+                    // A round, zero-length segment keeps an isolated sample visible.
+                    let _ = write!(trace.line, "M{x:.3} {y:.3}h0 ");
+                } else {
+                    let _ = write!(trace.line, "L{x:.3} {y:.3} ");
+                }
+                gap = false;
+            }
+            trace.points = rows;
+        }
+    }
+    trace
+}
+
+fn recorded(overlay: &Value, start: i64, end: i64) -> Vec<Trace> {
+    let mut traces = Vec::new();
+    if let Some(thrust) = overlay.get("thrust").filter(|t| t.is_object()) {
+        traces.push(prepare(thrust, true, start, end));
+    }
+    if let Some(series) = overlay["series"].as_array() {
+        traces.extend(series.iter().map(|s| prepare(s, false, start, end)));
+    }
+    traces
+}
+
+fn value_at(trace: &Trace, at: i64) -> String {
+    match trace.points.binary_search_by_key(&at, |(t, _)| *t) {
+        Ok(index) => trace.points[index]
+            .1
+            .map(|v| {
+                format!("{} {}", display_value(v), trace.unit)
+                    .trim_end()
+                    .to_string()
+            })
+            .unwrap_or_else(|| "No sample at this time".into()),
+        Err(i)
+            if i > 0
+                && i < trace.points.len()
+                && trace.points[i - 1].1.is_some()
+                && trace.points[i].1.is_some() =>
+        {
+            "Between recorded samples".into()
+        }
+        _ => "No sample at this time".into(),
+    }
+}
+
+fn display_value(value: f64) -> String {
+    if value != 0.0 && !(0.001..1_000_000.0).contains(&value.abs()) {
+        format!("{value:e}")
+    } else {
+        value.to_string()
+    }
+}
+
+fn axis_number(value: f64) -> String {
+    if value != 0.0 && !(0.001..1_000_000.0).contains(&value.abs()) {
+        format!("{value:.2e}")
+    } else {
+        let number = format!("{value:.3}");
+        number.trim_end_matches('0').trim_end_matches('.').into()
+    }
+}
+
+fn tick_labels(start: i64, end: i64) -> (String, String) {
+    let start_date = format_timestamp_ms_local_datetime(start);
+    let end_date = format_timestamp_ms_local_datetime(end);
+    if start_date.split_whitespace().next() != end_date.split_whitespace().next() {
+        return (start_date, end_date);
+    }
+    (
+        format_timestamp_ms_clock(start),
+        format_timestamp_ms_clock(end),
+    )
+}
+
+#[component]
+pub(super) fn RecordedGraphs(
+    overlay: Value,
+    start_ms: Option<i64>,
+    end_ms: Option<i64>,
+    at_ms: i64,
+) -> Element {
+    let traces = use_memo(use_reactive(
+        (&overlay, &start_ms, &end_ms),
+        |(doc, start, end)| match (start, end) {
+            (Some(start), Some(end)) if end >= start => recorded(&doc, start, end),
+            _ => Vec::new(),
+        },
+    ));
+    let (Some(start), Some(end)) = (start_ms, end_ms) else {
+        return rsx! {p{class:"gs-empty",role:"status","Recording time bounds are unavailable."}};
+    };
+    if end < start {
+        return rsx! {p{class:"gs-empty",role:"status","Recording time is ambiguous."}};
+    }
+    let data = traces.read();
+    let cursor = position(at_ms, start, end);
+    let (first_tick, last_tick) = tick_labels(start, end);
+    rsx! {
+        if data.is_empty(){p{class:"gs-empty",role:"status","No saved graph series for this recording."}}
+        for (chart_key, trace) in crate::telemetry_dashboard::list_keys::keyed(data.iter(), |v|v.label.clone()){
+            figure{key:"{chart_key}","data-replay-chart":"{trace.label}",
+                figcaption {
+                    div {class:"gs26-replay-plot-heading",
+                        strong {"{trace.label}" if !trace.unit.is_empty() {" ({trace.unit})"}}
+                        if trace.issue.is_none(){span {"data-replay-chart-value":"",{value_at(trace,at_ms)}}}
+                    }
+                    if !trace.source.is_empty(){small{"{trace.source}"}}
+                    if trace.simulated {span{class:"gs-badge","SIMULATED"}}
+                }
+                if let Some(issue)=trace.issue {p{class:"gs-empty",role:"status","{issue}"}}
+                else{
+                    div {class:"gs26-replay-plot",
+                        div {class:"gs26-replay-plot-range",aria_label:"Value axis",
+                            span {{axis_number(trace.high)}}
+                            if trace.low!=trace.high {span {{axis_number(trace.low)}}}
+                        }
+                        svg {view_box:"0 0 1000 100",preserve_aspect_ratio:"none",role:"img",
+                            aria_label:"{trace.label} against recorded network time",
+                            path{d:"M0 99H1000 M0 95V100 M500 95V100 M1000 95V100",fill:"none",stroke:"currentColor",vector_effect:"non-scaling-stroke"}
+                            path{d:"{trace.line}",fill:"none",stroke:"var(--gs-accent)",stroke_width:"2",
+                                stroke_linecap:"round",stroke_linejoin:"round",vector_effect:"non-scaling-stroke"}
+                            if (start..=end).contains(&at_ms) {
+                                line{"data-replay-chart-cursor":"{at_ms}",x1:"{cursor}",x2:"{cursor}",y1:"0",y2:"100",
+                                    stroke:"currentColor",stroke_dasharray:"4 3",vector_effect:"non-scaling-stroke"}
+                            }
+                        }
+                        div{class:"gs26-replay-plot-ticks",aria_label:"Recorded network time ticks",
+                            span{"{first_tick}"}
+                            if end>start {span{"{last_tick}"}}
+                        }
+                    }
+
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn shared_cursor_reports_measured_points_and_explicit_gaps() {
+        let t = prepare(
+            &json!({"label":"Desk lamp","unit":"lx","source":"Light meter",
+            "points":[[1,0],[2,4],[2,4],[3,null],[5,7],[7,0]]}),
+            false,
+            0,
+            9,
+        );
+        assert_eq!(t.issue, None);
+        assert_eq!(t.points.len(), 5);
+        assert_eq!(t.line.matches('M').count(), 2);
+        assert_eq!(value_at(&t, 1), "0 lx");
+        assert_eq!(value_at(&t, 2), "4 lx");
+        for at in [0, 3, 4, 8] {
+            assert_eq!(value_at(&t, at), "No sample at this time");
+        }
+        assert_eq!(value_at(&t, 6), "Between recorded samples");
+        assert_eq!(value_at(&t, 5), "7 lx");
+    }
+
+    #[test]
+    fn unmapped_or_conflicting_time_never_becomes_a_trace() {
+        for data in [
+            json!([[1001, 1], [1000, 2]]),
+            json!([[1000, 2], [1000, 3]]),
+            json!([[1000, null], [1000, 3]]),
+            json!([[0.25, 1], [1.5, 2]]),
+            json!([[1, 1], [2, 2]]),
+            json!([[1000, "unknown"]]),
+        ] {
+            let trace = prepare(
+                &json!({"label":"Garden light","points":data}),
+                false,
+                1000,
+                1010,
+            );
+            assert!(trace.issue.is_some());
+            assert!(trace.line.is_empty());
+        }
+    }
+
+    #[test]
+    fn isolated_samples_constant_series_and_extreme_scales_have_finite_coordinates() {
+        let isolated = prepare(
+            &json!({"points":[[10,null],[12,3],[14,null]]}),
+            false,
+            10,
+            14,
+        );
+        assert!(isolated.line.contains("M500.000 50.000h0"));
+        let values =
+            json!({"series":[{"label":"Signed reading","points":[[0,-1.7e308],[1,1.7e308]]}]});
+        let traces = recorded(&values, 0, 1);
+        assert_eq!(traces.len(), 1);
+        assert!(!traces[0].line.contains("NaN") && !traces[0].line.contains("inf"));
+        assert_eq!(position(0, i64::MIN, i64::MAX), 500.0);
+        assert_eq!(position(17, 17, 17), 500.0);
+    }
+}

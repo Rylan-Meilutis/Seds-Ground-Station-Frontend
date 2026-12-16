@@ -308,6 +308,7 @@ mod tests {
             start_ms: 0,
             end_ms: 1,
             media_type: "audio/wav".into(),
+            timing: String::new(),
             body: Default::default(),
         };
         assert_eq!(

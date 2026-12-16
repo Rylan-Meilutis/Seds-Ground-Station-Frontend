@@ -1,6 +1,6 @@
 //! Read-only presentation of a saved recording at the player cursor.
 mod catalog;
-mod frame;
+pub(super) mod frame;
 use super::saved_replay::{Frame, ReplayContext};
 use crate::telemetry_dashboard::{
     layout::ThemeConfig,
@@ -46,20 +46,34 @@ pub(super) fn saved_catalog(c: &ReplayContext) -> Catalog {
 
 #[component]
 pub(super) fn SavedDiagram(context: ReplayContext, frame: Frame, theme: ThemeConfig) -> Element {
-    let catalog = use_hook(|| saved_catalog(&context));
-    let timeline = use_hook(|| {
-        Timeline::new(
-            context
-                .mode_timeline
-                .iter()
-                .map(|e| (e.from_ms, e.igt_active)),
-        )
-    });
+    let catalog = saved_catalog(&context);
+    let timeline = Timeline::new(
+        context
+            .mode_timeline
+            .iter()
+            .map(|entry| (entry.from_ms, entry.igt_active)),
+    );
     let igt = timeline.at(
         frame.at_ms,
         context.mode_source != "inferred" && context.recorded_mode == "integrated_ground_test",
     );
-    rsx! {Panel{catalog,frame,theme,igt,preferred:preferred(&context.recorded_mode)}}
+    let preferred = preferred(&context.recorded_mode);
+    let view = catalog
+        .views
+        .iter()
+        .find(|v| v.id == preferred)
+        .or_else(|| catalog.views.first());
+    rsx! {
+        style {{render::CSS}}
+        section {class:"gs26-recorded-diagram",aria_label:"Recorded system overview",
+            if let Some(view)=view {
+                p {"{catalog.origin}"}
+                for (detail_key, art) in crate::telemetry_dashboard::list_keys::keyed(std::iter::once(view), |v|format!("{}-{}",context.recording,v.id)) {
+                    Artwork {key:"{detail_key}",view:art.clone(),theme:theme.clone(),frame:frame.clone(),igt}
+                }
+            } else {p {class:"gs-empty","Diagram unavailable for this recording."}}
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -88,7 +102,7 @@ fn preferred(mode: &str) -> String {
 }
 
 #[component]
-fn Panel(
+pub(super) fn Panel(
     catalog: Catalog,
     frame: Frame,
     theme: ThemeConfig,

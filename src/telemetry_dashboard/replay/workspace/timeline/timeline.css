@@ -1,0 +1,116 @@
+.gs26-r1-timeline {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    padding: var(--gs-space-3, 12px);
+    border: 1px solid var(--gs-line);
+    border-radius: var(--gs-radius);
+    background: var(--gs-surface);
+    color: var(--gs-text);
+    line-height: 1.4;
+}
+.gs26-r1-rail { margin-inline: 8px; font-size: .875em; }
+.gs26-r1-markers, .gs26-r1-ticks { position: relative; height: 1.8em; overflow: clip; }
+.gs26-r1-ticks { color: var(--gs-text-muted); }
+.gs26-r1-mark {
+    position: absolute;
+    bottom: 0;
+    height: .35em;
+    width: 0;
+}
+.gs26-r1-mark::before {
+    content: '';
+    position: absolute;
+    inset-block: 0;
+    border-inline-start: 1px solid currentColor;
+}
+.gs26-r1-markers .gs26-r1-mark::before { border-color: var(--gs-accent); }
+.gs26-r1-mark[data-r1-at-end="true"]::before { right: 0; }
+.gs26-r1-mark > span {
+    position: absolute;
+    bottom: .35em;
+    visibility: hidden;
+    width: max-content;
+    white-space: pre;
+}
+.gs26-r1-timeline .gs26-r1-range {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    max-width: none;
+    height: 44px;
+    margin: 0;
+    accent-color: var(--gs-accent);
+}
+.gs26-r1-transport, .gs26-r1-buttons {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--gs-space-2, 8px) var(--gs-space-3, 12px);
+}
+.gs26-r1-clock, .gs26-r1-elapsed { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.gs26-r1-clock > span, .gs26-r1-elapsed > span, .gs26-r1-source {
+    color: var(--gs-text-muted);
+}
+.gs26-r1-buttons { max-width: 100%; min-width: 0; margin-inline-start: auto; }
+.gs26-r1-timeline .gs26-r1-buttons button.gs-btn, dialog.gs26-r1-event-dialog button.gs-btn,
+.gs26-r1-timeline .gs26-r1-buttons select {
+    height: auto !important;
+    min-height: 44px;
+    max-width: 100%;
+    font-size: inherit !important;
+    line-height: 1.4 !important;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.gs26-r1-range:focus-visible { outline-offset: -2px; }
+.gs26-r1-sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+dialog.gs26-r1-event-dialog {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    box-sizing: border-box;
+    width: min(38rem, calc(100% - 1rem));
+    max-width: calc(100% - 1rem);
+    max-height: calc(100dvh - 1rem);
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: var(--gs-space-3, 12px);
+    border: 1px solid var(--gs-line);
+    border-radius: var(--gs-radius);
+    color: var(--gs-text);
+    background: var(--gs-surface);
+    font: inherit;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+.gs26-r1-event-dialog::backdrop { background: rgb(0 0 0 / 55%); }
+.gs26-r1-event-dialog header, .gs26-r1-event-dialog li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--gs-space-2, 8px);
+}
+.gs26-r1-event-dialog :is(h2, p, ol) { margin: 0; }
+.gs26-r1-event-dialog > p { margin-block: .5em; }
+.gs26-r1-event-dialog ol { list-style: none; padding: 0; }
+.gs26-r1-event-dialog li { padding-block: .5em; border-top: 1px solid var(--gs-line); }
+.gs26-r1-event-dialog li > div {
+    flex: 1 1 12em;
+    display: grid;
+    min-width: 0;
+}
+.gs26-r1-event-dialog li strong, .gs26-r1-source { white-space: pre-wrap; }
+.gs26-r1-event-time, .gs26-r1-clock strong, .gs26-r1-elapsed strong { font-variant-numeric: tabular-nums; }
+@media (max-width: 600px) {
+    .gs26-r1-buttons { flex-basis: 100%; margin-inline-start: 0; }
+}

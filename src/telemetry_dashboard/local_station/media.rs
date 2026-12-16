@@ -31,6 +31,7 @@ pub(crate) struct Clip {
     pub start_ms: i64,
     pub end_ms: i64,
     pub media_type: String,
+    pub timing: String,
     pub body: Arc<Vec<u8>>,
 }
 
@@ -73,6 +74,7 @@ pub(crate) struct Listed {
     pub end_ms: i64,
     pub bytes: u64,
     pub media_type: String,
+    pub timing: String,
 }
 
 /// The clips an index lists; entries that are not complete clips are left out.
@@ -105,6 +107,7 @@ pub(crate) fn parse_index(index: &Value) -> Vec<Listed> {
                         "audio/wav"
                     })
                     .to_string(),
+                timing: c["timing"].as_str().unwrap_or_default().to_owned(),
             })
         })
         .collect();
@@ -139,6 +142,7 @@ pub(crate) fn take(files: &mut BTreeMap<String, Vec<u8>>) -> Option<Media> {
                 start_ms: l.start_ms,
                 end_ms: l.end_ms,
                 media_type: l.media_type,
+                timing: l.timing,
                 body: Arc::new(body),
             })
         })
@@ -359,6 +363,7 @@ mod tests {
             start_ms: T0,
             end_ms: T0 + 60_000,
             media_type: "video/mp4".into(),
+            timing: String::new(),
             body: Arc::default(),
         };
         let s = sync(&clip, &playback(T0 + 12_500, 1.0, false));

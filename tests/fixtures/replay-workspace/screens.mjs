@@ -1,0 +1,55 @@
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import {large} from '../../lib/phone-width.mjs';
+import {auditText} from '../../lib/text-audit.mjs';
+
+export const heights={320:568,375:667,430:932,768:1024,1280:800};
+export async function capture(page,selector,label,receipt,out){
+    const region=page.locator(selector);
+    await region.waitFor({state:'visible'});
+    const sample=region.locator('button:not([hidden]),input,h2,h3,summary').filter({visible:true}).first();
+    await sample.waitFor({state:'visible'});
+    const font=()=>sample.evaluate(el=>parseFloat(getComputedStyle(el).fontSize));
+    const normal=await font();
+    for(const factor of [1,2]){
+        try{
+            if(factor===2)await large(page,selector,true,2);
+            await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+            const scale=(await font())/normal;
+            const audit=await page.evaluate(auditText,{root:selector});
+            // The shared text audit excludes dialogs. Check their rendered line boxes as well.
+            const geometry=await region.evaluate(el=>{
+                const root=el.getBoundingClientRect(), outside=[];
+                for(const node of el.querySelectorAll('button,h1,h2,h3,label,p,dd,dt,summary')){
+                    if(!node.checkVisibility() || node.closest('[aria-hidden=true],svg'))continue;
+                    const box=node.getBoundingClientRect();
+                    if(!box.width || !box.height || box.bottom<=0 || box.top>=innerHeight)continue;
+                    const walker=document.createTreeWalker(node,NodeFilter.SHOW_TEXT);
+                    for(let t=walker.nextNode();t;t=walker.nextNode()){
+                        if(!t.textContent.trim()||t.parentElement.closest('svg,option'))continue;
+                        const range=document.createRange();range.selectNodeContents(t);
+                        if([...range.getClientRects()].some(r=>r.width>1&&(r.left < -2 || r.right > innerWidth+2))) {
+                            outside.push(node.tagName);break;
+                        }
+                    }
+                }
+                return {documentOverflow:document.documentElement.scrollWidth-innerWidth,
+                    horizontal:root.left < -2 || root.right > innerWidth+2,outside};
+            });
+            const file=[label,receipt.theme,receipt.width,factor+'x'].join('-')+'.png';
+            await page.screenshot({path:path.join(out,file),animations:'disabled'});
+            const ok=Math.abs(scale-factor)<.015 && !audit.error && !audit.walls.length && !audit.overlaps.length &&
+                geometry.documentOverflow<=1 && !geometry.horizontal && !geometry.outside.length;
+            receipt.frames.push({file,label,factor,actualScale:scale,geometry,
+                textAudit:{walls:audit.walls.length,overlaps:audit.overlaps.length,error:!!audit.error},ok});
+        }finally{if(factor===2)await large(page,selector,false);}
+    }
+}
+export async function waitFor(check,message,timeout=7000){
+    const end=Date.now()+timeout;
+    while(Date.now()<end){
+        if(await check())return;
+        await new Promise(done=>setTimeout(done,35));
+    }
+    assert.fail(message);
+}

@@ -12,3 +12,4 @@ pub(super) mod replay_view;
 pub(super) mod saved_replay;
 mod saved_video;
 pub(super) mod vehicle_replay;
+pub(super) mod workspace;

@@ -1,0 +1,202 @@
+use super::{
+    Choice, View,
+    geometry::{self, Rect},
+    model::*,
+};
+
+fn choice(view: View, reason: Option<&str>) -> Choice {
+    Choice {
+        view,
+        label: "Invented label".into(),
+        unavailable: reason.map(str::to_owned),
+    }
+}
+
+#[test]
+fn first_use_respects_available_views_and_recording_priority() {
+    let unavailable = choice(View::Flight, Some("No recorded track."));
+    let camera = choice(View::Camera("camera:desk".into()), None);
+    let graph = choice(View::Graphs, None);
+    let flight = choice(View::Flight, None);
+    let overview = choice(View::Overview, None);
+    assert_eq!(
+        Library::first(&[unavailable.clone(), overview.clone()])
+            .layout
+            .tree
+            .leaves()[0]
+            .1,
+        &View::Overview
+    );
+    assert_eq!(
+        Library::first(&[
+            flight.clone(),
+            overview.clone(),
+            camera.clone(),
+            graph.clone()
+        ])
+        .selection,
+        Selection::Preset(0)
+    );
+    assert_eq!(
+        Library::first(&[camera, graph, flight, overview]).selection,
+        Selection::Preset(1)
+    );
+    assert_eq!(
+        Library::first(&[unavailable]).selection,
+        Selection::Preset(2)
+    );
+}
+
+#[test]
+fn splitting_nested_panes_and_removing_parents_keeps_sibling_identities() {
+    let mut layout = preset_layout(0, &[]);
+    let third = layout.tree.split(2, Axis::Across, View::Sensors).unwrap();
+    let fourth = layout.tree.split(third, Axis::Down, View::Valves).unwrap();
+    assert_eq!(
+        layout.tree.leaves().iter().map(|v| v.0).collect::<Vec<_>>(),
+        [1, 2, third, fourth]
+    );
+    let (parent, axis, _, _) = layout.tree.parent(fourth).unwrap();
+    assert_eq!(axis, Axis::Down);
+    layout.tree.resize(parent, 65);
+    assert_eq!(
+        layout.tree.parent(third),
+        Some((parent, Axis::Down, 65, true))
+    );
+    assert_eq!(layout.tree.remove(third), Some(fourth));
+    assert_eq!(layout.tree.remove(2), Some(fourth));
+    assert_eq!(
+        layout.tree.leaves(),
+        vec![(1, &View::Flight), (fourth, &View::Valves)]
+    );
+    assert_eq!(layout.tree.remove(1), Some(fourth));
+    assert_eq!(layout.tree.remove(fourth), None);
+}
+
+#[test]
+fn complete_saved_layout_round_trip_is_independent_of_the_next_archive_and_other_devices() {
+    let items = [
+        choice(View::Camera("program:desk".into()), None),
+        choice(View::Camera("camera:shelf".into()), None),
+        choice(View::Graphs, None),
+    ];
+    let mut library = Library::first(&items);
+    let mut draft = library.layout.clone();
+    let (divider, _, _, _) = draft.tree.parent(1).unwrap();
+    draft.tree.resize(divider, 65);
+    draft.phone = Phone::Swipe;
+    draft.page(1);
+    library.save_named("Shelf review", draft);
+    let raw = serde_json::to_string(&library).unwrap();
+    assert!(!raw.contains("Invented label"));
+    let mut restored = Library::decode(&raw).unwrap();
+    assert_eq!(restored, library);
+    restored.choose(Selection::Preset(2), &[]);
+    restored.choose(Selection::Named("Shelf review".into()), &[]);
+    assert_eq!(restored, library);
+    assert_eq!(restored.layout.selected, 2);
+    assert_eq!(
+        restored.layout.tree.leaves()[1].1,
+        &View::Camera("camera:shelf".into())
+    );
+    assert!(Library::first(&[]).named.is_empty());
+}
+
+#[test]
+fn malformed_ids_media_references_and_truncated_preferences_are_rejected() {
+    let library = Library::first(&[]);
+    let raw = serde_json::to_string(&library).unwrap();
+    assert!(Library::decode(&raw[..raw.len() / 2]).is_none());
+    let mut bad = library.clone();
+    bad.layout.selected = 200;
+    assert!(Library::decode(&serde_json::to_string(&bad).unwrap()).is_none());
+    let mut bad = library;
+    bad.layout.tree.set_view(
+        1,
+        View::Camera("camera:https://example.invalid/file".into()),
+    );
+    assert!(Library::decode(&serde_json::to_string(&bad).unwrap()).is_none());
+    let mut bad = preset_layout(0, &[]);
+    if let Node::Split { first, second, .. } = &mut bad.tree {
+        *second = first.clone();
+    }
+    let mut library = Library::first(&[]);
+    library.layout = bad;
+    assert!(Library::decode(&serde_json::to_string(&library).unwrap()).is_none());
+}
+
+#[test]
+fn desktop_constraints_apply_to_nested_children_and_do_not_overwrite_preferred_fractions() {
+    let mut layout = preset_layout(2, &[]);
+    let right = layout.tree.split(1, Axis::Across, View::Sensors).unwrap();
+    layout
+        .tree
+        .split(right, Axis::Across, View::Overview)
+        .unwrap();
+    let (divider, _, _, _) = layout.tree.parent(1).unwrap();
+    layout.tree.resize(divider, 90);
+    let mut leaves = Vec::new();
+    let mut bars = Vec::new();
+    geometry::place(
+        &layout.tree,
+        Rect {
+            x: 0.,
+            y: 0.,
+            w: 64.,
+            h: 25.,
+        },
+        &mut leaves,
+        &mut bars,
+    );
+    assert!(leaves.iter().all(|(_, box_)| box_.w >= 15. - 1e-9));
+    assert!(bars[0].percent <= bars[0].max && bars[0].percent < 90);
+    assert_eq!(layout.tree.parent(1).unwrap().2, 90);
+}
+
+#[test]
+fn camera_visibility_keeps_other_ids_and_never_selects_a_denied_role() {
+    let camera = View::Camera("camera:desk".into());
+    let other = View::Camera("program:mix".into());
+    let choices = [
+        choice(View::Sensors, None),
+        choice(camera.clone(), None),
+        choice(other.clone(), Some("Unavailable")),
+    ];
+    let mut layout = preset_layout(2, &choices);
+    let initial = layout.clone();
+    layout.set_camera("program:mix", true, &choices);
+    assert_eq!(layout, initial);
+    layout.set_camera("camera:desk", true, &choices);
+    let added = layout.selected;
+    assert_eq!(
+        layout.tree.leaves(),
+        [(1, &View::Sensors), (added, &camera)]
+    );
+    layout.set_camera("camera:desk", true, &choices);
+    assert_eq!(layout.tree.leaves().len(), 2);
+    layout.tree.split(added, Axis::Down, camera.clone());
+    layout.set_camera("camera:desk", false, &choices);
+    assert_eq!(layout.selected, 1);
+    assert_eq!(layout.tree.leaves(), [(1, &View::Sensors)]);
+    layout.tree.set_view(1, camera);
+    layout.set_camera("camera:desk", false, &choices);
+    assert_eq!(layout.tree.leaves(), [(1, &View::Sensors)]);
+}
+
+#[test]
+fn showing_a_collapsed_preset_feed_uses_its_existing_pane() {
+    let choices = [
+        choice(View::Camera("camera:desk".into()), None),
+        choice(View::Camera("camera:shelf".into()), None),
+        choice(View::Camera("camera:extra".into()), None),
+        choice(View::Graphs, None),
+    ];
+    let mut layout = preset_layout(1, &choices);
+    layout.set_camera("camera:extra", true, &choices);
+    assert!(!layout.secondary_camera_shown);
+    let before = layout.tree.clone();
+    layout.set_camera("camera:shelf", true, &choices);
+    assert_eq!(layout.tree, before);
+    assert_eq!(layout.selected, 2);
+    assert!(layout.secondary_camera_shown);
+}
