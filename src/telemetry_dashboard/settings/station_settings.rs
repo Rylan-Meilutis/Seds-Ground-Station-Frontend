@@ -258,7 +258,9 @@ fn StationSettingsBody(
             },
             StationSection::Weather=>rsx! {
                 if super::settings_access::can_any(&["simulator_weather_sources","simulator_manual_weather"]) {
-                    super::sim_weather_settings::WeatherSettings {theme:theme.clone()}
+                    crate::telemetry_dashboard::flight::simulator_provider::StationSimulatorContent { title:"Simulator weather",
+                        super::sim_weather_settings::WeatherSettings {theme:theme.clone()}
+                    }
                 }
             },
             StationSection::Loadcells=>rsx! {

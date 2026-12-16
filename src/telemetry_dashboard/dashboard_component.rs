@@ -258,18 +258,32 @@ pub(super) fn TelemetryDashboardInner() -> Element {
     let show_version_overlay = use_signal(|| false);
 
     let mut active_main_tab = use_signal(|| main_tab_from_str(st_main_tab.read().as_str()));
-    let workspace_available = layout_config
-        .read()
-        .as_ref()
-        .map(|layout| {
-            configured_main_tabs(
-                layout,
-                *abort_only_mode.read(),
-                *calibration_has_sensors.read(),
-                &dashboard_customization.read(),
-            )
-        })
-        .unwrap_or_default();
+    let simulator = flight::simulator_provider::use_provider_selection();
+    let visible_tabs = use_memo(move || {
+        let selected = simulator.tab();
+        layout_config
+            .read()
+            .as_ref()
+            .map(|layout| {
+                configured_main_tabs(
+                    layout,
+                    *abort_only_mode.read(),
+                    *calibration_has_sensors.read(),
+                    &dashboard_customization.read(),
+                )
+                .into_iter()
+                .map(|tab| {
+                    if tab == MainTab::Simulator {
+                        selected
+                    } else {
+                        tab
+                    }
+                })
+                .collect::<Vec<_>>()
+            })
+            .unwrap_or_default()
+    });
+    let workspace_available = visible_tabs();
     let workspace = workspace::use_workspace(
         active_main_tab,
         workspace_available.clone(),
@@ -591,23 +605,20 @@ pub(super) fn TelemetryDashboardInner() -> Element {
 
     {
         let mut active_main_tab = active_main_tab;
-        let layout_config = layout_config;
-        let abort_only_mode = abort_only_mode;
-        let calibration_has_sensors = calibration_has_sensors;
-        let dashboard_customization = dashboard_customization;
         use_effect(move || {
-            let Some(layout) = layout_config.read().clone() else {
+            let configured = visible_tabs();
+            if configured.is_empty() {
                 return;
-            };
+            }
             let current = *active_main_tab.read();
-            let configured = configured_main_tabs(
-                &layout,
-                *abort_only_mode.read(),
-                *calibration_has_sensors.read(),
-                &dashboard_customization.read(),
-            );
             if !configured.contains(&current) {
-                let next = configured.into_iter().next().unwrap_or(MainTab::State);
+                let next = if matches!(current, MainTab::FlightForge | MainTab::Simulator)
+                    && configured.contains(&simulator.tab())
+                {
+                    simulator.tab()
+                } else {
+                    configured[0]
+                };
                 active_main_tab.set(next);
             }
         });
@@ -3657,7 +3668,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                         style {{include_str!("header.css")}}
                         if !*streamer_mode.read() && *navigation_rail::SIDEBAR_NAVIGATION.read() {
                             navigation_rail::NavigationRail {
-                                items:configured_main_tabs(&layout,*abort_only_mode.read(),*calibration_has_sensors.read(),&dashboard_customization.read()).into_iter().map(|tab|navigation_rail::NavigationItem{id:main_tab_to_str(tab).into(),label:main_tab_label(&layout,tab)}).collect(),
+                                items:visible_tabs().into_iter().map(|tab|navigation_rail::NavigationItem{id:main_tab_to_str(tab).into(),label:main_tab_label(&layout,tab)}).collect(),
                                 sidebar,
                                 warning_alert:active_warning_alert,
                                 error_alert:active_error_alert,
@@ -4041,8 +4052,8 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                         id: "dashboard-tab-picker-panel",
                                         style:"position:absolute;top:0;left:0;width:min(820px,100%);max-height:70vh;overflow:auto;box-sizing:border-box;padding:10px;border:1px solid {theme.tab_shell_border};border-radius:10px;background:{theme.tab_shell_background};box-shadow:0 12px 32px rgba(0,0,0,0.45);",
                                     nav { id: "dashboard-tab-picker", "aria-label": "Dashboard tabs",
-                                        style: "display:grid;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr));gap:8px;width:100%;",
-                                        for tab in configured_main_tabs(&layout, *abort_only_mode.read(), *calibration_has_sensors.read(), &dashboard_customization.read()) {
+                                        style: "display:grid;grid-template-columns:repeat(auto-fit,minmax(min(max(160px,10em),100%),1fr));gap:8px;width:100%;",
+                                        for tab in visible_tabs() {
                                             button {
                                                 key: "main-tab-{main_tab_to_str(tab)}",
                                                 "data-alert":if tab==MainTab::Warnings && active_warning_alert {"warning"}else if tab==MainTab::Errors && active_error_alert {"error"}else{"none"},
@@ -4329,22 +4340,9 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                         }
                                     }
                                 },
-                                MainTab::Simulator => rsx! {
-                                    div { style: "height:100%; width:100%; max-width:100%; min-width:0; box-sizing:border-box; overflow-x:hidden; overflow-y:auto;",
-                                        simulator_page::SimulatorTab { theme: theme.clone() }
-                                    }
-                                },
-                                MainTab::FlightForge => {
-                                    let grants = auth::current_status().flightforge_grants.unwrap_or_default();
-                                    rsx! {
-                                        div { style: "height:100%; width:100%; max-width:100%; min-width:0; box-sizing:border-box; overflow-y:auto;",
-                                            flightforge::FlightForgeTab {
-                                                view_data: grants.view_data,
-                                                run_simulations: grants.run_simulations,
-                                                simulator_settings: grants.simulator_settings,
-                                                metric: *distance_units_metric.read(),
-                                            }
-                                        }
+                                MainTab::Simulator | MainTab::FlightForge => rsx! {
+                                    div { role: "region", aria_label: "Station simulator", style: "height:100%; width:100%; max-width:100%; min-width:0; box-sizing:border-box; overflow-x:hidden; overflow-y:auto;",
+                                        flight::simulator_provider::SimulatorPage { theme: theme.clone(), selection: simulator }
                                     }
                                 },
                                 MainTab::FlightReview => rsx! {

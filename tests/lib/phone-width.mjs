@@ -27,11 +27,11 @@ export const measure=(page,selector)=>page.evaluate(selector=>{
   return {scroll:box.scrollWidth,client:box.clientWidth,moved,inner,doc:doc.scrollWidth-doc.clientWidth,out};
 },selector);
 // Large text: every font size times 1.35 (as a phone's text size setting does).
-export const large=(page,selector,on)=>page.evaluate(({selector,on})=>{
+export const large=(page,selector,on,scale=1.35)=>page.evaluate(({selector,on,scale})=>{
   const all=[...document.querySelectorAll(selector+','+selector+' *')];
-  if(on){const sizes=all.map(e=>parseFloat(getComputedStyle(e).fontSize));all.forEach((e,i)=>{e.__size=[e.style.getPropertyValue('font-size'),e.style.getPropertyPriority('font-size')];e.style.setProperty('font-size',sizes[i]*1.35+'px','important');});}
+  if(on){const sizes=all.map(e=>parseFloat(getComputedStyle(e).fontSize));all.forEach((e,i)=>{e.__size=[e.style.getPropertyValue('font-size'),e.style.getPropertyPriority('font-size')];e.style.setProperty('font-size',sizes[i]*scale+'px','important');});}
   else all.forEach(e=>{if(!e.__size)return;e.style.removeProperty('font-size');if(e.__size[0])e.style.setProperty('font-size',...e.__size);delete e.__size;});
-},{selector,on});
+},{selector,on,scale});
 
 // A real sideways touch drag across the box (Chromium only): how far it moved.
 export async function drag(page,context,selector){

@@ -1,5 +1,15 @@
 # Backend API Reference
 
+## Simulator availability
+
+The public, read-only `GET /api/station/simulator` response names the sidebar
+entry in its top-level `provider` field. The station returns `flightforge`
+when it serves the FlightForge pages through `worker_rpc`, and `station` for
+the built-in Simulator. A station can advertise `predict_burn` and identify
+FlightForge in `motor_provider.provider` while keeping its built-in page.
+The dashboard follows the top-level choice, including on older two-field
+responses. A missing route or legacy HTML shell opens Simulator.
+
 ## Recording downloads (all modes)
 
 The Data tab uses GET /api/recordings for a descending session list of

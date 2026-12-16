@@ -8,6 +8,11 @@ mod calibration;
 mod data;
 mod firmware;
 mod flight;
+// Its standalone browser preview and unit tests use an invented peer. The app
+// itself does not mount it (the station names its simulator), so only its tests
+// use most of it.
+#[cfg(test)]
+#[allow(dead_code)]
 mod flightforge;
 mod location;
 mod map;

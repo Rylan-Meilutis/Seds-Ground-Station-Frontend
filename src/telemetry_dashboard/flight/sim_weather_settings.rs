@@ -312,7 +312,7 @@ fn age_text(ms: Option<i64>) -> String {
 /// The provider's state in one line.
 pub(in crate::telemetry_dashboard) fn provider_line(p: &Value) -> String {
     if p["enabled"] != true {
-        return "Weather provider: off (nothing is fetched).".into();
+        return "Weather provider off".into();
     }
     let mut parts = vec![format!(
         "Weather provider ({}): on",
@@ -483,7 +483,10 @@ fn WeatherSettingsBody(
     rsx! {
         div { "data-sim-weather-settings": "", style: "display:grid;gap:12px;min-width:0;",
             section { class: "gs-card gs26-station-card", "data-sim-weather-status": "",
-                h3 { "Sources and precedence" }
+                super::info_modal::InfoHeading {
+                    title: "Weather sources",
+                    info: "The station uses these sources in the order shown for weather predictions."
+                }
                 p { class: "gs26-station-note", "data-sim-provider-line": "", "{provider_line(&loaded.provider)}" }
                 p { class: "gs26-station-note", "data-sim-ground-baro": "", "{baro_line}" }
                 if !loaded.precedence.is_empty() {
@@ -491,7 +494,6 @@ fn WeatherSettingsBody(
                         for (i, rule) in loaded.precedence.iter().enumerate() { li { key: "{i}", "{rule}" } }
                     }
                 }
-                p { class: "gs26-station-note", "These inputs feed predictions only: no command, output or fill target changes." }
             }
             for (group, items) in groups(&loaded) {
                 section { key: "{group}", class: "gs-card gs26-station-card", "data-sim-settings-group": "{group}",

@@ -1408,9 +1408,11 @@ flight records: station docs/model-learning.md),
 
 ---
 
-### 5.16 FlightForge
+### 5.16 Simulator provider and FlightForge
 
-The station-facing transport is pending. The UI makes no FlightForge requests on stations without an adapter. The station owns the worker handshake, filters every request by the current session and forwards numbered progress events while the page is open. A worker pipe or a worker URL must never be given to a browser. The existing Simulator has a separate API.
+The dashboard reads `GET /api/station/simulator` for a viewer on the current station. A response with `provider: "flightforge"` selects FlightForge in the sidebar and tab picker. The station advertises `worker_rpc` when it serves the FlightForge pages. The current package returns `provider: "station"` and uses Simulator, including when `capabilities` contains `predict_burn` and `motor_provider.provider` is `flightforge`. That nested field identifies the prediction provider. An older station’s HTTP 404 or HTML shell also selects the built-in Simulator. A missing, refused or unrecognized response leaves the entry named Simulator and displays its lookup status on selection. A saved tab or URL cannot open an absent FlightForge page. Station Weather and simulator settings check the public declaration when opened.
+
+The standalone FlightForge preview uses invented replies. Its proposed station-facing transport is pending. The UI makes no FlightForge requests on stations without an adapter. The station owns the worker handshake, filters every request by the current session and forwards numbered progress events while the page is open. A worker pipe or a worker URL must never be given to a browser. The existing Simulator has a separate API.
 
 | Session grant | Data used by the page |
 |---|---|

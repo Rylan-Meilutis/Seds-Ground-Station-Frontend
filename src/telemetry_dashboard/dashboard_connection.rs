@@ -135,6 +135,9 @@ pub(super) fn default_main_tab_label(tab: MainTab) -> String {
 
 /// Resolves the visible label for a dashboard tab from the loaded layout config.
 pub(super) fn main_tab_label(layout: &LayoutConfig, tab: MainTab) -> String {
+    if matches!(tab, MainTab::Simulator | MainTab::FlightForge) {
+        return default_main_tab_label(tab);
+    }
     layout
         .branding
         .tab_labels
@@ -336,11 +339,8 @@ pub(super) fn available_main_tabs(
     if auth::can_view_data() && !tabs.contains(&MainTab::Simulator) {
         tabs.push(MainTab::Simulator);
     }
-    if !tabs.contains(&MainTab::FlightForge)
-        && let Some(position) = tabs.iter().position(|tab| *tab == MainTab::Simulator)
-    {
-        tabs.insert(position + 1, MainTab::FlightForge);
-    }
+    // A station has one simulator. Old layouts may still list FlightForge separately.
+    tabs.retain(|tab| *tab != MainTab::FlightForge);
     tabs.retain(|tab| {
         !matches!(
             tab,
