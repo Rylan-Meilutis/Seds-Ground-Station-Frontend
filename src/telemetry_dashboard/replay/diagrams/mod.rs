@@ -143,8 +143,11 @@ fn Artwork(view: Topology, theme: ThemeConfig, frame: Frame, igt: bool) -> Eleme
         store.apply(shown, String::new());
     }
     let vars = render::theme_vars(&theme);
+    // The saved drawing's tight view box fits the original type. At 200%
+    // a reading needs room above its label and below its value.
+    let vertical_padding = if view.readings.is_empty() { 0.0 } else { 24.0 };
     rsx! {
-        div {class:"gs26-recorded-art",style:"{vars}",DiagramSvg{topology:view,store}}
+        div {class:"gs26-recorded-art",style:"{vars}",DiagramSvg{topology:view,store,vertical_padding}}
         dl {class:"gs26-recorded-values",
             for (row_key, row) in crate::telemetry_dashboard::list_keys::keyed(lines, |row| row.id.clone()) {
                 div {key:"{row_key}","data-recorded-id":"{row.id}","data-recorded-state":"{row.state}",

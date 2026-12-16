@@ -450,7 +450,7 @@ pub(super) fn ChecklistExport() -> Element {
     let mut message = use_signal(String::new);
     rsx! { section {
         h4 { "Checklists" }
-        div {style:"display:flex;gap:8px;flex-wrap:wrap;",
+        div {class:"gs26-checklist-file-exports",style:"display:flex;gap:8px;flex-wrap:wrap;",
             for (path, file, label) in [("/api/checklists/export", "checklists.json", "Export checklists"), ("/api/checklists/export.csv", "checklist-signoffs.csv", "Export sign-offs CSV")] {
                 button {disabled:busy(),onclick:move |_| {
                     let owner=match ExportOwner::capture(){Ok(owner)=>owner,Err(error)=>{message.set(error);return;}};

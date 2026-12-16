@@ -29,7 +29,7 @@ const catalog = {
 
 // Check the visual/keyboard choice shape without submitting anything. Collect
 // semantic defects alongside geometry so an old select does not abort the matrix.
-async function choices(field, expected, tag, identities) {
+async function choices(field, expected, tag, identities, selected) {
     const result=await field.evaluate(el=>{
         const visible=node=>node.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) &&
             node.getBoundingClientRect().width>2 && node.getBoundingClientRect().height>2;
@@ -48,7 +48,13 @@ async function choices(field, expected, tag, identities) {
     if(expected.length<=3) {
         if(!result.group || !result.named || result.select || result.chips.length!==expected.length ||
             result.chips.some(c=>!['true','false'].includes(c.pressed) || (!c.disabled && c.tab<0)) ||
-            result.chips.filter(c=>c.pressed==='true').length!==1)defects.push('small set needs named toggle chips');
+            result.chips.filter(c=>c.pressed==='true').length!==(selected==='' ? 0 : 1))defects.push('small set needs named toggle chips');
+        if(selected!==undefined) {
+            const pressed=result.chips.filter(c=>c.pressed==='true').map(c=>c.id);
+            if(selected==='') {
+                if(pressed.length || result.chips.some(c=>!c.disabled))defects.push('A read-only model with no station default must stay unselected');
+            } else if(pressed.length!==1 || pressed[0]!==selected)defects.push('The selected model must be the station default');
+        }
     } else if(!result.select || result.chips.length)defects.push('larger set needs an accessible select');
     const items=result.select?result.options:result.chips;
     for(const value of expected)if(!items.some(item=>item.id===value))defects.push('missing choice '+value);
@@ -123,6 +129,11 @@ try {
                 await page.locator('[data-sim-runs="'+(state==='loading'?'loading':'unavailable')+'"]').waitFor();
                 if (await page.locator(root+' > header [data-sim-label]').count()) failures.push({theme,state,issue:'header badge'});
             }
+            // The plan panel reads a different catalogue from the simulator run form.
+            // One read-only fixture has a non-first default, the other deliberately omits it.
+            await page.route('**/api/flight_plans',route=>route.request().method()==='GET'
+                ? route.fulfill({json:{plans:[],defaults:count===3?{motor_model:'scaling'}:{},limits:{}}})
+                : route.fallback());
             await page.route('**/api/sim/catalog',route=>route.request().method()==='GET'
                 ? route.fulfill({json:{...catalog,motor_models:count===4?[...catalog.motor_models,extended]:catalog.motor_models}}) : route.fallback());
             for(count of [3,4]) {
@@ -144,7 +155,8 @@ try {
                 const plan=page.locator('[data-flight-sim]');
                 for(const [field,values] of Object.entries({kind:['flight','burn'],motor_model:['physics','scaling'],
                     fill_mode:['fill','target'],weather_source:['planner','manual','cached']})) {
-                    await choices(plan.locator('[data-field="'+field+'"]'),values,tag+' flight '+field);
+                    const selected=field==='motor_model' ? (count===3?'scaling':'') : undefined;
+                    await choices(plan.locator('[data-field="'+field+'"]'),values,tag+' flight '+field,undefined,selected);
                 }
                 assert.equal(await readLocal(motor),'a');
                 assert.equal(await readLocal(mode),'target');

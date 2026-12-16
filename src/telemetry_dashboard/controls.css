@@ -195,3 +195,22 @@
 .gs26-time-plot:is(:fullscreen,.gs26-time-expanded) {box-sizing:border-box;width:100%;height:100%;overflow:auto;padding:var(--gs-space-4);background:var(--gs-surface)}
 .gs26-time-expanded {position:fixed!important;inset:0;z-index:1200}
 .gs26-time-plot:is(:fullscreen,.gs26-time-expanded) :is(.gs26-time-drawing,.gs26-time-canvas-row) {min-height:45vh}
+
+/* Keep help text inside the information buttons as the reader enlarges it. */
+:where([data-workspace-tab="network-topology"], [data-workspace-tab="data-export"],
+       [data-workspace-tab="live-diagrams"], [data-workspace-tab="raw-streams"],
+       [data-workspace-tab="simulator"], [data-workspace-tab="flightforge"],
+       .gs26-settings-dialog) button.gs26-info-button.gs26-info-button {
+  width: max(28px, 1.75em) !important;
+  min-width: max(28px, 1.75em) !important;
+  height: max(28px, 1.75em) !important;
+  min-height: max(28px, 1.75em) !important;
+}
+[data-flight-sim] .gs26-info-heading { gap: var(--gs-space-2); }
+
+#recording-picker-export,
+.gs26-dashboard-shell .gs26-checklist-file-exports > button {
+  height: auto !important;
+  line-height: 1.4 !important;
+  white-space: normal;
+}

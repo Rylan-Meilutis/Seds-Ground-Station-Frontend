@@ -192,7 +192,7 @@ export function paintedText(root, options = {}) {
 // Chromium does not expose the native date/time segments as page text nodes.
 // Measure a native input of the same type and value, locale, step, computed typography and
 // box styling at intrinsic width, including the native calendar affordance.
-export function nativeDateSize(input) {
+export function nativeDateSize(input, keepReference = false) {
     if(!['datetime-local','date','time'].includes(input.type) || !input.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}))
         throw new Error('Expected a visible native date or time field');
     const clone=input.cloneNode(false), css=getComputedStyle(input);
@@ -206,6 +206,7 @@ export function nativeDateSize(input) {
     }
     for(const name of ['font-family','font-style','font-weight','font-size','font-stretch','letter-spacing','word-spacing','font-variant-numeric'])
         clone.style.setProperty(name,css.getPropertyValue(name),'important');
+    if (keepReference) clone.dataset.nativeDateReference = '';
     input.after(clone);
     try {
         const required=clone.getBoundingClientRect().width, width=input.getBoundingClientRect().width;
@@ -223,7 +224,7 @@ export function nativeDateSize(input) {
         const available=Math.max(0,right-left);
         return {label:input.labels?.[0]?.innerText?.trim(),width,required,available,visibleBounds:{left,right},clips,
             inputClipped:required>width+1,viewportClipped:width>available+1,clipped:required>available+1};
-    } finally {clone.remove();}
+    } finally {if (!keepReference) clone.remove();}
 }
 
 export {nativeDateSize as emptyDatetime};
@@ -236,14 +237,16 @@ export async function dateSegments(session,selector,type='datetime-local') {
     const descendants=[];
     function visit(n) {
         const attr=Object.fromEntries(Array.from({length:(n.attributes||[]).length/2},(_,i)=>n.attributes.slice(2*i,2*i+2)));
-        if(attr.pseudo || n.pseudoIdentifier)descendants.push({id:n.backendNodeId,pseudo:attr.pseudo || n.pseudoIdentifier});
+        if(attr.pseudo || n.pseudoIdentifier)descendants.push({id:n.backendNodeId,pseudo:attr.pseudo || n.pseudoIdentifier,
+            text:(n.children || []).filter(child=>child.nodeType===3).map(child=>child.nodeValue).join('')});
         for(const child of [...(n.children||[]),...(n.shadowRoots||[]),...(n.pseudoElements||[])])visit(child);
     }
     visit(node);
     async function bounds(id) {
         const {model}=await session.send('DOM.getBoxModel',{backendNodeId:id});
         const p=model.content;
-        return {left:Math.min(p[0],p[2],p[4],p[6]),right:Math.max(p[0],p[2],p[4],p[6])};
+        return {left:Math.min(p[0],p[2],p[4],p[6]),right:Math.max(p[0],p[2],p[4],p[6]),
+            top:Math.min(p[1],p[3],p[5],p[7]),bottom:Math.max(p[1],p[3],p[5],p[7])};
     }
     const host=await bounds(node.backendNodeId);
     const editor=descendants.find(n=>n.pseudo==='-webkit-datetime-edit');
@@ -259,7 +262,7 @@ export async function dateSegments(session,selector,type='datetime-local') {
     for(const n of descendants.filter(n=>/datetime-edit-(?:year|month|day|hour|minute|second|ampm)-field$/.test(n.pseudo))) {
         const r=await bounds(n.id).catch(()=>null);
         if(!r || r.right<=r.left)continue;
-        fields.push({field:n.pseudo,...r,clipped:r.right>limit.right+1 || r.left<limit.left-1});
+        fields.push({field:n.pseudo,text:n.text,...r,clipped:r.right>limit.right+1 || r.left<limit.left-1});
     }
     const expected={date:['year','month','day'],time:['hour','minute'],
         'datetime-local':['year','month','day','hour','minute']}[type];

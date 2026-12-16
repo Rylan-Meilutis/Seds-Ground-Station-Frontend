@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict';
 import {dateSegments,nativeDateSize} from './painted-control-text.mjs';
 
+import {dateFitProof} from './recordings-control-fit.mjs';
+
 const captions=['Optional from (UTC)','to (UTC, exclusive)'];
 const values=['2024-02-29','00:00','2024-03-01','23:59'];
 
@@ -56,13 +58,15 @@ export async function inspectPreviewDates(page,region,session,scope,ordinaryFont
         for(const [i,{input,caption,label,type}] of controls.entries()) {
             const size=await input.evaluate(nativeDateSize);
             assert.equal(size.label,label);
-            const native=await dateSegments(session,scope+' [data-qa-date="'+i+'"]',type);
+            const selector=scope+' [data-qa-date="'+i+'"]';
+            const native=await dateSegments(session,selector,type);
             for(const field of native.fields)field.outsideViewport=field.left<size.visibleBounds.left-1 || field.right>size.visibleBounds.right+1;
             const indicator=native.indicator;
             if(type==='date')assert(indicator,'Expected the native calendar picker');
             const pickerClipped=indicator && (indicator.left<size.visibleBounds.left-1 || indicator.right>size.visibleBounds.right+1);
-            data.push({state,caption,type,...size,native});
-            if(size.clipped || size.viewportClipped || pickerClipped || native.fields.some(f=>f.clipped || f.outsideViewport))
+            const proof=await dateFitProof(input,session,selector,type,size,native);
+            data.push({state,caption,type,...size,native,proof});
+            if((size.clipped && !proof?.fits) || size.viewportClipped || pickerClipped || native.fields.some(f=>f.clipped || f.outsideViewport))
                 failures.push({kind:type,label:caption+' / '+label,state,reason:'Date or time control or a native segment is clipped'});
         }
     }
