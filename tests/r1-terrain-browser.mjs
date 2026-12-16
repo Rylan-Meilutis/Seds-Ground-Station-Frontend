@@ -144,12 +144,13 @@ async function checkLayout(page,holder){
     const follow=holder.locator('[data-terrain-follow]');
     const fontSize=()=>follow.evaluate(el=>parseFloat(getComputedStyle(el).fontSize));
     const normal=await fontSize();
+    let original;
     for(const factor of [1,2]){
         try{
             if(factor===2)await large(page,selector,true,2);
             await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
             assert.ok(Math.abs(await fontSize()/normal-factor)<.015,'Measured Follow caption scale');
-            const geometry=await holder.evaluate(pane=>{
+            const readGeometry=()=>holder.evaluate(pane=>{
                 const rect=el=>el.getBoundingClientRect();
                 const paneBox=rect(pane),frame=rect(pane.querySelector('[data-terrain-frame]'));
                 const follow=rect(pane.querySelector('[data-terrain-follow]'));
@@ -161,18 +162,39 @@ async function checkLayout(page,holder){
                 // including any wrap below the rectangle assigned to the credit.
                 const lines=Array.from(ink.getClientRects()).filter(r=>r.width>0 && r.height>0);
                 const chips=[...pane.querySelectorAll('[data-terrain-chip]')].filter(e=>!e.hidden).map(rect);
-                return {sameRow:Math.min(follow.bottom,chooser.bottom)>Math.max(follow.top,chooser.top) && chooser.right<=follow.left+1,
+                const peers=[...pane.parentElement.querySelectorAll(':scope > [data-replay-pane], :scope > [data-replay-divider]')]
+                    .filter(el=>el!==pane).map(rect);
+                const checks={sameRow:Math.min(follow.bottom,chooser.bottom)>Math.max(follow.top,chooser.top) && chooser.right<=follow.left+1,
                     frameFits:frame.width>0 && frame.height>0 && frame.top>=Math.max(follow.bottom,chooser.bottom)-1 &&
                         frame.bottom<=paneBox.bottom+1 && frame.bottom<=credits.top+1,
                     chipsFit:chips.length===3 && chips.every(c=>c.top>=frame.top-1 && c.bottom<=frame.bottom+1 && c.left>=frame.left-1 && c.right<=frame.right+1),
                     creditFits:credits.bottom<=paneBox.bottom+1 && credits.right<=paneBox.right+1 &&
                         lines.length>0 && lines.every(r=>r.top>=frame.bottom-1 && r.left>=paneBox.left-1 &&
-                            r.right<=paneBox.right+1 && r.bottom<=Math.min(paneBox.bottom,credits.bottom)+1)};
+                            r.right<=paneBox.right+1 && r.bottom<=Math.min(paneBox.bottom,credits.bottom)+1),
+                    peersFit:peers.every(r=>Math.min(r.right,paneBox.right)-Math.max(r.left,paneBox.left)<=1 ||
+                        Math.min(r.bottom,paneBox.bottom)-Math.max(r.top,paneBox.top)<=1)};
+                return {checks,pane:paneBox.toJSON(),frame:frame.toJSON(),credits:credits.toJSON(),
+                    creditLines:lines.map(r=>r.toJSON()),peers:peers.map(r=>r.toJSON())};
             });
-            assert.deepEqual(geometry,{sameRow:true,frameFits:true,chipsFit:true,creditFits:true},'Map, controls and attribution fit at '+factor+'×');
+            let geometry;
+            try {
+                // A text resize can change a split's minimum after the wrapped credit is painted.
+                await waitFor(async()=>{
+                    geometry=await readGeometry();
+                    return Object.values(geometry.checks).every(Boolean);
+                },'Map, controls and attribution fit at '+factor+'×');
+            } catch(error) {
+                throw new Error(error.message+' · '+JSON.stringify(geometry),{cause:error});
+            }
+            assert.deepEqual(geometry.checks,{sameRow:true,frameFits:true,chipsFit:true,creditFits:true,peersFit:true});
+            if(factor===1)original=geometry.pane;
             if(process.env.GS_UI_ARTIFACTS)await holder.screenshot({path:path.join(process.env.GS_UI_ARTIFACTS,['saved-terrain',theme,width,factor+'x'].join('-')+'.png')});
         }finally{if(factor===2)await large(page,selector,false);}
     }
+    await waitFor(async()=>{
+        const restored=await holder.boundingBox();
+        return restored && Math.abs(restored.width-original.width)<=1 && Math.abs(restored.height-original.height)<=1;
+    },'Restoring normal text restores the original split size');
 }
 
 let peer;

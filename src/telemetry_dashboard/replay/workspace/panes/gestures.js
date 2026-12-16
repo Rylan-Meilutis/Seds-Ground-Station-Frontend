@@ -12,6 +12,7 @@ const phone = window.matchMedia('(max-width: 700px)');
 const parent = root.parentElement;
 const tools = root.querySelector('.gs26-replay-layout-tools');
 let lastSize = '';
+const terrain = watchTerrainLayout(root.querySelector('.gs26-replay-canvas'), measure);
 function measure() {
     const unit = size(), width = root.clientWidth / unit;
     const gap = Number.parseFloat(getComputedStyle(root).rowGap) || 0;
@@ -22,10 +23,11 @@ function measure() {
     }
     const height = Math.max(0, available - tools.getBoundingClientRect().height - gap) / unit;
     const narrow = phone.matches || width < 32;
-    const signature = [width, height, narrow].join('/');
+    const terrain_heights = terrain.heights(unit);
+    const signature = JSON.stringify([width, height, narrow, terrain_heights]);
     if (width > 0 && signature !== lastSize) {
         lastSize = signature;
-        send({kind:'Size', width, height, phone:narrow});
+        send({kind:'Size', width, height, phone:narrow, terrain_heights});
     }
 }
 const observer = new ResizeObserver(measure);
@@ -99,6 +101,7 @@ root.addEventListener('keydown', event => {
 }, {signal});
 observers.set(root.id, () => {
     cancelAnimationFrame(frame);
+    terrain.disconnect();
     observer.disconnect();
     controller.abort();
     observers.delete(root.id);

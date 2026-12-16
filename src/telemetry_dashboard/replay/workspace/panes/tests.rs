@@ -160,6 +160,7 @@ fn desktop_constraints_apply_to_nested_children_and_do_not_overwrite_preferred_f
     let mut bars = Vec::new();
     geometry::place(
         &layout.tree,
+        &Default::default(),
         Rect {
             x: 0.,
             y: 0.,
@@ -172,6 +173,51 @@ fn desktop_constraints_apply_to_nested_children_and_do_not_overwrite_preferred_f
     assert!(leaves.iter().all(|(_, box_)| box_.w >= 15. - 1e-9));
     assert!(bars[0].percent <= bars[0].max && bars[0].percent < 90);
     assert_eq!(layout.tree.parent(1).unwrap().2, 90);
+}
+
+#[test]
+fn enlarged_terrain_keeps_its_attribution_and_sibling_inside_the_canvas() {
+    let tree = Node::Split {
+        id: 3,
+        axis: Axis::Down,
+        percent: 40,
+        first: Box::new(Node::Pane {
+            id: 1,
+            view: View::Flight,
+        }),
+        second: Box::new(Node::Pane {
+            id: 2,
+            view: View::Sensors,
+        }),
+    };
+    let rectangles = |heights| {
+        let (_, minimum) = geometry::minimum(&tree, &heights);
+        let height = minimum.max(32.);
+        let mut panes = Vec::new();
+        let mut dividers = Vec::new();
+        geometry::place(
+            &tree,
+            &heights,
+            Rect {
+                w: 64.,
+                h: height,
+                ..Rect::default()
+            },
+            &mut panes,
+            &mut dividers,
+        );
+        (height, panes[0].1, panes[1].1, dividers[0].rect)
+    };
+    let (normal, before, _, _) = rectangles(Default::default());
+    assert_eq!(normal, 32.);
+    assert!((before.h - (normal - geometry::GUTTER) * 0.4).abs() < 1e-9);
+    // A size from a pane previously displaying terrain must not constrain its replacement.
+    let (enlarged, map, sensors, divider) = rectangles([(1, 24.), (2, 40.)].into());
+    assert!((enlarged - 34. - geometry::GUTTER).abs() < 1e-9);
+    assert!((map.h - 24.).abs() < 1e-9);
+    assert!((divider.y - map.h).abs() < 1e-9 && (sensors.y - divider.y - divider.h).abs() < 1e-9);
+    assert!((sensors.y + sensors.h - enlarged).abs() < 1e-9 && sensors.h >= 10. - 1e-9);
+    assert_eq!(rectangles(Default::default()).1.h, before.h);
 }
 
 #[test]

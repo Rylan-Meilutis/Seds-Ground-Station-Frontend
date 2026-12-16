@@ -43,6 +43,7 @@ enum Gesture {
         width: f64,
         height: f64,
         phone: bool,
+        terrain_heights: Vec<(u64, f64)>,
     },
     Drag {
         id: u64,
@@ -74,6 +75,7 @@ pub(super) fn Panes(
     });
     let mut dialog = use_signal(|| None::<Dialog>);
     let mut viewport = use_signal(|| None::<(f64, f64, bool)>);
+    let mut terrain_heights = use_signal(BTreeMap::<u64, f64>::new);
     let mut drag = use_signal(|| None::<(u64, u8)>);
     let mut save_failed = use_signal(|| false);
     let choices: Vec<_> = choices
@@ -131,7 +133,8 @@ pub(super) fn Panes(
         layout.tree.resize(id, percent);
     }
     let panes = layout.tree.leaves();
-    let (min_w, min_h) = geometry::minimum(&layout.tree);
+    let measured = terrain_heights.read();
+    let (min_w, min_h) = geometry::minimum(&layout.tree, &measured);
     let (w, h, narrow) = viewport().unwrap_or_default();
     let stack = narrow || w < min_w;
     let pager = stack && layout.phone == Phone::Swipe && panes.len() > 1;
@@ -151,6 +154,7 @@ pub(super) fn Panes(
     if !stack && viewport().is_some() {
         geometry::place(
             &layout.tree,
+            &measured,
             Rect {
                 w,
                 h: height,
@@ -160,6 +164,7 @@ pub(super) fn Panes(
             &mut bars,
         );
     }
+    drop(measured);
     // A reused pane can cross the desktop breakpoint without remounting.
     // Clear every dimension set by the previous split, even during a resize.
     let canvas = if stack {
@@ -216,13 +221,16 @@ pub(super) fn Panes(
         section { id:"{root}", class:"gs26-replay-panes", aria_label:"Replay panes",
             onmounted:move |_| {
                 spawn(async move {
-                    let mut js = document::eval(include_str!("panes/gestures.js"));
+                    let mut js = document::eval(concat!(
+                        include_str!("terrain/layout.js"), "\n", include_str!("panes/gestures.js")
+                    ));
                     if js.send(format!("gs26-replay-panes-{instance}")).is_err() { return; }
                     while let Ok(message) = js.recv::<Gesture>().await {
                         match message {
-                            Gesture::Size { width, height, phone } => {
+                            Gesture::Size { width, height, phone, terrain_heights: heights } => {
                                 if width.is_finite() && height.is_finite() && width > 0. {
                                     viewport.set(Some((width,height,phone)));
+                                    terrain_heights.set(heights.into_iter().collect());
                                 }
                             }
                             Gesture::Drag { id, percent } => drag.set(Some((id,percent))),
