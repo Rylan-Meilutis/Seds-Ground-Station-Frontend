@@ -228,7 +228,7 @@ pub(in crate::telemetry_dashboard) fn LocalOutageNotice(
             if !linked { span { "{record.message}" } }
             if let Some(at) = acknowledged {
                 small { "Acknowledged on this device · {format_timestamp_ms_local_datetime(at)}" }
-            } else {
+            } else if crate::telemetry_dashboard::occurrence_reviews::may_review() {
                 button {
                     class: "gs-btn gs-btn--ghost", r#type: "button",
                     style: "white-space:normal;line-height:1.35;height:auto;min-height:44px;max-width:100%;",

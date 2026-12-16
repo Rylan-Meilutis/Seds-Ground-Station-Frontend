@@ -18,6 +18,8 @@ pub fn ErrorsTab(
         .history_error_message()
         .map(str::to_owned);
     let has_errors = !errors.read().is_empty();
+    // Acknowledge and Dismiss need the Actions permission (station enforced).
+    let may_review = super::occurrence_reviews::may_review();
     let condition_view = super::ALERT_CONDITION_VIEW.read().clone();
     let shown = super::alert_conditions::newest_first(errors.read().iter().filter(|event| {
         !matches!(
@@ -43,13 +45,15 @@ pub fn ErrorsTab(
             // with the same pill style (the clear confirmation wraps below).
             div { style: "display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:0 0 8px 0;",
                 h2 { style: "margin:0; color:{theme.text_primary}; flex:1;", "{translate_text(\"Errors\")}" }
-                button {
-                    disabled: !has_errors,
-                    style: "{ack_button_style}",
-                    onclick: move |_| {
-                        on_ack.call(());
-                    },
-                    "{translate_text(\"Acknowledge\")}"
+                if may_review {
+                    button {
+                        disabled: !has_errors,
+                        style: "{ack_button_style}",
+                        onclick: move |_| {
+                            on_ack.call(());
+                        },
+                        "{translate_text(\"Acknowledge\")}"
+                    }
                 }
                 ClearHistoryControl { theme: theme.clone(), on_cleared: on_history_cleared }
             }
@@ -72,7 +76,7 @@ pub fn ErrorsTab(
                         style: "border:1px solid {theme.error_border}; background:{theme.error_background}; color:{theme.error_text}; padding:10px; border-radius:var(--gs-radius-lg,14px);",
                         strong { "Active: {error.board_label}" }
                         p { "{error.message}" }
-                        if error.dismissible {
+                        if error.dismissible && may_review {
                             crate::telemetry_dashboard::dismiss::DismissButton {
                                 onclick: {
                                     let key = error.dismissal_key();
@@ -80,7 +84,7 @@ pub fn ErrorsTab(
                                 },
                             }
                             small { style: "display:block; margin-top:6px;", "Hides this Abort until the board aborts again. Launch still follows the station." }
-                        } else {
+                        } else if !error.dismissible {
                             small { "Clears only after a fresh confirmed report from this board. Acknowledging history does not clear it." }
                         }
                     }
@@ -321,6 +325,9 @@ pub(in crate::telemetry_dashboard) fn DismissResolvedErrorsButton(
     cutoff_ms: i64,
     mut dismissed_error_ts: Signal<i64>,
 ) -> Element {
+    if !super::occurrence_reviews::may_review() {
+        return rsx! {};
+    }
     rsx! {
         button {
             class: "gs26-status-count",

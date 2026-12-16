@@ -188,3 +188,33 @@ fn an_acknowledged_error_under_a_dismissed_abort_leaves_another_error_blinking()
     let both = BTreeSet::from(["desk:1", "desk:2"]);
     assert_eq!(attention(&rows, Severity::Error, &[&both]), 0);
 }
+
+#[test]
+fn without_the_actions_permission_no_row_offers_acknowledge_or_dismiss() {
+    let active = record("1", ConditionState::Active, "binder");
+    let unknown = record("2", ConditionState::Unknown, "binder");
+    let resolved = record("3", ConditionState::Resolved, "binder");
+    let outage = record("4", ConditionState::Active, "board_offline:Shelf");
+    for row in [&active, &unknown, &resolved, &outage] {
+        assert_eq!(offer(row, false, true, false, false), None, "{}", row.key);
+    }
+    assert_eq!(
+        offer(&active, true, false, false, false),
+        Some(Action::Acknowledge)
+    );
+    assert_eq!(
+        offer(&unknown, true, false, false, false),
+        Some(Action::Acknowledge)
+    );
+    assert_eq!(
+        offer(&resolved, true, false, false, false),
+        Some(Action::Dismiss)
+    );
+    assert_eq!(offer(&outage, true, false, false, false), None);
+    assert_eq!(
+        offer(&outage, true, true, false, false),
+        Some(Action::Acknowledge)
+    );
+    assert_eq!(offer(&active, true, false, true, false), None);
+    assert_eq!(offer(&resolved, true, false, false, true), None);
+}

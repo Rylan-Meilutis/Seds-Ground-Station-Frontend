@@ -10,7 +10,9 @@ const output = process.env.GS_UI_ARTIFACTS;
 const sizes = [[1280, 800], [430, 932], [320, 800]];
 const now = 1730000000000;
 const reviewsPath = '/api/alerts/reviews', notesPath = '/api/alerts/disconnections';
-const admin = 'Avery', viewer = 'Morgan', guest = 'Riley';
+// Avery (administrator) and Morgan hold the Actions permission; Quinn views
+// data only and is offered no Acknowledge or Dismiss (the station refuses it).
+const admin = 'Avery', viewer = 'Morgan', guest = 'Riley', reader = 'Quinn';
 
 function row(id, key, source, severity, state, message, authority = 'office') {
     return {key, source, authority, occurrence_id: authority + ':' + id, severity, state, message,
@@ -19,7 +21,9 @@ function row(id, key, source, severity, state, message, authority = 'office') {
 
 // One station shared by every client: conditions, outage notes and reviews.
 function station(kind) {
-    const peer = {clients: [], reviews: [], notes: null, posts: [], clock: {timestamp_ms: now, utc_synced: true}, revision: 1};
+    const peer = {clients: [], reviews: [], notes: null, posts: [], clock: {timestamp_ms: now, utc_synced: true}, revision: 1,
+        actions: new Set([admin, viewer])};
+    peer.permissionsOf = user => ({view_data: true, send_commands: peer.actions.has(user)});
     if (kind === 'restart') {
         const key = 'tank_overpressure_protection_degraded:VB';
         const error = {...row(8, key, 'VB', 'error', 'unknown', 'Tank pressure not trusted: no fresh reading.', 'session-a'),
@@ -47,7 +51,7 @@ function station(kind) {
     peer.tell = (ty, data) => { for (const send of peer.clients) send(ty, data); };
     peer.tick = () => { peer.revision++; peer.tell('AlertConditions', peer.conditions()); };
     peer.read = (name, user) => {
-        if (name === reviewsPath) return {json: {version: 1, can_review: user !== guest, can_review_outages: user === admin,
+        if (name === reviewsPath) return {json: {version: 1, can_review: peer.actions.has(user), can_review_outages: user === admin,
             reviews: peer.reviews.filter(r => r.run_authority === peer.conditions().authority
                 && peer.records.some(c => c.occurrence_id === r.occurrence_id))}};
         if (name === notesPath && kind === 'restart') {
@@ -73,6 +77,8 @@ function station(kind) {
         const record = peer.records.find(r => r.authority === authority && r.occurrence_id === occurrence_id);
         if (!record) return {status: 409, json: {code: 'occurrence_changed', reason: 'This alert is no longer listed by the station.'}};
         if (user === guest) return {status: 403, json: {code: 'sign_in_required', reason: 'Sign in to share.'}};
+        if (!peer.actions.has(user)) return {status: 403, json: {code: 'actions_required',
+            reason: 'Only accounts with the Actions permission can acknowledge or dismiss alerts for every viewer.'}};
         const run = peer.conditions().authority;
         let review = peer.reviews.find(r => r.run_authority === run && r.occurrence_id === occurrence_id && r.action === action);
         if (!review) {
@@ -239,6 +245,42 @@ try {
                 assert.equal(await a.page.evaluate(() => localStorage.getItem('gs26_keep_alert_reviews_local')), 'on');
                 console.log('PASS', theme, 'client setting "Keep my own dismissals local" defaults off and saves');
             } finally { await a.close(); await b.close(); await c.close(); }
+        }
+        // 3. Only the Actions permission offers Acknowledge and Dismiss; a
+        // viewer with viewing data alone sees the same rows without them, and
+        // a permission change shows or hides them without a reload.
+        {
+            const peer = station('shared');
+            const a = await join(engine, peer, theme, viewer), q = await join(engine, peer, theme, reader);
+            const offers = async (ui, tab, id, name) => {
+                // A permission change remounts the dashboard; come back to the tab.
+                if (!await occurrence(ui, id).isVisible()) await ui.tab(tab);
+                return occurrence(ui, id).getByRole('button', {name, exact: true}).count();
+            };
+            try {
+                for (const ui of [a, q]) { await ui.tab('Warnings'); await occurrence(ui, 'office:1').waitFor(); }
+                await occurrence(a, 'office:1').getByRole('button', {name: 'Acknowledge', exact: true}).waitFor();
+                assert.equal(await offers(q, 'Warnings', 'office:1', 'Acknowledge'), 0, 'a viewer is offered no Acknowledge');
+                assert.equal(await q.page.getByRole('button', {name: 'Clear warnings', exact: true}).count(), 0);
+                await waitFor(async () => await alertOf(q, 'Warnings') === 'warning', 'the warning still needs attention for the viewer');
+                await shots(a, theme, 'alerts-actions-user');
+                await shots(q, theme, 'alerts-viewdata-user');
+                for (const ui of [a, q]) { await ui.tab('Errors'); await occurrence(ui, 'office:2').waitFor(); }
+                await occurrence(a, 'office:2').getByRole('button', {name: 'Dismiss', exact: true}).waitFor();
+                assert.equal(await offers(q, 'Errors', 'office:2', 'Dismiss'), 0, 'a viewer is offered no Dismiss');
+                assert.equal(await q.page.locator('.gs26-message-history').getByRole('button', {name: 'Acknowledge', exact: true}).count(), 0,
+                    'no Errors tab Acknowledge for a viewer');
+                await shots(q, theme, 'errors-viewdata-user');
+                // Granted in place: the controls appear after the next session read.
+                peer.actions.add(reader);
+                await waitFor(async () => await offers(q, 'Errors', 'office:2', 'Dismiss') === 1, 'Dismiss appears once granted');
+                await shots(q, theme, 'errors-viewdata-user-granted');
+                peer.actions.delete(reader);
+                await waitFor(async () => await offers(q, 'Errors', 'office:2', 'Dismiss') === 0, 'Dismiss disappears once revoked');
+                assert.equal(peer.posts.length, 0, 'a viewer sent nothing');
+                assert.deepEqual([a, q].flatMap(ui => ui.errors), []);
+                console.log('PASS', theme, 'Acknowledge and Dismiss only with the Actions permission, refreshed in place');
+            } finally { await a.close(); await q.close(); }
         }
     }
 } finally { await engine.close(); }

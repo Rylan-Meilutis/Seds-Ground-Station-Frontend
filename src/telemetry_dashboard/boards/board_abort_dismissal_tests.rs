@@ -72,8 +72,36 @@ fn shown(html: &str, snapshot: &BoardAbortSnapshot) -> Vec<String> {
         .collect()
 }
 
+/// Dismissing needs the Actions permission: an operator session, in its own
+/// process so no other test's session can change it meanwhile.
+fn operator_child(name: &str) -> bool {
+    crate::auth::hold_station_identity_for_test();
+    if !crate::telemetry_dashboard::command_owner::isolated_test_child(module_path!(), name) {
+        return false;
+    }
+    crate::auth::set_current_session(crate::auth::StoredAuthSession {
+        token: "dismissal-test-token".into(),
+        remember_me: false,
+        session: crate::auth::SessionStatus {
+            authenticated: true,
+            permissions: crate::auth::Permissions {
+                view_data: true,
+                send_commands: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+    });
+    true
+}
+
 #[test]
 fn hitl_dismissals_cover_every_board_and_survive_a_reload_on_errors_and_connection_status() {
+    if !operator_child(
+        "hitl_dismissals_cover_every_board_and_survive_a_reload_on_errors_and_connection_status",
+    ) {
+        return;
+    }
     let saved = persist::get_string(STORAGE_KEY);
     let snapshot: BoardAbortSnapshot = decode("board-abort/status-hitl");
     assert_eq!(
@@ -117,4 +145,36 @@ fn hitl_dismissals_cover_every_board_and_survive_a_reload_on_errors_and_connecti
         "dismissed aborts reappeared after a reload on the Errors or Connection Status tab: {still:?}"
     );
     assert_eq!(reshown, vec![again.active_errors[0].board.clone()]);
+}
+
+#[test]
+fn a_viewer_without_the_actions_permission_is_offered_no_dismiss() {
+    crate::auth::hold_station_identity_for_test();
+    if !crate::telemetry_dashboard::command_owner::isolated_test_child(
+        module_path!(),
+        "a_viewer_without_the_actions_permission_is_offered_no_dismiss",
+    ) {
+        return;
+    }
+    crate::auth::set_current_session(crate::auth::StoredAuthSession {
+        token: "viewer-test-token".into(),
+        remember_me: false,
+        session: crate::auth::SessionStatus {
+            authenticated: true,
+            permissions: crate::auth::Permissions {
+                view_data: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+    });
+    let snapshot: BoardAbortSnapshot = decode("board-abort/status-hitl");
+    let (dom, _) = launch(errors_app, &snapshot);
+    let html = dioxus::ssr::render(&dom);
+    assert_eq!(shown(&html, &snapshot).len(), 7, "every Abort stays shown");
+    assert_eq!(html.matches("aria-label=\"Dismiss\"").count(), 0, "{html}");
+    assert!(
+        !html.contains(">Acknowledge<"),
+        "no Errors tab Acknowledge: {html}"
+    );
 }

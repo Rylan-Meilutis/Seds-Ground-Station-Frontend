@@ -1,7 +1,8 @@
 //! Acknowledge and Dismiss for one condition occurrence, shared through the
 //! station (`/api/alerts/reviews`) so every connected viewer shows the same
 //! review, or kept on this device (the client setting "Keep my own dismissals
-//! local", a station without the route, or a viewer without the grant).
+//! local", or a station without the route). Only an account with the Actions
+//! permission is offered either; the station refuses anyone else.
 //! A review only changes attention: an acknowledged active or unknown
 //! condition stays listed and counted; only a resolved one can be dismissed.
 //! A review counts only in the station run (snapshot authority) it was made
@@ -195,18 +196,43 @@ pub(in crate::telemetry_dashboard) fn dismissed(record: &Record) -> bool {
     record.state == ConditionState::Resolved && shown(record, Action::Dismiss).is_some()
 }
 
+/// Acknowledge and Dismiss of station conditions need the Actions permission
+/// (`send_commands`); the station refuses anyone else (`actions_required`).
+/// Read live from the session, so a permission change shows or hides the
+/// control without a reload. Items about this device's own link are not
+/// station conditions and stay dismissible for everyone.
+pub(in crate::telemetry_dashboard) fn may_review() -> bool {
+    crate::auth::can_view_actions()
+}
+
 /// The action a row offers, if any.
 pub(in crate::telemetry_dashboard) fn offered(record: &Record) -> Option<Action> {
+    offer(
+        record,
+        may_review(),
+        SHARED.read().as_ref().is_some_and(|s| s.can_review_outages),
+        acknowledged(record),
+        dismissed(record),
+    )
+}
+
+/// [`offered`] from its inputs.
+pub(in crate::telemetry_dashboard) fn offer(
+    record: &Record,
+    may_review: bool,
+    can_review_outages: bool,
+    acknowledged: bool,
+    dismissed: bool,
+) -> Option<Action> {
+    if !may_review {
+        return None;
+    }
     match record.state {
-        ConditionState::Resolved => (!dismissed(record)).then_some(Action::Dismiss),
+        ConditionState::Resolved => (!dismissed).then_some(Action::Dismiss),
         // A board outage keeps the administrator rule (its outage note, or a
         // shared review by an administrator); nobody else is offered one.
-        _ if board_outage(record)
-            && !SHARED.read().as_ref().is_some_and(|s| s.can_review_outages) =>
-        {
-            None
-        }
-        _ => (!acknowledged(record)).then_some(Action::Acknowledge),
+        _ if board_outage(record) && !can_review_outages => None,
+        _ => (!acknowledged).then_some(Action::Acknowledge),
     }
 }
 
@@ -280,6 +306,9 @@ pub(in crate::telemetry_dashboard) async fn review(
     record: Record,
     action: Action,
 ) -> Result<(), String> {
+    if !may_review() {
+        return Err("Only accounts with the Actions permission can acknowledge or dismiss.".into());
+    }
     remember_locally(
         &current_run(),
         &record,

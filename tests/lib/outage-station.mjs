@@ -36,7 +36,11 @@ export async function waitFor(check, why) {
     assert.fail('Timed out waiting for ' + why);
 }
 export async function openArchive(chromium, peer, theme, user = viewer.username) {
-    const currentViewer = {...viewer, username:user};
+    // A peer may give accounts their own permissions (`permissionsOf`); the
+    // session route answers with the current value on every read, so a test
+    // can change it while the app runs.
+    const grant = () => peer.permissionsOf?.(user) ?? viewer.permissions;
+    const currentViewer = {...viewer, username:user, permissions:grant()};
     const context = await chromium.newContext({viewport:{width:1280,height:800}, colorScheme:theme,
         serviceWorkers:'block', timezoneId:'UTC', locale:'en-US'});
     const errors = [], writes = [], sockets = new Set(), timers = new Set();
@@ -108,7 +112,7 @@ export async function openArchive(chromium, peer, theme, user = viewer.username)
             if (name === '/api/station-modes') modeReads++;
             const extra = await peer.read?.(name, user);
             if (extra) return route.fulfill(extra);
-            const common = {'/api/layout':layout,'/api/auth/session':currentViewer,'/api/station-modes':modes,
+            const common = {'/api/layout':layout,'/api/auth/session':{...currentViewer, permissions:grant()},'/api/station-modes':modes,
                 '/api/alerts/conditions':peer.conditions(),'/api/alerts':[],
                 '/api/action_policy':{key_enabled:false,software_buttons_enabled:false,controls:[]}};
             if (name === '/api/network_time') {

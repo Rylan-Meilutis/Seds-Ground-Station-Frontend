@@ -72,6 +72,10 @@ pub(in crate::telemetry_dashboard) fn ClearWarningsButton(
 ) -> Element {
     let mut pending = use_signal(|| false);
     let mut error = use_signal(String::new);
+    // Acknowledging for every viewer needs the Actions permission.
+    if !super::occurrence_reviews::may_review() {
+        return rsx! {};
+    }
     rsx! { div {class:"gs26-status-clear",style:"display:flex;align-items:center;gap:8px;flex-wrap:wrap;",
         button {
             disabled:*pending.read() || latest_warning_ts <= *ack_warning_ts.read(),
