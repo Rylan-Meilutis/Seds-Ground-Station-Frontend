@@ -59,6 +59,27 @@ function storedZip(entries) {
     return Buffer.concat([...contents, central, end]);
 }
 
+const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
+
+export function reachabilityFixture() {
+    const replay = notebook('Archived notebook');
+    const csv = Buffer.from('timestamp_ms,sender_id,data_type,value\n' +
+        replay.samples.map(row => [row.timestamp_ms, row.sender_id, row.data_type, row.values[0]].join(',')).join('\n') + '\n');
+    const parts = {'replay.json': Buffer.from(JSON.stringify(replay)), 'data/telemetry.csv': csv};
+    const manifest = {
+        format: 'gsreplay', version: 1, source: {recording: replay.recording},
+        time_range: {start_ms: firstTime, end_ms: lastTime},
+        entries: Object.entries(parts).map(([name, bytes]) => ({
+            path: name, bytes: bytes.length, sha256: sha256(bytes),
+            ...(name === 'data/telemetry.csv' ? {route: '/api/recordings/' + encodeURIComponent(replay.recording) + '/csv'} : {}),
+        })),
+    };
+    parts['manifest.json'] = Buffer.from(JSON.stringify(manifest));
+    const file = {name: 'notebook.gsreplay', mimeType: 'application/octet-stream',
+        buffer: storedZip(Object.entries(parts))};
+    return {file, csv, manifest};
+}
+
 export function notebookBundle(title, diagrams) {
     const replay = portableFile(title).buffer;
     const manifest = {

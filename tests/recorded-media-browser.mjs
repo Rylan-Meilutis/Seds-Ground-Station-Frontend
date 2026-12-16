@@ -111,7 +111,8 @@ async function exercise(browser, theme, width, height) {
             const r = route.request(), u = new URL(r.url());
             if (['blob:', 'data:'].includes(u.protocol)) return route.continue();
             if (r.method() === 'GET' && u.origin === base.origin && !u.pathname.startsWith('/api') &&
-                (['document', 'stylesheet', 'script', 'font', 'image'].includes(r.resourceType()) || u.pathname.startsWith('/assets/')))
+                (['document', 'stylesheet', 'script', 'font', 'image'].includes(r.resourceType()) ||
+                 u.pathname.startsWith('/assets/') || u.pathname === '/wasm/groundstation_frontend_bg.wasm'))
                 return route.continue();
             requests.push(r.method() + ' ' + u.pathname);
             return route.abort();

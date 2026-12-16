@@ -215,7 +215,7 @@ pub(in crate::telemetry_dashboard) fn ReplayPage() -> Element {
     let selected = (navigation.selected)();
     let epoch = (navigation.generation)();
     let chosen = selected.is_some();
-    let close = move |_: ()| {
+    let mut close = move |_: ()| {
         opening.set(false);
         ticket.with_mut(|n| *n += 1);
         error.set(String::new());

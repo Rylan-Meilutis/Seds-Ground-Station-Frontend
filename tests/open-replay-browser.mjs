@@ -17,7 +17,8 @@ try {
  // bundle (scripts, styles, wasm, fonts, images, models) counts.
  page.on('request',r=>{if(!requests)return;const u=new URL(r.url());if(u.protocol==='blob:'||u.protocol==='data:')return;
   if(['script','stylesheet','font','image'].includes(r.resourceType())&&u.origin===new URL(base).origin&&!u.pathname.startsWith('/api'))return;
-  if(/\.(wasm|js|glb|json)$/.test(u.pathname)&&u.pathname.startsWith('/assets/'))return;
+  if(r.method()==='GET'&&u.origin===new URL(base).origin&&
+     (u.pathname==='/wasm/groundstation_frontend_bg.wasm'||(/\.(wasm|js|glb|json)$/.test(u.pathname)&&u.pathname.startsWith('/assets/'))))return;
   requests.push(r.method()+' '+r.url());});
  page.on('websocket',s=>{if(ws)ws.push(s.url());});
  // A fresh device: no station configured, nothing stored.

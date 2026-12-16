@@ -8,6 +8,7 @@
 // by a build with the More menu (top-bar list, off-by-default pages,
 // version) shows every page it did not hide. Demo mode at /preview of the
 // web bundle; no station.
+import {reachabilityFixture} from './r1-portable-fixtures.mjs';
 import {chooseRecording} from './lib/choose-recording.mjs';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
@@ -32,13 +33,12 @@ const browser=await chromium.launch({headless:true,executablePath:process.env.CH
 const errors=[];
 // A detached file has no dashboard tab menu. Exercise the actual download UI
 // in a fresh viewer session. Only the preview server supplies static assets.
-async function downloadRecording(manifest) {
+async function downloadRecording(manifest,expected) {
  const origin=new URL(base).origin;
  const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,acceptDownloads:true,serviceWorkers:'block'});
  const recording=manifest.source.recording;
  const entry=manifest.entries.find(row=>row.path==='data/telemetry.csv');
  assert.equal(entry.route,'/api/recordings/'+encodeURIComponent(recording)+'/csv');
- const expected=fs.readFileSync(fixture('replay-bundle/flight.csv'));
  const load=name=>JSON.parse(fs.readFileSync(fixture(name),'utf8'));
  const session={username:'Archive reader',authenticated:true,anonymous:false,roles:[],
   permissions:{view_data:true,send_commands:false},can_view_calibration:false,can_edit_calibration:false,
@@ -145,8 +145,8 @@ try {
   await p.locator('#dashboard-tab-picker').getByRole('button',{name:label,exact:true}).click();await shown(p,id);
  }
  // A file selected from the demo opens directly in its own paused workspace.
- const manifest=JSON.parse(fs.readFileSync(fixture('replay-bundle/flight.manifest.json'),'utf8'));
- await p.getByLabel('Open replay file').setInputFiles(fixture('replay-bundle/flight.gsreplay'));
+ const {file: bundle, manifest, csv}=reachabilityFixture();
+ await p.getByLabel('Open replay file').setInputFiles(bundle);
  const file=p.locator('[data-replay-workspace][data-replay-source="file"]');
  await file.getByText('Replay · Read only',{exact:true}).waitFor();
  assert.equal(await file.getAttribute('data-recording'),manifest.source.recording);
@@ -156,7 +156,7 @@ try {
  await file.getByRole('button',{name:'Close replay'}).click();
  await p.getByText('Demo mode — no station connected',{exact:true}).waitFor();
  await phone.close();
- await downloadRecording(manifest);
+ await downloadRecording(manifest,csv);
  assert.deepEqual(errors,[]);
  console.log('PASS direct page navigation and layout list, read-only file playback, and the archived CSV downloaded from the phone tab menu');
 } finally {await browser.close();}
