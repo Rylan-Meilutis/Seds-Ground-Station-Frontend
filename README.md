@@ -131,7 +131,8 @@ hash in that preference. If the station explains a missing grain, open
 
 In **Checklists**, choose **Read only** to browse the station’s lists without changing them.
 Choose a list to see its items in the station’s order with their recorded status. If two
-lists share a name, the picker includes their IDs. **Update progress** returns to the
+lists share a name, the picker includes their IDs. List buttons wrap onto another row
+when their words need more space. **Update progress** returns to the
 existing check, sign-off and administration controls. Both views show the station’s
 reason when it refuses a read, or the HTTP status if it supplies no explanation.
 

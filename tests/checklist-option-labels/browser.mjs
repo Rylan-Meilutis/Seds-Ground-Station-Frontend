@@ -39,6 +39,27 @@ function selectedContrast(button) {
         return (Math.max(bg,fg)+0.05) / (Math.min(bg,fg)+0.05);
     });
 }
+function checklistCaptions(buttons) {
+    return buttons.map(button => {
+        const bounds = button.getBoundingClientRect();
+        const walker = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
+        const words = [];
+        while (walker.nextNode()) {
+            const node = walker.currentNode;
+            for (const match of node.textContent.matchAll(/\S+/g)) {
+                const range = document.createRange();
+                range.setStart(node,match.index);
+                range.setEnd(node,match.index + match[0].length);
+                const rects = [...range.getClientRects()].filter(r => r.width > 0 && r.height > 0);
+                const lines = new Set(rects.map(r => Math.round(r.top))).size;
+                const inside = rects.every(r => r.left >= bounds.left - 1 && r.right <= bounds.right + 1 &&
+                    r.top >= bounds.top - 1 && r.bottom <= bounds.bottom + 1);
+                words.push({word:match[0],lines,inside});
+            }
+        }
+        return words;
+    });
+}
 async function shot(page, selector, name, theme) {
     const region = page.locator(selector).first();
     const font = () => region.evaluate(e => parseFloat(getComputedStyle(e).fontSize));
@@ -47,9 +68,31 @@ async function shot(page, selector, name, theme) {
         const actual = await font();
         if (frame.scale === 1) normalAtWidth.set(frame.width,actual);
         const normal = normalAtWidth.get(frame.width);
-        frames.push({...frame, measuredPx:actual, normalPx:normal});
-        await check([name,theme,frame.width,frame.scale,'text-scale'].join('/'),
+        const observation = {...frame, measuredPx:actual, normalPx:normal};
+        frames.push(observation);
+        const id = [name,theme,frame.width,frame.scale].join('/');
+        await check(id+'/text-scale',
             () => assert(Math.abs(actual - normal * frame.scale) < .2, 'Measured text size differs from the requested size'));
+        if (selector === checklist) {
+            await check(id+'/whole-choice-words',async () => {
+                const group = region.getByRole('group',{name:'Checklist',exact:true});
+                const captions = await group.getByRole('button').evaluateAll(checklistCaptions);
+                observation.checklistCaptions = captions;
+                assert.deepEqual(captions.map(words => words.map(w => w.word).join(' ')),['Library inventory','Desk inventory']);
+                for (const {word,lines,inside} of captions.flat()) {
+                    assert.equal(lines,1,'Visible lines occupied by “'+word+'”');
+                    assert(inside,'“'+word+'” extends outside its button');
+                }
+            });
+            await check(id+'/read-only-contrast',async () => {
+                const mode = region.getByRole('group',{name:'Checklist view',exact:true})
+                    .getByRole('button',{name:'Read only',exact:true,pressed:true});
+                assert(await mode.isEnabled(), 'Read only must be an enabled choice');
+                const [ratio] = await mode.evaluate(selectedContrast);
+                observation.readOnlyContrast = ratio;
+                assert(ratio >= 4.5,'Read only contrast is '+ratio.toFixed(2)+':1');
+            });
+        }
     });
 }
 async function settings(page, openMission = true) {

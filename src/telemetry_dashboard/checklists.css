@@ -20,7 +20,23 @@
 /* Station-assigned names and IDs can be long single words. */
 .gs26-checklist-readonly { overflow-wrap: anywhere; }
 .gs26-checklist-readonly .gs-btn { height: auto !important; white-space: normal; }
-.gs26-checklist-readonly .gs-btn > span { min-width: 0; overflow-wrap: anywhere; }
+.gs26-checklist-readonly .gs-btn > span { min-width: 0; overflow-wrap: break-word; }
 
+.gs26-checklists > [aria-label="Checklist view"] .gs-btn[aria-pressed="true"]:enabled {
+  color: var(--gs-surface);
+  filter: none;
+}
+
+/* Keep each name's longest word when deciding which buttons share a row. */
+.gs26-checklist-readonly [role="group"][aria-label="Checklist"] {
+  display: flex;
+  flex-wrap: wrap;
+}
+.gs26-checklist-readonly [role="group"][aria-label="Checklist"] > .gs-btn {
+  flex: 1 1 min-content;
+  width: auto;
+  min-width: min(9rem, 100%);
+  max-width: 100%;
+}
 [data-checklist-file-summary] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--gs-space-2); }
 [data-checklist-file-summary] .gs-btn { height: auto !important; line-height: 1.35 !important; max-width: 100%; white-space: normal; padding-block: var(--gs-space-2) !important; }
