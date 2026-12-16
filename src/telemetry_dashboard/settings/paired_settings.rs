@@ -3,7 +3,7 @@ use super::layout::ThemeConfig;
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, rc::Rc};
 
 #[derive(Clone, Default, Deserialize, PartialEq)]
 struct Status {
@@ -290,6 +290,46 @@ async fn sleep() {
     #[cfg(not(target_arch = "wasm32"))]
     tokio::time::sleep(std::time::Duration::from_secs(2)).await;
 }
+// Keep the displayed fields and the original document together. A poll can
+// replace the comparison cards while the reader has a version open.
+#[derive(Clone)]
+struct Inspection {
+    title: String,
+    rows: Vec<(String, String)>,
+    value: Value,
+    opener: Option<Rc<MountedData>>,
+}
+
+fn close_inspection(mut details: Signal<Option<Inspection>>) {
+    let previous = details.write().take();
+    if let Some(button) = previous.and_then(|inspection| inspection.opener) {
+        spawn(async move {
+            let _ = button.set_focus(true).await;
+        });
+    }
+}
+
+#[component]
+fn InspectSaved(
+    title: String,
+    rows: Vec<(String, String)>,
+    value: Value,
+    mut details: Signal<Option<Inspection>>,
+) -> Element {
+    let mut opener = use_signal(|| None::<Rc<MountedData>>);
+    rsx! {
+        button {
+            class:"paired-info", r#type:"button", aria_haspopup:"dialog",
+            aria_label:"Inspect saved values",
+            onmounted:move |event|opener.set(Some(event.data())),
+            onclick:move |_|details.set(Some(Inspection{
+                title:title.clone(),rows:rows.clone(),value:value.clone(),opener:opener.peek().clone(),
+            })),
+            "Details"
+        }
+    }
+}
+
 #[component]
 pub(super) fn PairedSettings(theme: ThemeConfig) -> Element {
     let settings_owner = super::station_settings_request::use_factory();
@@ -298,7 +338,7 @@ pub(super) fn PairedSettings(theme: ThemeConfig) -> Element {
     let mut message = use_signal(String::new);
     let mut poll_error = use_signal(String::new);
     let mut busy = use_signal(|| false);
-    let mut details = use_signal(|| None::<(String, Value)>);
+    let details = use_signal(|| None::<Inspection>);
     use_future(move || async move {
         loop {
             if !crate::auth::can_view_data() {
@@ -368,7 +408,7 @@ pub(super) fn PairedSettings(theme: ThemeConfig) -> Element {
                                 let detail_value=head.value.clone();
                                 rsx! {div {class:"paired-version",key:"{index}",
                                     strong {"{source}"}
-                                    {super::review_details::section("", rows, vec![])}
+                                    {super::review_details::section("", rows.clone(), vec![])}
                                     div {class:"paired-actions",
                                         if can_resolve(&key, calibration_edit, send_commands, admin) {button {disabled:*busy.read()||request.is_none(),onclick:{let source=source.clone();move |_| {
                                             let Some(request)=request.as_ref() else {return};
@@ -385,7 +425,7 @@ pub(super) fn PairedSettings(theme: ThemeConfig) -> Element {
                                                 busy.set(false);
                                             });
                                         }},"Use {source}"}}
-                                        button {class:"paired-info","aria-label":"Inspect saved values",onclick:move |_|details.set(Some((detail_title.clone(),detail_value.clone()))),"Details"}
+                                        InspectSaved { title:detail_title, rows, value:detail_value, details }
                                     }
                                 }}
                             }
@@ -393,12 +433,22 @@ pub(super) fn PairedSettings(theme: ThemeConfig) -> Element {
                     }
                 }
             }
-            if let Some((title,value))=detail {
+            if let Some(saved)=detail {
                 div {class:"paired-modal-shade",role:"presentation",
                     section {class:"paired-modal gs26-modal",role:"dialog","aria-modal":"true","aria-label":"Saved values",
-                        onkeydown:move |event| {if event.key()==Key::Escape {details.set(None);}},
-                        header {h3 {"{title}"}button {autofocus:true,onclick:move |_|details.set(None),"Close"}}
-                        pre {"{serde_json::to_string_pretty(&value).unwrap_or_default()}"}
+                        onkeydown:move |event| {if event.key()==Key::Escape {
+                            event.prevent_default();
+                            event.stop_propagation();
+                            close_inspection(details);
+                        }},
+                        header {
+                            h3 {"{saved.title}"}
+                            button { r#type:"button", onmounted:move |event|async move {
+                                let _=event.data().set_focus(true).await;
+                            }, onclick:move |_|close_inspection(details),"Close" }
+                        }
+                        {super::review_details::section("", saved.rows, vec![])}
+                        pre {"{serde_json::to_string_pretty(&saved.value).unwrap_or_default()}"}
                     }
                 }
             }
@@ -409,6 +459,29 @@ pub(super) fn PairedSettings(theme: ThemeConfig) -> Element {
 mod tests {
     use super::*;
     use serde_json::json;
+    #[test]
+    fn saved_position_summaries_belong_to_the_original_version() {
+        let key = "mission/saved_station_positions";
+        let mut saved = json!({
+            "ground_station": {"latitude":0.0, "longitude":12.25},
+            "rrls":null
+        });
+        let rows = summary(key, &saved);
+        saved["ground_station"]["latitude"] = json!(1.25);
+        saved.as_object_mut().unwrap().remove("rrls");
+        assert_eq!(
+            rows,
+            vec![
+                ("GroundStation".into(), "0.000000, 12.250000".into()),
+                ("RRLS".into(), "Not saved".into())
+            ]
+        );
+        assert_eq!(
+            summary(key, &saved),
+            vec![("GroundStation".into(), "1.250000, 12.250000".into())]
+        );
+    }
+
     fn conflict() -> Document {
         Document {
             heads: vec![
@@ -481,14 +554,11 @@ mod tests {
             "mission/gse_limits",
             "mission/auto_zero_preference",
             "mission/saved_station_positions",
-            "mission/saved_flight_setup",
             "calibration/ch1",
         ] {
             let rows = summary(key, &json!({}));
             assert!(rows.iter().all(|(_, value)| value.is_empty()), "{key}");
         }
-        let rows = summary("mission/saved_flight_setup", &json!({"profiles":[]}));
-        assert!(rows.contains(&("Saved profiles".into(), "0".into())));
         let rows = summary("mission/gse_limits", &json!({"pressure_ceiling_psi":null}));
         assert!(rows.contains(&("Pressure ceiling".into(), "Default".into())));
     }

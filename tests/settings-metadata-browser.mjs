@@ -74,7 +74,33 @@ try {
             for(const [index,label] of [title,'Desk copy'].entries()){
                 const version=versions.nth(index);
                 const details=version.locator('[data-review-details]');
-                await details.getByText(label,{exact:true}).waitFor();
+                const opener=version.getByRole('button',{name:'Inspect saved values',exact:true});
+                if(index===0){
+                    assert.equal(await details.getByText(label,{exact:true}).count(),0,'Keep the long value in the wide inspector');
+                    assert.equal(await opener.innerText(),'Profile details');
+                }else{
+                    await details.getByText(label,{exact:true}).waitFor();
+                }
+                await opener.focus();
+                await page.keyboard.press('Enter');
+                const inspector=page.getByRole('dialog',{name:'Saved values',exact:true});
+                const profile=inspector.locator('[data-review-details]');
+                await profile.getByText(label,{exact:true}).waitFor();
+                assert.equal(await profile.getByRole('term').innerText(),'Profile');
+                assert.equal(await profile.getByRole('definition').textContent(),label);
+                const raw=JSON.parse(await inspector.locator('pre').textContent());
+                assert.equal(raw.profiles.find(item=>item.id===raw.selected_profile_id)?.label,label);
+                assert(!(await inspector.innerText()).includes(index===0?'Desk copy':title));
+                const measured=await profile.evaluate(reportLayout);
+                assert.equal(measured.rows,1);
+                assert.deepEqual(measured.issues,[]);
+                const close=inspector.getByRole('button',{name:'Close',exact:true});
+                await close.waitFor();
+                if(index===0)await page.keyboard.press('Escape');
+                else await close.click();
+                await inspector.waitFor({state:'detached'});
+                await opener.evaluate(node=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+                assert(await opener.evaluate(node=>node===document.activeElement),'Restore the version that opened the inspector');
                 assert.equal(await details.getByText('Wind level',{exact:true}).count(),index===0?1:0);
                 if(index===0)await details.getByText('0',{exact:true}).waitFor();
                 assert.equal(await version.getByRole('button',{name:'Inspect saved values'}).count(),1);

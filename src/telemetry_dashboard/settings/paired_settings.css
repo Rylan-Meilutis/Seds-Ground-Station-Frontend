@@ -5,3 +5,35 @@
 .paired-version > [data-review-details]{margin-block:var(--gs-space-3)}
 .gs26-paired-settings button{min-height:44px;padding:.6rem .9rem;border:1px solid var(--paired-border,#526680);border-radius:.65rem;color:inherit;background:color-mix(in srgb,var(--paired-text,#c3d8ee) 9%,transparent);font:inherit;font-weight:600;cursor:pointer;touch-action:manipulation}.gs26-paired-settings button:disabled{opacity:.5;cursor:default}.gs26-paired-settings button:focus-visible{outline:2px solid #76bfff;outline-offset:3px}.gs26-paired-settings .paired-info{font-weight:400;background:transparent}
 .paired-modal-shade{position:fixed;inset:0;z-index:20000;background:#0009;display:grid;place-items:center;padding:1rem}.paired-modal{background:var(--paired-panel,#0d1521);border:1px solid var(--paired-border,#526680);border-radius:1rem;padding:1rem;width:min(44rem,100%);max-height:85dvh;box-sizing:border-box;overflow:auto}.paired-modal pre{overflow:auto;max-height:60dvh;font-size:.85rem;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+
+/* Leave the available space for the two saved versions. The value, title
+   and source each wrap at a word boundary and keep a local scroll fallback
+   for a single identifier wider than the panel. */
+.gs26-paired-settings, .paired-conflict, .paired-versions, .paired-version, .paired-modal {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.paired-version { box-sizing: border-box; }
+.paired-version > strong, .paired-modal > header > h3 {
+  display: block;
+  max-inline-size: 100%;
+  overflow-x: auto;
+  white-space: normal;
+  overflow-wrap: normal;
+  word-break: normal;
+  line-height: 1.4;
+}
+.paired-version > strong { font-size: var(--gs-text-md, 1rem); }
+.paired-modal-shade { grid-template-columns: minmax(0, 1fr); }
+.paired-modal [data-review-details] { margin-block: var(--gs-space-3, .75rem); }
+.gs26-paired-settings .paired-actions button, .gs26-paired-settings .paired-modal button {
+  height: auto !important;
+  max-inline-size: 100%;
+  line-height: 1.4 !important;
+  white-space: normal;
+}
+@media (max-width: 32rem) {
+  .gs26-paired-settings { padding-inline: var(--gs-space-1, .25rem); }
+  .paired-version { padding-inline: var(--gs-space-2, .5rem); }
+  .paired-modal, .paired-modal-shade { padding-inline: var(--gs-space-2, .5rem); }
+}
