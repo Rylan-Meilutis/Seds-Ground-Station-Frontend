@@ -117,17 +117,23 @@ def antenna(x, y, scale, lean, colour, feed, line=1.6):
     ]
 
 
-def station(theme, mono=None, text=None):
+def station(theme, mono=None, text=None, *, watch=False):
     """A building with UBSEDS; the dish on its roof points at the rocket."""
     steel = mono or STEEL[theme]
+    # The watch grid needs a taller sign to keep the original lettering legible.
+    if watch:
+        sign, text_width = (1, 70.5, 94, 25.5), 82
+    else:
+        sign, text_width = (6, 75.5, 84, 17.8), 52
+    text_y = sign[1] + sign[3] / 2
     building = uni(
-        path(rounded(6, 75.5, 84, 17.8)),
+        path(rounded(*sign)),
         path(rounded(8.5, 71.5, 15, 6)),
         path(parse("M12.6 73L14.4 62H17.6L19.4 73Z")),
     )
     return (
         sky(theme, mono, 54.5)
-        + lettered(building, steel, text, 48, 84.4, 52)
+        + lettered(building, steel, text, 48, text_y, text_width)
         + antenna(16, 61, 0.9, 44, steel, mono or EMBER)
     )
 

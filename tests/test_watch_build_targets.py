@@ -429,6 +429,61 @@ class WatchIcons(unittest.TestCase):
         self.assertIn("ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon", spec_text)
         self.assertIn('deploymentTarget: "10.0"', spec_text)  # single-size icon needs watchOS 9+
 
+    def test_watch_wordmark_matches_phone_art_at_launcher_size(self):
+        from PIL import Image, ImageChops, ImageStat
+
+        def lettering(image):
+            # Only the existing UBSEDS lettering uses this ink in the station drawing.
+            rgb = image.convert("RGB")
+            diff = ImageChops.difference(rgb, Image.new("RGB", rgb.size, "#171c24"))
+            channels = diff.split()
+            distance = ImageChops.lighter(ImageChops.lighter(channels[0], channels[1]), channels[2])
+            return distance.point(lambda value: 255 if value < 4 else 0)
+
+        phone = ROOT / "assets/Assets.xcassets/AppIcon.appiconset/any.png"
+        watch = ROOT / "watch/apple/GS26Watch/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
+        with Image.open(phone) as app, Image.open(watch) as wrist:
+            reference = lettering(app)
+            wanted = reference.crop(reference.getbbox()).resize((84, 20), Image.Resampling.LANCZOS)
+            ink = lettering(wrist)
+            box = ink.getbbox()
+            self.assertIsNotNone(box, "the watch icon has no UBSEDS lettering")
+            left, top, right, bottom = box
+            self.assertGreaterEqual((right - left) * 48 / wrist.width, 25, "lettering width at 48 px")
+            self.assertGreaterEqual((bottom - top) * 48 / wrist.height, 6, "lettering height at 48 px")
+            actual = ink.crop(box).resize(wanted.size, Image.Resampling.LANCZOS)
+            self.assertLess(ImageStat.Stat(ImageChops.difference(actual, wanted)).mean[0], 24)
+            # Wear's adaptive painting occupies a 65.2 dp safe circle in its 108 dp layer.
+            # Compare each shipped sign to the master at that file's own resolution.
+            res = ROOT / "watch/wear/app/src/main/res"
+            for density in ("mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi"):
+                for name, scale in (("ic_launcher", 1), ("ic_launcher_round", 1),
+                                    ("ic_launcher_foreground", 32.6 / (108 * 0.45)),
+                                    ("ic_launcher_monochrome", 32.6 / (108 * 0.45))):
+                    with self.subTest(density=density, icon=name), Image.open(res / f"mipmap-{density}/{name}.png") as layer:
+                        region = tuple(round(layer.width * (0.5 + scale * (v / wrist.width - 0.5))) for v in box)
+                        crop = layer.crop(region)
+                        if name.endswith("_monochrome"):
+                            letters = ImageChops.invert(crop.getchannel("A"))
+                        else:
+                            # Map the silver wall to white paper and the dark original ink to a mark.
+                            letters = crop.convert("L").point(lambda value: max(0, min(255, (190 - value) * 255 // 162)))
+                        template = reference.crop(reference.getbbox()).resize(letters.size, Image.Resampling.LANCZOS)
+                        difference = ImageStat.Stat(ImageChops.difference(template, letters)).mean[0]
+                        self.assertLess(difference, 58, "lettering differs from the phone wordmark")
+
+    def test_wear_legacy_launcher_icons(self):
+        from PIL import Image
+        res = ROOT / "watch/wear/app/src/main/res"
+        for density, size in (("mdpi", 48), ("hdpi", 72), ("xhdpi", 96), ("xxhdpi", 144), ("xxxhdpi", 192)):
+            for name in ("ic_launcher", "ic_launcher_round"):
+                path = res / f"mipmap-{density}/{name}.png"
+                with self.subTest(density=density, icon=name):
+                    self.assertTrue(path.is_file(), path)
+                    with Image.open(path) as icon:
+                        self.assertEqual(icon.size, (size, size))
+                        self.assertEqual(icon.convert("RGBA").getpixel((0, 0))[3], 0)
+
     def test_wear_adaptive_launcher_icons(self):
         from PIL import Image
         res = ROOT / "watch" / "wear" / "app" / "src" / "main" / "res"
@@ -436,14 +491,24 @@ class WatchIcons(unittest.TestCase):
         self.assertIn('android:icon="@mipmap/ic_launcher"', manifest)
         self.assertIn('android:roundIcon="@mipmap/ic_launcher_round"', manifest)
         for name in ["ic_launcher", "ic_launcher_round"]:
-            text = (res / "mipmap-anydpi" / f"{name}.xml").read_text()
+            text = (res / "mipmap-anydpi-v26" / f"{name}.xml").read_text()
             self.assertIn("@mipmap/ic_launcher_foreground", text)
             self.assertIn("@color/ic_launcher_background", text)
             self.assertIn("@mipmap/ic_launcher_monochrome", text)
         self.assertIn("#0b1628", (res / "values" / "colors.xml").read_text())
         for density, factor in {"mdpi": 1, "hdpi": 1.5, "xhdpi": 2, "xxhdpi": 3, "xxxhdpi": 4}.items():
-            with Image.open(res / f"mipmap-{density}" / "ic_launcher_foreground.png") as fg:
-                self.assertEqual(fg.size, (round(108 * factor),) * 2, density)
+            for layer in ("foreground", "monochrome"):
+                with Image.open(res / f"mipmap-{density}" / f"ic_launcher_{layer}.png") as image:
+                    self.assertEqual(image.size, (round(108 * factor),) * 2, density)
+                    alpha = image.getchannel("A").point(lambda value: 255 if value >= 128 else 0)
+                    center = image.width / 2
+                    radius = 33 * factor
+                    for y in range(image.height):
+                        row = alpha.crop((0, y, image.width, y + 1)).getbbox()
+                        if row:
+                            for x in (row[0], row[2] - 1):
+                                distance = ((x + 0.5 - center)**2 + (y + 0.5 - center)**2)**0.5
+                                self.assertLessEqual(distance, radius, (density, layer, x, y))
 
 
 if __name__ == "__main__":

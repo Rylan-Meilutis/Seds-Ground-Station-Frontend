@@ -68,8 +68,13 @@ every icon in every size, that opaque icons are opaque, and, with the hashes in
 | `icons/favicon.png` | Copied to `dist/public/icon.png`, which the station serves as `/favicon.ico` |
 | `icons/menu/flightforge.svg` | Menu icon of the FlightForge page, drawn like the other menu icons |
 
-The UBSEDS lettering is omitted below 64 px on Windows and Linux, below 128 px on macOS, up to xhdpi on Android, in themed icons and in the bundled watch defaults.
+The UBSEDS lettering is omitted below 64 px on Windows and Linux, below 128 px on macOS, up to xhdpi on Android phones and in themed phone icons.
 
+The default watch icon carries the same UBSEDS lettering on a larger station sign.
+Xcode derives the watchOS sizes from the single opaque 1024 px catalog icon.
+Wear OS ships foreground and monochrome adaptive layers and round legacy images
+at mdpi, hdpi, xhdpi, xxhdpi and xxxhdpi. The monochrome sign cuts out the
+letters so the launcher's chosen colours show through.
 
 ## Apple icon choices
 

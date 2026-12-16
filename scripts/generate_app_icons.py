@@ -127,8 +127,10 @@ def expected():
     for density, factor in DENSITIES.items():
         for layer in ("foreground", "monochrome"):
             out[f"{WEAR}/mipmap-{density}/ic_launcher_{layer}.png"] = (round(108 * factor), True)
+        for name in ("ic_launcher", "ic_launcher_round"):
+            out[f"{WEAR}/mipmap-{density}/{name}.png"] = (round(48 * factor), True)
     for name in ("ic_launcher", "ic_launcher_round"):
-        out[f"{WEAR}/mipmap-anydpi/{name}.xml"] = None
+        out[f"{WEAR}/mipmap-anydpi-v26/{name}.xml"] = None
     out[f"{WEAR}/values/colors.xml"] = None
     return out
 
@@ -212,7 +214,7 @@ def check(root=ROOT):
         if (root / name).is_file() and digest(root / name) != value:
             problems.append(f"{name} is not the file the script made")
     # Files of an icon that was removed or renamed.
-    for pattern in (f"{APP}/**/*", f"{CATALOG}/AppIcon*/*", f"{ANDROID}/mipmap-*/*"):
+    for pattern in (f"{APP}/**/*", f"{CATALOG}/AppIcon*/*", f"{ANDROID}/mipmap-*/*", f"{WEAR}/mipmap-*/*"):
         for path in sorted(root.glob(pattern)):
             name = path.relative_to(root).as_posix()
             if path.is_file() and not path.name.startswith(".") and name not in want:
@@ -261,9 +263,9 @@ def build():
             return big[icon](theme, MONO[theme], text and "cut")
         return big[icon](theme, None, text)
 
-    def measure(icon):
+    def measure(body):
         """Middle and size of the drawn box, middle and radius of the circle around the drawing."""
-        alpha = raster(svg(96, art(icon, "dark", None), label), 384).getchannel("A")
+        alpha = raster(svg(96, body, label), 384).getchannel("A")
         points = []
         for y in range(384):
             row = alpha.crop((0, y, 384, y + 1)).point(lambda v: 255 * (v > 40)).getbbox()
@@ -280,7 +282,8 @@ def build():
         radius = ((px - x) ** 2 + (py - y) ** 2) ** 0.5
         return box, max(max(xs) - min(xs), max(ys) - min(ys)), (x, y), radius
 
-    measures = {k: measure(k) for k in ("station", "dish", "pad")}
+    measures = {k: measure(art(k, "dark", None)) for k in ("station", "dish", "pad")}
+    measures["watch"] = measure(drawings.station("dark", watch=True))
     measures["light"] = measures["mono"] = measures["station"]
 
     def move(x, y, scale, body):
@@ -487,10 +490,6 @@ def build():
             out[f"{folder}/{name}.webp"] = encode(legacy(icon, round(48 * factor)), "WEBP")
             out[f"{folder}/{name}_foreground.webp"] = encode(front, "WEBP")
             out[f"{folder}/{name}_monochrome.webp"] = encode(one, "WEBP")
-            if icon == DEFAULT:
-                wear = f"{WEAR}/mipmap-{density}/ic_launcher"
-                out[f"{wear}_foreground.png"] = encode(android(icon, size, None))
-                out[f"{wear}_monochrome.png"] = encode(one)
     names = [(launcher(icon) + "_background", colour(icon)) for icon in ICONS]
     out[f"{ANDROID}/values/ic_launcher_colors.xml"] = colours(names)
 
@@ -502,11 +501,23 @@ def build():
         out[name] = out[f"{default}/icon.ico"]
     out["icons/icon.icns"] = out[f"{default}/icon.icns"]
     out["icons/favicon.png"] = out[f"{default}/favicon.png"]
-    watch = [tile(1024, colour(DEFAULT))]
-    watch += in_circle(DEFAULT, 1024, 0.45, own(DEFAULT, None))
-    out[WATCHOS] = encode(raster(svg(1024, watch, label), 1024).convert("RGB"))
+    watch = drawings.station("dark", text="ink", watch=True)
+    themed_watch = drawings.station("dark", "#000000", "cut", watch=True)
+    face = in_circle("watch", 108, 0.45, watch)
+    out[WATCHOS] = encode(raster(svg(108, [tile(108, DARK), *face], label), 1024).convert("RGB"))
+    legacy_face = svg(108, [tile(108, DARK, 4.5, 49.5), *face], label)
+    front = svg(108, in_circle("watch", 108, 32.6 / 108, watch), label)
+    mono = svg(108, in_circle("watch", 108, 32.6 / 108, themed_watch), label)
+    for density, factor in DENSITIES.items():
+        folder = f"{WEAR}/mipmap-{density}"
+        size = round(108 * factor)
+        out[f"{folder}/ic_launcher_foreground.png"] = encode(raster(front, size))
+        out[f"{folder}/ic_launcher_monochrome.png"] = encode(raster(mono, size))
+        disc = encode(raster(legacy_face, round(48 * factor)))
+        out[f"{folder}/ic_launcher.png"] = disc
+        out[f"{folder}/ic_launcher_round.png"] = disc
     for name in ("ic_launcher", "ic_launcher_round"):
-        out[f"{WEAR}/mipmap-anydpi/{name}.xml"] = adaptive("ic_launcher", "ic_launcher_background")
+        out[f"{WEAR}/mipmap-anydpi-v26/{name}.xml"] = adaptive("ic_launcher", "ic_launcher_background")
     out[f"{WEAR}/values/colors.xml"] = colours([("ic_launcher_background", colour(DEFAULT))])
     out["icons/menu/flightforge.svg"] = (
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"'
