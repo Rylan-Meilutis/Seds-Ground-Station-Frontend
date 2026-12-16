@@ -6,7 +6,8 @@
 // - Pressed (and held, the same look: the app has no hold state) an enabled card loses the
 //   gloss and sinks in; a disabled card does not change.
 // - An open valve keeps its glow, enabled or disabled. Abort keeps its ring and bloom when
-//   enabled; disabled it stays red but matte: its ring only, no lit edge or bloom.
+//   enabled; disabled (aria-disabled) it stays red but matte: its ring only, no gloss, lit
+//   edge or bloom. GS_CHAMBER_LAYOUT needs an Abort action for that case.
 // - No card is pressed for real: pressed and held are the browser's :active, forced
 //   through DevTools, so nothing is clicked or sent.
 // GS_PAINT_SHEET=<dir> saves every card in every state and one combined sheet.
@@ -36,7 +37,7 @@ fixture+=String.raw` + '`' + String.raw`try {
   await page.waitForTimeout(1200);
   return {context,page,errors};
  }
- const look=card=>card.evaluate(c=>{const s=getComputedStyle(c);return {fill:s.backgroundColor,img:s.backgroundImage,shadow:s.boxShadow,disabled:c.disabled,on:c.classList.contains('is-on'),danger:c.classList.contains('is-danger'),cmd:c.dataset.dispatchCommand||c.dataset.sequenceCommand||'',name:c.querySelector('.gs26-action-name')?.textContent.trim()};});
+ const look=card=>card.evaluate(c=>{const s=getComputedStyle(c);return {fill:s.backgroundColor,img:s.backgroundImage,shadow:s.boxShadow,disabled:c.disabled,aria:c.getAttribute('aria-disabled')==='true',on:c.classList.contains('is-on'),danger:c.classList.contains('is-danger'),cmd:c.dataset.dispatchCommand||c.dataset.sequenceCommand||'',name:c.querySelector('.gs26-action-name')?.textContent.trim()};});
  const cardsOf=page=>page.locator('.gs26-actions-body .gs26-action-card[data-role]').filter({visible:true});
  for(const theme of ['default','light']){
   for(const enabled of [true,false]){
@@ -47,19 +48,23 @@ fixture+=String.raw` + '`' + String.raw`try {
    const count=selectors.length;
    assert(count>=8,theme+': the station\'s actions are cards ('+count+')');
    for(let i=0;i<count;i++){
-    const card=page.locator('.gs26-actions-body .gs26-action-card[data-role]'+selectors[i]).first();await card.scrollIntoViewIfNeeded();
+    const card=page.locator('.gs26-actions-body .gs26-action-card[data-role]'+selectors[i]).first();await card.evaluate(c=>c.scrollIntoView({block:'center'}));
     const rest=await look(card),key=rest.name;
     const where=theme+' '+(enabled?'enabled':'disabled')+' '+key;
+    // A disabled Abort still takes the press (aria-disabled) to say why nothing was sent.
+    const matteAbort=rest.danger&&rest.aria&&!rest.on;
     if(rest.disabled){
      assert.equal(rest.img,'none',where+': disabled is matte (no gloss, no gradient) '+rest.img);
      if(!rest.on&&!rest.danger)assert.equal(rest.shadow,'none',where+': disabled has no edge light');
+    }else if(matteAbort){
+     assert.equal(rest.img,'none',where+': disabled Abort is matte '+rest.img);
     }else{
      assert(/linear-gradient.*linear-gradient/.test(rest.img),where+': enabled is glossy paint '+rest.img);
      assert(/inset/.test(rest.shadow),where+': enabled has a lit edge');
     }
     if(rest.on)assert(/16px 2px|22px 4px/.test(rest.shadow),where+': an open valve keeps its glow '+rest.shadow);
-    if(rest.danger&&(!rest.disabled||rest.on))assert(/12px 1px|22px 4px/.test(rest.shadow),where+': Abort keeps its bloom '+rest.shadow);
-    if(rest.danger&&rest.disabled&&!rest.on){
+    if(rest.danger&&!matteAbort)assert(/12px 1px|22px 4px/.test(rest.shadow),where+': Abort keeps its bloom '+rest.shadow);
+    if(matteAbort){
      assert(/0px 0px 0px 1px/.test(rest.shadow)&&!/inset|12px 1px/.test(rest.shadow),where+': disabled Abort has its ring only '+rest.shadow);
      const scale=rest.fill.startsWith('color(srgb')?255:1,[r,g,b]=(rest.fill.replace(/^color\(srgb/,'').match(/[\d.]+/g)||[]).map(n=>Number(n)*scale);
      assert(r>g+40&&r>b+40,where+': disabled Abort stays red '+rest.fill);
@@ -72,7 +77,7 @@ fixture+=String.raw` + '`' + String.raw`try {
     const force=async classes=>{for(let attempt=0;;attempt++){try{await card.evaluate((c,i)=>c.setAttribute('data-paint-probe',String(i)),i);const {root}=await cdp.send('DOM.getDocument',{depth:-1});const {nodeId}=await cdp.send('DOM.querySelector',{nodeId:root.nodeId,selector});await cdp.send('CSS.forcePseudoState',{nodeId,forcedPseudoClasses:classes});return;}catch(e){if(attempt>=5)throw Error(where+': '+e.message);await page.waitForTimeout(100);}}};
     await force(['active']);
     const pressed=await look(card);
-    if(rest.disabled)assert.deepEqual([pressed.img,pressed.shadow],[rest.img,rest.shadow],where+': a disabled card does not react to a press');
+    if(rest.disabled||matteAbort)assert.deepEqual([pressed.img,pressed.shadow],[rest.img,rest.shadow],where+': a disabled card does not react to a press');
     else{
      assert(!pressed.img.includes('rgba(255, 255, 255, 0.2)'),where+': pressed loses the gloss '+pressed.img);
      assert.notEqual(pressed.img,rest.img,where+': pressed looks different');
