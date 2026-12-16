@@ -146,9 +146,16 @@ static LOCAL_ACKS: GlobalSignal<Vec<(String, i64)>> = Signal::global(|| {
         .unwrap_or_default()
 });
 
+/// Keyed by the current station run too: after a restart a restored outage
+/// needs a fresh acknowledgement on this device as well.
 fn local_ack_id(outage: &Record) -> String {
+    let run = super::super::ALERT_CONDITION_VIEW
+        .read()
+        .snapshot()
+        .map(|snapshot| snapshot.authority.clone())
+        .unwrap_or_default();
     format!(
-        "{}\u{1f}{}\u{1f}{}",
+        "{run}\u{1f}{}\u{1f}{}\u{1f}{}",
         outage.authority, outage.occurrence_id, outage.source
     )
 }
@@ -248,6 +255,7 @@ pub(in crate::telemetry_dashboard) fn OfflineNotice(
     let mut failure = use_signal(|| None::<(String, Rc<ExportOwner>)>);
     let title = format!("{} not connected", row.label);
     let note = row.acknowledgement.clone();
+    let earlier = row.earlier_acknowledgement.clone();
     let role = if linked {
         "group"
     } else if note.is_some() {
@@ -319,7 +327,11 @@ pub(in crate::telemetry_dashboard) fn OfflineNotice(
             strong { "{title}" }
             if let Some(note) = note {
                 small { "Acknowledged by {note.acknowledged_by} · {format_timestamp_ms_local_datetime(note.acknowledged_at_ms)}" }
-            } else if control && !confirm {
+            } else if let Some(earlier) = earlier.as_ref() {
+                small { class: "gs26-earlier-note", "data-earlier-note": "true",
+                    "Acknowledged before the station restarted by {earlier.acknowledged_by} · {format_timestamp_ms_local_datetime(earlier.acknowledged_at_ms)}" }
+            }
+            if control && !confirm {
                 button {
                     class: "gs-btn gs-btn--ghost", style: button_style, r#type: "button", disabled: pending(),
                     onclick: move |_| {
@@ -383,6 +395,7 @@ mod tests {
                     acknowledged_by: "Archivist".into(),
                     acknowledged_at_ms: 2,
                 }),
+                earlier_acknowledgement: None,
             }],
         };
         (report, record)

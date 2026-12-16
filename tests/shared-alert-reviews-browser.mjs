@@ -26,7 +26,8 @@ function station(kind) {
             cause_id: 'board_offline:VB'};
         const old = row(7, key, 'VB', 'error', 'resolved', 'Tank pressure trusted again.', 'session-a');
         peer.records = [error, old];
-        peer.conditions = () => ({version: 1, authority: 'session-b', revision: peer.revision, complete: false,
+        peer.run = 'session-b';
+        peer.conditions = () => ({version: 1, authority: peer.run, revision: peer.revision, complete: false,
             evaluated: [{key: 'station_heartbeat_enqueue', source: 'station'}], awaiting_evidence: [key],
             persistence_error: null, records: peer.records, active_display_occurrence_ids: [],
             outage_ack_targets: [{condition_authority: 'session-a', condition_occurrence_id: 'session-a:8',
@@ -53,16 +54,18 @@ function station(kind) {
             const error = peer.records[0];
             return {json: {can_acknowledge: user === admin, boards: error.state === 'resolved' ? [] : [{
                 source: 'VB', label: 'Valve Board', authority: error.authority, occurrence_id: error.occurrence_id,
-                raised_at_ms: error.raised_at_ms, connected: false, message: error.message, acknowledgement: peer.notes}]}};
+                raised_at_ms: error.raised_at_ms, connected: false, message: error.message,
+                acknowledgement: peer.notes?.[peer.run] ?? null,
+                earlier_acknowledgement: Object.entries(peer.notes ?? {}).find(([run]) => run !== peer.run)?.[1] ?? null}]}};
         }
     };
     peer.review = (entry, _broadcast, user) => {
         peer.posts.push({...entry, user});
         if (entry.path === notesPath) {
             assert.equal(user, admin, 'only the administrator acknowledges a board outage');
-            peer.notes = {acknowledged_by: user, acknowledged_at_ms: now + 100};
+            peer.notes = {...peer.notes, [peer.run]: peer.notes?.[peer.run] ?? {acknowledged_by: user, acknowledged_at_ms: now + 100}};
             peer.tell('DisconnectionNotesChanged');
-            return {json: {...entry.body, connected: false, acknowledgement: peer.notes}};
+            return {json: {...entry.body, connected: false, acknowledgement: peer.notes[peer.run]}};
         }
         assert.equal(entry.path, reviewsPath);
         const {authority, occurrence_id, action} = entry.body;
@@ -140,6 +143,20 @@ try {
                         'an acknowledged unconfirmed error never reads as Nominal');
                 }
                 await shots(b, theme, 'restart-errors-acknowledged');
+                // Another restart: the note from the earlier run is history and
+                // quiets nothing; the row alerts until the administrator notes it again.
+                peer.run = 'session-c';
+                peer.tick();
+                peer.tell('DisconnectionNotesChanged');
+                for (const ui of [a, b]) {
+                    await ui.page.locator('[data-earlier-note="true"]').getByText(`Acknowledged before the station restarted by ${admin}`, {exact: false}).first().waitFor();
+                    await waitFor(async () => await alertOf(ui, 'Errors') === 'error', 'an earlier-run note quiets nothing');
+                }
+                await shots(a, theme, 'restart-earlier-note');
+                await offer.first().click();
+                await a.page.getByRole('button', {name: 'Confirm acknowledgement'}).click();
+                for (const ui of [a, b]) await waitFor(async () => await alertOf(ui, 'Errors') === 'none', 'a fresh note in this run quiets it');
+                assert.deepEqual(Object.keys(peer.notes), ['session-b', 'session-c']);
                 console.log('PASS', theme, 'restored VB error: one item, acknowledged by the admin, shown on both clients');
             } finally { await a.close(); await b.close(); }
         }

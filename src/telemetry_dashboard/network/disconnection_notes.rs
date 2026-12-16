@@ -31,8 +31,13 @@ pub(in crate::telemetry_dashboard) struct Outage {
     raised_at_ms: i64,
     message: String,
     connected: bool,
+    /// The note made in the current station run; only it quiets the outage.
     #[serde(deserialize_with = "Option::deserialize")]
     acknowledgement: Option<Note>,
+    /// The latest note from an earlier station run: history only, it never
+    /// quiets a restored outage.
+    #[serde(default)]
+    earlier_acknowledgement: Option<Note>,
 }
 
 #[derive(Clone, Debug, Deserialize)]

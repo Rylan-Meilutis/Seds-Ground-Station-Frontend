@@ -465,7 +465,7 @@ Notes:
 
 ### `GET /api/alerts/disconnections` and `POST /api/alerts/disconnections`
 
-GET requires viewing permission. The station returns `can_acknowledge` and `boards`. Each active outage has a station `source`, display `label`, `authority`, `occurrence_id`, `raised_at_ms`, `message`, `connected: false` and a nullable `acknowledgement`. The note contains `acknowledged_by` and `acknowledged_at_ms`. A successful empty list means the station currently reports no outage. Reconnecting removes the occurrence from this list.
+GET requires viewing permission. The station returns `can_acknowledge` and `boards`. Each active outage has a station `source`, display `label`, `authority`, `occurrence_id`, `raised_at_ms`, `message`, `connected: false` and a nullable `acknowledgement` (the note made in the current station run; only it quiets the outage) and a nullable `earlier_acknowledgement` (the latest note from an earlier run, history only). The note contains `acknowledged_by` and `acknowledged_at_ms`. A successful empty list means the station currently reports no outage. Reconnecting removes the occurrence from this list.
 
 After a user confirms one outage, an administrator can POST `{"authority":"example","occurrence_id":"outage-example","confirm":true}`. The reply echoes the two identifiers, `connected: false` and the note. Repeating the same request retains its original author and timestamp. A stale occurrence returns HTTP 409, an unconfirmed request returns 400 and an unauthorized write returns 403. A station-supplied `reason` explains a refusal. The active alert and board connection are reported separately.
 
