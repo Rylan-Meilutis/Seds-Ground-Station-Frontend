@@ -412,6 +412,19 @@ pub fn RecordingDownloads(theme: ThemeConfig, on_open_reports: EventHandler<()>)
             super::super::recording_store_view::RecordingStorePanel { theme: theme.clone(), on_select: move |id: String| {
                 if id != selected() { downloading.set(false); selection_epoch.set(selection_epoch().saturating_add(1)); selected.set(id); }
                 refresh += 1;
+            }, on_deleted: move |ids:Vec<String>| {
+                if ids.contains(&selected()) {
+                    downloading.set(false);
+                    selection_epoch.set(selection_epoch().saturating_add(1));
+                    selected.set(String::new());
+                }
+                if reviewing().is_some_and(|id|ids.contains(&id)) {reviewing.set(None);}
+                if replaying().is_some_and(|id|ids.iter().any(|target|
+                    target==&id || super::super::saved_replay::merge_sd_id(target)==id
+                        || super::super::saved_replay::sd_only_id(target)==id)) {
+                    replaying.set(None);
+                }
+                refresh+=1;
             }, on_replay: move |id: String| replaying.set(Some(id)), on_review: move |id: String| reviewing.set(Some(id)) }
             if crate::auth::can_view_data() {
                 section { class:"gs-card", aria_label:"Burn reports", "data-saved-reports-link":"",

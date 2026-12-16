@@ -180,6 +180,23 @@ between telemetry updates. 3D views use a reduced-detail wireframe of the actual
 model when WebGL2 is unavailable. Rendering is capped at 30 FPS (12 FPS for the
 software fallback) and pauses when the view is hidden.
 
+## Deleting saved data
+
+Use **Delete** next to a saved recording, simulator run or fire archive entry.
+For several items, check **Select** on each and choose **Delete selected**.
+On the Recordings page, older session files are under **Other saved recordings**.
+Selecting records here leaves the current download and replay unchanged.
+
+The station must grant permission to delete saved data. Review the file names,
+sizes, linked items and anything the station will keep. A protected record
+needs a second confirmation. For an accepted fire, read and acknowledge the
+effect the station describes. **Cancel** has focus when the review opens.
+Escape cancels until the deletion has been sent. Enter and Space never
+confirm deletion. The result lists each record separately. If a reply is
+lost, check the refreshed list before another attempt.
+
+The station cannot remove runs stored by FlightForge.
+
 ## Data capture downloads
 
 If a list cannot be read, the fire archive in **Data Export** and the saved

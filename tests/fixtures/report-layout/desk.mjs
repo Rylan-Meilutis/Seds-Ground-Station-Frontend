@@ -22,7 +22,7 @@ export async function openReports(browser,bundle,theme,options={}) {
         Object.defineProperty(navigator,'onLine',{get:()=>true});
         localStorage.setItem('navigation-style','sidebar');localStorage.setItem('gs_theme_preset',theme==='light'?'light':'default');
         localStorage.setItem('auth_session_v1', JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'synthetic-archive-reader',session:viewer,remember_me:true}}]}));
-    },{theme,viewer:responses['/api/auth/session'].body,origin});
+    },{theme,viewer:(overrides.get('/api/auth/session') || responses['/api/auth/session']).body,origin});
     await ctx.routeWebSocket('**/*', ws=>{
         const url=new URL(ws.url());
         if(url.host!==new URL(origin).host){log.foreign.push(url.origin);return ws.close();}

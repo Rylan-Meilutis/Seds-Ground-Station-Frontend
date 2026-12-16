@@ -1,0 +1,310 @@
+//! A new selection always starts with an unconfirmed station preview.
+//! Neither editing a selection nor reopening the dialog reuses a confirmation.
+use super::model::{DeleteRequest, DeleteResult, Flags, Item, Preview, Status};
+use super::{Controls, DELETE, PREVIEW, STYLE, check_access, plan_view};
+use crate::telemetry_dashboard::{
+    js_eval, list_keys, recording_download::ExportOwner,
+    station_settings_request::post_captured_no_redirect,
+};
+use dioxus::prelude::*;
+use std::{
+    collections::BTreeSet,
+    rc::Rc,
+    sync::atomic::{AtomicU64, Ordering},
+};
+
+static NEXT_DIALOG: AtomicU64 = AtomicU64::new(1);
+
+#[derive(Clone, Debug, PartialEq)]
+enum Step {
+    Loading,
+    Review(Preview),
+    Protected(Preview),
+    Checking,
+    Waiting,
+    Message(String),
+    Finished(DeleteResult),
+}
+
+impl Step {
+    fn finished(&self) -> bool {
+        matches!(self, Self::Message(_) | Self::Finished(_))
+    }
+}
+
+fn eligible(plan: &Preview) -> bool {
+    let mut files = BTreeSet::new();
+    !plan.items.is_empty()
+        && plan.items.iter().all(|row| {
+            matches!(row.status, Status::WouldDelete | Status::NeedsConfirmation)
+                && row
+                    .files
+                    .iter()
+                    .all(|file| files.insert(file.path.as_str()))
+        })
+}
+
+async fn preview(owner: Rc<ExportOwner>, body: &DeleteRequest) -> Result<Preview, String> {
+    let reply: Preview = post_captured_no_redirect(PREVIEW, body, Ok(owner))
+        .await
+        .map_err(|_| {
+            "The station could not show what would be deleted. Nothing was deleted.".to_string()
+        })?;
+    reply.validate(
+        &body.items,
+        Flags {
+            protected: body.protected,
+            accepted_fire: body.accepted_fire,
+        },
+    )?;
+    Ok(reply)
+}
+
+#[derive(Clone, Copy)]
+struct Request {
+    controls: Controls,
+    turn: u64,
+    step: Signal<Step>,
+    accepted: Signal<bool>,
+    on_finished: EventHandler<Vec<String>>,
+}
+
+impl Request {
+    fn active(self) -> bool {
+        self.controls.current(self.turn)
+    }
+
+    fn start(mut self, items: Vec<Item>) {
+        let Some(owner) = self.controls.owner() else {
+            return;
+        };
+        spawn(async move {
+            let response = async {
+                let body = DeleteRequest::new(items, Flags::default())?;
+                check_access(owner.clone()).await?;
+                if !self.active() {
+                    return Err("The selection changed.".into());
+                }
+                preview(owner, &body).await
+            }
+            .await;
+            if self.active() {
+                self.step.set(match response {
+                    Ok(plan) => Step::Review(plan),
+                    Err(reason) => Step::Message(reason),
+                });
+            }
+        });
+    }
+
+    fn cancel(mut self) {
+        if self.active() && !matches!(*self.step.peek(), Step::Waiting) {
+            self.controls.close();
+        }
+    }
+
+    fn advance(mut self, second_step: bool, dom_id: &str) {
+        if !self.active() {
+            return;
+        }
+        let Some(owner) = self.controls.owner() else {
+            return;
+        };
+        let first = match &*self.step.peek() {
+            Step::Review(p) if !second_step => p.clone(),
+            Step::Protected(p) if second_step => p.clone(),
+            _ => return,
+        };
+        if !eligible(&first) {
+            return;
+        }
+        let flags = Flags {
+            protected: first.items.iter().any(|row| row.protected),
+            accepted_fire: first.items.iter().any(|row| row.accepted_fire),
+        };
+        if flags.accepted_fire && !*self.accepted.peek() {
+            return;
+        }
+        if flags.protected && !second_step {
+            self.step.set(Step::Protected(first));
+            js_eval(&format!(
+                "requestAnimationFrame(()=>{{const panel=document.getElementById('{dom_id}');if(panel){{panel.querySelector('[data-delete-content]').scrollTop=0;panel.querySelector('[data-delete-cancel]')?.focus();}}}})"
+            ));
+            return;
+        }
+        let selected = self.controls.review.peek().clone();
+        let Ok(body) = DeleteRequest::new(selected, flags) else {
+            return;
+        };
+        // Once this step changes, a second click cannot submit another request.
+        self.step.set(Step::Checking);
+        spawn(async move {
+            let checked=async {
+                check_access(owner.clone()).await?;
+                if !self.active(){return Err("The selection changed.".to_string())}
+                let next=preview(owner.clone(),&body).await?;
+                if !first.same_plan(&next) || next.would_delete!=body.items.len() {
+                    return Err("The files or warnings changed. Nothing was deleted. Close this review and check the items again.".into());
+                }
+                Ok(())
+            }.await;
+            if !self.active() {
+                return;
+            }
+            if let Err(reason) = checked {
+                self.step.set(Step::Message(reason));
+                return;
+            }
+            self.step.set(Step::Waiting);
+            let response =
+                post_captured_no_redirect::<_, DeleteResult>(DELETE, &body, Ok(owner)).await;
+            if !self.active() {
+                return;
+            }
+            let outcome = response.and_then(|reply| {
+                reply.validate(&body.items, flags)?;
+                Ok(reply)
+            });
+            let ids = match outcome {
+                Ok(reply) => {
+                    let ids: Vec<_> = reply
+                        .deleted_items()
+                        .into_iter()
+                        .map(|item| item.id)
+                        .collect();
+                    self.controls
+                        .selected
+                        .write()
+                        .retain(|id| !ids.contains(id));
+                    self.step.set(Step::Finished(reply));
+                    ids
+                }
+                Err(_) => {
+                    // The response may have been lost after a successful write.
+                    // Do not repeat the operation or assume any particular outcome.
+                    self.step.set(Step::Message("The station did not confirm which items were deleted. Check the refreshed list before trying again.".into()));
+                    Vec::new()
+                }
+            };
+            self.on_finished.call(ids);
+        });
+    }
+}
+
+#[component]
+pub(in crate::telemetry_dashboard) fn ReviewDialog(
+    controls: Controls,
+    on_finished: EventHandler<Vec<String>>,
+) -> Element {
+    if !controls.allowed() || !controls.busy() {
+        return rsx! {};
+    }
+    rsx! {
+        for (dialog_key,turn) in list_keys::keyed([*controls.turn.read()], |turn|turn.to_string()){
+            Review { key:"{dialog_key}",turn,controls,on_finished }
+        }
+    }
+}
+
+#[component]
+fn Review(controls: Controls, turn: u64, on_finished: EventHandler<Vec<String>>) -> Element {
+    let id = use_hook(|| {
+        format!(
+            "gs26-delete-{}",
+            NEXT_DIALOG.fetch_add(1, Ordering::Relaxed)
+        )
+    });
+    let step = use_signal(|| Step::Loading);
+    let mut accepted = use_signal(|| false);
+    let request = Request {
+        controls,
+        turn,
+        step,
+        accepted,
+        on_finished,
+    };
+    use_future(move || async move {
+        request.start(controls.review.peek().clone());
+    });
+    let current = step();
+    let waiting = matches!(current, Step::Waiting);
+    let protected = matches!(current, Step::Protected(_));
+    let finished = current.finished();
+    let title = match current {
+        Step::Finished(_) => "Deletion results",
+        Step::Message(_) => "Check saved data",
+        Step::Protected(_) => "Delete protected data?",
+        _ => "Review deletion",
+    };
+    let setup = include_str!("dialog.js").replace("__IDENTIFIER__", &id);
+    let dom_id = id.clone();
+    rsx! {
+        style { {STYLE} }
+        div {
+            id:"{id}", "data-delete-review":"",class:"gs26-delete-overlay",
+            onmounted:move |_|js_eval(&setup),
+            onkeydown:move |event| if event.key()==Key::Escape {
+                event.prevent_default();
+                event.stop_propagation();
+                request.cancel();
+            },
+            section { role:"dialog",aria_label:title,class:"gs-card gs26-delete-dialog",
+                h2 { "{title}" }
+                div { "data-delete-content":"",tabindex:"0",
+                    match &current {
+                        Step::Loading=> rsx!{ p {role:"status","Checking the selected items…"} },
+                        Step::Checking=>rsx!{p {role:"status","Checking the files again…"}},
+                        Step::Waiting=>rsx!{p {role:"status","Waiting for the station to finish…"}},
+                        Step::Message(reason)=>rsx!{p {role:"alert","{reason}"}},
+                        Step::Finished(result)=>rsx!{
+                            p {role:"status","Deleted {result.deleted}. Kept {result.not_deleted}. Freed {result.bytes_freed} bytes."}
+                            {plan_view::rows(&result.results)}
+                        },
+                        Step::Review(plan)|Step::Protected(plan)=>rsx!{
+                            if !eligible(plan) {
+                                p {class:"gs-notice gs-notice--warn",role:"status",
+                                    "One or more records are unavailable or share a file. Cancel and select each available record only once."}
+                            } else if protected {
+                                p {class:"gs-notice gs-notice--warn","This selection includes protected data. Confirm that you want to delete the listed files permanently."}
+                            } else {
+                                p {"Only the listed files will be deleted. This cannot be undone."}
+                            }
+                            {plan_view::rows(&plan.items)}
+                            if plan.items.iter().any(|row|row.accepted_fire) && eligible(plan) {
+                                label {class:"gs26-delete-accepted",
+                                    input {r#type:"checkbox", "data-delete-accepted":"",checked:accepted(),
+                                        onchange:move |e|accepted.set(e.checked())}
+                                    "I understand how this affects the accepted fire."
+                                }
+                            }
+                        }
+                    }
+                }
+                footer { class:"gs-btn-row",
+                    if finished {
+                        button {class:"gs-btn gs-btn--ghost",r#type:"button","data-delete-close":"",
+                            onmounted:move |_|js_eval(&format!("document.getElementById('{dom_id}')?.querySelector('[data-delete-close]')?.focus()")),
+                            onclick:move |_|request.cancel(),"Close"}
+                    } else {
+                        button { class:"gs-btn gs-btn--ghost",r#type:"button","data-delete-cancel":"",disabled:waiting,
+                             onclick:move |_|request.cancel(),"Cancel" }
+                    }
+                    if let Step::Review(plan)|Step::Protected(plan)=&current {
+                        if eligible(plan) {
+                            button { class:"gs-btn gs-btn--danger",r#type:"button",
+                                "data-delete-continue":(!protected && plan.items.iter().any(|row|row.protected)).then_some(""),
+                                "data-delete-protected":protected.then_some(""),
+                                "data-delete-confirm":(!plan.items.iter().any(|row|row.protected)).then_some(""),
+                                disabled:plan.items.iter().any(|row|row.accepted_fire)&&!accepted(),
+                                onclick:move |_|request.advance(protected,&id),
+                                if protected {"Delete permanently"}
+                                else if plan.items.iter().any(|row|row.protected) {"Continue"}
+                                else {"Delete"}
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -22,16 +22,18 @@ if(webkit){
  fixture=replaced(fixture,'const {chromium}=','const {webkit:chromium}=');
  fixture=fixture.replace(/executablePath:process\.env\.CHROME_BINARY\|\|'[^']*'/,'executablePath:process.env.WEBKIT_BINARY||undefined');
 }
-fixture=replaced(fixture,'let lists={',`const phone=await import(${JSON.stringify(new URL('lib/phone-width.mjs',import.meta.url).href)});`+String.raw`
+fixture=replaced(fixture,'let lists={',`const phone=await import(${JSON.stringify(new URL('lib/phone-width.mjs',import.meta.url).href)});const {savedRunDeletion}=await import(${JSON.stringify(new URL('fixtures/sim-saved-delete.mjs',import.meta.url).href)});`+String.raw`
 const contract=name=>JSON.parse(fs.readFileSync('tests/fixtures/backend-contract/'+name+'.json','utf8'));
 const status=contract('live-prediction/status'),catalog=contract('sim/catalog'),listing=contract('sim/runs');
 const runs={};for(const name of ['sim/run-flight','sim/run-ground-test']){const run=contract(name);runs[run.id]=run;}
 const station={predictor:false,runs:false};
+const deletion=savedRunDeletion(()=>listing.runs);
 // Presets as people name them: one word without a break, and a long sentence.
 catalog.presets=[...(catalog.presets||[]),{id:'long',name:'Cold day with strong gusts and the second set of tank pressures from the last test'},{id:'word',name:'static_fire_2026_12_configuration_B_final_version'}];
 let lists={`);
 fixture=replaced(fixture,"  if(pathname==='/api/checklists'||",String.raw`
   const json=(v,code=200)=>{res.statusCode=code;res.setHeader('Content-Type','application/json');res.end(JSON.stringify(v));};
+  if(await deletion.handle(req,pathname,json,()=>settingsAccess(session)))return;
   if(pathname==='/api/live_prediction'){station.predictor?json(status):json({error:'none'},404);return;}
   if(pathname.startsWith('/api/live_prediction/history/')){json({...status.estimate,id:pathname.split('/').pop(),stage:'post_fill_estimate',created_ms:1767225600000});return;}
   if(pathname==='/api/sim/catalog'){json(catalog);return;}
@@ -41,12 +43,12 @@ fixture=replaced(fixture,"  if(pathname==='/api/checklists'||",String.raw`
 fixture+=String.raw`try {
  const engine=process.env.GS_BROWSER==='webkit'?'webkit':'chromium',report=!!process.env.GS_WIDTH_REPORT;
  const PAGE='[data-simulator-page]',errors=[],found=[];let measured=0,rings=0,inner=0;
- async function check(page,width,state,focus=false){
+ async function check(page,width,state,focus=false,scope=PAGE){
    for(const text of ['normal','large']){
-     if(text==='large')await phone.large(page,PAGE,true);
-     const r=await phone.measure(page,PAGE);measured++;inner+=r.inner;
-     if(focus){const f=await phone.focusRings(page,PAGE);rings+=f.rings;r.out.push(...f.out);}
-     if(text==='large')await phone.large(page,PAGE,false);
+     if(text==='large')await phone.large(page,scope,true);
+     const r=await phone.measure(page,scope);measured++;inner+=r.inner;
+     if(focus){const f=await phone.focusRings(page,scope);rings+=f.rings;r.out.push(...f.out);}
+     if(text==='large')await phone.large(page,scope,false);
      const bad=r.scroll!==r.client||r.moved||r.doc>0||r.out.length;
      if(!bad)continue;
      const line=width+' px, '+text+' text, '+state+': content '+r.scroll+' in '+r.client+(r.moved?', moves '+r.moved:'')+(r.doc>0?', document +'+r.doc:'');
@@ -113,9 +115,15 @@ fixture+=String.raw`try {
    await openAll(page);await page.waitForTimeout(150);
    await check(page,width,'a predictor run open');
    await page.locator('[data-sim-row="'+groundId+'"] [data-sim-rename]').dispatchEvent('click');await page.locator('[data-sim-edit-name]').waitFor();
-   await page.locator('[data-sim-row="'+flightId+'"] [data-sim-delete]').dispatchEvent('click');await page.locator('[data-sim-confirm-delete]').waitFor();
+   const preview=page.waitForResponse(res=>new URL(res.url()).pathname==='/api/data/delete/preview');
+   await page.locator('[data-sim-row="'+flightId+'"] [data-sim-delete]').dispatchEvent('click');
+   await (await preview).finished();
+   await page.locator('[data-delete-review] [data-delete-cancel]').waitFor();
    await check(page,width,'renaming a run, delete asked');
-   await click(page,'[data-sim-confirm-no]');
+   await check(page,width,'saved-run deletion review',false,'[data-delete-review]');
+   await click(page,'[data-delete-review] [data-delete-cancel]');
+   await page.locator('[data-delete-review]').waitFor({state:'hidden'});
+   assert.equal(deletion.commits.length,0);
    for(const id of [flightId,groundId]){
      await click(page,'[data-sim-open="'+id+'"]');await page.locator('[data-sim-result][data-sim-status="done"]').waitFor();await page.waitForTimeout(300);await openAll(page);await page.waitForTimeout(150);
      await check(page,width,'result open: '+runs[id].kind,true);await drag(page,context,width);

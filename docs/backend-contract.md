@@ -678,7 +678,8 @@ and GroundStation26 `docs/backend/paired-calibration.md` and
 | GET | `/api/recordings/csv` | query `start_ms`, `end_ms`; CSV | time-range export ([backend-api.md](backend-api.md#recording-downloads-all-modes)) | view_data | M |
 | GET | `/api/recordings/{id}/csv` | CSV | recording export | view_data | M |
 | GET | `/api/recordings/{id}/file` | database file | recording store | view_data | M |
-| POST | `/api/recordings/{id}/delete` | `{}` → any | recording store | admin per backend | M |
+| POST | `/api/data/delete/preview` | `{items, protected, accepted_fire}` → `{items, would_delete, total_bytes, needs}` | Saved data review | delete_saved_data | M |
+| POST | `/api/data/delete` | Same body → `{results, deleted, not_deleted, bytes_freed}` | Confirmed deletion | delete_saved_data | M |
 | GET | `/api/recordings/{id}/board_sd/{board}/{file}` | file | recording store (board SD captures) | view_data | M |
 | GET | `/api/recordings/store` | → `StoreView` | recording store | view_data | M |
 | POST | `/api/recordings/snapshot` | body → any | recording store | send_commands | M |
@@ -796,7 +797,7 @@ burn's charts with the station's `label`, whatever their `kind`. A flight or bur
 | GET | `/api/sim/catalog` | → `{format:"gs26.sim_catalog", label:"SIMULATION", run:{allowed, reason, station_mode, data_source, permission}, engines:[{id, label, engine, available, reason?, description}], motor_models:[{id, label, description, needs_curve, default, unavailable?}], model?:{provider, label, program_version, program_commit, api_version, reason}, radio_loss_pct:[number], defaults:{kind, motor_model, target_apogee_m, supercharge_psi, tank_temp_c, wind?:{speed_mps, from_deg, gust_mps}, launch:{rail_length_m, tilt_deg, azimuth_deg}, radio_loss_pct, dispersion_samples}, limits:{key:[lo, hi]}, presets:[{id, name, builtin, request}], settings:{keep_days, max_runs, landing_radius_m}, storage:{runs, pinned, bytes}, running}` (GroundStation26 `docs/simulator-runs.md`; fixtures `sim/catalog`, `sim/catalog-refused`) | Simulator page's run form: the engines (an unavailable one disabled with its `reason`), the station's motor models (none hard-coded; the `default: true` one is preselected), the radio-loss choices, presets; `model` as one line under the form's intro: its `reason` when present (the station runs its fallback model and says why), else "Motor model: `label` · commit `program_commit`"; Run disabled with `run.reason` when `run.allowed` is false | view_data | K (the page says the station offers no runs) |
 | GET, POST | `/api/sim/runs` | GET → `{label, runs:[row], storage, settings, running}` (a row: `id`, `name`, `note`, `pinned`, `created_ms`, `created_by`, `kind` `flight`\|`ground_test`, `engine`, `status` `running`\|`done`\|`stopped`\|`failed`, `progress`, `stage`, `error`, `inputs_summary`, `headline` {`apogee_m`, `max_speed_mps`, `max_mach`, `drift_m`, `drift_bearing_deg`, `landing_s`, `impulse_ns`, `burn_s`, `peak_thrust_n`, `fell_back`, `checks_passed`, `checks_total`}, `imported`, `request`, `label`, `simulated`); POST `{name?, kind?, motor_model?, thrust_curve_csv?, fill_kg?\|target_apogee_m?, supercharge_psi?, tank_temp_c?, wind?:{speed_mps, from_deg, gust_mps?}, launch?:{tilt_deg?, azimuth_deg?}, radio_loss_pct?, radio_cut_s?, dispersion_samples?, seed?, preset?}` → 202 and the new row (`status: running`); 409 with `{error}` on a real-hardware station or while a run is in progress (fixture `sim/runs`) | Simulator page: Run, the progress line and the floating SIMULATION notice (polled every second while one runs), the runs list (search, filter, sort, pin first) | view_data; POST send_commands | K |
 | GET, PATCH, DELETE | `/api/sim/runs/{id}` | GET → the run (no engine document): the row's fields plus `motor_provider?` {`provider`, `label`, `model`, `program_version?`, `program_commit?`, `motor_file?` {`name`, `sha256`}, `grain?`, `grain_source?`, `reason?`} (what made the run's motor, shown as one "Motor: …" line under the inputs summary), `result` {`kind`, `series` {`t_s`, `altitude_m`, `speed_mps`, `vertical_mps`, `accel_mps2`, `thrust_n`, `tank_psi`, `n2o_kg`, `phase`; a ground test `t_s`, `thrust_n`, `tank_psi`, `chamber_psi`, `n2o_kg`; null where the motor model has no tank}, `phases` [{`phase`, `start_s`, `end_s`}], `events` [{`kind`, `label`, `t_s`, `e_m`, `n_m`, `u_m`, `lat_deg`, `lon_deg`}], `stats`, `checks` [{`id`, `label`, `pass`, `detail`}], `link` {`loss_pct`, `cut_s`, `received_fraction`, …, `los` {`landing`, `landing_ellipse`, `error_m`, `landing_inside`, `last_fix_s`}\|null}, `site`, `wind`, `landing_zone` (95 % ellipse: `center_e_m`, `center_n_m`, `semi_major_m`, `semi_minor_m`, `major_bearing_deg`), `landing_circle_m`, `trajectory` [[t, e, n, u]], `warnings`} (fixtures `sim/run-flight`, `sim/run-ground-test`); PATCH `{name?, note?, pinned?}` → the row; DELETE → `{deleted:[id]}` | Simulator page: the result view (stat tiles, checks, the charts on one time axis with phase bands and event marks, the radio, the top-down landing area and the side profile), compare (two or more runs overlaid), rename, note, pin | view_data; PATCH/DELETE send_commands | K |
-| POST | `/api/sim/runs/{id}/stop`, `/api/sim/runs/delete`, `/api/sim/runs/import` | stop → `{id, status:"stopping"}` (a stopped run keeps no results); delete `{ids:[id]}` → `{deleted, not_deleted}` (simulation runs only, never a recording); import (a `/json` export, any content type, up to 16 MB) → 201 and the new row (`imported: true`) | Simulator page: Stop, Delete selected (after a confirm), Import a run | send_commands | K |
+| POST | `/api/sim/runs/{id}/stop`, `/api/sim/runs/import` | stop → `{id, status:"stopping"}` (a stopped run keeps no results); import (a `/json` export, any content type, up to 16 MB) → 201 and the new row (`imported: true`) | Simulator page: Stop, Import a run | send_commands | K |
 | GET | `/api/sim/runs/{id}/json`, `/api/sim/runs/{id}/csv`, `/api/sim/runs/{id}/bundle` | the whole run (with the engine document), the series as CSV headed `# SIMULATION: …`, a predicted `.gsreplay` labelled SIMULATION (flight runs) | Simulator page: Export run, Export CSV, Export recording, Open in replay (the bundle opened in the replay workspace) | view_data | K |
 | GET, PUT | `/api/sim/settings` | → `{settings:{keep_days, max_runs, landing_radius_m}, storage}`; PUT the settings → the same plus `removed` (the retention applied at once; pinned runs stay) | Simulator page: Retention (and the landing circle the checks and the map use) | view_data; PUT send_commands | K |
 | POST, DELETE | `/api/sim/presets`, `/api/sim/presets/{id}` | POST `{name, request}` → 201 `{id, name, builtin:false, request}`; DELETE a saved one (the station's own: 404) | Simulator page: Save preset | send_commands | K |
@@ -2677,6 +2678,26 @@ The Motor model row uses the settings response’s `provider.label` and `program
 
 A selected checklist marked `required_before_launch` shows a short summary. **View file details** opens the Motor section directly when the details are available. Editing the checklist hides the summary. Reading these details leaves checklist progress and sign-off unchanged.
 
+**Deleting saved data**
+
+Only a current `editable` entry for `flight` / `delete_saved_data` in the
+station's settings access list enables these controls. The station requires
+an administrator. Each request carries 1–200 distinct `{kind,id}` items and
+the `protected` and `accepted_fire` confirmations. A saved recording, event
+capture or attachment uses `recording`. The other supported kinds are
+`sim_run` and `fire_archive`. The station refuses `flightforge_run` because
+FlightForge owns those files.
+
+The first preview sets both flags to false. Plans include the record label,
+bytes, files with relative paths and sizes, linked items marked `deleted` or
+`kept`, any refusal and the reasons for extra confirmations. The preview's
+totals cover only `would_delete` rows. Missing, overlapping and refused
+selections must be corrected before proceeding. After confirmation the
+app previews again with the approved flags. It stops if the effects have
+changed. The station replans once more on execution. There is no atomic
+preview token. Check `results` by kind and ID, including partial failures.
+A lost response must never trigger an automatic repeat.
+
 5.5 Commands, action policy and RRLS
 
 - `POST /api/command`
@@ -2749,7 +2770,8 @@ A selected checklist marked `required_before_launch` shows a short summary. **Vi
 - `GET /api/recordings/csv`
 - `GET /api/recordings/{id}/csv`
 - `GET /api/recordings/{id}/file`
-- `POST /api/recordings/{id}/delete`
+- `POST /api/data/delete/preview`
+- `POST /api/data/delete`
 - `GET /api/recordings/{id}/board_sd/{board}/{file}`
 - `GET /api/recordings/store`
 - `POST /api/recordings/snapshot`
@@ -2818,7 +2840,7 @@ A selected checklist marked `required_before_launch` shows a short summary. **Vi
 - `GET /api/sim/runs/{id}`
 - `PATCH /api/sim/runs/{id}`
 - `POST /api/sim/runs/{id}/stop`
-- `POST /api/sim/runs/delete`
+- Saved runs use the shared saved data preview and deletion routes.
 - `POST /api/sim/runs/import`
 - `GET /api/sim/runs/{id}/json`
 - `GET /api/sim/runs/{id}/csv`

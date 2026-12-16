@@ -38,9 +38,10 @@ recording is bounded at its last committed row when the request begins.
 Recording is always on; there are no recording commands. `GET /api/recordings`
 entries carry `kind` (`rolling`, `capture`, `attachment`, `legacy`),
 `event_type`, `label`, `start_ms` and `end_ms`. `GET /api/recordings/store`
-feeds the Recordings panel; `POST /api/recordings/snapshot`,
-`POST /api/recordings/settings` and `POST /api/recordings/{id}/delete` are its
-actions. `GET`/`POST /api/system/power` is the admin Station power panel. A
+feeds the Recordings panel. `POST /api/recordings/snapshot` keeps a capture.
+`POST /api/recordings/settings` updates the recording policy. Saved record
+removal uses `POST /api/data/delete/preview` and `POST /api/data/delete`
+with the station's `delete_saved_data` grant. `GET`/`POST /api/system/power` is the admin Station power panel. A
 capture manifest's `board_sd` lists the FC/DAQ SD launch files attached to it
 automatically (with an optional `lead_up_file`), downloaded from
 `GET /api/recordings/{id}/board_sd/{board}/{file}`. The ring reports

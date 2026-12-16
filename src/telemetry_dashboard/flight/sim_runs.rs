@@ -8,7 +8,6 @@ use serde_json::Value;
 
 pub(crate) const CATALOG_PATH: &str = "/api/sim/catalog";
 pub(crate) const RUNS_PATH: &str = "/api/sim/runs";
-pub(crate) const DELETE_MANY_PATH: &str = "/api/sim/runs/delete";
 pub(crate) const IMPORT_PATH: &str = "/api/sim/runs/import";
 pub(crate) const SETTINGS_PATH: &str = "/api/sim/settings";
 pub(crate) const PRESETS_PATH: &str = "/api/sim/presets";

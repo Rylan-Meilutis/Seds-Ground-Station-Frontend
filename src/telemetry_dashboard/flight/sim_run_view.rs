@@ -7,6 +7,7 @@ use super::layout::ThemeConfig;
 use super::sim_charts::{LandingMap, SideProfile, SimChart, SimLine};
 use super::sim_run_form::{self as form, Form};
 use super::sim_runs::{self as sr, Units, f};
+use crate::telemetry_dashboard::saved_data_delete::{self as deletion, Kind};
 use crate::telemetry_dashboard::sleep_ms;
 use dioxus::prelude::*;
 use serde_json::{Value, json};
@@ -566,7 +567,7 @@ pub(in crate::telemetry_dashboard) fn SimRuns(theme: ThemeConfig) -> Element {
     let mut query = use_signal(String::new);
     let mut kind_filter = use_signal(|| "all".to_string());
     let mut sort = use_signal(|| "newest".to_string());
-    let mut confirm = use_signal(|| None::<Vec<String>>);
+    let removal = deletion::use_controls(Kind::SimRun);
     let mut editing = use_signal(|| None::<(String, String, String)>);
     let mut preset_name = use_signal(String::new);
     let mut retention = use_signal(|| None::<(String, String, String)>);
@@ -633,15 +634,35 @@ pub(in crate::telemetry_dashboard) fn SimRuns(theme: ThemeConfig) -> Element {
         }
     });
 
+    let with_review = move |content: Element| {
+        rsx! {
+            {content}
+            deletion::ReviewDialog { controls: removal, on_finished: move |ids: Vec<String>| {
+                if !ids.is_empty() {
+                    let removed = |row: &Value| ids.iter().any(|id| row["id"].as_str() == Some(id.as_str()));
+                    if opened.peek().as_ref().is_some_and(removed) {
+                        opened.set(None);
+                    }
+                    picked.write().retain(|id| !ids.contains(id));
+                    compared.write().retain(|row| !removed(row));
+                }
+                revision += 1;
+            } }
+        }
+    };
     let Some(cat) = catalog.read().clone() else {
-        return rsx! { section { class: "gs-card", "data-sim-runs": "loading", p { role: "status", style: "margin:0;", "Reading the station's simulator…" } } };
+        return with_review(
+            rsx! { section { class: "gs-card", "data-sim-runs": "loading", p { role: "status", style: "margin:0;", "Reading the station's simulator…" } } },
+        );
     };
     let cat = match cat {
         Ok(c) => c,
         Err(reason) => {
-            return rsx! { section { class: "gs-card", "data-sim-runs": "unavailable", style: "display:grid;gap:6px;",
-            h3 { style: "margin:0;", "Run a simulation" }
-            super::simulator_read_status::ReadNotice {reason} } };
+            return with_review(
+                rsx! { section { class: "gs-card", "data-sim-runs": "unavailable", style: "display:grid;gap:6px;",
+                h3 { style: "margin:0;", "Run a simulation" }
+                super::simulator_read_status::ReadNotice {reason} } },
+            );
         }
     };
     if draft.peek().is_none() {
@@ -805,47 +826,6 @@ pub(in crate::telemetry_dashboard) fn SimRuns(theme: ThemeConfig) -> Element {
                     format!("Not changed: {}", super::igt::refusal(&e)),
                 ))),
             }
-            revision += 1;
-        });
-    };
-    let delete = move |ids: Vec<String>| {
-        let work = super::station_settings_request::post_captured::<_, Value>(
-            sr::DELETE_MANY_PATH,
-            &json!({"ids": ids}),
-            owner(),
-        );
-        spawn(async move {
-            match work.await {
-                Ok(v) => {
-                    let gone: Vec<String> = v["deleted"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|x| x.as_str().map(str::to_owned))
-                        .collect();
-                    message.set(Some((true, format!("Deleted {} run(s).", gone.len()))));
-                    if opened
-                        .peek()
-                        .as_ref()
-                        .is_some_and(|o| gone.iter().any(|g| o["id"] == g.as_str()))
-                    {
-                        opened.set(None);
-                    }
-                    let kept: Vec<String> = picked
-                        .peek()
-                        .iter()
-                        .filter(|p| !gone.contains(p))
-                        .cloned()
-                        .collect();
-                    picked.set(kept);
-                    compared.set(Vec::new());
-                }
-                Err(e) => message.set(Some((
-                    false,
-                    format!("Not deleted: {}", super::igt::refusal(&e)),
-                ))),
-            }
-            confirm.set(None);
             revision += 1;
         });
     };
@@ -1079,7 +1059,14 @@ pub(in crate::telemetry_dashboard) fn SimRuns(theme: ThemeConfig) -> Element {
     let label_style = "display:grid;gap:2px;font-size:13px;font-weight:600;";
     let storage = &listing["storage"];
     let settings = &listing["settings"];
-    rsx! {
+    let running_id = listing["running"].as_str();
+    let picked_running = picked.read().iter().any(|id| {
+        running_id == Some(id.as_str())
+            || rows
+                .iter()
+                .any(|row| row["id"] == id.as_str() && row["status"] == "running")
+    });
+    with_review(rsx! {
         section { class: "gs-card gs26-sim-run-form", "data-sim-run-form": "", style: "display:grid;gap:10px;min-width:0;",
             h3 { style: "margin:0;", "Run a simulation" }
             p { class: "gs-lead", "Station mode: {cat[\"run\"][\"station_mode\"].as_str().unwrap_or(\"—\")} · Data: {cat[\"run\"][\"data_source\"].as_str().unwrap_or(\"—\").replace('_', \" \")}." }
@@ -1335,19 +1322,14 @@ pub(in crate::telemetry_dashboard) fn SimRuns(theme: ThemeConfig) -> Element {
             }
             div { style: "display:flex;gap:6px;flex-wrap:wrap;align-items:center;",
                 button { r#type: "button", class: "gs-btn", "data-sim-compare": "", disabled: picked().len() < 2, onclick: compare, "Compare {picked().len()} selected" }
+                if removal.allowed() {
+                    button { r#type: "button", class: "gs-btn", "data-sim-delete-selected": "",
+                        disabled: picked().is_empty() || picked().len()>deletion::MAX_ITEMS || picked_running || removal.busy(),
+                        onclick: move |_| removal.open(picked.peek().clone()), "Delete selected" }
+                }
                 if can_edit {
-                    button { r#type: "button", class: "gs-btn", "data-sim-delete-selected": "", disabled: picked().is_empty(), onclick: move |_| confirm.set(Some(picked.peek().clone())), "Delete selected" }
                     label { class: "gs-btn", style: "cursor:pointer;", "Import a run"
                         input { r#type: "file", accept: ".json,application/json", "data-sim-import": "", style: "display:none;", onchange: import }
-                    }
-                }
-            }
-            if let Some(ids) = confirm() {
-                div { "data-sim-confirm-delete": "{ids.len()}", role: "alertdialog", class: "gs-notice gs-notice--warn", style: "display:grid;gap:6px;",
-                    span { "Delete {ids.len()} simulation run(s)? This cannot be undone. Flight recordings are never touched." }
-                    div { style: "display:flex;gap:6px;",
-                        button { r#type: "button", class: "gs-btn", "data-sim-confirm-yes": "", onclick: { let ids = ids.clone(); move |_| delete(ids.clone()) }, "Delete" }
-                        button { r#type: "button", class: "gs-btn gs-btn--ghost", "data-sim-confirm-no": "", onclick: move |_| confirm.set(None), "Cancel" }
                     }
                 }
             }
@@ -1395,32 +1377,35 @@ pub(in crate::telemetry_dashboard) fn SimRuns(theme: ThemeConfig) -> Element {
                                 if status == "done" { p { "data-sim-headline": "", style: "margin:0;font-size:13px;", "{sr::headline_text(row, units)}" } }
                                 if let Some(s) = row["inputs_summary"].as_str().filter(|s| !s.is_empty()) { p { style: "margin:0;font-size:12px;color:{theme.text_muted};overflow-wrap:anywhere;", "{s}" } }
                                 if let Some(n) = row["note"].as_str().filter(|n| !n.is_empty()) { p { style: "margin:0;font-size:12px;font-style:italic;", "{n}" } }
-                                if can_edit {
-                                    if let Some((_, name, note)) = editing_this {
-                                        div { "data-sim-edit": "{id}", style: "display:grid;gap:4px;",
-                                            input { r#type: "text", maxlength: "80", "data-sim-edit-name": "", style: "font:inherit;min-height:36px;padding:4px 8px;", value: "{name}",
-                                                oninput: move |e: Event<FormData>| { let mut x = editing.peek().clone(); if let Some(x) = x.as_mut() { x.1 = e.value(); } editing.set(x); } }
-                                            textarea { rows: "2", maxlength: "2000", "data-sim-edit-note": "", placeholder: "note", style: "font:inherit;padding:4px 8px;", value: "{note}",
-                                                oninput: move |e: Event<FormData>| { let mut x = editing.peek().clone(); if let Some(x) = x.as_mut() { x.2 = e.value(); } editing.set(x); } }
-                                            div { style: "display:flex;gap:6px;",
-                                                button { r#type: "button", class: "gs-btn", "data-sim-edit-save": "",
-                                                    onclick: { let id = id.clone(); move |_| {
-                                                        if let Some((_, n, t)) = editing.peek().clone() { patch(id.clone(), json!({"name": n, "note": t}), "Saved."); }
-                                                        editing.set(None);
-                                                    } }, "Save" }
-                                                button { r#type: "button", class: "gs-btn gs-btn--ghost", onclick: move |_| editing.set(None), "Cancel" }
-                                            }
+                                if let Some((_, name, note)) = editing_this.filter(|_| can_edit) {
+                                    div { "data-sim-edit": "{id}", style: "display:grid;gap:4px;",
+                                        input { r#type: "text", maxlength: "80", "data-sim-edit-name": "", style: "font:inherit;min-height:36px;padding:4px 8px;", value: "{name}",
+                                            oninput: move |e: Event<FormData>| { let mut x = editing.peek().clone(); if let Some(x) = x.as_mut() { x.1 = e.value(); } editing.set(x); } }
+                                        textarea { rows: "2", maxlength: "2000", "data-sim-edit-note": "", placeholder: "note", style: "font:inherit;padding:4px 8px;", value: "{note}",
+                                            oninput: move |e: Event<FormData>| { let mut x = editing.peek().clone(); if let Some(x) = x.as_mut() { x.2 = e.value(); } editing.set(x); } }
+                                        div { style: "display:flex;gap:6px;",
+                                            button { r#type: "button", class: "gs-btn", "data-sim-edit-save": "",
+                                                onclick: { let id = id.clone(); move |_| {
+                                                    if let Some((_, n, t)) = editing.peek().clone() { patch(id.clone(), json!({"name": n, "note": t}), "Saved."); }
+                                                    editing.set(None);
+                                                } }, "Save" }
+                                            button { r#type: "button", class: "gs-btn gs-btn--ghost", onclick: move |_| editing.set(None), "Cancel" }
                                         }
-                                    } else {
-                                        div { style: "display:flex;gap:6px;flex-wrap:wrap;",
+                                    }
+                                } else if can_edit || removal.allowed() {
+                                    div { style: "display:flex;gap:6px;flex-wrap:wrap;",
+                                        if can_edit {
                                             button { r#type: "button", class: "gs-btn gs-btn--ghost", "data-sim-row-pin": "{id}", "aria-pressed": if pinned { "true" } else { "false" },
                                                 onclick: { let id = id.clone(); move |_| patch(id.clone(), json!({"pinned": !pinned}), if pinned { "Unpinned." } else { "Pinned: kept by the retention." }) },
                                                 if pinned { "Unpin" } else { "Pin" } }
                                             button { r#type: "button", class: "gs-btn gs-btn--ghost", "data-sim-rename": "{id}",
                                                 onclick: { let id = id.clone(); let name = row["name"].as_str().unwrap_or("").to_string(); let note = row["note"].as_str().unwrap_or("").to_string();
                                                     move |_| editing.set(Some((id.clone(), name.clone(), note.clone()))) }, "Rename / note" }
-                                            button { r#type: "button", class: "gs-btn gs-btn--ghost", "data-sim-delete": "{id}", disabled: status == "running",
-                                                onclick: { let id = id.clone(); move |_| confirm.set(Some(vec![id.clone()])) }, "Delete" }
+                                        }
+                                        if removal.allowed() {
+                                            button { r#type: "button", class: "gs-btn gs-btn--ghost", "data-sim-delete": "{id}",
+                                                disabled: status == "running" || running_id == Some(id.as_str()) || removal.busy(),
+                                                onclick: { let id = id.clone(); move |_| removal.open(vec![id.clone()]) }, "Delete" }
                                         }
                                     }
                                 }
@@ -1461,7 +1446,7 @@ pub(in crate::telemetry_dashboard) fn SimRuns(theme: ThemeConfig) -> Element {
             }
         }
         }
-    }
+    })
 }
 
 /// The floating notice while a run is in progress (any page): its progress,

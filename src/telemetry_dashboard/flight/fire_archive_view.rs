@@ -6,6 +6,7 @@ mod details;
 use super::burn_report_view::{
     Environment, Flag, Phases, ThrustPlot, encode_segment, phase_markers, severity_class,
 };
+use crate::telemetry_dashboard::saved_data_delete::{self as deletion, Kind};
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -322,6 +323,7 @@ pub(in crate::telemetry_dashboard) fn FireArchivePanel(
     theme: super::layout::ThemeConfig,
 ) -> Element {
     let factory = super::station_settings_request::use_factory();
+    let removal = deletion::use_controls(Kind::FireArchive);
     let mut archive = use_signal(|| None::<Result<Archive, String>>);
     // The archive can be opened before Settings. Read its own grant under
     // the same session as the records, without borrowing another view's cache.
@@ -437,7 +439,11 @@ pub(in crate::telemetry_dashboard) fn FireArchivePanel(
         )
     };
     rsx! {
-        FireArchiveView { theme, archive: archive(),
+        deletion::ReviewDialog {controls:removal, on_finished:move |_ids:Vec<String>|{
+            result.set(None);
+            revision+=1;
+        }}
+        FireArchiveView { theme, archive: archive(), removal,
             can_review, review_reason,
             busy: busy(), result: result(),
             on_patch: move |(id, patch): (String, Patch)| send(id, patch) }
@@ -447,6 +453,7 @@ pub(in crate::telemetry_dashboard) fn FireArchivePanel(
 #[component]
 pub(super) fn FireArchiveView(
     theme: super::layout::ThemeConfig,
+    removal: Option<deletion::Controls>,
     archive: Option<Result<Archive, String>>,
     can_review: bool,
     #[props(default = "Reviewing fires needs command permission (operator or administrator).")]
@@ -469,9 +476,12 @@ pub(super) fn FireArchiveView(
                     if !can_review {
                         p { class: "gs-disabled-reason", role: "status", "{review_reason}" }
                     }
+                    if let Some(controls)=removal {
+                        {controls.toolbar(fires.iter().map(|fire|fire.id.clone()).collect(),busy)}
+                    }
                     div { class: "gs26-fire-grid", role: "list",
                         for (fire_key, fire) in crate::telemetry_dashboard::list_keys::keyed(fires, |f| f.id.clone()) {
-                            FireRow { key: "{fire_key}", theme: theme.clone(), fire, can_review, busy, on_patch }
+                            FireRow { key: "{fire_key}", theme: theme.clone(), fire, can_review, busy, on_patch, removal:removal }
                         }
                     }
                 },
@@ -517,6 +527,7 @@ fn state_pill(fire: &Fire) -> (&'static str, &str) {
 
 #[component]
 fn FireRow(
+    #[props(!optional)] removal: Option<deletion::Controls>,
     theme: super::layout::ThemeConfig,
     fire: Fire,
     can_review: bool,
@@ -628,6 +639,9 @@ fn FireRow(
                 p { class: "gs-lead", "data-review-reason": "", "{reason}" }
             }
             if !when.trim().is_empty() { time { "{when}" } }
+            if let Some(controls)=removal {
+                {controls.row(&fire.id,&name,busy)}
+            }
             {details::summary(&fire)}
             if show_accept || show_reject {
                 div { class: "gs-btn-row", "data-review-controls": "",
