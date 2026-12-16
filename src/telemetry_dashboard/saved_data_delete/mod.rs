@@ -59,8 +59,8 @@ enum Unavailable {
 impl Unavailable {
     fn message(self) -> &'static str {
         match self {
-            Self::Denied => "The station has not granted permission to delete saved data.",
-            Self::Unconfirmed => "The station could not confirm permission to delete saved data.",
+            Self::Denied => "No permission to delete.",
+            Self::Unconfirmed => "Couldn't check permission.",
         }
     }
 }

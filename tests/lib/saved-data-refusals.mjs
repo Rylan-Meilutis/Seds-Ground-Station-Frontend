@@ -6,7 +6,6 @@ const choices='[data-delete-item],[data-delete-pick],[data-delete-selected],[dat
 const pendingActions='[data-delete-confirm],[data-delete-continue],[data-delete-protected]';
 const review='[data-delete-review]';
 const granted=body=>body.settings.some(s=>s.id==='delete_saved_data'&&s.editable===true&&s.section==='flight');
-const permissionText=/permission to delete saved data/i;
 const unknownText=/did not confirm which items|unknown outcome|before trying again/i;
 const item=recording(legacy),other=archive('fire-a');
 const pathFor=(d,path)=>new URL(path,d.page.url()).href;
@@ -45,7 +44,8 @@ export function refusalCases({action,control,legacyRows,paint,quiet,start}){
         await d.page.waitForFunction(()=>document.querySelector('[data-delete-denied],[data-delete-close]'));
         await paint(d.page);
         const text=await d.page.locator('body').innerText();
-        assert.match(text,permissionText,'A refused request needs a generic permission notice');
+        const notices=await d.page.locator('.gs26-recording-store [data-delete-denied]').allInnerTexts();
+        assert.deepEqual(notices,['No permission to delete.'],'A refused request needs a generic permission notice');
         assert(!text.includes(rawDenial)&&!unknownText.test(text),'The UI disclosed the HTTP diagnostic or claimed an unknown outcome');
         assert.equal(await d.page.locator(choices).count(),0,'A collection kept its delete controls after HTTP 403');
         assert.equal(await d.page.locator(pendingActions).count(),0,'A refused action remained confirmable');

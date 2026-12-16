@@ -372,6 +372,8 @@ async function retryTransientAccess(d){
     await review.waitFor({state:'detached'});
     await quiet(d);
     assert.equal(await opener.count(),0,'An unavailable grant left Delete available');
+    const notice=d.page.locator('.gs26-recording-store [data-delete-denied]');
+    assert.equal(await notice.innerText(),"Couldn't check permission.");
     const retry=d.page.locator('.gs26-recording-store '+hook('retry'));
     assert(await retry.isVisible(),'A temporary grant read failure offered no retry');
     d.accessAvailable(true);
