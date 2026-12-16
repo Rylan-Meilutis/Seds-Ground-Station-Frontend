@@ -762,7 +762,10 @@ derived from DAQ channels (load-cell weight and fill percent, chamber pressure,
   "ADC over range" row with the unbridged over-range time.
 - Recordings → Fire archive lists accepted fires first. The cards show the
   station's review status and reason, name, local time, impulse and fill when
-  saved. Records explicitly marked as having no burn stay out of the archive.
+  saved. Current stations leave definite non-burns out of the list. They can
+  still list an accepted record, an import or incomplete measurements. Each
+  card keeps the station’s explanation and the readings it supplied. Older
+  stations use the burn flag to hide records without a burn.
   Details opens the full readings, chart and replay. Stations with a review
   route grant review access through `fire_review`. Older stations use command
   permission. The archive checks review access on entry. Opening Settings

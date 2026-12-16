@@ -22,7 +22,7 @@ pub(super) fn summary(fire: &Fire) -> Element {
 }
 
 pub(super) fn sections(fire: &Fire) -> Element {
-    if fire.burn_detected == Some(false) {
+    if super::legacy_non_burn(fire) {
         return rsx! { p { class: "gs-lead", "No burn detected" } };
     }
     let fill = values([

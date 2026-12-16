@@ -258,7 +258,70 @@ async function mainViews(theme) {
             await matrix(page,'[data-recording-review]','motor-flight',theme);
         });
 }
+async function retainedArchive(theme) {
+    const route='/api/fire_archive', response=structuredClone(responses[route]);
+    const fires=new Map(response.body.fires.map(fire=>[fire.id,fire]));
+    const retained=[
+        ['fire-a','Accepted','The reviewer kept this entry with the archive.'],
+        ['fire-e','Pending review','The imported entry has no recorded measurements.'],
+        ['fire-c','Pending review','The stored readings are incomplete and need review.'],
+    ];
+    for(const [id,status,reason] of retained){
+        const fire=fires.get(id);
+        Object.assign(fire,{burn_detected:false,status_label:status,reason});
+        fire.review.reason='An earlier catalogue note for '+id+'.';
+        fire.review.notes='';
+    }
+    delete fires.get('fire-b').status_label;
+    delete fires.get('fire-b').reason;
+    Object.assign(fires.get('fire-a'),{impulse_ns:0,peak_thrust_n:0});
+    Object.assign(fires.get('fire-c'),{impulse_ns:0,peak_thrust_n:0});
+    const imported=fires.get('fire-e');
+    Object.assign(imported,{source:'import',label:'Imported entry',display_label:'Imported entry',burn_report_id:null});
+    for(const key of ['impulse_ns','peak_thrust_n','burn_time_s','fill_kg','ambient_c','result'])delete imported[key];
+    // Current rows arrive in station order. Include both legacy rows to exercise the fallback.
+    response.body.fires=['fire-a','fire-e','fire-c','fire-b','fire-d'].map(id=>fires.get(id));
+    const access=structuredClone(cases.settingsAccess);
+    access.settings.find(s=>s.id==='fire_review').editable=true;
+    await collect(theme,'station-retained archive records',async d=>{
+        await d.tab('data-export');
+        const page=d.page, grid='[data-fire-archive]', archive=page.locator(grid);
+        const card=id=>archive.locator('[data-fire="'+id+'"]');
+        // This legacy row exists on both bundles, even when all three current rows disappear.
+        await card('fire-b').waitFor();
+        await matrix(page,grid,'retained-cards',theme);
+        const ids=await archive.locator('[data-fire]').evaluateAll(nodes=>nodes.map(el=>el.dataset.fire));
+        check(theme,'station-retained records in archive order',ids.join(',')==='fire-a,fire-e,fire-c,fire-b',ids);
+        check(theme,'unlisted legacy non-burn stays hidden',await card('fire-d').count()===0);
+        const eligible=card('fire-b').getByRole('button',{name:'Accept',exact:true});
+        check(theme,'archive review access is active',await eligible.count()===1 && await eligible.isEnabled());
+        const noBurn=/\bno burn (?:was )?detected\b/i;
+        for(const [id,status,reason] of retained){
+            const row=card(id), present=await row.isVisible();
+            const badge=await row.locator('[data-review-state]:visible').allInnerTexts();
+            const text=await row.locator('p[data-review-reason]:visible').allInnerTexts();
+            check(theme,id+' has the station status pill',present && badge.length===1 && badge[0].trim()===status,badge);
+            check(theme,id+' has the station reason in a separate paragraph',present && text.length===1 && text[0].trim()===reason,text);
+            check(theme,id+' offers no Accept for an undetected measurement',present && await row.getByRole('button',{name:'Accept',exact:true}).count()===0);
+            check(theme,id+' has no categorical no-burn explanation',present && !noBurn.test(await row.innerText()));
+        }
+        const row=card('fire-e'), detail='[data-fire="fire-e"] details[data-section-id="flight.fire_archive.fire.fire-e"]';
+        const toggle=row.locator('summary').filter({hasText:/^Details$/});
+        if(await toggle.isVisible()){await toggle.click();await waitPaint(page);}
+        const opened=page.locator(detail+'[open]'), visible=await opened.isVisible();
+        check(theme,'retained import opens its Details',visible);
+        const source=opened.locator('dt:visible').filter({hasText:/^Source$/}).locator('xpath=following-sibling::dd[1]');
+        const values=await source.allInnerTexts();
+        check(theme,'sparse retained details show the saved source',visible && values.length===1 && values[0].trim()==='Imported record',values);
+        const labels=await opened.locator('dt:visible').allInnerTexts();
+        check(theme,'unmeasured import omits absent measurements',visible && !labels.some(label=>['Total impulse','Peak thrust','Burn time'].includes(label.trim())),labels);
+        check(theme,'retained import details have no erroneous no-burn message',visible && !noBurn.test(await opened.innerText()));
+        // The pre-fix grid is still evidence; an absent card must never block either matrix.
+        await matrix(page,visible?detail+'[open]':grid,'retained-details',theme);
+    },{responses:{[route]:response,'/api/station/settings/access':{status:200,body:access}}});
+}
 async function states(theme) {
+    await retainedArchive(theme);
     for(const [state,status] of [['empty',200],['denied',403],['unavailable',503]]){
         const override={};
         for(const [name,key] of [['/api/burn_reports','reports'],['/api/fire_archive','fires']])

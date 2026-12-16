@@ -344,8 +344,7 @@
           "review": {
             "status": "rejected",
             "notes": "The second saved copy was marked as a duplicate by the reviewer.",
-            "reason": "The second saved copy was marked as a duplicate by the reviewer.",
-            "status_label": "Rejected"
+            "reason": "The second saved copy was marked as a duplicate by the reviewer."
           },
           "quality_flags": [],
           "burn_detected": true,
@@ -353,7 +352,9 @@
           "ambient_c": 0,
           "impulse_ns": 3,
           "burn_time_s": 2,
-          "peak_thrust_n": 4
+          "peak_thrust_n": 4,
+          "status_label": "Rejected",
+          "reason": "The second saved copy was marked as a duplicate by the reviewer."
         },
         {
           "id": "fire-c",
@@ -368,8 +369,7 @@
           "review": {
             "status": "pending",
             "notes": "A catalogue note is awaiting review.",
-            "reason": "A catalogue note is awaiting review.",
-            "status_label": "Pending review"
+            "reason": "A catalogue note is awaiting review."
           },
           "quality_flags": [],
           "burn_detected": true,
@@ -377,7 +377,9 @@
           "ambient_c": 0,
           "impulse_ns": 4,
           "burn_time_s": 3,
-          "peak_thrust_n": 5
+          "peak_thrust_n": 5,
+          "status_label": "Pending review",
+          "reason": "A catalogue note is awaiting review."
         },
         {
           "id": "fire-d",
@@ -392,8 +394,7 @@
           "review": {
             "status": "pending",
             "notes": "No burn detected",
-            "reason": "No burn detected",
-            "status_label": "Pending review"
+            "reason": "No burn detected"
           },
           "quality_flags": [],
           "burn_detected": false,
@@ -414,8 +415,7 @@
           "review": {
             "status": "accepted",
             "notes": "The first saved copy includes the full catalogue description.",
-            "reason": "The first saved copy includes the full catalogue description.",
-            "status_label": "Accepted"
+            "reason": "The first saved copy includes the full catalogue description."
           },
           "quality_flags": [],
           "burn_detected": true,
@@ -423,7 +423,9 @@
           "ambient_c": 0,
           "impulse_ns": 2,
           "burn_time_s": 1,
-          "peak_thrust_n": 3
+          "peak_thrust_n": 3,
+          "status_label": "Accepted",
+          "reason": "The first saved copy includes the full catalogue description."
         },
         {
           "id": "fire-e",
@@ -438,8 +440,7 @@
           "review": {
             "status": "pending",
             "notes": "This older entry has no recorded burn-detection status.",
-            "reason": "This older entry has no recorded burn-detection status.",
-            "status_label": "Pending review"
+            "reason": "This older entry has no recorded burn-detection status."
           },
           "quality_flags": [],
           "fill_kg": 1,

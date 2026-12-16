@@ -201,10 +201,24 @@ pub(crate) fn review_route(archive: &Archive) -> bool {
     archive.fires.iter().any(|f| f.burn_detected.is_some())
 }
 
+/// The default listing now excludes definite non-burns at the station and
+/// supplies a top-level status label. It may still contain incomplete records,
+/// imports and previous decisions where the detector could not confirm a burn.
+/// Only the earlier response used the detection flag alone for visibility.
+fn legacy_non_burn(fire: &Fire) -> bool {
+    fire.burn_detected == Some(false)
+        && fire
+            .status_label
+            .as_deref()
+            .is_none_or(|s| s.trim().is_empty())
+}
+
 /// Why Accept cannot be pressed for this record, whoever is signed in.
 pub(crate) fn accept_blocked(fire: &Fire) -> Option<&'static str> {
-    if fire.burn_detected == Some(false) {
+    if legacy_non_burn(fire) {
         Some("No burn was detected in this record.")
+    } else if fire.burn_detected == Some(false) {
+        Some("Accept requires a confirmed burn.")
     } else if fire.simulated && fire.burn_detected.is_some() {
         Some("A simulated burn is not used by the motor fit.")
     } else {
@@ -264,7 +278,7 @@ fn status_reason(fire: &Fire) -> Option<String> {
 }
 
 fn visible_fires(mut fires: Vec<Fire>) -> Vec<Fire> {
-    fires.retain(|f| f.burn_detected != Some(false));
+    fires.retain(|f| !legacy_non_burn(f));
     fires.sort_by_key(|f| f.review.status != "accepted");
     fires
 }
@@ -1005,6 +1019,53 @@ mod tests {
         );
         let omitted = details_html(hidden);
         assert!(omitted.contains("No burn detected") && !omitted.contains("<dl"));
+    }
+
+    #[test]
+    fn filtered_station_list_keeps_accepted_ambiguous_and_unmeasured_records() {
+        let records: Archive = serde_json::from_value(json!({"fires":[
+            {"id":"checked","label":"Reviewed sample","burn_detected":false,
+                "status_label":"Accepted","reason":"The reviewer checked the original record.",
+                "review":{"status":"accepted"}},
+            {"id":"partial","label":"Partial record","burn_detected":false,
+                "status_label":"Pending review","reason":"The second reading is missing.",
+                "review":{"status":"pending","reason":"Older wording."},
+                "fill_kg":0.0,"chamber_valid":false},
+            {"id":"import","label":"Old notebook","source":"import","burn_detected":false,
+                "status_label":"Pending review","reason":"No measurements were imported.",
+                "review":{"status":"pending"}},
+            {"id":"legacy","burn_detected":false,"status_label":" ",
+                "review":{"status":"rejected","reason":"No burn detected"}}
+        ]}))
+        .unwrap();
+        let visible = visible_fires(records.fires);
+        assert_eq!(
+            visible.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
+            ["checked", "partial", "import"]
+        );
+        assert_eq!(state_pill(&visible[1]).1, "Pending review");
+        assert_eq!(
+            status_reason(&visible[1]).as_deref(),
+            Some("The second reading is missing.")
+        );
+        let sparse = details_html(visible[1].clone());
+        assert!(sparse.contains("0.00 kg"));
+        assert!(sparse.contains("The chamber pressure reading was invalid."));
+        let imported = details_html(visible[2].clone());
+        assert!(imported.contains("Imported record"));
+        assert!(!imported.contains("Total impulse"));
+        let reviewer = render(true, visible.clone());
+        for record in &visible {
+            assert!(reviewer.contains(&format!("data-fire=\"{}\"", record.id)));
+            assert!(accept_blocked(record).is_some());
+        }
+        assert!(reviewer.contains("Accept requires a confirmed burn."));
+        assert!(!reviewer.contains("data-fire-accept=\""));
+        assert!(!reviewer.contains("No burn"));
+        let reader = render(false, visible);
+        assert!(reader.contains("The second reading is missing."));
+        assert!(!reader.contains("data-review-controls"));
+        assert!(!reader.contains("No burn"));
     }
 
     #[test]
