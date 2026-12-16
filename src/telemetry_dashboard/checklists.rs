@@ -1,10 +1,9 @@
 //! GroundStation-owned checklist progress and administrator-managed templates.
+mod editor;
 pub(in crate::telemetry_dashboard) mod file_details;
 mod read_only;
 
-use super::{
-    http_get_json, http_get_json_classified, layout::ThemeConfig, recording_download::ExportOwner,
-};
+use super::{http_get_json_classified, layout::ThemeConfig, recording_download::ExportOwner};
 use dioxus::prelude::*;
 use read_only::ReadStatus;
 use serde::{Deserialize, Serialize};
@@ -213,15 +212,59 @@ fn id() -> Result<String, String> {
 }
 #[component]
 pub(super) fn ChecklistsTab(theme: ThemeConfig) -> Element {
-    if crate::auth::can_view_checklists() {
-        rsx! { ChecklistViews { theme } }
+    let stamp = crate::app::session_view::use_access_stamp();
+    if crate::auth::can_view_checklists() && stamp.login == crate::auth::login_generation() {
+        rsx! { for (login_key, login) in crate::telemetry_dashboard::list_keys::keyed([stamp.login], u64::to_string) {
+            ChecklistViews { key: "{login_key}", theme: theme.clone(), login, grants: stamp.grants }
+        } }
     } else {
         rsx! {}
     }
 }
 
 #[component]
-fn ChecklistViews(theme: ThemeConfig) -> Element {
+fn ChecklistViews(theme: ThemeConfig, login: u64, grants: u64) -> Element {
+    let mut draft = use_signal(|| None::<editor::Draft>);
+    let mut last_seen_grants = use_signal(|| grants);
+    let previous = *last_seen_grants.peek();
+    if previous != grants {
+        last_seen_grants.set(grants);
+    }
+    let scope = super::station_mode_observer::connection_view_key();
+    let authorized = login == crate::auth::login_generation() && crate::auth::is_admin();
+    let retirement = draft
+        .peek()
+        .as_ref()
+        .and_then(|edit| edit.retirement(grants, &scope));
+    if draft.peek().is_some()
+        && (!authorized
+            || !editor::observed_grants(previous, grants)
+            || retirement == Some(editor::Retirement::ConnectionOrPolicy))
+    {
+        draft.set(None);
+    } else if retirement == Some(editor::Retirement::GrantRefresh) {
+        if let Some(edit) = draft.write().as_mut() {
+            edit.keep_titles();
+        }
+    }
+    rsx! {
+        style {{include_str!("checklists.css")}}
+        main { class:"gs26-checklists",style:"color:{theme.text_primary};--checklist-panel:{theme.panel_background};--checklist-border:{theme.button_border};","aria-label":"Shared checklists",
+            for (owner_key, scope) in crate::telemetry_dashboard::list_keys::keyed([scope], |scope| format!("{grants}:{scope}")) {
+                ChecklistContents { key: "{owner_key}", login, grants, scope:scope.clone(), draft }
+            }
+            {editor::view(draft, login)}
+        }
+    }
+}
+
+#[component]
+fn ChecklistContents(
+    login: u64,
+    grants: u64,
+    scope: String,
+    mut draft: Signal<Option<editor::Draft>>,
+) -> Element {
     let requests = super::station_settings_request::use_factory();
     let mut document = use_signal(Document::default);
     let mut read_status = use_signal(|| ReadStatus::Loading);
@@ -232,73 +275,97 @@ fn ChecklistViews(theme: ThemeConfig) -> Element {
     let mut selected = use_signal(String::new);
     let mut message = use_signal(String::new);
     let mut busy = use_signal(|| false);
-    let mut draft = use_signal(|| None::<Document>);
     let mut sync_state = use_signal(SyncStatus::default);
     let auth_status = crate::auth::current_status();
     let can_sign = auth_status.authenticated
         && (auth_status.roles.iter().any(|r| r == "admin")
             || (auth_status.permissions.view_data && auth_status.permissions.sign_checklists));
-    let admin = crate::auth::current_status()
-        .roles
-        .iter()
-        .any(|role| role == "admin");
-    use_future(move || async move {
-        let mut ticks = 0u64;
-        loop {
-            let owner = ExportOwner::capture_observer_selected(|| true);
-            let prior_is_current = || {
-                document_owner
-                    .read()
-                    .as_ref()
-                    .is_some_and(|owner| owner.is_current())
+    let admin = crate::auth::is_admin();
+    let read_scope = scope.clone();
+    use_future(move || {
+        let read_scope = read_scope.clone();
+        async move {
+            let scope_current = || {
+                let access = crate::app::session_view::access_stamp();
+                access.login == login
+                    && access.grants == grants
+                    && login == crate::auth::login_generation()
+                    && crate::auth::can_view_checklists()
+                    && read_scope == super::station_mode_observer::connection_view_key()
             };
-            match http_get_json_classified::<Document>(
-                "/api/checklists",
-                owner.clone(),
-                Some(super::recording_download::ReadFailureText {
-                    http: read_failure_message,
-                    invalid_json: None,
-                }),
-            )
-            .await
-            {
-                Ok(value) => {
-                    if !prior_is_current()
-                        || !read_status.read().has_document()
-                        || value.revision >= document.read().revision
-                    {
-                        if !prior_is_current() {
-                            document_owner_generation += 1;
-                            selected.set(String::new());
-                            sync_state.set(SyncStatus::default());
+            let mut ticks = 0u64;
+            while scope_current() {
+                let owner = ExportOwner::capture_observer_selected(|| true);
+                let prior_is_current = || {
+                    document_owner
+                        .read()
+                        .as_ref()
+                        .is_some_and(|owner| owner.is_current())
+                };
+                let result = http_get_json_classified::<Document>(
+                    "/api/checklists",
+                    owner.clone(),
+                    Some(super::recording_download::ReadFailureText {
+                        http: read_failure_message,
+                        invalid_json: None,
+                    }),
+                )
+                .await;
+                let read_current =
+                    || scope_current() && owner.as_ref().map_or(true, |owner| owner.is_current());
+                // A retired read cannot publish a document or erase a later title draft.
+                if read_current() {
+                    match result {
+                        Ok(value) => {
+                            if !prior_is_current()
+                                || !read_status.read().has_document()
+                                || value.revision >= document.read().revision
+                            {
+                                if !prior_is_current() {
+                                    document_owner_generation += 1;
+                                    selected.set(String::new());
+                                    sync_state.set(SyncStatus::default());
+                                }
+                                document.set(value);
+                                document_owner.set(owner.as_ref().ok().cloned());
+                                read_status.set(ReadStatus::Current);
+                            }
                         }
-                        document.set(value);
-                        document_owner.set(owner.ok());
-                        read_status.set(ReadStatus::Current);
+                        Err(error) => {
+                            if !error.transient {
+                                draft.set(None);
+                            }
+                            let next = read_status.read().after_error(prior_is_current(), error);
+                            if !next.has_document() {
+                                document_owner.set(None);
+                                document.set(Document::default());
+                                selected.set(String::new());
+                                sync_state.set(SyncStatus::default());
+                            }
+                            read_status.set(next);
+                        }
                     }
                 }
-                Err(error) => {
-                    let next = read_status.read().after_error(prior_is_current(), error);
-                    if !next.has_document() {
-                        document_owner.set(None);
-                        document.set(Document::default());
-                        selected.set(String::new());
-                        sync_state.set(SyncStatus::default());
-                    }
-                    read_status.set(next);
+                if ticks.is_multiple_of(5)
+                    && owner.is_ok()
+                    && read_current()
+                    && let Ok(value) = http_get_json_classified::<SyncStatus>(
+                        "/api/checklists/sync",
+                        owner.clone(),
+                        None,
+                    )
+                    .await
+                    && read_current()
+                    && value != *sync_state.read()
+                {
+                    sync_state.set(value);
                 }
+                ticks = ticks.wrapping_add(1);
+                #[cfg(target_arch = "wasm32")]
+                gloo_timers::future::TimeoutFuture::new(1000).await;
+                #[cfg(not(target_arch = "wasm32"))]
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
             }
-            if ticks.is_multiple_of(5)
-                && let Ok(value) = http_get_json::<SyncStatus>("/api/checklists/sync").await
-                && value != *sync_state.read()
-            {
-                sync_state.set(value);
-            }
-            ticks = ticks.wrapping_add(1);
-            #[cfg(target_arch = "wasm32")]
-            gloo_timers::future::TimeoutFuture::new(1000).await;
-            #[cfg(not(target_arch = "wasm32"))]
-            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
         }
     });
     let current = {
@@ -336,10 +403,11 @@ fn ChecklistViews(theme: ThemeConfig) -> Element {
         })
         .count();
     rsx! {
-     style {{include_str!("checklists.css")}}
-     main {class:"gs26-checklists",style:"color:{theme.text_primary};--checklist-panel:{theme.panel_background};--checklist-border:{theme.button_border};","aria-label":"Shared checklists",
       header {div {h2 {"Checklists"}if show_progress {p {role:"status",if document.read().enforce_before_launch{if missing==0{if signoffs_supported{"Required checklists complete and signed off"}else{"Required checklists complete"}}else{if signoffs_supported{"{missing} required checklists incomplete or unsigned — launch locked"}else{"{missing} required checklists incomplete — launch locked"}}}else{"Shared progress · launch enforcement off"}}}}
-       if show_progress && admin && draft.read().is_none(){button {disabled:!*loaded.read(),onclick:move |_|{draft.set(Some(document.read().clone()));message.set(String::new());},"Manage checklists"}}
+       if show_progress && admin && draft.read().is_none(){button {disabled:!*loaded.read(),onclick:move |_|{if login == crate::auth::login_generation() && crate::auth::is_admin() && document_owner.peek().as_ref().is_some_and(|owner|owner.is_current()) {
+           draft.set(Some(editor::Draft::open(document.read().clone(), grants, scope.clone(), editor::Controls {requests, document, busy, message, read_status})));
+           message.set(String::new());
+       }},"Manage checklists"}}
       }
       if draft.read().is_none() {
        div { class:"gs-btn-row", role:"group", "aria-label":"Checklist view",
@@ -375,7 +443,7 @@ fn ChecklistViews(theme: ThemeConfig) -> Element {
                {let key=key.clone();let expected=expected.clone();let value=head.value.clone();let summary=version_summary(&value);let stations=concise(&head.clock.keys().cloned().collect::<Vec<_>>().join(", "));rsx!{
                 button {disabled:*busy.read()||!sync_state.read().ready||sync_state.read().durability_pending,onclick:move |_|{
                  let request=Resolve{key:key.clone(),expected:(*expected).clone(),value:value.clone()};busy.set(true);
-                 spawn(async move{let result=requests.post::<Resolve,Document>("/api/checklists/resolve",&request).await; if !requests.current(){return;} match result {Ok(value)=>{document.set(value);message.set("Reviewed version saved".into());if let Ok(status)=http_get_json::<SyncStatus>("/api/checklists/sync").await{sync_state.set(status);}},Err(error)=>message.set(error)}busy.set(false);});
+                 spawn(async move{let result=requests.post::<Resolve,Document>("/api/checklists/resolve",&request).await; if !requests.current(){return;} match result {Ok(value)=>{document.set(value);message.set("Reviewed version saved".into());let sync=requests.get::<SyncStatus>("/api/checklists/sync").await;if !requests.current(){return;}if let Ok(status)=sync{sync_state.set(status);}},Err(error)=>message.set(error)}busy.set(false);});
                 },strong {"Use version {index+1}"}span {"{summary}"}small {"{stations}"}}
                }}
               }
@@ -388,42 +456,8 @@ fn ChecklistViews(theme: ThemeConfig) -> Element {
         }
        }
       }
-      if let Some(edit)=draft.read().clone(){
-       section {class:"gs26-checklist-editor","aria-label":"Checklist administration",
-        h3 {"Checklist administration"}
-        label {input {r#type:"checkbox",checked:edit.enforce_before_launch,disabled:*busy.read(),onchange:move|e|{if let Some(d)=draft.write().as_mut(){d.enforce_before_launch=e.checked();}}}"Require selected checklists before launch"}
-        p {"Changing text or its test link resets completion. Manual checks do not run valves or bypass interlocks."}
-        for (list_key, (index,list)) in crate::telemetry_dashboard::list_keys::keyed(edit.checklists.iter().enumerate(), |(_, list)| list.id.to_string()) {
-         article {key:"{list_key}",
-          label {"Checklist name" input {value:list.title.clone(),maxlength:"120",disabled:*busy.read(),oninput:move|e|{if let Some(d)=draft.write().as_mut(){d.checklists[index].title=e.value();}}}}
-          label {input {r#type:"checkbox",checked:list.required_before_launch,disabled:*busy.read(),onchange:move|e|{if let Some(d)=draft.write().as_mut(){d.checklists[index].required_before_launch=e.checked();}}}"Required before launch"}
-          for (item_key, (item_index,item)) in crate::telemetry_dashboard::list_keys::keyed(list.items.iter().enumerate(), |(_, item)| item.id.to_string()) {
-           div {class:"gs26-checklist-edit-item",key:"{item_key}",
-            input {"aria-label":"Checklist item",value:item.text.clone(),maxlength:"500",disabled:*busy.read(),oninput:move|e|{if let Some(d)=draft.write().as_mut(){d.checklists[index].items[item_index].text=e.value();}}}
-            label {"Complete after"
-             select {"aria-label":"Complete after",value:item.complete_on.clone().unwrap_or_default(),disabled:*busy.read(),onchange:move |e|{if let Some(d)=draft.write().as_mut(){let value=e.value();d.checklists[index].items[item_index].complete_on=(!value.is_empty()).then_some(value);}},
-              option {value:"","Manual check"}
-              option {value:"valve_self_test","Valve self-test passes"}
-              option {value:"nitrogen_test","Nitrogen test passes"}
-              option {value:"fill_target","Fill target reached"}
-             }
-            }
-            button {disabled:*busy.read(),onclick:move |_|{if let Some(d)=draft.write().as_mut(){d.checklists[index].items.remove(item_index);}},"Remove item"}
-           }
-          }
-          div {class:"gs26-checklist-tools",
-           button {disabled:*busy.read(),onclick:move |_|{match id(){Ok(id)=>if let Some(d)=draft.write().as_mut(){d.checklists[index].items.push(Item{id,text:"New item".into(),..Default::default()})},Err(e)=>message.set(e)}},"Add item"}
-           button {disabled:*busy.read(),onclick:move |_|{if let Some(d)=draft.write().as_mut(){d.checklists.remove(index);}},"Remove checklist"}
-          }
-         }
-        }
-        div {class:"gs26-checklist-tools",
-         button {disabled:*busy.read(),onclick:move |_|{match id(){Ok(id)=>if let Some(d)=draft.write().as_mut(){d.checklists.push(Checklist{id,title:"New checklist".into(),..Default::default()})},Err(e)=>message.set(e)}},"Add checklist"}
-         button {disabled:*busy.read(),onclick:move |_|{let Some(request)=draft.read().clone()else{return};busy.set(true);spawn(async move{let result=requests.post::<Document,Document>("/api/checklists",&request).await; if !requests.current(){return;} match result {Ok(value)=>{document.set(value);draft.set(None);message.set("Checklists saved".into());},Err(error)=>message.set(error)}busy.set(false);});},"Save changes"}
-         button {disabled:*busy.read(),onclick:move |_|{draft.set(None);message.set(String::new());},"Cancel"}
-        }
-       }
-      }else if document.read().checklists.is_empty(){
+      if draft.read().is_none() {
+      if document.read().checklists.is_empty(){
        p {class:"gs-empty","No checklists available."}
       }else{
        div {class:"gs26-checklist-layout",
@@ -483,8 +517,8 @@ fn ChecklistViews(theme: ThemeConfig) -> Element {
        }
       }
       }
+      }
       {file_details::for_owner(show_file_details.then(|| document_owner_generation()))}
-     }
     }
 }
 

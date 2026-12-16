@@ -4331,7 +4331,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                         "data-workspace-tab": main_tab_to_str(pane_tab),
                                         "aria-label": main_tab_label(&layout, pane_tab),
                             match pane_tab {
-                                MainTab::Checklists => rsx! {for policy_view_key in [station_mode_observer::connection_view_key()] { checklists::ChecklistsTab { key: "{policy_view_key}",theme:theme.clone()} }},
+                                MainTab::Checklists => rsx! {checklists::ChecklistsTab { theme:theme.clone() }},
                                 MainTab::State => rsx! {
                                     div { style:"height:100%;overflow:auto;padding:12px;box-sizing:border-box;",
                                         if *ground_station_view.read() && auth::can_view_actions()

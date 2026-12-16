@@ -30,7 +30,7 @@ BEFORE = {
     "telemetry_dashboard/calibration/calibration_tab/rezero.rs": 1,
     "telemetry_dashboard/calibration/calibration_tab.rs": 3,
     "telemetry_dashboard/checklists.rs": 1,
-    "telemetry_dashboard/dashboard_component.rs": 15,
+    "telemetry_dashboard/dashboard_component.rs": 14,
     "telemetry_dashboard/dashboard_transport/notifications/notification_owner_tests.rs": 1,
     "telemetry_dashboard/data/custom_dashboard/editor.rs": 3,
     "telemetry_dashboard/data/custom_dashboard/special_cards.rs": 1,

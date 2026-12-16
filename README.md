@@ -150,6 +150,10 @@ Checklists is available when you sign in with permission to view station data.
 This covers reading lists and updating progress. Signing a checklist requires
 separate permission. Only an administrator can edit templates or resolve conflicts.
 
+If your permissions change while you still have administrator access, you
+can copy an unsaved checklist name. Cancel and reopen the template before
+saving edits. Signing out or losing access clears the draft.
+
 In **Checklists**, choose **Read only** to browse the station’s lists without changing them.
 Choose a list to see its items in the station’s order with their recorded status. If two
 lists share a name, the picker includes their IDs. List buttons wrap onto another row

@@ -1,0 +1,77 @@
+{
+  "/api/station-modes": {
+    "modes": [
+      {
+        "id": "normal",
+        "label": "Archive desk",
+        "profile": {
+          "label": "Archive desk",
+          "primary_interlocks": false,
+          "action_sections": [],
+          "section_labels": [],
+          "ground_test": "never",
+          "ground_test_settings": [],
+          "switch_note": null
+        }
+      }
+    ],
+    "options": [],
+    "permissions": {
+      "can_change": false,
+      "can_cancel_transition": false
+    }
+  },
+  "/api/station_mode": {
+    "effective_mode": "normal",
+    "mode_profile": {
+      "label": "Archive desk",
+      "primary_interlocks": false,
+      "action_sections": [],
+      "section_labels": [],
+      "ground_test": "never",
+      "ground_test_settings": [],
+      "switch_note": null
+    }
+  },
+  "/api/layout": {
+    "version": 1,
+    "branding": {
+      "app_name": "Archive desk",
+      "dashboard_title": "Dashboard"
+    },
+    "main_tabs": [
+      "state",
+      "connection-status",
+      "map",
+      "notifications",
+      "data",
+      "detailed",
+      "errors",
+      "warnings"
+    ],
+    "connection_tab": {
+      "sections": []
+    },
+    "actions_tab": {
+      "actions": []
+    },
+    "state_tab": {
+      "states": []
+    },
+    "data_tab": {
+      "tabs": []
+    }
+  },
+  "session_mode": {
+    "mode": "normal",
+    "mode_profile": {
+      "label": "Archive desk",
+      "primary_interlocks": false,
+      "action_sections": [],
+      "section_labels": [],
+      "ground_test": "never",
+      "ground_test_settings": [],
+      "switch_note": null
+    }
+  }
+}
