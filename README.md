@@ -193,7 +193,8 @@ needs a second confirmation. For an accepted fire, read and acknowledge the
 effect the station describes. The acknowledgement stays beside the buttons
 as you scroll the list of files. **Cancel** has focus when the review opens.
 The review keeps the station header accessible and takes the covered lists
-out of both keyboard and screen reader navigation. Closing the review restores
+out of both keyboard and screen reader navigation. Tab and Shift+Tab visit
+the Tools heading and skip its choices while the menu is closed. Closing the review restores
 the collection’s previous accessibility settings.
 Escape cancels until the deletion has been sent. Enter and Space never
 confirm deletion. If two records share a file, cancel and select just one of

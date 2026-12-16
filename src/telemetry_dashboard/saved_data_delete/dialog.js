@@ -85,10 +85,19 @@
             // Include the persistent station header in the tab order. Never
             // send keyboard focus to controls covered by the review.
             const targets=[...header,root].flatMap(element=>[
-                ...element.querySelectorAll('a[href],button,input,select,textarea,[tabindex]')
-            ]).filter(element=>element.tabIndex>=0 && !element.matches(':disabled') &&
-                !element.closest('[inert],[hidden]') && element.getClientRects().length &&
-                getComputedStyle(element).visibility==='visible');
+                ...element.querySelectorAll('a[href],button,input,select,textarea,summary,[tabindex]')
+            ]).filter(element=>{
+                if(element.tabIndex<0 || element.matches(':disabled') || element.closest('[inert],[hidden]'))
+                    return false;
+                // A closed disclosure can retain layout boxes for its hidden
+                // buttons. Only its summary belongs in the keyboard order.
+                for(let parent=element.parentElement;parent;parent=parent.parentElement){
+                    if(parent.matches('details:not([open])') &&
+                        !parent.querySelector(':scope > summary')?.contains(element)) return false;
+                }
+                return element.getClientRects().length && element.checkVisibility?.()!==false &&
+                    getComputedStyle(element).visibility==='visible';
+            });
             const order=[...new Set(targets)];
             if(!order.length) return;
             const index=order.indexOf(active);

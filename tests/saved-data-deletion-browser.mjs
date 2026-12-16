@@ -86,6 +86,36 @@ async function expectFocus(d,locator){
     try{await d.page.waitForFunction(el=>el===document.activeElement,handle,{timeout:3000});}
     finally{await handle.dispose();}
 }
+async function reviewTabOrder(d){
+    const menu=d.page.locator('.gs26-header-row .gs26-utility-menu:visible').first();
+    assert(await menu.locator(':scope > summary').isVisible());
+    assert(!await menu.evaluate(node=>node.open));
+    const controls=await d.page.locator('.gs26-header-row *,[data-delete-review] *').evaluateAll(
+        els=>els.filter(el=>el.tabIndex>=0).length);
+    const requests=d.calls.length;
+    for(const key of ['Tab','Shift+Tab']){
+        await expectFocus(d,action(d,'cancel'));
+        let tools=false,returned=false;
+        for(let step=0;step<=controls;step++){
+            await d.page.keyboard.press(key);
+            const focus=await d.page.evaluate(()=>{
+                const el=document.activeElement;
+                return {
+                    allowed:!!el.closest('.gs26-header-row,[data-delete-review]') && el.checkVisibility(),
+                    tools:el.matches('.gs26-utility-menu > summary'),
+                    cancel:el.matches('[data-delete-cancel]'),
+                };
+            });
+            assert(focus.allowed,key+' reached an unavailable control');
+            tools||=focus.tools;
+            if(focus.cancel){returned=true;break;}
+        }
+        assert(tools&&returned,key+' must visit Tools and return to Cancel');
+    }
+    assert(!await menu.evaluate(node=>node.open));
+    assert.equal(d.calls.length,requests);
+}
+
 async function keyboardInert(d,button){
     await button.focus();
     assert(await button.evaluate(el=>el===document.activeElement),'Danger control must receive keyboard focus');
@@ -452,6 +482,7 @@ try{
                 const store=d.page.locator('.gs26-recording-store');
                 await store.evaluate(el=>el.setAttribute('aria-hidden','false'));
                 const dialog=await start(d,items);
+                await reviewTabOrder(d);
                 const covered=await d.page.evaluate(()=>{
                     const nodes=[...document.querySelectorAll('[data-delete-kind]')];
                     return {
