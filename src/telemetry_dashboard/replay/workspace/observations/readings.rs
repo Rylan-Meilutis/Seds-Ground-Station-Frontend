@@ -62,7 +62,7 @@ fn description(ctx: &ReplayContext, frame: &Frame, row: &Sample) -> String {
     if row.timestamp_ms <= frame.at_ms {
         pieces.push(format!(
             "Sampled {}",
-            format_timestamp_ms_clock(row.timestamp_ms)
+            format_timestamp_ms_clock(row.timestamp_ms).replace(' ', "\u{a0}")
         ));
     }
     pieces.retain(|p| !p.trim().is_empty());

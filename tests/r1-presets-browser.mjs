@@ -168,6 +168,15 @@ async function content(page, layout, stacked) {
     if(layout==='single-sensors'||layout==='nested-environment'){
         for(const s of sensors){
             const row=page.locator(values+' [data-replay-reading-state="recorded"]').filter({has:page.getByText(s.label,{exact:true})});
+            const intact=await row.locator('small').evaluate(el=>{
+                const text=el.firstChild;
+                const time=text?.textContent.match(/\d+:\d{2}:\d{2}\s[AP]M/);
+                if(!time)return false;
+                const range=document.createRange();
+                range.setStart(text,time.index);range.setEnd(text,time.index+time[0].length);
+                return new Set([...range.getClientRects()].map(rect=>Math.round(rect.top))).size===1;
+            });
+            assert.ok(intact,'Sampled time and AM or PM stay together for '+s.label);
             await row.getByText(atAnchor(s),{exact:true}).waitFor();
         }
     }
