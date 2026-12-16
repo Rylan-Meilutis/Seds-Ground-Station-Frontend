@@ -126,6 +126,10 @@ pub struct Summary {
     pub unknown_errors: usize,
     pub unknown_warnings: usize,
     pub snapshot_current: bool,
+    /// The snapshot is current, or incomplete only because each condition it
+    /// still awaits evidence for is already listed as a State unknown row.
+    /// Those rows carry the attention; the gap is not a second item.
+    pub status_represented: bool,
     pub nominal: bool,
 }
 impl View {
@@ -182,7 +186,7 @@ impl View {
         }
     }
     pub fn typed_history_unconfirmed(&self) -> bool {
-        (self.snapshot.is_some() || self.invalid) && !self.summary(false, false).snapshot_current
+        (self.snapshot.is_some() || self.invalid) && !self.summary(false, false).status_represented
     }
     pub fn ingest(&mut self, connection: u64, next: Snapshot) -> Ingest {
         if connection != self.connection
@@ -286,6 +290,16 @@ impl View {
         let mut result = Summary::default();
         if let Some(snapshot) = &self.snapshot {
             result.snapshot_current = self.connected && !self.invalid && snapshot.complete;
+            result.status_represented = result.snapshot_current
+                || (self.connected
+                    && !self.invalid
+                    && snapshot.persistence_error.is_none()
+                    && !snapshot.awaiting_evidence.is_empty()
+                    && snapshot.awaiting_evidence.iter().all(|key| {
+                        snapshot.records.iter().any(|record| {
+                            record.key == *key && record.state == ConditionState::Unknown
+                        })
+                    }));
             for record in &snapshot.records {
                 match record.state {
                     ConditionState::Active => match record.severity {

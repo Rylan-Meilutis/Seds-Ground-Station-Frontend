@@ -2251,7 +2251,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
             .saturating_sub(board_abort_overlap);
     let visible_condition_warnings =
         condition_warning_count.saturating_sub(secondary_warnings.len() + reviewed_warnings.len());
-    let warn_count_label = if !condition_status.snapshot_current
+    let warn_count_label = if !condition_status.status_represented
         && unacked_warning_count + visible_condition_warnings == 0
     {
         "?".into()
@@ -2325,7 +2325,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
     let error_tab_attention = active_error_alert;
     let active_warning_alert = (has_unacked_warnings && has_warnings)
         || visible_condition_warnings > 0
-        || !condition_status.snapshot_current
+        || !condition_status.status_represented
         || condition_unknown_event;
     let latest_visible_warning = warnings
         .read()

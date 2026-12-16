@@ -49,16 +49,25 @@ impl View {
     }
 
     /// An error restored from before a station restart that no reading has
-    /// confirmed or cleared this session (state Unknown, this station's own).
+    /// confirmed or cleared this session (state Unknown, in this station's
+    /// current snapshot). A restored row keeps the identity it was raised
+    /// with, so its authority is the earlier session's, never the snapshot's.
     fn restored_error(&self, record: &Record) -> bool {
         self.connected
             && !self.invalid
             && record.severity == Severity::Error
             && record.state == ConditionState::Unknown
             && !record.key.starts_with("board_abort:")
-            && self
-                .snapshot()
-                .is_some_and(|s| s.authority == record.authority)
+            && self.current_record(record).is_some()
+    }
+
+    /// The snapshot's own copy of `record`, matched by occurrence and identity.
+    fn current_record(&self, record: &Record) -> Option<&Record> {
+        let index = self.by_occurrence.get(&record.occurrence_id)?;
+        self.snapshot()?
+            .records
+            .get(*index)
+            .filter(|current| *current == record)
     }
 
     /// A row the station offers as a board outage to review: an active
@@ -192,13 +201,16 @@ impl View {
                 && l.condition_occurrence_id == current.occurrence_id
         });
         let target = related.next()?;
-        if related.next().is_some() || target.outage_authority != snapshot.authority {
+        if related.next().is_some() {
             return None;
         }
         let outage = snapshot
             .records
             .get(*self.by_occurrence.get(&target.outage_occurrence_id)?)?;
-        (is_outage(outage)
+        // The outage's own authority: a row restored from before a restart
+        // keeps its earlier session's, which differs from the snapshot's.
+        (outage.authority == target.outage_authority
+            && is_outage(outage)
             && target.source == outage.source
             && current.source == target.source
             && (is_outage(current) && current == outage || current.severity == Severity::Error))

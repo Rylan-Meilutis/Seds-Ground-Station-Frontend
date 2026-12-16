@@ -222,3 +222,72 @@ fn a_restored_error_without_an_offline_row_can_be_acknowledged_on_both_stations(
             .is_none()
     );
 }
+
+/// The real restart case: the station restores the Valve Board error with the
+/// identity it was raised with (the earlier session's authority), the snapshot
+/// carries the new session's authority, and it awaits evidence for that key.
+/// The error must be the one acknowledgeable item, with no second warning.
+#[test]
+fn an_error_restored_under_the_earlier_session_authority_is_one_acknowledgeable_item() {
+    let key = "tank_overpressure_protection_degraded:VB";
+    let document = json!({"version":1,"authority":"session-b","revision":4,"complete":false,
+        "evaluated":[{"key":"station_heartbeat_enqueue","source":"station"}],
+        "awaiting_evidence":[key],"persistence_error":null,
+        "active_display_occurrence_ids":[],
+        "outage_ack_targets":[{"condition_authority":"session-a","condition_occurrence_id":"session-a:8",
+            "outage_authority":"session-a","outage_occurrence_id":"session-a:8","source":"VB"}],
+        "records":[
+            {"key":key,"cause_id":"board_offline:VB","occurrence_id":"session-a:8","authority":"session-a",
+             "severity":"error","source":"VB","message":"Tank pressure not trusted","state":"unknown",
+             "raised_at_ms":10,"updated_at_ms":10,"resolved_at_ms":null},
+            {"key":key,"occurrence_id":"session-a:7","authority":"session-a","severity":"error","source":"VB",
+             "message":"Tank pressure trusted again","state":"resolved","raised_at_ms":5,"updated_at_ms":6,"resolved_at_ms":6}]});
+    let mut view = View::default();
+    let epoch = view.begin_connection();
+    assert_eq!(
+        view.ingest(epoch, serde_json::from_value(document.clone()).unwrap()),
+        Ingest::Accepted
+    );
+    let error = view.snapshot().unwrap().records[0].clone();
+    assert_eq!(
+        view.board_outage_for(&error)
+            .map(|r| r.occurrence_id.as_str()),
+        Some("session-a:8"),
+        "the self-linked restored error is the outage to acknowledge"
+    );
+    let summary = view.summary(false, false);
+    assert_eq!(summary.unknown_errors, 1);
+    assert_eq!(
+        summary.unknown_warnings, 0,
+        "no second item for the same cause"
+    );
+    assert!(!summary.snapshot_current);
+    assert!(
+        summary.status_represented,
+        "the awaited key is listed as the State unknown error: no separate warning"
+    );
+    assert!(!summary.nominal, "an unconfirmed error is never nominal");
+    assert!(!view.typed_history_unconfirmed());
+
+    // An awaited key with no row of its own is still a warning, and a
+    // journal failure still leaves the status unconfirmed.
+    let mut unlisted = document.clone();
+    unlisted["awaiting_evidence"] = json!([key, "gateway_low_voltage:GB"]);
+    unlisted["revision"] = json!(5);
+    assert_eq!(
+        view.ingest(epoch, serde_json::from_value(unlisted).unwrap()),
+        Ingest::Accepted
+    );
+    assert!(!view.summary(false, false).status_represented);
+    let mut failed = document;
+    failed["persistence_error"] = json!("Journal unavailable");
+    failed["revision"] = json!(6);
+    assert_eq!(
+        view.ingest(epoch, serde_json::from_value(failed).unwrap()),
+        Ingest::Accepted
+    );
+    assert!(!view.summary(false, false).status_represented);
+    assert!(view.typed_history_unconfirmed());
+    view.disconnect(epoch);
+    assert!(!view.summary(false, false).status_represented);
+}
