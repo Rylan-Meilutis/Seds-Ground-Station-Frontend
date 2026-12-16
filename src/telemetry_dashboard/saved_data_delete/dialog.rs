@@ -101,7 +101,7 @@ struct Request {
 
 impl Request {
     fn active(self) -> bool {
-        self.controls.current(self.turn)
+        self.step.try_peek().is_ok() && self.controls.current(self.turn)
     }
 
     async fn recheck(self, owner: Rc<ExportOwner>) -> bool {
@@ -216,45 +216,60 @@ impl Request {
                 Ok(_) => {}
             }
             self.step.set(Step::Waiting);
-            let response =
-                post_captured_no_redirect::<_, DeleteResult>(DELETE, &body, Ok(owner)).await;
-            if !self.active() {
-                return;
-            }
-            if response.as_ref().is_err_and(|error| access_refused(error)) {
-                self.controls.revoke(Unavailable::Denied);
-                return;
-            }
-            let outcome = response.and_then(|reply| {
-                reply.validate(&body.items, flags)?;
-                Ok(reply)
-            });
-            let ids = match outcome {
-                Ok(reply) => {
-                    let ids: Vec<_> = reply
-                        .deleted_items()
-                        .into_iter()
-                        .map(|item| item.id)
-                        .collect();
-                    self.controls
-                        .selected
-                        .write()
-                        .retain(|id| !ids.contains(id));
-                    super::super::flight::burn_report_view::forget_deleted_reports(
-                        deleted_reports(&reply),
-                    );
-                    self.step.set(Step::Finished(reply));
-                    ids
-                }
-                Err(_) => {
-                    // The response may have been lost after a successful write.
-                    // Do not repeat the operation or assume any particular outcome.
-                    self.step.set(Step::Message("The station did not confirm which items were deleted. Check the refreshed list before trying again.".into()));
-                    Vec::new()
-                }
-            };
-            self.on_finished.call(ids);
+            // A permission notice can close the dialog while the reply is
+            // in flight. Keep that single request tied to the collection.
+            dioxus::core::Runtime::current()
+                .spawn(self.controls.collection, self.submit(owner, body, flags));
         });
+    }
+
+    async fn submit(mut self, owner: Rc<ExportOwner>, body: DeleteRequest, flags: Flags) {
+        if !self.active() {
+            return;
+        }
+        let response =
+            post_captured_no_redirect::<_, DeleteResult>(DELETE, &body, Ok(owner.clone())).await;
+        if !self.active() {
+            // A retired review cannot clear a later selection or publish
+            // results. Reconcile by reading only on the same visible page.
+            if owner.is_current() && crate::auth::can_view_data() {
+                self.on_finished.call(Vec::new());
+            }
+            return;
+        }
+        if response.as_ref().is_err_and(|error| access_refused(error)) {
+            self.controls.revoke(Unavailable::Denied);
+            return;
+        }
+        let outcome = response.and_then(|reply| {
+            reply.validate(&body.items, flags)?;
+            Ok(reply)
+        });
+        let ids = match outcome {
+            Ok(reply) => {
+                let ids: Vec<_> = reply
+                    .deleted_items()
+                    .into_iter()
+                    .map(|item| item.id)
+                    .collect();
+                self.controls
+                    .selected
+                    .write()
+                    .retain(|id| !ids.contains(id));
+                super::super::flight::burn_report_view::forget_deleted_reports(deleted_reports(
+                    &reply,
+                ));
+                self.step.set(Step::Finished(reply));
+                ids
+            }
+            Err(_) => {
+                // The response may have been lost after a successful write.
+                // Do not repeat the operation or assume any particular outcome.
+                self.step.set(Step::Message("The station did not confirm which items were deleted. Check the refreshed list before trying again.".into()));
+                Vec::new()
+            }
+        };
+        self.on_finished.call(ids);
     }
 }
 

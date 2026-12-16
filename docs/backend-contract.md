@@ -198,8 +198,11 @@ five-second session check also covers older stations and missed messages.
 When permissions change, the app refreshes the station layout and resource
 subscriptions with the new session. After a station hint, a successful read
 also invalidates the signed-in account’s layout and settings access when
-the session fields are unchanged. An unchanged periodic read has no such
-effect. Neither check implies that the station definitions changed.
+the session fields are unchanged. If the read fails, the next regular poll
+for that login carries the pending check. A successful read clears it. An
+unchanged poll with no pending hint leaves field access alone. A different
+login starts with its own permissions. Neither check implies that the station
+definitions changed.
 
 ### 3.1 Session and roles
 

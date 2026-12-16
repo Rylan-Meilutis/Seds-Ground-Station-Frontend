@@ -121,6 +121,7 @@ struct Grant {
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct Controls {
     kind: Kind,
+    collection: dioxus::core::ScopeId,
     grant: Signal<Option<Grant>>,
     selected: Signal<BTreeSet<String>>,
     unavailable: Signal<Option<Unavailable>>,
@@ -181,6 +182,7 @@ pub(super) fn use_controls(kind: Kind) -> Controls {
     });
     Controls {
         kind,
+        collection: dioxus::core::current_scope_id(),
         grant,
         unavailable,
         selected,
@@ -259,6 +261,10 @@ impl Controls {
         self.turn.try_peek().is_ok_and(|id| *id == turn) && self.allowed() && self.busy()
     }
 
+    fn track_focus() {
+        super::js_eval(include_str!("selection_focus.js"));
+    }
+
     fn choose(mut self, id: &str, wanted: bool) {
         if !self.allowed() || self.busy() || id.trim().is_empty() {
             return;
@@ -285,6 +291,7 @@ impl Controls {
         let target = checkbox.clone();
         rsx! {
             div { class:"gs-btn-row gs26-delete-item", "data-delete-kind":kind,
+                onfocusin:move |_|Self::track_focus(),
                 label {
                     input {r#type:"checkbox", "data-delete-pick":"{id}", checked,
                         disabled:disabled||at_limit,aria_label:"Select {label} for deletion",
@@ -312,6 +319,7 @@ impl Controls {
         rsx! {
             style { {STYLE} }
             div { class:"gs-btn-row gs26-delete-selection", "data-delete-kind":kind,
+                onfocusin:move |_|Self::track_focus(),
                 if changed {
                     p {role:"status","The list changed. Clear the selection and choose the records again."}
                 }

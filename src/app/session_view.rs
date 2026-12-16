@@ -6,10 +6,19 @@ use std::cell::Cell;
 
 // The station sends an invalidation only. Grants always come from a fresh
 // authenticated session read. Older stations continue to use the same poll.
-static SESSION_CHANGED: GlobalSignal<u64> = Signal::global(|| 0);
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+struct SessionNotice {
+    sequence: u64,
+    login: u64,
+}
+
+static SESSION_CHANGED: GlobalSignal<SessionNotice> = Signal::global(SessionNotice::default);
+
 pub(crate) fn session_changed() {
-    let mut counter = SESSION_CHANGED.write();
-    *counter = counter.wrapping_add(1);
+    // The login can change between the socket callback and the next render.
+    let mut notice = SESSION_CHANGED.write();
+    notice.sequence = notice.sequence.wrapping_add(1);
+    notice.login = auth::login_generation();
 }
 
 thread_local! {
@@ -89,6 +98,47 @@ fn show_expiry(
     change == Change::Refresh && before.is_some_and(signed_in) && !signed_in(next)
 }
 
+// A notice can invalidate field grants even if the public session stays the
+// same. Coalesce notices during a read. On failure, defer that check to the
+// next regular poll for this login instead of retrying in a tight loop.
+#[derive(Default)]
+struct RefreshQueue {
+    reading: bool,
+    hinted_login: Option<u64>,
+}
+
+impl RefreshQueue {
+    fn start(&mut self, hint: Option<u64>, login: u64) -> bool {
+        if let Some(generation) = hint {
+            if generation != login {
+                return false;
+            }
+            self.hinted_login = hint;
+        }
+        if self.reading {
+            return false;
+        }
+        self.reading = true;
+        true
+    }
+
+    fn take_hint(&mut self, login: u64) -> Option<u64> {
+        self.hinted_login.take().filter(|id| *id == login)
+    }
+
+    fn finish(&mut self, hint: Option<u64>, refreshed: bool) -> bool {
+        if self.hinted_login.is_some() {
+            // A newer notice arrived after the read started.
+            return true;
+        }
+        if !refreshed {
+            self.hinted_login = hint;
+        }
+        self.reading = false;
+        false
+    }
+}
+
 impl SessionView {
     pub(crate) fn signed_in(self) -> bool {
         self.state
@@ -147,17 +197,17 @@ impl SessionView {
         }
     }
 
-    async fn refresh(mut self, station_hint: bool) {
+    async fn refresh(mut self, station_hint: bool) -> bool {
         if *self.signing_out.peek() || self.state.peek().is_none() {
-            return;
+            return false;
         }
         let base = UrlConfig::base_http();
         let Ok(mut check) = auth::SessionCheck::start(&base) else {
-            return;
+            return false;
         };
         let status = check.read(UrlConfig::_skip_tls_verify()).await;
         if UrlConfig::base_http() != base || *self.signing_out.peek() || !check.is_current() {
-            return;
+            return false;
         }
         let expired = check.lost_login()
             || (self.signed_in()
@@ -179,10 +229,15 @@ impl SessionView {
                         ..before
                     });
                 }
+                true
             }
             // The rejected credential was retired even if the guest request failed.
-            Err(error) if expired => self.state.set(Some(Err(error))),
-            Err(_) => {}
+            Err(error) => {
+                if expired {
+                    self.state.set(Some(Err(error)));
+                }
+                false
+            }
         }
     }
 
@@ -231,34 +286,26 @@ pub(super) fn use_session_view(state: SessionState) -> SessionView {
         }
     });
     let mut last = use_signal(|| *SESSION_CHANGED.peek());
-    let mut reading = use_signal(|| false);
-    let mut pending = use_signal(|| false);
-    let mut refresh = move |station_hint: bool| {
-        if *reading.peek() {
-            if station_hint {
-                pending.set(true);
-            }
+    let mut requests = use_signal(RefreshQueue::default);
+    let mut refresh = move |hint: Option<u64>| {
+        if !requests.write().start(hint, auth::login_generation()) {
             return;
         }
-        reading.set(true);
         spawn(async move {
-            let mut pushed = station_hint;
             loop {
-                pushed |= *pending.peek();
-                pending.set(false);
-                view.refresh(pushed).await;
-                if !*pending.peek() {
+                let hint = requests.write().take_hint(auth::login_generation());
+                let refreshed = view.refresh(hint.is_some()).await;
+                if !requests.write().finish(hint, refreshed) {
                     break;
                 }
             }
-            reading.set(false);
         });
     };
     use_effect(move || {
         let event = *SESSION_CHANGED.read();
         if event != *last.peek() {
             last.set(event);
-            refresh(true);
+            refresh(Some(event.login));
         }
     });
     use_future(move || async move {
@@ -267,7 +314,7 @@ pub(super) fn use_session_view(state: SessionState) -> SessionView {
             gloo_timers::future::TimeoutFuture::new(5000).await;
             #[cfg(not(target_arch = "wasm32"))]
             tokio::time::sleep(std::time::Duration::from_secs(5)).await;
-            refresh(false);
+            refresh(None);
         }
     });
     view
@@ -298,6 +345,57 @@ mod tests {
         };
         status.permissions.view_data = true;
         status
+    }
+
+    #[test]
+    fn failed_grant_read_waits_for_a_poll_and_retries_until_one_success() {
+        let mut queue = RefreshQueue::default();
+        for (hinted, ok) in [(Some(8), false), (None, false), (None, true)] {
+            assert!(queue.start(hinted, 8));
+            let hint = queue.take_hint(8);
+            assert_eq!(hint, Some(8));
+            assert!(!queue.finish(hint, ok));
+        }
+        assert!(queue.start(None, 8));
+        assert_eq!(queue.take_hint(8), None);
+    }
+
+    #[test]
+    fn a_notice_delivered_after_switching_logins_cannot_interrupt_the_new_account() {
+        let mut queue = RefreshQueue::default();
+        assert!(!queue.start(Some(7), 8));
+        assert!(queue.start(Some(8), 8));
+        assert!(!queue.start(Some(7), 8));
+        assert_eq!(queue.take_hint(8), Some(8));
+        assert!(!queue.finish(Some(8), true));
+    }
+
+    #[test]
+    fn a_new_hint_during_a_read_is_not_consumed_by_the_older_reply() {
+        for ok in [true, false] {
+            let mut queue = RefreshQueue::default();
+            assert!(queue.start(None, 7));
+            let hint = queue.take_hint(7);
+            assert!(!queue.start(None, 7));
+            assert!(!queue.start(Some(8), 8));
+            assert!(!queue.start(Some(8), 8));
+            assert!(queue.finish(hint, ok));
+            let next = queue.take_hint(8);
+            assert_eq!(next, Some(8));
+            assert!(!queue.finish(next, true));
+        }
+    }
+
+    #[test]
+    fn an_ordinary_failure_or_a_new_login_does_not_invalidate_field_grants() {
+        for (station_hint, login) in [(None, 7), (Some(7), 8)] {
+            let mut queue = RefreshQueue::default();
+            assert!(queue.start(station_hint, 7));
+            let hint = queue.take_hint(7);
+            assert!(!queue.finish(hint, false));
+            assert!(queue.start(None, login));
+            assert_eq!(queue.take_hint(login), None);
+        }
     }
 
     #[test]

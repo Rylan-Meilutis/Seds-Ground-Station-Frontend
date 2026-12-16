@@ -18,7 +18,9 @@ When a session expires, the app checks guest access again. A public station
 keeps the dashboard open and offers **Signed out — sign in again**. Changes
 to your permissions refresh the page list in place. A page that you can no
 longer view closes. A station update prompts the app to check the session
-again. The app refreshes setting labels and confirmation requirements with
+again. If that read fails, the next regular check for the same login picks up
+the update, including changes to individual permissions like deleting saved
+data. The app refreshes setting labels and confirmation requirements with
 the account. While waiting, it asks for confirmation for any station setting
 whose current requirements are unknown.
 
@@ -232,13 +234,18 @@ as you scroll the list of files. **Cancel** has focus when the review opens.
 The review keeps the station header accessible and takes the covered lists
 out of both keyboard and screen reader navigation. Tab and Shift+Tab visit
 the Tools heading and skip its choices while the menu is closed. Closing the review restores
-the collection’s previous accessibility settings.
+the collection’s previous accessibility settings. If a permission update removes
+the control that has focus, focus returns to the list heading. When you move to
+another control first, focus stays there.
 Escape cancels until the deletion has been sent. Enter and Space never
 confirm deletion. If two records share a file, cancel and select just one of
 them. The result lists each record separately. If the station requires new
 confirmation at the last step, the item was not deleted. Its links still
 describe the plan. Close the result and review the item again. If a reply is
-lost, check the refreshed list before another attempt. If a permission check
+lost, check the refreshed list before another attempt. When the station changes
+delete permission after a request was sent, you may still have permission to view
+the list. In that case the app refreshes it when the reply arrives. It never
+resends the deletion. If a permission check
 fails or the station refuses access during a review, all open panels withdraw
 deletion controls. A permission update from the station also closes the review
 and clears the selection while the app checks access again, even when the
