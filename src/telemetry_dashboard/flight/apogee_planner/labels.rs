@@ -110,6 +110,18 @@ pub(crate) fn rail_exit_low(plan: &Plan) -> bool {
     plan.rail_exit_mps > 0.0 && plan.rail_exit_mps < MIN_RAIL_EXIT_MPS
 }
 
+/// Whether "Set as fill targets" may be sent now, checked again when the
+/// dialog is confirmed: command permission, and outside a quiet ground
+/// phase the Actions unlock (`actions_unlocked`: Actions Disabled off and the
+/// station's software buttons when the layout asks for them).
+pub(crate) fn apply_allowed_now(
+    can_send: bool,
+    gate: super::super::mission_phase::SettingsGate,
+    actions_unlocked: bool,
+) -> bool {
+    can_send && (gate == super::super::mission_phase::SettingsGate::Quiet || actions_unlocked)
+}
+
 /// Why "Set as fill targets" is unavailable, or None: the same gate as
 /// editing the fill targets by hand (command permission; the Actions unlock
 /// while a sequence runs, the vehicle is aborted or the phase is unknown),

@@ -689,7 +689,10 @@ request may add `"actions_unlocked": true`; the app sends it only while the
 Actions unlock is on. Outside a quiet ground phase (Startup, Idle or Landed,
 not aborted, no GSE work, judged by the station from its own state) a target
 change without it is refused with 409 and a plain reason, which the app shows.
-A change of `fill_source` alone is exempt.
+The Actions toggle is client-side, so the station trusts the flag for it; with
+the flag it still requires its software buttons on when the layout's
+`fill_targets_require_actions_enabled` asks. A change of `fill_source` alone
+is exempt.
 
 ### `GET /api/station/parameters`
 

@@ -656,3 +656,71 @@ fn a_locked_apply_names_why_the_actions_unlock_is_needed() {
         assert!(!reason(gate).contains("sequence is running"), "{gate:?}");
     }
 }
+
+#[test]
+fn a_confirmed_apply_is_checked_again_against_the_gate() {
+    use super::super::mission_phase::SettingsGate as G;
+    assert!(
+        apply_allowed_now(true, G::Quiet, false),
+        "quiet: permission is enough"
+    );
+    for gate in [G::Running, G::Aborted, G::Flight, G::Unknown] {
+        assert!(
+            !apply_allowed_now(true, gate, false),
+            "{gate:?} without the unlock"
+        );
+        assert!(
+            apply_allowed_now(true, gate, true),
+            "{gate:?} with the unlock"
+        );
+    }
+    assert!(
+        !apply_allowed_now(false, G::Quiet, true),
+        "never without permission"
+    );
+}
+
+/// The planner's own dialog closes on a gate change: `use_on_gate_change`
+/// fires on each change after mount, never at mount.
+#[test]
+fn the_planner_dialog_closes_when_the_gate_changes() {
+    use super::super::mission_phase::{MISSION_PHASE, MissionPhaseView, use_on_gate_change};
+    thread_local! {
+        static CLOSED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    }
+    fn app() -> Element {
+        use_on_gate_change(|| CLOSED.with(|c| c.set(c.get() + 1)));
+        rsx! {}
+    }
+    let view =
+        |json: serde_json::Value| -> MissionPhaseView { serde_json::from_value(json).unwrap() };
+    let idle = view(
+        serde_json::json!({"phase": "idle", "label": "Idle", "detailed": "Idle", "since_ms": 1}),
+    );
+    let idle_later = view(
+        serde_json::json!({"phase": "idle", "label": "Idle", "detailed": "Idle", "since_ms": 9}),
+    );
+    let fill = view(
+        serde_json::json!({"phase": "fill", "label": "Fill", "detailed": "Fill", "fill_activity": true, "since_ms": 2}),
+    );
+    let mut dom = VirtualDom::new(app);
+    dom.in_runtime(|| *MISSION_PHASE.write() = Some(idle.clone()));
+    dom.rebuild_in_place();
+    let settle = |dom: &mut VirtualDom| {
+        for _ in 0..5 {
+            let _ = futures_util::FutureExt::now_or_never(dom.wait_for_work());
+            dom.render_immediate_to_vec();
+        }
+    };
+    settle(&mut dom);
+    assert_eq!(CLOSED.with(|c| c.get()), 0, "not at mount");
+    dom.in_runtime(|| *MISSION_PHASE.write() = Some(idle_later.clone()));
+    settle(&mut dom);
+    assert_eq!(CLOSED.with(|c| c.get()), 0, "the same gate keeps it open");
+    dom.in_runtime(|| *MISSION_PHASE.write() = Some(fill.clone()));
+    settle(&mut dom);
+    assert_eq!(CLOSED.with(|c| c.get()), 1, "a sequence started");
+    dom.in_runtime(|| *MISSION_PHASE.write() = None);
+    settle(&mut dom);
+    assert_eq!(CLOSED.with(|c| c.get()), 2, "the link dropped");
+}

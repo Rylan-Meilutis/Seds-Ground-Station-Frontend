@@ -252,7 +252,7 @@ fn StationSettingsBody(
             },
             StationSection::Flight=>rsx! {
                 if super::settings_access::can_any(&["apogee_planner_settings","apogee_planner_run"]) {
-                    div {class:"gs-card gs26-station-card",super::apogee_planner::ApogeePlannerSettings {theme:theme.clone(),fill_targets_editable:super::actions_tab::fill_targets_editable(crate::auth::can_view_actions(),super::mission_phase::no_sequence_running(super::mission_phase::MISSION_PHASE.read().as_ref()),abort_only_mode,!layout.fill_targets_require_actions_enabled||action_policy.read().software_buttons_enabled)}}
+                    div {class:"gs-card gs26-station-card",super::apogee_planner::ApogeePlannerSettings {theme:theme.clone(),fill_targets_editable:super::actions_tab::fill_targets_editable(crate::auth::can_view_actions(),super::mission_phase::no_sequence_running(super::mission_phase::MISSION_PHASE.read().as_ref()),abort_only_mode,!layout.fill_targets_require_actions_enabled||action_policy.read().software_buttons_enabled),actions_unlocked:!abort_only_mode&&(!layout.fill_targets_require_actions_enabled||action_policy.read().software_buttons_enabled)}}
                 }
                 if can("los_prediction") {div {class:"gs-card gs26-station-card",super::los_prediction::LosSettingsPanel {theme:theme.clone()}}}
             },

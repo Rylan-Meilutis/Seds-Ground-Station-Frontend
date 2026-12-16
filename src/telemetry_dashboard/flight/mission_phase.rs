@@ -483,12 +483,20 @@ pub(crate) fn forget_mission_phase() {
 /// changes (a sequence starts, the link drops), so a dialog opened in Idle
 /// cannot be confirmed into a running sequence.
 pub(crate) fn use_cancel_confirm_on_gate_change(setting: &'static str) {
+    use_on_gate_change(move || {
+        crate::telemetry_dashboard::setting_confirm::cancel_pending(setting)
+    });
+}
+
+/// Runs `on_change` each time the quiet-phase gate changes after mount (not
+/// at mount): a component's own confirmation closes with it.
+pub(crate) fn use_on_gate_change(mut on_change: impl FnMut() + 'static) {
     let mut last = use_signal(|| None::<SettingsGate>);
     use_effect(move || {
         let now = settings_gate(MISSION_PHASE.read().as_ref());
         let before = *last.peek();
         if before.is_some_and(|before| before != now) {
-            crate::telemetry_dashboard::setting_confirm::cancel_pending(setting);
+            on_change();
         }
         if before != Some(now) {
             last.set(Some(now));

@@ -2957,17 +2957,23 @@ vehicle), "The vehicle is aborted", "Launch or flight is under way", or "The
 station's phase is not known yet", followed by ": unlock Actions (header
 toggle) to save." The phase is forgotten (unknown) on a websocket disconnect, a
 new websocket epoch and a station (base URL) change. Saving still asks first
-(`fill_targets`, `gse_config` in the confirm dialog below); an open dialog
-closes when the gate changes, and after it is confirmed the app checks the
-phase and the unlock again before posting. It sends no command.
+(`fill_targets`, `gse_config` in the confirm dialog below; "Set as fill
+targets" in the planner's own dialog); an open dialog closes when the gate
+changes, and after it is confirmed the app checks the phase and the unlock
+again before posting. It sends no command.
 
 Both sides enforce it. The app posts `"actions_unlocked": true` only while the
-unlock is on. The station (`gse::quiet_ground_refusal`) decides from its own
-flight state and GSE work, not the published phase (a HITL fill counts as
-running although HITL publishes `fill_activity: false`), and refuses a target
-change or a GSE configuration save outside a quiet phase without the flag (409,
-the reason as text, shown by the app as "Fill targets save failed: HTTP 409:
-…"). "Set as fill targets" goes through the planner's own station gate
+unlock is on. Actions Disabled is a client-side toggle, so the station trusts
+the flag for it; what it can see it checks itself. The station
+(`gse::quiet_ground_refusal`) decides from its own flight state and GSE work,
+not the published phase (a HITL fill counts as running although HITL
+publishes `fill_activity: false`, and so does a misfire with the tank loaded,
+qualification stage Fire), and refuses a target change or a GSE configuration
+save outside a quiet phase without the flag; a fill-target change with the
+flag also needs the station's software buttons on when the layout's
+`fill_targets_require_actions_enabled` asks (409 "The station's software
+buttons are off: …"). Refusals are 409 with the reason as text, shown by
+the app as "Fill targets save failed: HTTP 409: …". "Set as fill targets" goes through the planner's own station gate
 (`apply_refusal`). The station keeps its other refusals: a GSE configuration
 save during an active GSE sequence or Cold Flow (409 "Stop the active sequence
 before editing GSE configuration"), either save while board recovery closes

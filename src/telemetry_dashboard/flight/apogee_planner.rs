@@ -41,9 +41,13 @@ pub(in crate::telemetry_dashboard) fn ApogeePlannerSettings(
     /// when the layout requires it); "Set as fill targets" follows it.
     #[props(default = true)]
     fill_targets_editable: bool,
+    /// The Actions unlock is on (Actions Disabled off and the station's
+    /// software buttons when the layout asks): checked again on confirm.
+    #[props(default = true)]
+    actions_unlocked: bool,
 ) -> Element {
     rsx! {
-        ApogeePlannerView { theme, admin: crate::auth::is_admin(), can_send: crate::auth::can_view_actions(), fill_targets_editable, initial: None }
+        ApogeePlannerView { theme, admin: crate::auth::is_admin(), can_send: crate::auth::can_view_actions(), fill_targets_editable, actions_unlocked, initial: None }
     }
 }
 
@@ -64,6 +68,7 @@ pub(super) fn ApogeePlannerView(
     admin: bool,
     can_send: bool,
     #[props(default = true)] fill_targets_editable: bool,
+    #[props(default = true)] actions_unlocked: bool,
     initial: Option<Status>,
 ) -> Element {
     let factory = super::station_settings_request::use_factory();
@@ -80,6 +85,20 @@ pub(super) fn ApogeePlannerView(
     let mut busy = use_signal(|| false);
     let mut result = use_signal(|| None::<(bool, String)>);
     let mut confirming = use_signal(|| None::<Plan>);
+    // The confirmation closes when the quiet-phase gate changes (a sequence
+    // starts, the link drops), like the fill-target and setting dialogs.
+    super::mission_phase::use_on_gate_change(move || {
+        if confirming.peek().is_some() {
+            confirming.set(None);
+        }
+    });
+    // The unlock as it is now, for the check on confirm.
+    let mut unlocked_now = use_signal(|| actions_unlocked);
+    use_effect(use_reactive!(|actions_unlocked| {
+        if *unlocked_now.peek() != actions_unlocked {
+            unlocked_now.set(actions_unlocked);
+        }
+    }));
     let mut actual_text = use_signal(String::new);
     use_future(move || async move {
         if seeded {
@@ -896,7 +915,17 @@ pub(super) fn ApogeePlannerView(
                 confirm_label: "Set as fill targets".to_string(),
                 busy: busy(),
                 on_cancel: move |_| confirming.set(None),
-                on_confirm: move |_| apply(p.clone()),
+                on_confirm: move |_| {
+                    // The phase or the unlock may have changed while the dialog was open.
+                    let gate = super::mission_phase::settings_gate(super::mission_phase::MISSION_PHASE.peek().as_ref());
+                    if !apply_allowed_now(can_send, gate, *unlocked_now.peek()) {
+                        confirming.set(None);
+                        let why = gate.needs_unlock_reason().unwrap_or("Command permission is required");
+                        result.set(Some((false, format!("Fill targets not set: {why}: enable Actions to change the fill targets, as for a manual edit."))));
+                        return;
+                    }
+                    apply(p.clone())
+                },
             }
         }
     }
