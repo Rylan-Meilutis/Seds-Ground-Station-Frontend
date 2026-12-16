@@ -224,7 +224,11 @@ fn imagery_credit_belongs_only_to_a_file_with_embedded_images() {
     session.replay_document.as_mut().unwrap()["replay_extras"]["imagery_attribution"] =
         json!("Garden survey");
     let file = PortableReplay::from_session(&session).unwrap();
-    assert!(file.terrain_extras.is_none());
+    // The notebook carries a heightmap, independently of any raster tiles.
+    assert_eq!(
+        file.terrain_extras.as_deref(),
+        Some(&json!({"terrain":{"available":true}}))
+    );
     session.replay_document.as_mut().unwrap()["replay_extras"]["terrain_tiles"] =
         json!({"1/1/1":"AQID"});
     for (input, expected) in [

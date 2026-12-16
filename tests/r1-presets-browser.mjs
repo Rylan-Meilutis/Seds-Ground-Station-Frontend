@@ -269,12 +269,27 @@ async function paintedGround(page) {
         'Rendered map must show water, vegetation and warm shoreline or architecture: '+JSON.stringify(colours));
     const credits=page.locator('[data-terrain-sources]');
     const creditView=await credits.evaluate(visiblePart);
-    const lines=await credits.evaluate(el=>{
+    // Check every glyph box against scrollports and the screen. A font can
+    // extend past a non-clipping line box, especially at double text size.
+    const {lines,clip}=await credits.evaluate(el=>{
         const text=document.createRange();text.selectNodeContents(el);
-        return [...text.getClientRects()].filter(r=>r.width&&r.height).map(r=>({top:r.top,bottom:r.bottom,left:r.left,right:r.right}));
+        const lines=[...text.getClientRects()].filter(r=>r.width&&r.height).map(r=>({top:r.top,bottom:r.bottom,left:r.left,right:r.right}));
+        const clip={left:0,top:0,right:innerWidth,bottom:innerHeight};
+        for(let p=el;p;p=p.parentElement){
+            const r=p.getBoundingClientRect(),s=getComputedStyle(p);
+            if(s.overflowY!=='visible'){
+                clip.top=Math.max(clip.top,r.top+p.clientTop);
+                clip.bottom=Math.min(clip.bottom,r.top+p.clientTop+p.clientHeight);
+            }
+            if(s.overflowX!=='visible'){
+                clip.left=Math.max(clip.left,r.left+p.clientLeft);
+                clip.right=Math.min(clip.right,r.left+p.clientLeft+p.clientWidth);
+            }
+        }
+        return {lines,clip};
     });
-    assert.ok(creditView.hit&&lines.length&&lines.every(r=>r.top>=creditView.top-2&&r.bottom<=creditView.top+creditView.height+2&&
-        r.left>=creditView.left-2&&r.right<=creditView.left+creditView.width+2),'Complete map attribution is visible');
+    assert.ok(creditView.hit&&lines.length&&lines.every(r=>r.top>=clip.top-1&&r.bottom<=clip.bottom+1&&
+        r.left>=clip.left-1&&r.right<=clip.right+1),'Complete map attribution is visible '+JSON.stringify({roi,creditView,lines,clip}));
     return {roi,colours,creditView,credit:await credits.innerText()};
 }
 

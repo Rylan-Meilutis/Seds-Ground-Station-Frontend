@@ -562,7 +562,7 @@ dialog.gs26-r1-event-dialog {
 /* Let the map shrink before the attribution or status. A wrapped credit
    must contribute its full height even when a split is very short. */
 [data-r1-terrain] > [data-terrain-note], [data-terrain-credits] {flex:none}
-[data-terrain-credits] {color:var(--gs-text-muted);font-size:var(--gs-text-xs);line-height:1.25}
+[data-terrain-credits] {color:var(--gs-text-muted);font-size:var(--gs-text-xs);line-height:1.45}
 [data-terrain-sources] {display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--gs-space-1) var(--gs-space-2)}
 [data-terrain-sources] > span {min-inline-size:0;max-inline-size:100%;overflow-wrap:break-word}
 [data-terrain-sources] > span + span {border-inline-start:1px solid var(--gs-line);padding-inline-start:var(--gs-space-2);box-sizing:border-box}

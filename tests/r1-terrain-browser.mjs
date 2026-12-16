@@ -26,8 +26,9 @@ function varint(value) {
     while(value>=128){result.push(value%128+128);value=Math.floor(value/128);}
     result.push(value);return result;
 }
-// GSB1: a rectangle near the centre of an invented tile.
-const ring=[1,65,0,4,4096,4096,140,0,0,140,139,0];
+// GSB1: a square extending east and south from the first fix at the tile centre.
+const footprintSide=70;
+const ring=[1,65,0,4,4096,4096,2*footprintSide,0,0,2*footprintSide,2*footprintSide-1,0];
 const geometry=Buffer.concat([Buffer.from('GSB1'),Buffer.from(ring.flatMap(varint))]);
 const buildings={available:true,format:'gs26.buildings',version:1,encoding:'gs26-bldg-v1-base64',
     tile_zoom:z,extent:4096,tiles:[{x,y,data:geometry.toString('base64')}],attribution:'Invented rectangle'};
@@ -50,6 +51,49 @@ async function raster(page) {
         tiles[[zoom,Math.floor((x+.5)*scale),Math.floor((y+.5)*scale)].join('/')]=png;
     }
     return tiles;
+}
+
+// The 2D view opens north-up at the first fix. This short track uses the
+// minimum 240 m field of view across the shorter canvas dimension.
+function measureFlatMap(canvas,sideFraction) {
+    const {width,height}=canvas;
+    const rgba=canvas.getContext('2d').getImageData(0,0,width,height).data;
+    const close=(i,r,g,b)=>Math.abs(rgba[i]-r)<=4 && Math.abs(rgba[i+1]-g)<=4 && Math.abs(rgba[i+2]-b)<=4;
+    const stroke=new Uint8Array(width*height);
+    let raster=0,solidInk=0,blendedInk=0;
+    for(let i=0;i<rgba.length;i+=4){
+        if(rgba[i+3]!==255)continue;
+        if(close(i,130,169,88)||close(i,65,100,53))raster++;
+        if(close(i,37,43,50)){
+            stroke[i/4]=1; solidInk++;
+        }else{
+            // The 1.3 px dark stroke sits on a 3 px white casing. At a pixel
+            // boundary even its darkest sample can be blended with white.
+            const coverage=(255-rgba[i+1])/(255-43);
+            if(coverage>=.55 && coverage<=1 && close(i,255-218*coverage,rgba[i+1],255-205*coverage)){
+                stroke[i/4]=1; blendedInk++;
+            }
+        }
+    }
+    const side=Math.min(width,height)*sideFraction;
+    const left=width/2,top=height/2;
+    const pixelRatio=width/canvas.getBoundingClientRect().width;
+    // Skip the position marker at the first corner and the round joins.
+    const from=Math.ceil(Math.max(side*.3,5*pixelRatio+1)),to=Math.floor(side*.85);
+    function edge(horizontal,fixed){
+        let hits=0;
+        for(let offset=from;offset<=to;offset++){
+            const along=Math.floor((horizontal?left:top)+offset);
+            for(let cross=Math.floor(fixed)-1;cross<=Math.floor(fixed)+1;cross++){
+                const x=horizontal?along:cross,y=horizontal?cross:along;
+                if(stroke[y*width+x]){hits++;break;}
+            }
+        }
+        return hits;
+    }
+    return {width,height,pixelRatio,raster,solidInk,blendedInk,left,top,side,
+        samples:Math.max(0,to-from+1),edges:{top:edge(true,top),right:edge(false,left+side),
+            bottom:edge(true,top+side),left:edge(false,left)}};
 }
 
 // Runs in the closed station page, using the same stores and readers as the app.
@@ -232,17 +276,15 @@ try {
     await waitFor(async()=>await flat.getAttribute('data-terrain-mode')==='flat','A device without WebGL drew the geographic 2D map',20000);
     await checkSource(flat);
     await flat.getByText('Showing the saved map in 2D.',{exact:true}).waitFor();
-    const pixels=await flat.locator('canvas:visible').evaluate(c=>{
-        const rgba=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
-        let raster=0,outline=0;
-        const close=(i,r,g,b)=>Math.abs(rgba[i]-r)<=4 && Math.abs(rgba[i+1]-g)<=4 && Math.abs(rgba[i+2]-b)<=4;
-        for(let i=0;i<rgba.length;i+=4){
-            if(close(i,130,169,88)||close(i,65,100,53))raster++;
-            if(close(i,37,43,50))outline++;
-        }
-        return {raster,outline};
-    });
-    assert.ok(pixels.raster>100 && pixels.outline>2,'Saved imagery and the synthetic footprint are painted');
+    const tileMetres=2*Math.PI*6371008.8*Math.cos(latitude*Math.PI/180)/n;
+    const sideFraction=tileMetres*(footprintSide/buildings.extent)/240;
+    const pixels=await flat.locator('canvas:visible').evaluate(measureFlatMap,sideFraction);
+    console.log('Saved 2D map pixels',JSON.stringify(pixels));
+    assert.ok(pixels.raster>100,'Saved checkerboard colours appear in the 2D map');
+    assert.ok(pixels.samples>=3,'The saved footprint is large enough to inspect');
+    for(const [edge,hits] of Object.entries(pixels.edges)){
+        assert.ok(hits>=pixels.samples*.75,'Dark footprint ink follows the '+edge+' edge at its saved position');
+    }
     await scrub.press('ArrowRight');
     await flat.getByText('Altitude 4 m',{exact:true}).waitFor();
     const flatSurface=flat.getByRole('img',{name:'Recorded 2D map'}),unlocked=await flatSurface.screenshot();
