@@ -1,4 +1,4 @@
-// Read-only Web proof through Telemetry and Connection Status on the same app.
+// Read-only Web proof through Data and Connection Status on the same app.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -70,15 +70,28 @@ try{
     for(const theme of output?['light','dark']:['light']){
         const desk=await openDesk(browser,bundle,theme);const {page}=desk;
         try{
-            await desk.tab('Telemetry');await page.getByRole('button',{name:'Library copies',exact:true}).click();
+            await desk.tab('Data');await page.getByRole('button',{name:'Library copies',exact:true}).click();
             desk.samples();const canvas=page.locator('canvas[id^=gs26-chart-canvas]').first();await canvas.waitFor();
+            await page.waitForFunction(id=>{
+                const payload=window.__gs26ChartCanvasCache?.get(id)?.latestData;
+                return payload?.combined_paths?.some(d=>/[lL]/.test(d)) === true;
+            },await canvas.getAttribute('id'));
             const data=before?canvas.locator('../..'):page.locator('[data-time-plot]').filter({has:canvas}).first();
             if(before)assert.equal(await page.getByRole('slider',{name:'Time cursor'}).count(),0);else await exercise(page,data);
             await matrix(page,data,'data-counts',theme);
             await desk.tab('Connection Status');await page.getByRole('button',{name:'More network diagnostics'}).click();
             await desk.intervals();
             const panel=page.locator('[data-panel-id="latency"]');await panel.getByText('Library desk (DESK)',{exact:true}).waitFor();
-            await panel.locator('polyline').first().waitFor();
+            // Horizontal SVG paths have visible strokes but a zero-height geometry box.
+            // Verify the containing drawing is visible and has a real sampled path.
+            const path=panel.locator('polyline[points]').first();
+            await path.waitFor({state:'attached'});
+            assert.ok(await path.evaluate(node=>{
+                const svg=node.closest('svg');
+                const rect=svg?.getBoundingClientRect();
+                return rect && rect.width>0 && rect.height>0 && getComputedStyle(svg).visibility!=='hidden';
+            }), 'visible SVG contains the observed interval line');
+            assert.ok((await path.getAttribute('points')).trim().split(/\s+/).length>=2);
             const intervals=before?panel:panel.locator('[data-time-plot]').first();
             if(before)assert.equal(await panel.getByRole('slider',{name:'Time cursor'}).count(),0);
             else {
@@ -90,6 +103,7 @@ try{
             }
             await matrix(page,intervals,'connection-intervals',theme);
             assert.deepEqual(desk.errors,[]);assert.deepEqual(desk.writes,[]);
+            console.log('Read-only local label lookups:',desk.translations.length,'Mutation requests:',desk.writes.length);
             console.log('PASS',theme,before?'legacy chart entrance and missing axis':'both chart entrances, labeled intervals, cursor, zoom, fullscreen and gap events');
         }finally{await desk.close();}
     }

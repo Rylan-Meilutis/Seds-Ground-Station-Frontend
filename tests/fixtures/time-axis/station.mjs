@@ -23,7 +23,7 @@ export async function openDesk(chromium,bundle,theme) {
     const rows=Array.from({length:81},(_,i)=>({data_type:'LIBRARY_COPIES',sender_id:'DESK',timestamp_ms:since+i*100,
         received_timestamp_ms:since+i*100,values:[(i%13)+3]}));
     const context=await chromium.newContext({viewport:{width:1280,height:800},colorScheme:theme,hasTouch:true,serviceWorkers:'block',locale:'en-US'});
-    const errors=[],writes=[],sockets=new Set(),timers=new Set();
+    const errors=[],writes=[],translations=[],sockets=new Set(),timers=new Set();
     await context.addInitScript(({viewer,origin,theme})=>{
         localStorage.setItem('navigation-style','sidebar');localStorage.setItem('gs_theme_preset',theme==='light'?'light':'default');
         localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),
@@ -40,6 +40,15 @@ export async function openDesk(chromium,bundle,theme) {
         const req=route.request(),url=new URL(req.url());
         if(url.origin!==origin)return route.abort();
         if(url.pathname.startsWith('/api/')) {
+            // The normal dashboard looks up display strings with a read-only POST.
+            if(req.method()==='POST' && url.pathname==='/api/i18n/translate') {
+                const body=req.postDataJSON();
+                assert.deepEqual(Object.keys(body).sort(),['target_lang','texts']);
+                assert.equal(typeof body.target_lang,'string');
+                assert.ok(Array.isArray(body.texts) && body.texts.every(text=>typeof text==='string'));
+                translations.push(body.texts.length);
+                return route.fulfill({json:{lang:body.target_lang,translations:Object.fromEntries(body.texts.map(text=>[text,text]))}});
+            }
             if(req.method()!=='GET' && req.method()!=='HEAD') {writes.push(req.method()+' '+url.pathname);return route.fulfill({status:405,body:'Read-only library history'});}
             const replies={'/api/auth/session':viewer,'/api/layout':layout,'/api/station-modes':modes,'/api/recent':rows,
                 '/api/network_time':{timestamp_ms:Date.now()},'/api/alerts':[]};
@@ -59,8 +68,18 @@ export async function openDesk(chromium,bundle,theme) {
         await link.click();
     }
     const send=(ty,data)=>{for(const s of sockets)s.send(JSON.stringify({ty,data}));};
-    return {page,errors,writes,tab,
-        samples:()=>send('TelemetryBatch',rows),
+    return {page,errors,writes,translations,tab,
+        samples() {
+            let index=0;
+            const sample=()=>{
+                const now=Date.now();
+                const values=[4,7,9,11,7,5,3,6];
+                send('Telemetry',{data_type:'LIBRARY_COPIES',sender_id:'DESK',timestamp_ms:now,
+                    received_timestamp_ms:now,values:[values[index++%values.length]]});
+            };
+            // Keep the actual short-history window populated while the viewport matrix runs.
+            sample();const id=setInterval(sample,100);timers.add(id);
+        },
         async intervals() {
             for(const offset of [0,100,200,300,400,2500,2600,2700,5100,5200]) {
                 send('BoardStatus',{boards:[{board:'DESK',board_label:'Library desk',sender_id:'DESK',seen:true,
