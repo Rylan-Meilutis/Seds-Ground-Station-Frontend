@@ -18,6 +18,15 @@ pub(in crate::telemetry_dashboard) enum Choice {
     Live,
 }
 
+pub(super) fn recording_label(recordings: &[Recording], selected: &str) -> Option<String> {
+    recordings
+        .iter()
+        .find(|recording| recording.id == selected)
+        .and_then(|recording| recording.label.as_ref())
+        .filter(|label| !label.trim().is_empty())
+        .cloned()
+}
+
 #[component]
 pub(in crate::telemetry_dashboard) fn RecordingPicker(
     id: &'static str,
@@ -53,13 +62,7 @@ pub(in crate::telemetry_dashboard) fn RecordingPicker(
                     .then(|| f.label.clone())
                     .filter(|s| !s.trim().is_empty())
             })
-            .or_else(|| {
-                recordings
-                    .iter()
-                    .find(|r| r.id == selected)
-                    .and_then(|r| r.label.clone())
-                    .filter(|s| !s.trim().is_empty())
-            })
+            .or_else(|| recording_label(&recordings, &selected))
             .unwrap_or_else(|| selected.clone())
     };
     let close = use_callback(move |_: ()| {

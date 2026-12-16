@@ -12,6 +12,40 @@ fn only_transport_and_temporary_http_failures_allow_original_lease_retention() {
     assert!(SavedJsonError::transport("Synthetic disconnect".into()).transient);
 }
 #[test]
+fn a_refused_refresh_retires_the_selected_recording_but_a_temporary_failure_keeps_it() {
+    let id = "event.manual.notebook.db";
+    let records = || {
+        vec![Recording {
+            id: id.into(),
+            label: Some("Notebook".into()),
+            ..Default::default()
+        }]
+    };
+    let (rows, error) = recording_refresh(Ok(records()));
+    assert_eq!(choose_recording(&rows.unwrap(), id), id);
+    assert!(error.is_none());
+
+    for status in [401, 403, 503] {
+        let (next, error) = recording_refresh(Err(SavedJsonError {
+            message: "List unavailable.".into(),
+            transient: temporary_http_status(status),
+        }));
+        let visible = next.unwrap_or_else(records);
+        assert_eq!(error.as_deref(), Some("List unavailable."));
+        if status == 503 {
+            assert_eq!(choose_recording(&visible, id), id);
+        } else {
+            assert!(visible.is_empty());
+            let selected = choose_recording(&visible, id);
+            assert!(selected.is_empty());
+            assert_eq!(choose_recording(&records(), &selected), "");
+        }
+    }
+    let (next, _) = recording_refresh(Err("Unreadable list.".into()));
+    assert!(next.unwrap().is_empty());
+}
+
+#[test]
 fn export_tab_has_a_distinct_persistent_id() {
     use super::super::{MainTab, main_tab_from_str, main_tab_to_str};
     assert_eq!(main_tab_to_str(MainTab::DataExport), "data-export");

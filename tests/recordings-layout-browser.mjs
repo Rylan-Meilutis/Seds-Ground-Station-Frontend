@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import {cases, openReports} from './fixtures/report-layout/desk.mjs';
+import {cases, openReports, responses} from './fixtures/report-layout/desk.mjs';
 import {large} from './lib/phone-width.mjs';
 import {auditText} from './lib/text-audit.mjs';
 
@@ -76,7 +76,8 @@ async function measure(page, selector, name, theme) {
 try {
     if (output) await fs.mkdir(output, {recursive: true});
     for (const theme of ['light', 'dark']) {
-        const desk = await openReports(browser, bundle, theme);
+        const previewReply = structuredClone(responses['/api/recordings/report']);
+        const desk = await openReports(browser, bundle, theme, {responses: {'/api/recordings/report': previewReply}});
         try {
             const {page} = desk;
             const pane = await desk.tab('data-export');
@@ -147,12 +148,36 @@ try {
             assert.equal(request.recording, record.captureId);
             assert.equal(request.format, 'preview');
             await page.getByText(/Archive catalogue count/).first().waitFor();
+            if (!baseline) {
+                assert(await studio.getByText('Recording: ' + record.label, {exact:true}).isVisible());
+                assert.equal(await studio.getByText('Recording: ' + record.captureId, {exact:true}).count(), 0);
+                assert(await studio.getByText('No numeric samples to plot.', {exact:true}).isVisible());
+                assert.equal(await studio.getByRole('img', {name:'Recorded channel example-count'}).count(), 0);
+            }
             await format.selectOption('xlsx');
             assert.equal(await format.inputValue(), 'xlsx');
             assert(await submit.isEnabled());
             await submit.evaluate(button => button.setAttribute('data-recording-export-probe', ''));
             const download = baseline ? '[data-recording-export-probe]' : '[role="group"][aria-label="Download selected data"]';
             await measure(page, pane + ' ' + download, 'recording-download', theme);
+            if (!baseline) {
+                // Refresh the same synthetic recording after the ordinary screenshot sequence.
+                const channel = previewReply.body.channels[0];
+                const time = previewReply.body.start_ms;
+                previewReply.body.recorded_rows = 2;
+                previewReply.body.channels = [
+                    {...channel, count: 1, points: [[time, null]]},
+                    {...channel, key: 'shelf-count', label: 'Shelf count', count: 1, finite_count: 1, points: [[time + 500, 0]]},
+                ];
+                await load.click();
+                await studio.getByText('Shelf count', {exact: true}).waitFor();
+                assert.equal(await studio.getByText('No numeric samples to plot.', {exact: true}).count(), 1);
+                assert.equal(await studio.getByRole('img', {name: 'Recorded channel example-count'}).count(), 0);
+                const zeroPlot = studio.getByRole('img', {name: 'Recorded channel shelf-count', exact: true});
+                assert(await zeroPlot.isVisible());
+                const dot = zeroPlot.locator('path[stroke-linecap="round"]');
+                assert.match(await dot.getAttribute('d'), /M [\d.]+ [\d.]+ h0/);
+            }
             assert.deepEqual(desk.log.writes, []);
             assert.deepEqual(desk.log.socketWrites, []);
             assert.deepEqual(desk.log.foreign, []);
