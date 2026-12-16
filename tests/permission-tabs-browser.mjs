@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {auditText} from './lib/text-audit.mjs';
 import {large} from './lib/phone-width.mjs';
+import {checklistEditControls} from './lib/checklist-read-state.mjs';
 import {openFixture,denied,lost} from './permission-station.mjs';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');
 const bundle=path.resolve(process.env.GS_UI_BUNDLE),out=path.resolve(process.env.GS_UI_ARTIFACTS);
@@ -145,29 +146,52 @@ for(const role of principal){
 for(const theme of themes)for(const size of (repeat?['desktop']:['desktop','phone'])){
 const id='documents-'+theme+'-'+size;
 await scenario(id,{role:'viewer',theme,viewport:viewports[size],tab:'checklists',hold:true},async({page,state,release})=>{
-    const main=page.locator(mainSel);await main.getByRole('button',{name:'Read only',exact:true}).click();
-    await main.getByText('Loading checklists…',{exact:true}).waitFor();
+    const main=page.locator(mainSel),readOnly=main.getByRole('button',{name:'Read only',exact:true});
+    const update=main.getByRole('button',progress);
+    await main.waitFor();
+    expect(id+'/loading/no-mode-or-edits',await checklistEditControls(main),[]);
+    const loading=main.getByText('Loading checklists…',{exact:true});
+    // Older bundles initially show progress instead of the loading document. Record that first.
+    expect(id+'/loading/notice',await loading.isVisible());
+    if(!await loading.isVisible() && await readOnly.isVisible())await readOnly.click();
+    await loading.waitFor();
     await audit(page,id+'/loading',mainSel);await shot(page,id+'-loading');
     state.phase='empty';release();
     await main.getByText('No checklists available.',{exact:true}).waitFor();
+    await readOnly.click();
+    expect(id+'/empty/read-only-pressed',await readOnly.getAttribute('aria-pressed'),'true');
     await audit(page,id+'/empty',mainSel);await shot(page,id+'-empty');
-    state.phase='current';await main.getByRole('button',progress).click();
-    const item=main.getByText('Verify the sample label',{exact:true});
-    await item.first().waitFor();expect(id+'/current',true);await audit(page,id+'/current',mainSel);await shot(page,id+'-current');
-    for(const [phase,code,reason] of [['lost',503,lost],['denied',403,denied]]){
-        const startTicks=state.ticks;state.phase=phase;await until(()=>state.statuses.at(-1)===code,'missing response '+code);
-        await until(async()=>(await main.textContent()).includes(reason),'missing exact station reason '+code);
-        const text=await main.innerText();expect(id+'/'+phase+'/one-reason',text.split(reason).length-1,1);
-        expect(id+'/'+phase+'/no-false-connecting',!/Connecting to [^\n]+…/.test(text));
-        await until(()=>state.ticks>startTicks,'socket stopped during '+phase);
-        expect(id+'/'+phase+'/heartbeat',state.ticks>startTicks);
-        await main.getByRole('button',{name:'Read only',exact:true}).click();
-        expect(id+'/'+phase+'/cached-document',await item.count()>0,phase==='lost');
-        await audit(page,id+'/'+phase,mainSel);await shot(page,id+'-'+phase+'-readonly');
-        await main.getByRole('button',progress).click();
-        await shot(page,id+'-'+phase+'-progress');
+    const item=main.getByText('Verify the sample label',{exact:true}).first();
+    async function currentDocument(){
+        state.phase='current';
+        await until(async()=>state.statuses.at(-1)===200 && await item.isVisible()
+            && await main.getByText(lost,{exact:true}).count()===0
+            && await main.getByText(denied,{exact:true}).count()===0,'current document did not return');
     }
-    state.phase='current';await item.first().waitFor();expect(id+'/recovered',state.statuses.at(-1),200);
+    await currentDocument();await update.click();
+    expect(id+'/current',await item.isVisible());await audit(page,id+'/current',mainSel);await shot(page,id+'-current');
+    for(const [phase,code,reason] of [['lost',503,lost],['denied',403,denied]]){
+        for(const [mode,button] of [['readonly',readOnly],['progress',update]]){
+            await currentDocument();await button.click();
+            expect(id+'/'+phase+'/'+mode+'/prior-mode-pressed',await button.getAttribute('aria-pressed'),'true');
+            const startTicks=state.ticks;state.phase=phase;
+            await until(()=>state.statuses.at(-1)===code,'missing response '+code);
+            await until(async()=>(await main.textContent()).includes(reason),'missing exact station reason '+code);
+            const text=await main.innerText(),stamp=id+'/'+phase+'/'+mode;
+            expect(stamp+'/one-reason',text.split(reason).length-1,1);
+            expect(stamp+'/no-false-connecting',!/Connecting to [^\n]+…/.test(text));
+            expect(stamp+'/no-mode-or-edits',await checklistEditControls(main),[]);
+            expect(stamp+'/cached-document',await item.isVisible(),phase==='lost');
+            await until(()=>state.ticks>startTicks,'socket stopped during '+phase);
+            expect(stamp+'/heartbeat',state.ticks>startTicks);
+            await audit(page,stamp,mainSel);await shot(page,id+'-'+phase+'-'+mode);
+        }
+    }
+    await currentDocument();expect(id+'/recovered',state.statuses.at(-1),200);
+    await readOnly.click();expect(id+'/recovered/read-only',await readOnly.getAttribute('aria-pressed'),'true');
+    expect(id+'/recovered/read-only-content',await item.isVisible() && await main.getByRole('checkbox').count()===0);
+    await update.click();expect(id+'/recovered/progress',await update.getAttribute('aria-pressed'),'true');
+    expect(id+'/recovered/progress-content',await main.getByRole('checkbox').count()>0);
     state.role='revoked';await until(()=>state.sessionRoles.includes('revoked'),'session refresh not observed');
     await delay(1100);
     const count=state.statuses.length;await delay(4100);

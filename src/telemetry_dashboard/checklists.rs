@@ -341,7 +341,7 @@ fn ChecklistViews(theme: ThemeConfig) -> Element {
       header {div {h2 {"Checklists"}if show_progress {p {role:"status",if document.read().enforce_before_launch{if missing==0{if signoffs_supported{"Required checklists complete and signed off"}else{"Required checklists complete"}}else{if signoffs_supported{"{missing} required checklists incomplete or unsigned — launch locked"}else{"{missing} required checklists incomplete — launch locked"}}}else{"Shared progress · launch enforcement off"}}}}
        if show_progress && admin && draft.read().is_none(){button {disabled:!*loaded.read(),onclick:move |_|{draft.set(Some(document.read().clone()));message.set(String::new());},"Manage checklists"}}
       }
-      if draft.read().is_none() {
+      if current_document && draft.read().is_none() {
        div { class:"gs-btn-row", role:"group", "aria-label":"Checklist view",
         button { class:if !read_only() {"gs-btn gs-btn--primary"} else {"gs-btn gs-btn--ghost"}, "aria-pressed":(!read_only()).to_string(), onclick:move |_| read_only.set(false), "Update progress" }
         button { class:if read_only() {"gs-btn gs-btn--primary"} else {"gs-btn gs-btn--ghost"}, "aria-pressed":read_only().to_string(), onclick:move |_| read_only.set(true), "Read only" }

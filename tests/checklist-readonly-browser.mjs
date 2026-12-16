@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {auditText} from './lib/text-audit.mjs';
+import {checklistEditControls} from './lib/checklist-read-state.mjs';
 
 const {chromium} = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const root = path.resolve(process.env.GS_UI_BUNDLE || 'target/dx/groundstation_frontend/debug/web/public');
@@ -35,20 +36,30 @@ const sync = {
     },
 };
 
-async function run(browser, width, height) {
+async function run(browser, width, height, findings) {
     const context = await browser.newContext({viewport: {width, height}, serviceWorkers: 'block'});
     const writes = [], external = [], errors = [], socketWrites = [], states = [];
     let release, reply = documentOf(1, [first, second, blank]);
     let failure = null, translations = 0;
     const loading = new Promise(resolve => { release = resolve; });
+    const sockets = new Set();
+    const heartbeat = setInterval(() => {
+        for (const socket of sockets) socket.send(JSON.stringify({ty: 'NetworkTime', data: {timestamp_ms: Date.now()}}));
+    }, 200);
     try {
         await context.addInitScript(({session, origin}) => {
+            // The browser reaches this synthetic station inside an isolated network namespace.
+            Object.defineProperty(navigator, 'onLine', {get: () => true});
             if (!URL.parse) URL.parse = (url, base) => {try { return new URL(url, base); } catch { return null; }};
             localStorage.setItem('navigation-style', 'tabs');
             localStorage.setItem('auth_session_v1', JSON.stringify({entries: [{host_scope: origin, updated_at_ms: Date.now(),
                 session: {token: 'fixture', session, remember_me: true}}]}));
         }, {session, origin});
         await context.routeWebSocket('**/*', socket => {
+            if (new URL(socket.url()).pathname === '/ws') {
+                sockets.add(socket);
+                socket.onClose(() => sockets.delete(socket));
+            }
             socket.onMessage(message => {
                 if (new URL(socket.url()).pathname === '/ws') socketWrites.push(String(message));
             });
@@ -98,7 +109,8 @@ async function run(browser, width, height) {
         await page.getByRole('button', {name: 'Checklists', exact: true}).click();
         const main = page.getByRole('main', {name: 'Shared checklists'});
         await main.waitFor();
-        await main.getByRole('button', {name: 'Read only', exact: true}).click();
+        const readOnly = main.getByRole('button', {name: 'Read only', exact: true});
+        const progress = main.getByRole('button', {name: 'Update progress', exact: true});
         const items = main.getByRole('region', {name: 'Checklist items'});
 
         async function savePicture(state) {
@@ -116,14 +128,14 @@ async function run(browser, width, height) {
             assert.equal(await main.getByText(/Export request failed/i).count(), 0);
         }
 
-        async function expectInProgressView(reason) {
-            await main.getByRole('button', {name: 'Update progress', exact: true}).click();
-            await expectReason(reason);
-            await main.getByRole('button', {name: 'Read only', exact: true}).click();
+        async function expectPassive(state) {
+            const controls = await checklistEditControls(main);
+            if (controls.length) findings.push({width, height, state, controls});
         }
 
-        async function capture(state) {
-            assert.equal(await main.getByRole('button', {name: 'Read only', exact: true}).getAttribute('aria-pressed'), 'true', state);
+        async function capture(state, current = true) {
+            if (current) assert.equal(await readOnly.getAttribute('aria-pressed'), 'true', state);
+            else await expectPassive(state);
             assert.equal(await main.getByRole('checkbox').count(), 0, state);
             for (const button of await main.getByRole('button').all()) {
                 assert((await button.boundingBox()).height >= 44, state + ' button height');
@@ -135,9 +147,16 @@ async function run(browser, width, height) {
             await savePicture(state);
         }
 
-        await main.getByText('Loading checklists…', {exact: true}).waitFor();
-        await capture('loading');
+        const loadingNotice = main.getByText('Loading checklists…', {exact: true});
+        if (!await loadingNotice.isVisible() && await readOnly.isVisible()) {
+            await expectPassive('initial loading');
+            findings.push({width, height, state: 'missing loading notice'});
+            await readOnly.click();
+        }
+        await loadingNotice.waitFor();
+        await capture('loading', false);
         release();
+        await readOnly.click();
         await items.getByText('Conflicting updates', {exact: true}).waitFor();
         const rows = items.getByRole('listitem');
         assert.equal(await rows.count(), 2);
@@ -170,33 +189,48 @@ async function run(browser, width, height) {
         await main.getByText('Showing the last received checklist.', {exact: true}).waitFor();
         await expectReason(failure.reason);
         assert.equal(await rows.getByText('Verify the label').count(), 1);
-        await capture('stale');
-        failure = {status: 403, reason: 'Sample access refused'};
-        await expectReason(failure.reason);
-        assert.equal(await main.getByText('Verify the label').count(), 0);
-        await capture('refused');
-        await main.getByRole('button', {name: 'Update progress', exact: true}).click();
-        await expectReason(failure.reason);
-        await savePicture('refused-progress-view');
-        await main.getByRole('button', {name: 'Read only', exact: true}).click();
-        failure = {status: 403, reason: {error: 'Sample review is private'}};
-        await expectReason(failure.reason.error);
-        await capture('structured-refusal');
-        await expectInProgressView(failure.reason.error);
-        failure = {status: 403, reason: JSON.stringify('Entry is private')};
-        await expectReason('Entry is private');
-        await capture('quoted-refusal');
-        await expectInProgressView('Entry is private');
-        failure = {status: 503, reason: ''};
-        await expectReason('Could not load checklists (HTTP 503).');
-        await capture('empty-refusal-reason');
-        await expectInProgressView('Could not load checklists (HTTP 503).');
+        await capture('stale', false);
+        for (const mode of ['read-only', 'progress']) {
+            if (mode === 'progress') {
+                failure = null;
+                // A refusal clears the selection. The first list in the recovered document is empty.
+                await selector.selectOption(second.id);
+                await items.getByRole('listitem').first().waitFor();
+                await progress.click();
+                await main.getByRole('checkbox').first().waitFor();
+            }
+            // Each mode sees a 403 before the final 503, so that last read has no cached data.
+            for (const [state, refusal, reason] of [
+                ['refused', {status: 403, reason: 'Sample access refused'}, 'Sample access refused'],
+                ['structured-refusal', {status: 403, reason: {error: 'Sample review is private'}}, 'Sample review is private'],
+                ['quoted-refusal', {status: 403, reason: JSON.stringify('Entry is private')}, 'Entry is private'],
+                ['empty-refusal-reason', {status: 503, reason: ''}, 'Could not load checklists (HTTP 503).'],
+            ]) {
+                failure = refusal;
+                await expectReason(reason);
+                assert.equal(await main.getByText('Verify the label').count(), 0, state);
+                if (mode === 'read-only') await capture(state, false);
+                else {
+                    await expectPassive(state + ' from progress');
+                    if (state === 'refused') await savePicture('refused-progress-view');
+                }
+            }
+        }
         failure = null;
         reply = documentOf(3, []);
         await main.getByText('No checklists available.', {exact: true}).waitFor();
+        await readOnly.click();
         await capture('empty-document');
-        await main.getByRole('button', {name: 'Update progress', exact: true}).click();
+        await progress.click();
+        assert.equal(await progress.getAttribute('aria-pressed'), 'true');
+        assert(await main.getByRole('button', {name: 'Manage checklists', exact: true}).isEnabled(),
+            'An administrator can manage a current empty document');
         reply = documentOf(4, [second]);
+        await main.getByRole('checkbox').waitFor();
+        await readOnly.click();
+        await items.getByText('Verify the label', {exact: true}).waitFor();
+        assert.equal(await readOnly.getAttribute('aria-pressed'), 'true');
+        await progress.click();
         await main.getByRole('checkbox').waitFor();
         assert.deepEqual(writes, [], 'written API calls');
         assert.deepEqual(socketWrites, [], 'station WebSocket writes');
@@ -205,6 +239,7 @@ async function run(browser, width, height) {
         console.log(`PASS ${width}x${height} · ${states.length} states · zero writes · ${translations} translation lookups`);
         return states.length;
     } finally {
+        clearInterval(heartbeat);
         release();
         await context.close();
     }
@@ -213,7 +248,10 @@ async function run(browser, width, height) {
 const browser = await chromium.launch({headless: true, executablePath: process.env.CHROME_BINARY || undefined});
 try {
     let total = 0;
-    for (const [width, height] of [[430, 932], [1280, 800], [320, 800]]) total += await run(browser, width, height);
+    const findings = [];
+    for (const [width, height] of [[430, 932], [1280, 800], [320, 800]]) total += await run(browser, width, height, findings);
+    for (const finding of findings) console.error('FAIL checklist availability', JSON.stringify(finding));
+    assert.deepEqual(findings, [], 'Non-current checklists show only readable content and status.');
     console.log(`${total} read-only checklist state checks passed.`);
 } finally {
     await browser.close();
