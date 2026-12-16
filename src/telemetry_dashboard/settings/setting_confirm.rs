@@ -466,6 +466,18 @@ pub(crate) fn auto_answer_for_test(value: Option<bool>) {
     AUTO_ANSWER.with(|auto| auto.set(value));
 }
 
+/// Cancels the open question when it asks about `setting` (it answers
+/// Cancel, so the caller leaves the old value in place).
+pub(crate) fn cancel_pending(setting: &str) {
+    let open = PENDING
+        .peek()
+        .as_ref()
+        .is_some_and(|pending| pending.shown.setting == setting);
+    if open {
+        answer(false);
+    }
+}
+
 /// The open question, for tests and the dialog.
 pub(crate) fn pending() -> Option<Shown> {
     PENDING.read().as_ref().map(|pending| pending.shown.clone())

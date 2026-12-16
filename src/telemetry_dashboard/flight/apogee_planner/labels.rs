@@ -111,22 +111,24 @@ pub(crate) fn rail_exit_low(plan: &Plan) -> bool {
 }
 
 /// Why "Set as fill targets" is unavailable, or None: the same gate as
-/// editing the fill targets by hand (command permission, Actions enabled when
-/// the layout requires it), then the station's own reason.
+/// editing the fill targets by hand (command permission; the Actions unlock
+/// while a sequence runs, the vehicle is aborted or the phase is unknown),
+/// then the station's own reason. `gate` names why the unlock is needed.
 pub(crate) fn apply_disabled_reason(
     status: &Status,
     plan: Option<&Plan>,
     can_send: bool,
     fill_targets_editable: bool,
+    gate: super::super::mission_phase::SettingsGate,
 ) -> Option<String> {
     if !can_send {
         return Some("Command permission is required to set the fill targets.".into());
     }
     if !fill_targets_editable {
-        return Some(
-            "Actions are disabled: enable Actions to change the fill targets, as for a manual edit."
-                .into(),
-        );
+        let why = gate.needs_unlock_reason().unwrap_or("Actions are disabled");
+        return Some(format!(
+            "{why}: enable Actions to change the fill targets, as for a manual edit."
+        ));
     }
     if !status.apply_gate.allowed {
         return Some(

@@ -37,7 +37,7 @@ const shot=async(page,name)=>{if(artifacts){fs.mkdirSync(artifacts,{recursive:tr
 const cases=[
  ['permitted',true,null],
  ['no-permission',false,/Command permission is required to set the fill targets/],
- ['actions-disabled',false,/Actions are disabled/],
+ ['actions-disabled',false,/enable Actions to change the fill targets/],
  ['above-regulator',false,/above the N2 regulator set pressure \(700 psi\)/],
  ['outside-window',false,/outside the 4\.00\.\.9\.00 kg Launch mass window/],
  ['warning',true,null],

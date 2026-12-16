@@ -2946,21 +2946,32 @@ Kept behind Actions because they move hardware or change what a running
 sequence does: the operating mode change and the ground-test toggles.
 "Save fill targets", "Set as fill targets" and "Save GSE configuration" (GSE
 sequences and limits) need only command permission (`send_commands`, the
-station's `requires` for `fill_targets` and `gse_config`) while no sequence
-runs: the station's `MissionPhase` is Startup, Idle or Landed, not aborted and
-without `fill_activity` (`mission_phase::no_sequence_running`). While a
-sequence runs (Fill, which covers GSE work and a loaded vehicle (Armed),
-Launch or In flight), or before the station has reported a phase, they keep
-the Actions unlock: Actions Disabled off and, for the fill targets, the
+station's `requires` for `fill_targets` and `gse_config`) in a quiet ground
+phase: the station's `MissionPhase` is Startup, Idle or Landed, not aborted and
+without `fill_activity` (`mission_phase::settings_gate`). Otherwise they keep
+the Actions unlock (Actions Disabled off and, for the fill targets, the
 station's software buttons when the layout's
-`fill_targets_require_actions_enabled` asks for it; the reason says so ("A
-sequence is running and Actions Disabled is on (header toggle)."). Saving
-still asks first (`fill_targets`, `gse_config` in the confirm dialog below)
-and sends no command. The station keeps its refusals: a GSE configuration
-save during an active GSE sequence or Cold Flow (409 "Stop the active
-sequence before editing GSE configuration"), either save while board
-recovery closes operator admission, and a fill source change during a fill
-or zero capture.
+`fill_targets_require_actions_enabled` asks for it), and the reason names why,
+one each: "A sequence is running" (Fill, which covers GSE work and a loaded
+vehicle), "The vehicle is aborted", "Launch or flight is under way", or "The
+station's phase is not known yet", followed by ": unlock Actions (header
+toggle) to save." The phase is forgotten (unknown) on a websocket disconnect, a
+new websocket epoch and a station (base URL) change. Saving still asks first
+(`fill_targets`, `gse_config` in the confirm dialog below); an open dialog
+closes when the gate changes, and after it is confirmed the app checks the
+phase and the unlock again before posting. It sends no command.
+
+Both sides enforce it. The app posts `"actions_unlocked": true` only while the
+unlock is on. The station (`gse::quiet_ground_refusal`) decides from its own
+flight state and GSE work, not the published phase (a HITL fill counts as
+running although HITL publishes `fill_activity: false`), and refuses a target
+change or a GSE configuration save outside a quiet phase without the flag (409,
+the reason as text, shown by the app as "Fill targets save failed: HTTP 409:
+…"). "Set as fill targets" goes through the planner's own station gate
+(`apply_refusal`). The station keeps its other refusals: a GSE configuration
+save during an active GSE sequence or Cold Flow (409 "Stop the active sequence
+before editing GSE configuration"), either save while board recovery closes
+operator admission, and a fill source change during a fill or zero capture.
 
 A setting that matters asks first. `settings/setting_confirm.rs` is the one
 place: station settings declare `confirm` and `affects` in the access list,

@@ -50,33 +50,34 @@ pub(in crate::telemetry_dashboard) fn MissionSettings(
         }
     });
     let software_buttons_enabled = action_policy.read().software_buttons_enabled;
-    let phase = crate::telemetry_dashboard::mission_phase::MISSION_PHASE
-        .read()
-        .clone();
-    let no_sequence_running =
-        crate::telemetry_dashboard::mission_phase::no_sequence_running(phase.as_ref());
+    let gate = crate::telemetry_dashboard::mission_phase::settings_gate(
+        crate::telemetry_dashboard::mission_phase::MISSION_PHASE
+            .read()
+            .as_ref(),
+    );
+    let require_station_actions = layout.fill_targets_require_actions_enabled;
     let fill_targets_editable = fill_targets_editable(
         auth::can_view_actions(),
-        no_sequence_running,
+        gate == crate::telemetry_dashboard::mission_phase::SettingsGate::Quiet,
         abort_only_mode,
-        !layout.fill_targets_require_actions_enabled || software_buttons_enabled,
+        !require_station_actions || software_buttons_enabled,
     );
-    // A known running phase is named; before the station reports one the
-    // plain Actions reason stands.
-    let running = phase.is_some();
-    let locked_reason = (!fill_targets_editable).then(|| {
-        match (auth::can_view_actions(), abort_only_mode, running) {
-            (false, _, _) => "Saving fill targets needs command permission.".to_string(),
-            (true, true, true) => {
-                "A sequence is running and Actions Disabled is on (header toggle).".to_string()
-            }
-            (true, true, false) => "Actions Disabled is on (header toggle).".to_string(),
-            (true, false, true) => {
-                "A sequence is running: enable actions to edit fill targets.".to_string()
-            }
-            (true, false, false) => translate_text("Enable actions to edit fill targets."),
+    let locked_reason = fill_targets_locked_reason(
+        auth::can_view_actions(),
+        gate,
+        abort_only_mode,
+        !require_station_actions || software_buttons_enabled,
+    );
+    // The header toggle as it is now, for the check after the confirmation.
+    let mut actions_disabled_now = use_signal(|| abort_only_mode);
+    use_effect(use_reactive!(|abort_only_mode| {
+        if *actions_disabled_now.peek() != abort_only_mode {
+            actions_disabled_now.set(abort_only_mode);
         }
-    });
+    }));
+    // A confirmation opened in a quiet phase closes when a sequence starts or
+    // the link drops; the gate is checked again after it in any case.
+    crate::telemetry_dashboard::mission_phase::use_cancel_confirm_on_gate_change("fill_targets");
     rsx! {
         section { class: "gs26-station-mission-settings", style: "display:grid;gap:12px;min-width:0;",
             div { style: "display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap:12px; align-items:start; width:100%; max-width:none; box-sizing:border-box;",
@@ -109,10 +110,20 @@ pub(in crate::telemetry_dashboard) fn MissionSettings(
                                         fill_targets_busy.set(false);
                                         return;
                                     };
+                                    // The phase or the unlock may have changed while the dialog was open.
+                                    let gate = crate::telemetry_dashboard::mission_phase::settings_gate(crate::telemetry_dashboard::mission_phase::MISSION_PHASE.peek().as_ref());
+                                    let actions_disabled = *actions_disabled_now.peek();
+                                    let station_actions_enabled = !require_station_actions || action_policy.peek().software_buttons_enabled;
+                                    if let Some(reason) = fill_targets_locked_reason(auth::can_view_actions(), gate, actions_disabled, station_actions_enabled) {
+                                        fill_targets_status.set(format!("Fill targets not saved: {reason}"));
+                                        fill_targets_busy.set(false);
+                                        return;
+                                    }
+                                    let body = fill_targets_body(&next_cfg, !actions_disabled && station_actions_enabled);
                                     fill_targets_status.set("Saving fill targets…".to_string());
-                                    match settings_owner.post::<FillTargetsConfig, FillTargetsConfig>(
+                                    match settings_owner.post::<serde_json::Value, FillTargetsConfig>(
                                         "/api/fill_targets",
-                                        &next_cfg,
+                                        &body,
                                         ).await {
                                             Ok(saved) => {
                                                 confirmed.record();
@@ -156,6 +167,42 @@ pub(in crate::telemetry_dashboard) fn fill_targets_editable(
     station_actions_enabled: bool,
 ) -> bool {
     command_permission && (no_sequence_running || (!actions_disabled && station_actions_enabled))
+}
+
+/// Why saving fill targets is unavailable, or None. Outside a quiet ground
+/// phase the reason names the phase (a running sequence, an aborted vehicle,
+/// Launch or flight, or a phase not known yet) and the missing unlock.
+pub(in crate::telemetry_dashboard) fn fill_targets_locked_reason(
+    command_permission: bool,
+    gate: crate::telemetry_dashboard::mission_phase::SettingsGate,
+    actions_disabled: bool,
+    station_actions_enabled: bool,
+) -> Option<String> {
+    if !command_permission {
+        return Some("Saving fill targets needs command permission.".to_string());
+    }
+    let why = gate.needs_unlock_reason()?;
+    if actions_disabled {
+        Some(format!("{why}: unlock Actions (header toggle) to save."))
+    } else if !station_actions_enabled {
+        Some(format!("{why}: enable actions to edit fill targets."))
+    } else {
+        None
+    }
+}
+
+/// The save body: the targets, plus `actions_unlocked: true` only while the
+/// Actions unlock is on. Without it the station refuses a target change
+/// outside a quiet ground phase.
+pub(in crate::telemetry_dashboard) fn fill_targets_body(
+    cfg: &FillTargetsConfig,
+    actions_unlocked: bool,
+) -> serde_json::Value {
+    let mut body = serde_json::to_value(cfg).unwrap_or_default();
+    if actions_unlocked && let Some(object) = body.as_object_mut() {
+        object.insert("actions_unlocked".into(), serde_json::Value::Bool(true));
+    }
+    body
 }
 
 /// Automatic loadcell zeroing (Settings > Ground Station > Loadcells).
@@ -433,5 +480,59 @@ mod fill_target_gate_tests {
         assert!(!fill_targets_editable(true, false, false, false));
         assert!(fill_targets_editable(true, false, false, true));
         assert!(!fill_targets_editable(false, false, false, true));
+    }
+
+    #[test]
+    fn each_locked_phase_has_its_own_reason() {
+        use super::fill_targets_locked_reason as reason;
+        use crate::telemetry_dashboard::mission_phase::SettingsGate as G;
+        assert_eq!(reason(true, G::Quiet, true, false), None);
+        assert_eq!(
+            reason(true, G::Running, true, true).as_deref(),
+            Some("A sequence is running: unlock Actions (header toggle) to save.")
+        );
+        assert_eq!(
+            reason(true, G::Running, false, false).as_deref(),
+            Some("A sequence is running: enable actions to edit fill targets.")
+        );
+        assert_eq!(reason(true, G::Running, false, true), None);
+        for gate in [G::Aborted, G::Unknown, G::Flight] {
+            let text = reason(true, gate, true, true).unwrap();
+            assert!(!text.contains("sequence is running"), "{gate:?}: {text}");
+        }
+        assert!(
+            reason(true, G::Aborted, true, true)
+                .unwrap()
+                .starts_with("The vehicle is aborted")
+        );
+        assert!(
+            reason(true, G::Unknown, true, true)
+                .unwrap()
+                .starts_with("The station's phase is not known yet")
+        );
+        assert_eq!(
+            reason(false, G::Quiet, false, true).as_deref(),
+            Some("Saving fill targets needs command permission.")
+        );
+    }
+
+    #[test]
+    fn the_body_says_actions_unlocked_only_while_unlocked() {
+        let cfg: crate::telemetry_dashboard::FillTargetsConfig =
+            serde_json::from_value(serde_json::json!({
+                "version": 1,
+                "nitrogen": {"target_mass_kg": 0.5, "target_pressure_psi": 500.0},
+                "nitrous": {"target_mass_kg": 8.0, "target_pressure_psi": 750.0}
+            }))
+            .unwrap();
+        assert!(
+            super::fill_targets_body(&cfg, false)
+                .get("actions_unlocked")
+                .is_none()
+        );
+        assert_eq!(
+            super::fill_targets_body(&cfg, true)["actions_unlocked"],
+            serde_json::Value::Bool(true)
+        );
     }
 }

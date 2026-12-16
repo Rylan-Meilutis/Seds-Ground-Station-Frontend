@@ -300,3 +300,84 @@ fn the_audit_row_is_sent_as_the_station_takes_it() {
     assert_eq!(keys, ["device", "from", "setting", "to"]);
     assert_eq!(fixture["status"], 204, "no body to read back");
 }
+
+fn phase_view(
+    json: serde_json::Value,
+) -> crate::telemetry_dashboard::mission_phase::MissionPhaseView {
+    serde_json::from_value(json).unwrap()
+}
+
+/// A fill-target confirmation opened in Idle closes when a fill starts (it
+/// answers Cancel, so nothing is saved), and a dropped link forgets the phase
+/// so the save is back behind the Actions unlock.
+#[tokio::test(flavor = "current_thread")]
+async fn a_phase_change_cancels_an_open_fill_target_confirmation() {
+    use crate::telemetry_dashboard::mission_phase::{
+        MISSION_PHASE, SettingsGate, no_sequence_running, settings_gate,
+        use_cancel_confirm_on_gate_change,
+    };
+    fn app() -> Element {
+        use_cancel_confirm_on_gate_change("fill_targets");
+        rsx! {}
+    }
+    let idle = phase_view(serde_json::json!({
+        "phase": "idle", "label": "Idle", "detailed": "Idle", "since_ms": 1
+    }));
+    let fill = phase_view(serde_json::json!({
+        "phase": "fill", "label": "Fill", "detailed": "Fill", "fill_activity": true, "since_ms": 2
+    }));
+    let mut dom = VirtualDom::new(app);
+    dom.in_runtime(|| *MISSION_PHASE.write() = Some(idle.clone()));
+    dom.rebuild_in_place();
+    let settle = |dom: &mut VirtualDom| {
+        let _ = futures_util::FutureExt::now_or_never(dom.wait_for_work());
+        dom.render_immediate_to_vec();
+    };
+    settle(&mut dom);
+    let reply = dom.in_scope(ScopeId::ROOT, || {
+        let mut other = Box::pin(ask("gse_config", "a", "b"));
+        assert!(poll(other.as_mut()).is_pending());
+        // A newer question replaces it (as Cancel); this one is about fill targets.
+        let mut asked = Box::pin(ask("fill_targets", "nitrous 8 kg", "nitrous 7.5 kg"));
+        assert!(poll(asked.as_mut()).is_pending());
+        // Cancelling another setting leaves it open.
+        cancel_pending("gse_config");
+        assert!(pending().is_some());
+        asked
+    });
+    // The station reports a fill: the dialog closes as Cancel.
+    dom.in_runtime(|| *MISSION_PHASE.write() = Some(fill.clone()));
+    for _ in 0..20 {
+        settle(&mut dom);
+        if dom.in_runtime(pending).is_none() {
+            break;
+        }
+        tokio::task::yield_now().await;
+    }
+    dom.in_scope(ScopeId::ROOT, || {
+        assert!(pending().is_none(), "the dialog closed");
+        let mut reply = reply;
+        assert!(matches!(poll(reply.as_mut()), std::task::Poll::Ready(None)));
+        assert_eq!(
+            settings_gate(MISSION_PHASE.peek().as_ref()),
+            SettingsGate::Running
+        );
+    });
+    // A dropped websocket forgets the phase.
+    dom.in_runtime(|| {
+        *MISSION_PHASE.write() = Some(idle.clone());
+        assert!(no_sequence_running(MISSION_PHASE.peek().as_ref()));
+        crate::telemetry_dashboard::note_ws_connection_state(
+            false,
+            "ws://station/ws".into(),
+            Some("closed".into()),
+            1,
+        );
+        assert!(MISSION_PHASE.peek().is_none());
+        assert_eq!(
+            settings_gate(MISSION_PHASE.peek().as_ref()),
+            SettingsGate::Unknown
+        );
+        assert!(!no_sequence_running(MISSION_PHASE.peek().as_ref()));
+    });
+}

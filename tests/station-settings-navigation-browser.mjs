@@ -133,7 +133,7 @@ fixture+=`try {
   }
   if(tag==='desktop'){
    await list.getByRole('button',{name:'Fill & launch',exact:true}).click();
-   assert.equal(await station(page).locator('.gs-disabled-reason[data-control="save-fill-targets"]').innerText(),'Saving unavailable: Actions Disabled is on (header toggle).');
+   assert.equal(await station(page).locator('.gs-disabled-reason[data-control="save-fill-targets"]').innerText(),"Saving unavailable: The station's phase is not known yet: unlock Actions (header toggle) to save.");
    if(artifacts)await page.screenshot({path:artifacts+'/station-settings-actions-disabled-desktop.png',fullPage:true});
    await back(page).click();
    await list.getByRole('button',{name:'Loadcells',exact:true}).click();

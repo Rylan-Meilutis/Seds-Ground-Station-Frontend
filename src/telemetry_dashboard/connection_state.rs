@@ -141,6 +141,7 @@ pub(crate) fn persisted_skip_tls_for_base_for_native_io(base: &str) -> bool {
 /// Forces all WebSocket-backed tasks to tear down and reconnect on the next render tick.
 pub(super) fn bump_ws_epoch() {
     *WS_SENDER.write() = None;
+    mission_phase::forget_mission_phase();
     reset_tminus_display_latch();
     if let Ok(mut activity) = TELEMETRY_ACTIVITY_BY_SENDER.lock() {
         activity.clear();

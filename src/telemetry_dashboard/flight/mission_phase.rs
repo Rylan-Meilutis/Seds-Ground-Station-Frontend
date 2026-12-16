@@ -421,11 +421,79 @@ pub(crate) static MISSION_PHASE: GlobalSignal<Option<MissionPhaseView>> = Signal
 /// need the Actions unlock only while a sequence runs (fill targets, GSE
 /// limits) use it; the station's own refusals still apply.
 pub(crate) fn no_sequence_running(view: Option<&MissionPhaseView>) -> bool {
-    view.is_some_and(|view| {
-        matches!(view.phase, Phase::Startup | Phase::Idle | Phase::Landed)
-            && !view.aborted
-            && !view.fill_activity
-    })
+    settings_gate(view) == SettingsGate::Quiet
+}
+
+/// Why a setting saved only in a quiet ground phase without the Actions
+/// unlock (fill targets, GSE limits) needs the unlock now. The station
+/// decides the same from its own state and refuses a save without
+/// `actions_unlocked: true` outside a quiet phase.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SettingsGate {
+    /// Startup, Idle or Landed, not aborted, no fill activity.
+    Quiet,
+    /// Fill (GSE work or loaded propellant).
+    Running,
+    /// The vehicle is aborted.
+    Aborted,
+    /// Launch or flight.
+    Flight,
+    /// No phase from the station (not connected yet, link lost, new station).
+    Unknown,
+}
+
+impl SettingsGate {
+    /// The short reason the save needs the Actions unlock; None when quiet.
+    pub(crate) fn needs_unlock_reason(self) -> Option<&'static str> {
+        match self {
+            SettingsGate::Quiet => None,
+            SettingsGate::Running => Some("A sequence is running"),
+            SettingsGate::Aborted => Some("The vehicle is aborted"),
+            SettingsGate::Flight => Some("Launch or flight is under way"),
+            SettingsGate::Unknown => Some("The station's phase is not known yet"),
+        }
+    }
+}
+
+pub(crate) fn settings_gate(view: Option<&MissionPhaseView>) -> SettingsGate {
+    let Some(view) = view else {
+        return SettingsGate::Unknown;
+    };
+    if view.aborted {
+        return SettingsGate::Aborted;
+    }
+    match view.phase {
+        Phase::Launch | Phase::InFlight => SettingsGate::Flight,
+        _ if view.fill_activity => SettingsGate::Running,
+        Phase::Startup | Phase::Idle | Phase::Landed => SettingsGate::Quiet,
+        _ => SettingsGate::Running,
+    }
+}
+
+/// Forgets the station's phase: on a websocket disconnect, a new epoch and a
+/// station change. Until the station reports again, quiet-phase settings
+/// are back behind the Actions unlock.
+pub(crate) fn forget_mission_phase() {
+    if MISSION_PHASE.peek().is_some() {
+        *MISSION_PHASE.write() = None;
+    }
+}
+
+/// Cancels an open confirmation for `setting` when the quiet-phase gate
+/// changes (a sequence starts, the link drops), so a dialog opened in Idle
+/// cannot be confirmed into a running sequence.
+pub(crate) fn use_cancel_confirm_on_gate_change(setting: &'static str) {
+    let mut last = use_signal(|| None::<SettingsGate>);
+    use_effect(move || {
+        let now = settings_gate(MISSION_PHASE.read().as_ref());
+        let before = *last.peek();
+        if before.is_some_and(|before| before != now) {
+            crate::telemetry_dashboard::setting_confirm::cancel_pending(setting);
+        }
+        if before != Some(now) {
+            last.set(Some(now));
+        }
+    });
 }
 
 #[derive(Deserialize, Clone, Debug, PartialEq, Default)]

@@ -157,29 +157,60 @@ fn apply_gate_reason_comes_from_the_station() {
         ),
     );
     assert_eq!(
-        apply_disabled_reason(&refused, refused.last_plan.as_ref(), true, true).unwrap(),
+        apply_disabled_reason(
+            &refused,
+            refused.last_plan.as_ref(),
+            true,
+            true,
+            super::super::mission_phase::SettingsGate::Quiet
+        )
+        .unwrap(),
         "Test fire mode: plans are not applied to fill targets."
     );
     let ok = status_fixture(Some(plan.clone()), (true, None));
     assert_eq!(
-        apply_disabled_reason(&ok, ok.last_plan.as_ref(), true, true),
+        apply_disabled_reason(
+            &ok,
+            ok.last_plan.as_ref(),
+            true,
+            true,
+            super::super::mission_phase::SettingsGate::Quiet
+        ),
         None
     );
     assert!(
-        apply_disabled_reason(&ok, ok.last_plan.as_ref(), false, true)
-            .unwrap()
-            .contains("permission")
+        apply_disabled_reason(
+            &ok,
+            ok.last_plan.as_ref(),
+            false,
+            true,
+            super::super::mission_phase::SettingsGate::Quiet
+        )
+        .unwrap()
+        .contains("permission")
     );
     assert!(
-        apply_disabled_reason(&ok, None, true, true)
-            .unwrap()
-            .contains("Compute")
+        apply_disabled_reason(
+            &ok,
+            None,
+            true,
+            true,
+            super::super::mission_phase::SettingsGate::Quiet
+        )
+        .unwrap()
+        .contains("Compute")
     );
     let high = status_fixture(Some(plan_fixture("unreachable_high")), (true, None));
     assert!(
-        apply_disabled_reason(&high, high.last_plan.as_ref(), true, true)
-            .unwrap()
-            .contains("does not reach")
+        apply_disabled_reason(
+            &high,
+            high.last_plan.as_ref(),
+            true,
+            true,
+            super::super::mission_phase::SettingsGate::Quiet
+        )
+        .unwrap()
+        .contains("does not reach")
     );
 }
 
@@ -322,7 +353,8 @@ fn set_as_fill_targets_follows_the_manual_edit_gate_and_the_station() {
     );
     let off = render_gated(false, true, false, ok.clone());
     assert!(
-        off.contains("data-apply-disabled-reason") && off.contains("Actions are disabled"),
+        off.contains("data-apply-disabled-reason")
+            && off.contains("enable Actions to change the fill targets"),
         "{off}"
     );
     // The station refuses (above the regulator): its reason, never a silent clamp.
@@ -562,7 +594,7 @@ fn planner_settings_are_editable_with_actions_disabled_and_enabled() {
             "actions_enabled={actions_enabled}: {fieldsets:?}"
         );
         assert_eq!(
-            page.contains("Actions are disabled"),
+            page.contains("enable Actions to change the fill targets"),
             !actions_enabled,
             "{page}"
         );
@@ -604,4 +636,23 @@ fn the_fit_defaults_to_the_most_recent_fire_on_newer_stations_and_all_on_older()
     .unwrap();
     assert_eq!(status.excluded_fires[0].why.as_deref(), Some("simulated"));
     assert!(status.available_fires[0].most_recent);
+}
+
+#[test]
+fn a_locked_apply_names_why_the_actions_unlock_is_needed() {
+    use super::super::mission_phase::SettingsGate;
+    let ok = status_fixture(Some(plan_fixture("ok")), (true, None));
+    let reason =
+        |gate| apply_disabled_reason(&ok, ok.last_plan.as_ref(), true, false, gate).unwrap();
+    assert!(reason(SettingsGate::Running).starts_with("A sequence is running: enable Actions"));
+    assert!(reason(SettingsGate::Aborted).starts_with("The vehicle is aborted: enable Actions"));
+    assert!(reason(SettingsGate::Unknown).starts_with("The station's phase is not known yet"));
+    assert!(reason(SettingsGate::Flight).starts_with("Launch or flight is under way"));
+    for gate in [
+        SettingsGate::Aborted,
+        SettingsGate::Unknown,
+        SettingsGate::Flight,
+    ] {
+        assert!(!reason(gate).contains("sequence is running"), "{gate:?}");
+    }
 }

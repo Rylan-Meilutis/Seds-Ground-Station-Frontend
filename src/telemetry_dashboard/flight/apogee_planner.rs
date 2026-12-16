@@ -141,7 +141,13 @@ pub(super) fn ApogeePlannerView(
     let dirty = d != s.settings;
     let editable = admin && !busy();
     let plan = s.last_plan.clone();
-    let apply_reason = apply_disabled_reason(&s, plan.as_ref(), can_send, fill_targets_editable);
+    let apply_reason = apply_disabled_reason(
+        &s,
+        plan.as_ref(),
+        can_send,
+        fill_targets_editable,
+        super::mission_phase::settings_gate(super::mission_phase::MISSION_PHASE.read().as_ref()),
+    );
     let parsed_target = parse_altitude(&target_text.read(), &unit);
 
     // One action at a time; every reply refreshes the view.

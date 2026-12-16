@@ -440,6 +440,10 @@ impl UrlConfig {
         let previous = normalize_base_url(UrlConfig::base_http());
         *BASE_URL.write() = clean.clone();
         persist::set_string(BASE_URL_STORAGE_KEY, &clean);
+        if previous != clean {
+            // Another station: its phase is not known until it reports.
+            crate::telemetry_dashboard::mission_phase::forget_mission_phase();
+        }
         if !previous.trim().is_empty() && previous != clean {
             clear_frontend_caches();
         }

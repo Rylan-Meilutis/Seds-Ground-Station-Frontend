@@ -684,7 +684,12 @@ Response type:
 
 ### `POST /api/fill_targets`
 
-Request and response are the same shape as `GET /api/fill_targets`.
+Request and response are the same shape as `GET /api/fill_targets`. The
+request may add `"actions_unlocked": true`; the app sends it only while the
+Actions unlock is on. Outside a quiet ground phase (Startup, Idle or Landed,
+not aborted, no GSE work, judged by the station from its own state) a target
+change without it is refused with 409 and a plain reason, which the app shows.
+A change of `fill_source` alone is exempt.
 
 ### `GET /api/station/parameters`
 
@@ -1530,6 +1535,8 @@ confirmation checkbox must be checked, and all backend action-policy gates must 
 
 - `GET /api/gse/config`, `GET /api/gse/status`: ViewData.
 - `POST` / `PUT /api/gse/config`: SendCommands, saves full configuration.
+  Outside a quiet ground phase the body must also carry
+  `"actions_unlocked": true` (as for `POST /api/fill_targets`), else 409.
 
 #### GSE configuration fields
 

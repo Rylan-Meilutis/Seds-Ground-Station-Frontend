@@ -55,7 +55,7 @@ fixture+=`try {
     await section(page,'Fill & launch');
     const station=page.locator('.gs26-ground-station-settings');
     await station.locator('.gs-disabled-reason[data-control="save-fill-targets"]').waitFor();
-    assert.equal(await station.locator('.gs-disabled-reason[data-control="save-fill-targets"]').innerText(),'Saving unavailable: Actions Disabled is on (header toggle).');
+    assert.equal(await station.locator('.gs-disabled-reason[data-control="save-fill-targets"]').innerText(),"Saving unavailable: The station's phase is not known yet: unlock Actions (header toggle) to save.");
     await page.waitForTimeout(300);
     if(shots)await page.screenshot({path:shots+'/fill-launch-actions-disabled-'+tag+'.png',fullPage:true});
     await page.getByRole('button',{name:'Back to all Ground Station settings',exact:true}).click();

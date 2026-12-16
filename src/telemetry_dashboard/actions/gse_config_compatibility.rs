@@ -148,9 +148,20 @@ impl Grant {
         });
         async move { request?.await }
     }
+    #[cfg(test)]
     pub(super) fn save(
         &self,
         config: &Settings,
+    ) -> impl std::future::Future<Output = Result<(Settings, Self), String>> + 'static + use<> {
+        self.save_with(config, false)
+    }
+    /// Saves `config`. `actions_unlocked`: the Actions unlock is on, sent as
+    /// `actions_unlocked: true`; without it the station refuses a save
+    /// outside a quiet ground phase.
+    pub(super) fn save_with(
+        &self,
+        config: &Settings,
+        actions_unlocked: bool,
     ) -> impl std::future::Future<Output = Result<(Settings, Self), String>> + 'static + use<> {
         let original = self.clone();
         let config = config.clone();
@@ -159,7 +170,13 @@ impl Grant {
             original.cold_flow,
             original.turbo_deadband,
             original.launch_window,
-        );
+        )
+        .map(|mut body| {
+            if actions_unlocked && let Some(object) = body.as_object_mut() {
+                object.insert("actions_unlocked".into(), Value::Bool(true));
+            }
+            body
+        });
         async move {
             original.owner.check_ordinary()?;
             let value = post_owned(body?, original.owner.clone()).await?;

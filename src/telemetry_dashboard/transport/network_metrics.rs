@@ -104,6 +104,10 @@ pub(in crate::telemetry_dashboard) fn note_ws_connection_state(
     epoch: u64,
 ) {
     *WS_CONNECTED_SIGNAL.write() = connected;
+    if !connected {
+        // The phase is the station's; a lost link leaves it unknown.
+        crate::telemetry_dashboard::mission_phase::forget_mission_phase();
+    }
     super::status_push::note_connection(connected);
     if connected {
         DASHBOARD_HAS_CONNECTED.store(true, Ordering::Relaxed);

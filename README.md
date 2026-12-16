@@ -51,8 +51,9 @@ Settings are not actions: the header's **Actions Disabled** toggle (and the
 station's board-recovery lock) blocks only commands to hardware such as re-zero
 and captures. **Save fill targets** and the GSE sequences and limits need only
 command permission while no sequence runs (the station's phase is Startup, Idle
-or Landed); while a fill, an armed vehicle, Launch or flight is under way they
-stay behind Actions, with the reason shown. Every other setting
+or Landed); while a fill, an armed vehicle, an abort, Launch or flight is under
+way, or before the station has reported its phase, they stay behind Actions,
+with the reason shown. The station enforces the same. Every other setting
 (automatic zero, load-cell
 inputs, fill cutoff loadcell, DAQ reference, calibration, planner, weather,
 clocks, station parameters, administration) needs only the account's permission;

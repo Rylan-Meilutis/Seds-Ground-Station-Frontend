@@ -65,7 +65,7 @@ pub(in crate::telemetry_dashboard) fn GseConfiguration(
         }
     });
     let active = !["idle", "passed", "cancelled", "fault"].contains(&status.read().phase.as_str());
-    let no_sequence_running = crate::telemetry_dashboard::mission_phase::no_sequence_running(
+    let gate = crate::telemetry_dashboard::mission_phase::settings_gate(
         crate::telemetry_dashboard::mission_phase::MISSION_PHASE
             .read()
             .as_ref(),
@@ -78,17 +78,26 @@ pub(in crate::telemetry_dashboard) fn GseConfiguration(
         && auth::current_status().station_role.as_deref() != Some("rrls")
         && auth::can_view_actions()
         && !active
-        // The Actions unlock matters only while a sequence runs; the station
-        // still refuses a save during an active GSE sequence or Cold Flow.
-        && (!abort_only_mode || no_sequence_running)
+        // The Actions unlock matters only outside a quiet ground phase; the
+        // station refuses the same, and a save during an active GSE sequence
+        // or Cold Flow in any case.
+        && gse_config_locked_reason(gate, abort_only_mode).is_none()
         && !busy();
     let lock_reason = if active {
         Some("A GSE sequence is running.".to_string())
-    } else if abort_only_mode && !no_sequence_running && auth::can_view_actions() {
-        Some("A sequence is running and Actions Disabled is on (header toggle).".to_string())
+    } else if auth::can_view_actions() {
+        gse_config_locked_reason(gate, abort_only_mode)
     } else {
         None
     };
+    // The header toggle as it is now, for the check after the confirmation.
+    let mut actions_disabled_now = use_signal(|| abort_only_mode);
+    use_effect(use_reactive!(|abort_only_mode| {
+        if *actions_disabled_now.peek() != abort_only_mode {
+            actions_disabled_now.set(abort_only_mode);
+        }
+    }));
+    crate::telemetry_dashboard::mission_phase::use_cancel_confirm_on_gate_change("gse_config");
     let cold_flow_supported = config_grant
         .read()
         .as_ref()
@@ -224,7 +233,11 @@ pub(in crate::telemetry_dashboard) fn GseConfiguration(
                             spawn(async move {
                                 let Some(asked)=crate::telemetry_dashboard::setting_confirm::ask("gse_config",from,to).await else {busy.set(false);return;};
                                 if !grant.current(){busy.set(false);return;}
-                                let result=grant.save(&cfg).await;
+                                // The phase or the unlock may have changed while the dialog was open.
+                                let actions_disabled=*actions_disabled_now.peek();
+                                let gate=crate::telemetry_dashboard::mission_phase::settings_gate(crate::telemetry_dashboard::mission_phase::MISSION_PHASE.peek().as_ref());
+                                if let Some(reason)=gse_config_locked_reason(gate,actions_disabled) {message.set(format!("GSE configuration not saved: {reason}"));busy.set(false);return;}
+                                let result=grant.save_with(&cfg,!actions_disabled).await;
                                 if !grant.current(){return;}
                                 match result {Ok((next,next_grant))=>{asked.record();nitrogen_rows.set(nitrogen_drafts(&next));fill_draft.set(FillDraft::from(&next));settings.set(Some(next));config_grant.set(Some(next_grant));message.set("GSE configuration saved".into());},Err(err)=>message.set(err)}
                                 busy.set(false);
@@ -237,4 +250,19 @@ pub(in crate::telemetry_dashboard) fn GseConfiguration(
             if !message.read().is_empty() { p { role: "status", "{message}" } }
         }
     }
+}
+
+/// Why saving the GSE configuration needs the Actions unlock now, or None:
+/// with Actions Disabled on, only a quiet ground phase admits a save. The
+/// reason names the phase (running sequence, aborted, Launch or flight, or
+/// not known yet).
+pub(in crate::telemetry_dashboard) fn gse_config_locked_reason(
+    gate: crate::telemetry_dashboard::mission_phase::SettingsGate,
+    actions_disabled: bool,
+) -> Option<String> {
+    if !actions_disabled {
+        return None;
+    }
+    gate.needs_unlock_reason()
+        .map(|why| format!("{why}: unlock Actions (header toggle) to save."))
 }
