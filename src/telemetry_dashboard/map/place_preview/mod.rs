@@ -13,7 +13,9 @@ use dioxus::prelude::*;
 pub(in crate::telemetry_dashboard) use editor::PlaceEditor;
 use model::{Camera, Point};
 use saved_site::STYLE;
-pub(in crate::telemetry_dashboard) use saved_site::{SavedSite, now_rfc3339};
+#[cfg(test)]
+pub(in crate::telemetry_dashboard) use saved_site::SavedSite;
+pub(in crate::telemetry_dashboard) use saved_site::now_rfc3339;
 use serde_json::Value;
 use std::fmt::Write;
 use surface::{Drawing, Surface};

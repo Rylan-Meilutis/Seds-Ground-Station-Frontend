@@ -42,6 +42,46 @@ async function examine(browser, phase, provider, theme, subset) {
                `Expected ${expected}× text; measured ${JSON.stringify(result)}`);
         return result;
     }
+    // Measure each rendered button's text lines separately. Two lines can overlap each other
+    // even when the button's total scroll height happens to fit its border box.
+    async function pickerButtonLayout(page) {
+        const buttons = await page.locator('[data-place-picker] button').evaluateAll(elements =>
+            elements.filter(el => el.checkVisibility() && el.getClientRects().length).map(el => {
+                const rect = el.getBoundingClientRect();
+                const style = getComputedStyle(el);
+                const fontSize = parseFloat(style.fontSize);
+                const lineHeight = Number.parseFloat(style.lineHeight);
+                const lines = [];
+                const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+                while (walk.nextNode()) {
+                    if (!walk.currentNode.textContent.trim()) continue;
+                    const range = document.createRange();
+                    range.selectNodeContents(walk.currentNode);
+                    for (const part of range.getClientRects()) {
+                        if (!part.width || !part.height) continue;
+                        const existing = lines.find(line => Math.abs(line.top - part.top) < 1);
+                        if (existing) existing.bottom = Math.max(existing.bottom, part.bottom);
+                        else lines.push({top: part.top, bottom: part.bottom});
+                    }
+                }
+                lines.sort((a, b) => a.top - b.top);
+                const issues = [];
+                const top = rect.top + el.clientTop;
+                if (lines.some(line => line.top < top - 1 || line.bottom > top + el.clientHeight + 1))
+                    issues.push('text extends past button');
+                if (lines.slice(1).some((line, i) => lines[i].bottom > line.top + 1))
+                    issues.push('text lines overlap');
+                if (lines.length > 1 && Number.isFinite(lineHeight) && lineHeight + 1 < fontSize)
+                    issues.push('line height smaller than font size');
+                if (el.scrollHeight > el.clientHeight + 2) issues.push('content taller than button');
+                return {label: el.getAttribute('aria-label') || el.textContent.trim(), fontSize,
+                        lineHeight: Number.isFinite(lineHeight) ? lineHeight : null, lines: lines.length,
+                        available: el.clientHeight, required: el.scrollHeight, issues};
+            }));
+        for (const name of ['Zoom out', 'Zoom in', 'Use station GPS', 'Use current pad', 'Save place'])
+            assert(buttons.some(b => b.label === name), `Missing visible picker button: ${name}`);
+        return buttons;
+    }
     async function capture(selector, focus, state) {
         const page = fixture.page;
         const widths = subset === 'matrix' ? viewports : [viewports.at(-1)];
@@ -68,7 +108,8 @@ async function examine(browser, phase, provider, theme, subset) {
                         image && image.x < width && image.x + image.width > 0 && image.y < height &&
                             image.y + image.height > 0,
                         `${file}: target outside view`);
-                    cases.push({file, box, text, fontScale});
+                    const pickerButtons = selector === '[data-place-picker]' ? await pickerButtonLayout(page) : [];
+                    cases.push({file, box, text, fontScale, pickerButtons});
                 } finally {
                     await sample.dispose();
                     if (scale !== 1)
@@ -100,11 +141,16 @@ async function examine(browser, phase, provider, theme, subset) {
         await scopes.getByRole('button', {name: 'Ground Station', exact: true}).click();
         const sections = page.getByRole('navigation', {name: 'Ground Station settings sections'});
         await sections.getByRole('button', {name: 'Weather', exact: true}).click();
-        const selector = provider === 'station' ? '[data-sim-weather-settings]' : 'section[aria-label="Simulator availability"]';
-        const heading = page.locator(selector).getByRole('heading', {name: provider === 'station' ? 'Weather sources' : 'FlightForge', exact: true});
+        const stationSettings = page.getByRole('region', {name: 'Ground Station settings', exact: true});
+        await stationSettings.waitFor({state: 'visible'});
+        await stationSettings.getByRole('heading', {name: 'Weather', exact: true}).waitFor();
+        await stationSettings.getByRole('button', {name: 'Back to all Ground Station settings'}).waitFor();
+        const content = provider === 'station' ? '[data-sim-weather-settings]' : 'section[aria-label="Simulator availability"]';
+        const selector = `section[aria-label="Ground Station settings"] ${content}`;
+        const heading = stationSettings.locator(content).getByRole('heading', {name: provider === 'station' ? 'Weather sources' : 'FlightForge', exact: true});
         await heading.waitFor();
         await capture(selector, heading, 'weather-settings');
-        const extras = page.locator('[data-open-place],[data-place-picker],[data-sim-open-map]');
+        const extras = stationSettings.locator('[data-open-place],[data-place-picker],[data-sim-open-map]');
         assert.equal(await extras.count(), 0, 'The weather settings page must contain only settings');
     }
     try {
@@ -311,6 +357,9 @@ async function examine(browser, phase, provider, theme, subset) {
         assert.deepEqual(fixture.findings.socketWrites, []);
         assert.deepEqual(fixture.findings.errors, []);
         if (phase === 'after') {
+            const buttonIssues = cases.flatMap(c => c.pickerButtons.filter(b => b.issues.length)
+                .map(button => ({file: c.file, ...button})));
+            assert.deepEqual(buttonIssues, [], 'Picker button captions must fit vertically with distinct lines');
             const clipped = cases.filter(
                 entry => entry.box.doc > 1 || entry.box.out.length || entry.text.overlaps.length);
             assert.deepEqual(

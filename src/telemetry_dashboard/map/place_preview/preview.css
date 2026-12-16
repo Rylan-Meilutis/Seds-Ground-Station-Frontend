@@ -14,6 +14,11 @@
     white-space: normal;
     overflow-wrap: anywhere;
 }
+/* Let wrapped text grow past the shell's fixed button and line heights. */
+.gs26-place .gs-btn {
+    height: auto !important;
+    line-height: 1.25 !important;
+}
 .gs26-place > button, .gs26-place-editor > button { justify-self: start; }
 .gs26-place-editor .gs-form-row input {
     width: 100%;
