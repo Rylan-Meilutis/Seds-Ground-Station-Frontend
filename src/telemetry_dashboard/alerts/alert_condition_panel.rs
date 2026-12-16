@@ -51,8 +51,11 @@ pub(super) fn ConditionRows(severity: Severity, theme: ThemeConfig) -> Element {
                 RowTone::Warning|RowTone::Unknown=>(theme.warning_border.clone(),theme.warning_background.clone(),theme.warning_text.clone()),
             };
             let note = outages.and_then(|data|data.row_for(&view,&record));
+            let local = outages.and_then(|data|data.local_outage(&view,&record));
             if let Some((owner,can_acknowledge,row)) = note.clone().filter(|_|severity==Severity::Warning) {
                 rsx! { crate::telemetry_dashboard::network::disconnection_notes::condition_row::OfflineNotice {key:"{record_key}",record,row,can_acknowledge,owner} }
+            } else if let Some(outage) = local.clone().filter(|_|severity==Severity::Warning) {
+                rsx! { crate::telemetry_dashboard::network::disconnection_notes::condition_row::LocalOutageNotice {key:"{record_key}",record,outage} }
             } else {
             rsx! {div {key:"{record_key}",class:"gs26-condition-row","data-condition-key":"{record.key}","data-occurrence-id":"{record.occurrence_id}","data-condition-state":record.state_label(),
                 role:if resolved {"status"}else{"alert"},
@@ -64,6 +67,11 @@ pub(super) fn ConditionRows(severity: Severity, theme: ThemeConfig) -> Element {
                 if let Some((owner,can_acknowledge,row))=note {
                     crate::telemetry_dashboard::network::disconnection_notes::condition_row::OfflineNotice {
                         record:record.clone(),row,can_acknowledge,owner,linked:true
+                    }
+                }
+                if let Some(outage)=local {
+                    crate::telemetry_dashboard::network::disconnection_notes::condition_row::LocalOutageNotice {
+                        record:record.clone(),outage,linked:true
                     }
                 }
             }}}}

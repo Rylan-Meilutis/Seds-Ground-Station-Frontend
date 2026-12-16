@@ -86,9 +86,30 @@ impl OutageReport {
         view: &View,
         record: &Record,
     ) -> Option<(String, bool)> {
-        self.with_row(view.board_outage_for(record)?, |_, _, row| {
-            (row.id.occurrence_id.clone(), row.acknowledgement.is_some())
-        })
+        if let Some(status) = view.board_outage_for(record).and_then(|outage| {
+            self.with_row(outage, |_, _, row| {
+                (row.id.occurrence_id.clone(), row.acknowledgement.is_some())
+            })
+        }) {
+            return Some(status);
+        }
+        let outage = view.unlinked_outage(record)?;
+        Some((
+            outage.occurrence_id.clone(),
+            locally_acknowledged(outage).is_some(),
+        ))
+    }
+
+    /// The station has no outage review for this row: offer the one on this device.
+    pub(in crate::telemetry_dashboard) fn local_outage(
+        &self,
+        view: &View,
+        record: &Record,
+    ) -> Option<Record> {
+        if self.row_for(view, record).is_some() {
+            return None;
+        }
+        view.unlinked_outage(record).cloned()
     }
     pub(in crate::telemetry_dashboard) fn row_for(
         &self,
@@ -102,6 +123,99 @@ impl OutageReport {
                 row.clone(),
             )
         })
+    }
+}
+
+const LOCAL_ACK_KEY: &str = "gs26.board_outage.local_acknowledgements";
+const LOCAL_ACK_LIMIT: usize = 64;
+
+/// Acknowledgements made on this device for stations that keep no outage
+/// review. Each names one outage occurrence; a new outage needs a new one.
+static LOCAL_ACKS: GlobalSignal<Vec<(String, i64)>> = Signal::global(|| {
+    crate::telemetry_dashboard::persist::get_string(LOCAL_ACK_KEY)
+        .map(|text| parse_local_acks(&text))
+        .unwrap_or_default()
+});
+
+fn local_ack_id(outage: &Record) -> String {
+    format!(
+        "{}\u{1f}{}\u{1f}{}",
+        outage.authority, outage.occurrence_id, outage.source
+    )
+}
+
+fn parse_local_acks(text: &str) -> Vec<(String, i64)> {
+    text.lines()
+        .filter_map(|line| {
+            let (id, at) = line.rsplit_once('\t')?;
+            Some((id.to_owned(), at.parse().ok()?))
+        })
+        .collect()
+}
+
+pub(in crate::telemetry_dashboard) fn locally_acknowledged(outage: &Record) -> Option<i64> {
+    let id = local_ack_id(outage);
+    LOCAL_ACKS
+        .read()
+        .iter()
+        .find(|(known, _)| *known == id)
+        .map(|(_, at)| *at)
+}
+
+fn acknowledge_locally(outage: &Record) {
+    let id = local_ack_id(outage);
+    let mut acks = LOCAL_ACKS.write();
+    if acks.iter().any(|(known, _)| *known == id) {
+        return;
+    }
+    acks.push((
+        id,
+        crate::telemetry_dashboard::clock::current_wallclock_ms(),
+    ));
+    let excess = acks.len().saturating_sub(LOCAL_ACK_LIMIT);
+    acks.drain(..excess);
+    let text = acks
+        .iter()
+        .map(|(id, at)| format!("{id}\t{at}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    crate::telemetry_dashboard::persist::set_string(LOCAL_ACK_KEY, &text);
+}
+
+/// Acknowledge a board outage on this device. Sends nothing to the station;
+/// the station's records stay active and visible.
+#[component]
+pub(in crate::telemetry_dashboard) fn LocalOutageNotice(
+    record: Record,
+    outage: Record,
+    #[props(default)] linked: bool,
+) -> Element {
+    let title = format!("{} not connected", outage.source);
+    let acknowledged = locally_acknowledged(&outage);
+    let row_style = "display:flex;flex-wrap:wrap;align-items:center;gap:0.65rem;width:fit-content;max-width:100%;box-sizing:border-box;border:1px solid var(--gs26-border);overflow-wrap:anywhere;";
+    rsx! {
+        div {
+            class: if linked { "gs-btn-row" } else { "gs26-condition-row gs-card" },
+            style: if linked { "display:flex;flex-wrap:wrap;align-items:center;gap:var(--gs-space-2);max-width:100%;overflow-wrap:anywhere;" } else { row_style },
+            role: if linked { "group" } else if acknowledged.is_some() { "status" } else { "alert" },
+            "data-condition-key": (!linked).then(||record.key.clone()),
+            "data-occurrence-id": (!linked).then(||record.occurrence_id.clone()),
+            "data-condition-state": (!linked).then(||record.state_label()),
+            "data-board-notice": "local",
+            strong { "{title}" }
+            if !linked { span { "{record.message}" } }
+            if let Some(at) = acknowledged {
+                small { "Acknowledged on this device · {format_timestamp_ms_local_datetime(at)}" }
+            } else {
+                button {
+                    class: "gs-btn gs-btn--ghost", r#type: "button",
+                    style: "white-space:normal;line-height:1.35;height:auto;min-height:44px;max-width:100%;",
+                    title: "Acknowledge on this device. The station keeps the condition active until the board reconnects.",
+                    onclick: move |_| acknowledge_locally(&outage),
+                    if linked { "Acknowledge board outage" } else { "Acknowledge" }
+                }
+            }
+        }
     }
 }
 

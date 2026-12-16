@@ -48,10 +48,61 @@ impl View {
             && self.evaluated.get(&record.key) == Some(&record.source)
     }
 
+    /// A station that publishes neither a display selection nor outage links.
+    pub fn without_station_links(&self) -> bool {
+        self.snapshot().is_some_and(|s| {
+            s.active_display_occurrence_ids.is_none() && s.outage_ack_targets.is_none()
+        })
+    }
+
+    /// For a station without links: the active offline warning of the board
+    /// that raised this active error. The error is then the one item shown for
+    /// that cause. Board aborts are their own cause.
+    pub fn same_board_outage(&self, condition: &Record) -> Option<&Record> {
+        if !self.without_station_links()
+            || condition.severity != Severity::Error
+            || condition.key.starts_with("board_abort:")
+            || !self.evaluated_active(condition)
+        {
+            return None;
+        }
+        self.snapshot()?.records.iter().find(|r| {
+            r.severity == Severity::Warning
+                && r.source == condition.source
+                && r.key.strip_prefix("board_offline:") == Some(r.source.as_str())
+                && self.evaluated_active(r)
+        })
+    }
+
+    /// For a station without links: the board outage this row stands for,
+    /// either its own offline warning or the offline warning behind its error.
+    pub fn unlinked_outage(&self, record: &Record) -> Option<&Record> {
+        if !self.without_station_links() {
+            return None;
+        }
+        if record.severity == Severity::Error {
+            return self.same_board_outage(record);
+        }
+        let index = self.by_occurrence.get(&record.occurrence_id)?;
+        let current = self.snapshot()?.records.get(*index)?;
+        (current == record
+            && current.key.strip_prefix("board_offline:") == Some(current.source.as_str())
+            && self.evaluated_active(current))
+        .then_some(current)
+    }
+
     pub fn lower_priority_warnings(&self) -> BTreeSet<&str> {
         let Some(snapshot) = self.snapshot().filter(|_| self.connected && !self.invalid) else {
             return BTreeSet::new();
         };
+        if self.without_station_links() {
+            return snapshot
+                .records
+                .iter()
+                .filter_map(|r| self.same_board_outage(r))
+                .map(|r| r.occurrence_id.as_str())
+                .collect();
+        }
         let Some(ids) = snapshot.active_display_occurrence_ids.as_ref() else {
             return BTreeSet::new();
         };
@@ -254,5 +305,49 @@ mod tests {
         );
         view.disconnect(epoch);
         assert!(view.lower_priority_warnings().is_empty());
+    }
+
+    #[test]
+    fn a_station_without_links_shows_one_item_for_an_offline_board_and_its_error() {
+        let mut view = View::default();
+        let epoch = view.begin_connection();
+        let mut rows = vec![
+            row("VB", 1, "warning", Value::Null),
+            row("VB", 2, "error", Value::Null),
+            row("VB", 3, "error", Value::Null),
+            row("GB", 4, "warning", Value::Null),
+        ];
+        rows[0]["key"] = json!("board_offline:VB");
+        rows[1]["key"] = json!("tank_pressure_unavailable:VB");
+        rows[2]["key"] = json!("board_abort:VB");
+        rows[3]["key"] = json!("board_offline:GB");
+        let mut current = snapshot(&rows, 1, &[]);
+        current.active_display_occurrence_ids = None;
+        assert_eq!(view.ingest(epoch, current), Ingest::Accepted);
+        assert!(view.without_station_links());
+        assert_eq!(
+            view.lower_priority_warnings(),
+            BTreeSet::from(["station-a:1"])
+        );
+        let records = view.snapshot().unwrap().records.clone();
+        assert_eq!(
+            view.unlinked_outage(&records[1])
+                .map(|r| r.occurrence_id.as_str()),
+            Some("station-a:1")
+        );
+        assert!(
+            view.unlinked_outage(&records[2]).is_none(),
+            "an abort is its own cause"
+        );
+        assert_eq!(
+            view.unlinked_outage(&records[3])
+                .map(|r| r.occurrence_id.as_str()),
+            Some("station-a:4")
+        );
+        // A station that publishes links decides itself.
+        let mut linked = snapshot(&rows, 2, &[]);
+        linked.outage_ack_targets = Some(Vec::new());
+        assert_eq!(view.ingest(epoch, linked), Ingest::Accepted);
+        assert!(view.unlinked_outage(&records[1]).is_none());
     }
 }
