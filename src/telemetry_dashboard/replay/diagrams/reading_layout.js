@@ -25,6 +25,75 @@
             a.top <= b.bottom + gap && a.bottom >= b.top - gap;
     }
 
+    // The archived renderer places these two baselines at its ordinary SVG type
+    // sizes. Measure the actual string and anchor, even when Replay opens enlarged.
+    function authoredGlyph(el, box, normalSize) {
+        const scale = Math.min(1, normalSize / parseFloat(getComputedStyle(el).fontSize));
+        const x = el.x.baseVal.getItem(0).value, y = el.y.baseVal.getItem(0).value;
+        return {left:x+(box.left-x)*scale, right:x+(box.right-x)*scale,
+            top:y+(box.top-y)*scale, bottom:y+(box.bottom-y)*scale};
+    }
+
+    function union(a, b) {
+        return {left:Math.min(a.left,b.left), right:Math.max(a.right,b.right),
+            top:Math.min(a.top,b.top), bottom:Math.max(a.bottom,b.bottom)};
+    }
+
+    function fitReadingFrames(frames, blocks, marks) {
+        // Frames have no membership IDs. An unambiguously enclosed original
+        // glyph pair may extend its frame down into otherwise empty space.
+        for (const block of blocks) {
+            const near = frames.filter(frame => touches(frame, block.home));
+            const owner = near.length === 1 && contains(near[0], block.home) ? near[0] : null;
+            block.owner = owner;
+            if (owner) {
+                const placed = block.placed;
+                if (placed.left < owner.left || placed.right > owner.right || placed.top < owner.top)
+                    owner.crowded = true;
+                owner.end = Math.max(owner.end, placed.bottom + gap);
+            } else {
+                for (const frame of frames) {
+                    if (contains(frame, block.home) !== contains(frame, block.placed) ||
+                        touches(frame, block.home) !== touches(frame, block.placed))
+                        frame.crowded = true;
+                }
+            }
+        }
+        for (const frame of frames) {
+            if (frame.end <= frame.bottom) continue;
+            const strip = {...frame, top:frame.bottom, bottom:frame.end};
+            if (frames.some(other => other !== frame && touches(other, strip)) ||
+                marks.some(mark => !contains(frame, mark) && touches(strip, mark)) ||
+                blocks.some(block => block.owner !== frame && (touches(strip, block.home) || touches(strip, block.placed))))
+                frame.crowded = true;
+        }
+        for (const frame of frames) {
+            if (!frame.crowded && frame.end > frame.bottom)
+                frame.rect.style.height = (frame.end-frame.top) + 'px';
+        }
+        const crowded = frames.filter(frame => frame.crowded).map(frame => ({...frame, bottom:frame.end}));
+        if (!crowded.length) return 1;
+
+        // A neighbouring group or external mark leaves no room for the border.
+        // Keep the original footprints and enlarge the SVG in its scrolling pane
+        // by the reciprocal scale, preserving the requested screen glyph size.
+        let magnification = 1;
+        for (const block of blocks) {
+            const home = block.home;
+            if (!crowded.some(area => touches(area, home) || touches(area, block.placed))) continue;
+            const scale = Math.min(1, (home.right-home.left)/(block.right-block.left),
+                (home.bottom-home.top)/(block.bottom-block.top));
+            if (!(scale > 0)) continue;
+            const x = Math.max(home.left-block.left*scale,
+                Math.min(block.anchor*(1-scale), home.right-block.right*scale));
+            const y = home.top - block.top*scale;
+            block.group.setAttribute('transform', `matrix(${scale} 0 0 ${scale} ${x} ${y})`);
+            block.placed = home;
+            magnification = Math.max(magnification, 1/scale);
+        }
+        return magnification;
+    }
+
     // An archived link ends at the original box. Its line is painted behind the
     // box, so the box can grow into clear space without moving either endpoint.
     function fitNodeBoxes(svg, occupied, viewport) {
@@ -95,6 +164,11 @@
             if (!groups.length && !fitted && !svg.querySelector('.pid-node > rect.pid-shape ~ text[data-inside]')) return;
             changes.disconnect(); // Ignore our own text, transforms and viewport adjustment.
             try {
+                const frames = Array.from(svg.querySelectorAll('rect.pid-frame'), rect => {
+                    rect.style.removeProperty('height');
+                    const bounds = measure(rect);
+                    return {...bounds, rect, end:bounds.bottom};
+                });
                 const blocks = [];
                 for (const group of groups) {
                     const row = values.get(group.dataset.reading);
@@ -104,7 +178,9 @@
                     readingText(value, row.dataset.drawingValue);
                     const a = measure(label), b = measure(value);
                     const drop = Math.max(0, a.bottom + gap - b.top);
-                    blocks.push({group, value, drop, left:Math.min(a.left,b.left), top:Math.min(a.top,b.top+drop),
+                    const home = frames.length ? union(authoredGlyph(label,a,11), authoredGlyph(value,b,17)) : null;
+                    blocks.push({group, value, drop, home, anchor:label.x.baseVal.getItem(0).value,
+                        left:Math.min(a.left,b.left), top:Math.min(a.top,b.top+drop),
                         right:Math.max(a.right,b.right), bottom:Math.max(a.bottom,b.bottom+drop)});
                 }
                 // Positions in the archived drawing determine order. Move a readout down only where its full text
@@ -112,9 +188,8 @@
                 blocks.sort((a,b) => a.top - b.top || a.left - b.left);
                 const markings = new Map(Array.from(svg.querySelectorAll('text,.pid-shape,.pid-body'))
                     .filter(el => !el.closest('[data-reading]')).map(el => [el, measure(el)]));
-                const magnification = fitNodeBoxes(svg, markings, {left, top, right:left+width, bottom:top+height});
+                let magnification = fitNodeBoxes(svg, markings, {left, top, right:left+width, bottom:top+height});
                 const occupied = Array.from(markings.values()).sort((a,b) => a.top-b.top);
-                let right = left + width, bottom = top + height;
                 for (const block of blocks) {
                     const dx = Math.max(left+gap-block.left, Math.min(0, left+width-gap-block.right));
                     const x = block.left + dx, end = block.right + dx;
@@ -127,10 +202,23 @@
                     block.group.setAttribute('transform', 'translate(' + dx + ' ' + dy + ')');
                     block.value.style.setProperty('--recorded-value-drop', block.drop + 'px');
                     const placed = {left:x, right:end, top:block.top+dy, bottom:block.bottom+dy};
+                    block.placed = placed;
                     const next = occupied.findIndex(other => other.top > placed.top);
                     occupied.splice(next < 0 ? occupied.length : next, 0, placed);
-                    right = Math.max(right,end+gap);
-                    bottom = Math.max(bottom,block.bottom+dy+gap);
+                }
+                if (frames.length) {
+                    const marks = Array.from(markings.values());
+                    for (const el of svg.querySelectorAll('[data-edge] > polyline:first-of-type,[data-vehicle]'))
+                        marks.push(measure(el));
+                    magnification = Math.max(magnification, fitReadingFrames(frames, blocks, marks));
+                }
+                let right = left + width, bottom = top + height;
+                for (const {placed} of blocks) {
+                    right = Math.max(right, placed.right + gap);
+                    bottom = Math.max(bottom, placed.bottom + gap);
+                }
+                for (const frame of frames) {
+                    if (!frame.crowded && frame.end > frame.bottom) bottom = Math.max(bottom, frame.end + gap);
                 }
                 const newWidth = right-left, newHeight = bottom-top;
                 fitted = [left,top,newWidth,newHeight].join(' ');

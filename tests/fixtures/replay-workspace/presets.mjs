@@ -26,13 +26,18 @@ export const sensors = [
 ];
 export const atAnchor = s => s.values[seconds.indexOf(notebook.anchor)] + ' ' + s.unit;
 
-function diagram() {
+function diagram(crowded) {
     const channels = sensors.map(({id,label,type,unit},i) => ({
         id, label, value:{telemetry:type,sender:'Notebook'}, unit,
         x:[118,444,118,444][i], y:i<2?153:194, anchor:'middle', precision:i<2?0:1,
     }));
-    return {schema:1,id:'wetland',title:'Wetland observation points',view_box:[0,0,560,225],
-        frames:[{id:'reach',label:'Marsh transect',x:5,y:4,w:550,h:215}],
+    const frames=[{id:'reach',label:'Marsh transect',x:5,y:4,w:550,h:235}];
+    if(crowded){
+        frames.push({id:'next',label:'Field book',x:330,y:250,w:225,h:65});
+        channels.push({...channels[0],id:'reference',label:'Reference level',x:118,y:254});
+    }
+    return {schema:1,id:'wetland',title:'Wetland observation points',view_box:[0,0,560,crowded?325:246],
+        frames,
         nodes:[
             {id:'west-gauge',kind:'sensor',label:'West gauge',x:46,y:57,w:144,h:55},
             {id:'east-gauge',kind:'sensor',label:'East gauge',x:370,y:57,w:144,h:55},
@@ -113,17 +118,17 @@ function ground() {
     return {terrain,buildings,terrain_tiles,trajectory:{points,events}};
 }
 
-export function wetlandFile() {
+export function wetlandFile({crowded=false}={}) {
     const doc=JSON.parse(localDocument().buffer);
     const samples=seconds.flatMap((s,i)=>sensors.map((channel,j)=>({
         id:1+i*sensors.length+j,timestamp_ms:millis(s),valid_until_ms:s===15?millis(17):millis(seconds[i+1]??notebook.duration+1)-1,
         sender_id:'Notebook',data_type:channel.type,values:[channel.values[i]]})));
     const makeTab=c=>({id:c.type,label:c.label,channels:[c.label],unit:c.unit});
-    Object.assign(doc,{recording:notebook.id,label:notebook.title,start_ms:notebook.start,end_ms:millis(notebook.duration),
+    Object.assign(doc,{recording:crowded?notebook.id+'-margin':notebook.id,label:notebook.title,start_ms:notebook.start,end_ms:millis(notebook.duration),
         upper_id:samples.length,samples,boards:[{sender_id:'Notebook',board_label:'Marsh notebook'}],
         replay_extras:ground()});
     Object.assign(doc.replay_context,{recording:doc.recording,start_ms:doc.start_ms,end_ms:doc.end_ms,
-        upper_id:samples.length,diagram_catalog:{origin:'capture',diagrams:[diagram()]},
+        upper_id:samples.length,diagram_catalog:{origin:'capture',diagrams:[diagram(crowded)]},
         series:sensors.map(c=>({data_type:c.type,sender_id:'Notebook',rows:seconds.length}))});
     doc.layout.data_tab.tabs=sensors.map(makeTab);
     const series=[sensors[0],sensors[2]].map(c=>({label:c.label,source:'Marsh notebook',unit:c.unit,
@@ -153,5 +158,5 @@ export function wetlandFile() {
     const buffer=execFileSync('python3',['-B','-c',pack],{
         input:JSON.stringify(Object.entries(parts).map(([name,bytes])=>[name,bytes.toString('base64')])),
         maxBuffer:8*1024*1024});
-    return {name:'willow-marsh.gsreplay',mimeType:'application/octet-stream',buffer};
+    return {name:crowded?'marsh-margin.gsreplay':'willow-marsh.gsreplay',mimeType:'application/octet-stream',buffer};
 }

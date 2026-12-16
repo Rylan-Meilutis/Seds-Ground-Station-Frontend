@@ -9,6 +9,7 @@ import {capture, heights, waitFor} from './fixtures/replay-workspace/screens.mjs
 import {atAnchor, millis, notebook, sensors, wetlandFile} from './fixtures/replay-workspace/presets.mjs';
 import {replaceFile} from './r1-portable-fixtures.mjs';
 import {auditText} from './lib/text-audit.mjs';
+import {large} from './lib/phone-width.mjs';
 
 const pin=process.env.GS_UI_REVISION, theme=process.env.GS_REPLAY_THEME, out=process.env.GS_UI_ARTIFACTS;
 const widths=process.env.GS_REPLAY_WIDTH?[Number(process.env.GS_REPLAY_WIDTH)]:[430,1280];
@@ -17,7 +18,9 @@ assert.ok(widths.every(w=>[430,1280].includes(w)),'Supported widths are 430 and 
 assert.deepEqual(await fs.readdir(out),[],'Use an empty artifact directory');
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const file=wetlandFile();
-const receipt={pin,theme,fixtureSha256:createHash('sha256').update(file.buffer).digest('hex'),frames:[],states:[]};
+const crowdedFile=wetlandFile({crowded:true});
+const receipt={pin,theme,fixtureSha256:createHash('sha256').update(file.buffer).digest('hex'),
+    crowdedFixtureSha256:createHash('sha256').update(crowdedFile.buffer).digest('hex'),frames:[],states:[]};
 const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_BINARY,
     args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
 const root='[data-replay-workspace][data-replay-source="file"]', pane='[data-replay-pane]';
@@ -189,6 +192,13 @@ function readingArtwork(svg,expected) {
     const vb=svg.viewBox.baseVal, matrix=svg.getScreenCTM();
     const a=new DOMPoint(vb.x,vb.y).matrixTransform(matrix);
     const b=new DOMPoint(vb.x+vb.width,vb.y+vb.height).matrixTransform(matrix);
+    const frames=new Map([...svg.querySelectorAll('rect.pid-frame')].map(el=>[
+        el.parentElement.querySelector('.pid-frame-label')?.textContent.trim().toLowerCase(),el.getBoundingClientRect()
+    ]));
+    const marsh=frames.get('marsh transect'), next=frames.get('field book');
+    if(!marsh)issues.push('Missing Marsh transect boundary');
+    if(expected.some(s=>s.id==='reference') && (!next||!marsh||next.top<marsh.bottom+1))
+        issues.push('The adjoining Field book boundary must remain separate');
     const limits=[];
     for(const [id,caption] of [['west-gauge','West gauge'],['east-gauge','East gauge']]){
         const node=svg.querySelector('[data-node="'+id+'"]');
@@ -224,6 +234,13 @@ function readingArtwork(svg,expected) {
             const rect=range.getBoundingClientRect();
             if(rect.width<1||rect.height<1||rect.left<a.x-1||rect.top<a.y-1||rect.right>b.x+1||rect.bottom>b.y+1)
                 issues.push(wanted+' extends outside the saved drawing');
+            if(id==='reference'){
+                if(!marsh||!next||rect.top<marsh.bottom+1||rect.right>next.left-1)
+                    issues.push(wanted+' entered a frame it was recorded outside');
+            }else if(marsh&&(rect.left<marsh.left-1||rect.right>marsh.right+1||
+                rect.top<marsh.top-1||rect.bottom>marsh.bottom+1)){
+                issues.push(wanted+' extends outside the Marsh transect frame');
+            }
             for(const prior of boxes){
                 const x=Math.min(prior.rect.right,rect.right)-Math.max(prior.rect.left,rect.left);
                 const y=Math.min(prior.rect.bottom,rect.bottom)-Math.max(prior.rect.top,rect.top);
@@ -233,6 +250,49 @@ function readingArtwork(svg,expected) {
         }
     }
     return issues;
+}
+
+async function crowdedFrameCheck(page,width) {
+    await button(page,'Close replay').click();
+    await page.locator('[data-replay-file]').waitFor({state:'attached'});
+    await replaceFile(page,crowdedFile);
+    await page.locator(root+'[data-recording="'+notebook.id+'-margin"]').waitFor();
+    await seek(page,notebook.anchor);
+    await choose(page,'3D + overview');
+    const svg=page.locator(diagram+' .gs26-recorded-art svg.gs26-pid');
+    const reference=svg.locator('[data-reading="reference"] .pid-reading-value');
+    await reference.filter({hasText:/^72 cm$/}).waitFor({state:'attached'});
+    const expected=sensors.map(s=>({id:s.id,label:s.label,value:atAnchor(s)}));
+    expected.push({id:'reference',label:'Reference level',value:atAnchor(sensors[0])});
+    async function inspect(){
+        await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+        assert.deepEqual(await svg.evaluate(readingArtwork,expected),[],'Adjoining frames and ungrouped reading');
+        return svg.evaluate(el=>{
+            const heights=[...el.querySelectorAll('rect.pid-frame')].map(r=>r.getBBox().height);
+            const value=el.querySelector('[data-reading="water"] .pid-reading-value');
+            const range=document.createRange();range.selectNodeContents(value);
+            return {heights,glyphHeight:range.getBoundingClientRect().height,font:parseFloat(getComputedStyle(value).fontSize)};
+        });
+    }
+    const normal=await inspect();
+    assert.deepEqual(normal.heights,[235,65]);
+    let enlarged;
+    try{
+        await large(page,root,true,2);
+        enlarged=await inspect();
+        assert.deepEqual(enlarged.heights,normal.heights,'No free space to extend the Marsh frame');
+        assert.ok(Math.abs(enlarged.font/normal.font-2)<.015,'True doubled SVG value type');
+        if(width===430)assert.ok(enlarged.glyphHeight>=normal.glyphHeight*1.9,'Crowded phone drawing keeps enlarged glyphs legible');
+        await seek(page,9);
+        await reference.filter({hasText:/^70 cm$/}).waitFor({state:'attached'});
+        await seek(page,notebook.anchor);
+        await reference.filter({hasText:/^72 cm$/}).waitFor({state:'attached'});
+        assert.deepEqual((await inspect()).heights,normal.heights,'Seeking does not accumulate frame growth');
+    }finally{await large(page,root,false);}
+    const restored=await inspect();
+    assert.deepEqual(restored.heights,normal.heights);
+    assert.ok(Math.abs(restored.glyphHeight-normal.glyphHeight)<1,'Restoring normal text restores reading size');
+    return {normal,enlarged,restored};
 }
 function brokenWords(list) {
     const broken=[];
@@ -402,6 +462,11 @@ async function photograph(page,width,layout,label,subject) {
             id:s.id,label:s.label,value:atAnchor(s),
         }))):[];
         assert.deepEqual(artworkIssues,[],'The drawing keeps its labels inside their own shapes');
+        if(await svg.count()){
+            const height=await svg.locator('rect.pid-frame').evaluate(frame=>frame.getBBox().height);
+            if(factor===1)assert.equal(height,235,'The regular drawing retains its recorded frame');
+            else assert.ok(height>235,'Free space accommodates the enlarged Marsh readings');
+        }
         const splitSensorWords=await sensorList.count()?await sensorList.evaluate(brokenWords):[];
         measured.push({...result,controls,artworkIssues,splitSensorWords,subject:subject||'[data-replay-banner]',viewportSubject:view,map,
             banner:await workspace.locator('[data-replay-banner]').evaluate(visiblePart),
@@ -451,11 +516,12 @@ async function run(width) {
             await photograph(page,width,'nested-environment','nested-diagram',diagram+' .gs26-recorded-art');
             await photograph(page,width,'nested-environment','replay-time','[data-r1-timeline]');
         }
+        const crowdedFrames=await crowdedFrameCheck(page,width);
         const archiveTraffic=peer.state.reads.slice(start).filter(p=>/\/replay(?:\/|$)|\/media-assets\/|\/terrain\/heightmap|^\/api\/buildings|^\/tiles\//.test(p));
         assert.deepEqual(archiveTraffic,[],'Local file resolves its own readings, saved media, overlays and scenery');
         assert.equal(peer.state.cacheMisses,initialCacheMisses,'Opening the embedded ground never probes tile providers');
         receipt.states.push({width,layouts:Object.keys(layouts),at:millis(notebook.anchor),gap:millis(notebook.gap),
-            localArchiveRequests:archiveTraffic.length,tileProbes:peer.state.cacheMisses-initialCacheMisses});
+            crowdedFrames,localArchiveRequests:archiveTraffic.length,tileProbes:peer.state.cacheMisses-initialCacheMisses});
     }catch(error){
         await page.screenshot({path:path.join(out,'failure-'+theme+'-'+width+'.png'),animations:'disabled'}).catch(()=>{});
         throw error;
