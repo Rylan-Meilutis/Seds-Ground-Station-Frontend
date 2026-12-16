@@ -332,7 +332,7 @@ pub fn RecordingDownloads(theme: ThemeConfig) -> Element {
                     p { "Full recording CSV includes every saved row with source identity, receive/source timestamps, values and payload bytes. Select channels and a formatter below to focus the export. A rolling segment that is still being written exports the rows committed so far; event captures are complete once listed." }
                 }
             }
-            div { style:"display:flex;gap:8px;flex-wrap:wrap;",
+            div { class:"gs26-recording-export-buttons", style:"display:flex;gap:8px;flex-wrap:wrap;",
                 RecordingPicker { id:"recording-picker-export", label:"Recording to download",
                     selected:selected(), recordings:recordings(), clearable:true, disabled:loading() || downloading(), unavailable:list_unavailable(),
                     onchoice:move |choice| {

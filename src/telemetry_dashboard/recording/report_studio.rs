@@ -1,3 +1,6 @@
+mod preview_datetime;
+use preview_datetime::PreviewDateTime;
+
 use super::recording_download::{ExportOwner, download_csv_path_owned, saved_json};
 use dioxus::prelude::*;
 use serde::Deserialize;
@@ -253,7 +256,10 @@ pub(super) fn ReportStudio(recording: String) -> Element {
         h3 {"2. Select data and export"}
         p { "Recording: {recording}" }
         p {"Select a recording above, then load its graphs. Preview retains peaks but is downsampled; downloads contain the selected recorded samples without display filtering or recalibration."}
-        div {label {"Optional from (UTC) " input {r#type:"datetime-local",value:from(),oninput:move |e|from.set(e.value())}} label {"to (UTC, exclusive) " input {r#type:"datetime-local",value:to(),oninput:move |e|to.set(e.value())}}}
+        div { style: "display:flex;flex-wrap:wrap;gap:var(--gs-space-3);min-width:0;",
+            PreviewDateTime { caption: "Optional from (UTC)", draft: from }
+            PreviewDateTime { caption: "to (UTC, exclusive)", draft: to }
+        }
         button {disabled:busy() || recording.is_empty(),onclick:load,"Load / refresh graphs"}
         if let Some(data)=preview.read().as_ref() {
             p {"{data.recorded_rows} recorded rows · {utc(data.start_ms)} to {utc(data.end_ms)}"}
