@@ -265,7 +265,7 @@ fn StationSettingsBody(
             },
             StationSection::Loadcells=>rsx! {
                 if can("auto_zero") {super::actions_tab::LoadcellZeroSettings {abort_only_mode}}
-                LoadcellInputControls {theme:theme.clone(),calibration_context,disabled:(abort_only_mode&&crate::auth::can_view_actions())||calibration_locked()||input_epoch()==u64::MAX,disabled_reason:input_disabled_reason(abort_only_mode,calibration_locked())}
+                LoadcellInputControls {theme:theme.clone(),calibration_context,disabled:!crate::auth::can_edit_calibration()||calibration_locked()||input_epoch()==u64::MAX,disabled_reason:input_disabled_reason(calibration_locked())}
                 if can("fill_source") {FillSourceSetting {fill_targets,disabled:abort_only_mode}}
                 if can("mcp_vref") {McpVrefSetting {theme:theme.clone(),disabled:(abort_only_mode&&crate::auth::can_view_actions())||calibration_locked()}}
                 if can("sensor_calibration") {
@@ -386,9 +386,12 @@ const STATION_SETTINGS_CSS: &str = r#"
 .gs26-ground-station-settings .gs26-paired-settings p{font-size:13px}
 "#;
 
-fn input_disabled_reason(abort_only_mode: bool, calibration_locked: bool) -> Option<String> {
-    if abort_only_mode && crate::auth::can_view_actions() {
-        Some("Actions are disabled, so the DAQ input cannot be changed.".into())
+/// Input source choices are settings, not operator actions: Actions Disabled
+/// does not lock them. The station still refuses a change while a recording,
+/// capture, zero or fill/Launch is running, and that reason is shown.
+fn input_disabled_reason(calibration_locked: bool) -> Option<String> {
+    if !crate::auth::can_edit_calibration() {
+        Some("Changing the input needs permission to edit calibration.".into())
     } else if calibration_locked {
         Some(
             "Finish or discard the edits on the Calibration page before changing the DAQ input."

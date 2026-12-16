@@ -326,17 +326,8 @@ pub(in crate::telemetry_dashboard) struct CalibrationContext {
     /// a time across all load-cell input settings.
     pub(in crate::telemetry_dashboard) target: Signal<Option<InputTarget>>,
     retained_owner: Signal<Option<std::rc::Rc<super::recording_download::ExportOwner>>>,
-    abort_only: Signal<bool>,
 }
 impl CalibrationContext {
-    /// Actions start disabled on production layouts, and Settings covers the
-    /// header toggle, so the selector offers the same switch itself.
-    pub(in crate::telemetry_dashboard) fn can_enable_actions(self) -> bool {
-        *self.abort_only.read() && crate::auth::can_view_actions()
-    }
-    pub(in crate::telemetry_dashboard) fn enable_actions(mut self) {
-        self.abort_only.set(false);
-    }
     pub(in crate::telemetry_dashboard) fn owner_current(self) -> bool {
         self.retained_owner
             .read()
@@ -483,9 +474,8 @@ impl Kg50BoardStatus {
 }
 /// One parent-owned operation, captured only when the operator acts. Closing
 /// Settings does not destroy its owner; changing station/auth/session still does.
-pub(in crate::telemetry_dashboard) fn use_calibration_context(
-    abort_only: Signal<bool>,
-) -> CalibrationContext {
+/// Input choices are settings: Actions Disabled does not lock them.
+pub(in crate::telemetry_dashboard) fn use_calibration_context() -> CalibrationContext {
     use futures_util::StreamExt;
     use std::sync::atomic::Ordering;
     let alive = super::recording_download::use_export_lifetime();
@@ -552,7 +542,6 @@ pub(in crate::telemetry_dashboard) fn use_calibration_context(
         if !request_target.choices.contains(&requested)
             || !request_target.endpoint.starts_with('/')
             || !crate::auth::can_edit_calibration()
-            || (*abort_only.peek() && crate::auth::can_view_actions())
             || *locked.peek()
             || *input_epoch.peek() == u64::MAX
         {
@@ -618,7 +607,6 @@ pub(in crate::telemetry_dashboard) fn use_calibration_context(
         request,
         target,
         retained_owner,
-        abort_only,
     }
 }
 #[cfg(test)]

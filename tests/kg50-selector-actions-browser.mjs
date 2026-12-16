@@ -18,14 +18,12 @@ fixture+=\`let page0;try {
  const page=await context.newPage();page0=page;await page.goto(origin+'/dashboard');await page.getByRole('navigation',{name:'Mission navigation'}).waitFor();
  const station=page.locator('.gs26-ground-station-settings');const input=station.getByLabel('50 kg input',{exact:true});
  await page.getByRole('link',{name:'Settings',exact:true}).click();await page.getByRole('navigation',{name:'Settings scope'}).getByRole('button',{name:'Ground Station',exact:true}).click();await station.getByRole('navigation',{name:'Ground Station settings sections'}).getByRole('button',{name:'Loadcells',exact:true}).click();await input.waitFor();
- // Disabled for a stated reason, and the way out is reachable from Settings.
- await station.getByText('Actions are disabled, so the DAQ input cannot be changed.',{exact:true}).waitFor();
+ // Actions Disabled (the production default) does not lock an input setting.
  await station.getByText('DAQ confirmed: using AMP2 / P8.',{exact:true}).waitFor();
- assert.equal(await input.isDisabled(),true);assert.deepEqual(inputPosts,[]);
- await station.getByRole('button',{name:'Enable actions',exact:true}).click();
  await page.waitForFunction(()=>!document.getElementById('kg50-input').disabled);
  assert.equal(await station.getByText('Actions are disabled, so the DAQ input cannot be changed.',{exact:true}).count(),0);
  assert.equal(await station.getByRole('button',{name:'Enable actions',exact:true}).count(),0);
+ assert.deepEqual(inputPosts,[]);
  // Saved is not applied: the DAQ's own report decides what is shown as confirmed.
  board={selected:'p6_differential',board_input:'amp2',board_age_ms:10,state:'syncing'};
  await input.selectOption('p6_differential');assert.equal(calibration.kg50_input,'p6_differential');

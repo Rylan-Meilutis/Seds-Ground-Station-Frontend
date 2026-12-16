@@ -325,9 +325,6 @@ pub(in crate::telemetry_dashboard) fn LoadcellInputSelector(
             if let Some(reason)=disabled_reason {
                 p {role:"status",style:"margin:0;font-size:12px;color:{theme.text_secondary};","{reason}"}
             }
-            if selection.can_enable_actions() {
-                button {r#type:"button",style:"padding:10px;min-height:44px;border-radius:8px;background:{theme.button_background};color:{theme.text_primary};border:1px solid {theme.border};font:inherit;align-self:flex-start;",onclick:move |_|selection.enable_actions(),"Enable actions"}
-            }
             if let Some(text)=board_text {
                 p {role:"status","data-input-board":"{setting.id}:{board_attribute}",style:"margin:0;font-size:12px;font-weight:700;color:{theme.text_primary};","{text}"}
             }

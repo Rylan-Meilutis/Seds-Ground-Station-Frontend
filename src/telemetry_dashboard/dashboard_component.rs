@@ -303,7 +303,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
 
     // Configuration and procedures share one selection lifetime, while the
     // calibration editor mounts only on its dedicated page.
-    let calibration_context = settings_navigation::use_calibration_context(abort_only_mode);
+    let calibration_context = settings_navigation::use_calibration_context();
     let calibration_input_epoch = calibration_context.input_epoch;
     let mut calibration_context_locked = calibration_context.locked;
     let calibration_editor =
