@@ -757,7 +757,7 @@ derived from DAQ channels (load-cell weight and fill percent, chamber pressure,
   the plot. Over-range samples never move the autoscale.
 - A live capture on the Calibration page stops with an error if the channel goes
   over range; the calibration is not changed.
-- Motor & flight groups saved report cards by UTC date. The cards display the station’s recorded peak values in their supplied units and a small recorded curve when the index includes its samples. Select a card to open the full report.
+- Motor & flight groups saved report cards by UTC date. The cards display the station’s recorded peak values in their supplied units and a small recorded curve when the index includes its samples. “No burn detected” cards omit performance values. Select a card to open the full report.
 - Burn reports and the Motor & flight tab show the total impulse as a lower bound
   ("≥ …") when a thrust load cell was over range above full scale, and an
   "ADC over range" row with the unbridged over-range time.

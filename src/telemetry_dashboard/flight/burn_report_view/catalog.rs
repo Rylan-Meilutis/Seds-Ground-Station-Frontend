@@ -145,8 +145,10 @@ pub(super) fn Catalog(cards: Vec<Card>, on_open: EventHandler<String>) -> Elemen
                                             polyline { points:"{points}", fill:"none", stroke:"var(--gs-accent)", stroke_width:"2", "vector-effect":"non-scaling-stroke" }
                                         }
                                     }
-                                    if let Some(value)=row.peak_thrust_n { span { "Reported peak {value} N" } }
-                                    if let Some(value)=row.peak_thrust_kgf { span { "Reported peak {value} kgf" } }
+                                    if row.burn_detected != Some(false) {
+                                        if let Some(value)=row.peak_thrust_n { span { "Reported peak {value} N" } }
+                                        if let Some(value)=row.peak_thrust_kgf { span { "Reported peak {value} kgf" } }
+                                    }
                                 }
                             }
                         }

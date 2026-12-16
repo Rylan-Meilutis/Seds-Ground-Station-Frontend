@@ -82,7 +82,7 @@ async function recordedPreview(chromium, theme) {
     const curve_preview = [[0, 0], [1, 2], [2, 1], [3, 3]];
     const rows = [
         {...entries[0], curve_preview, peak_thrust_n: 3, peak_thrust_kgf: 0.3},
-        {...entries[1], curve_preview},
+        {...entries[1], curve_preview, peak_thrust_n: 9, peak_thrust_kgf: 2},
         {...entries[2], curve_preview: [[2, 0], [1, 1]]},
         {...entries[3], curve_preview}
     ];
@@ -98,6 +98,7 @@ async function recordedPreview(chromium, theme) {
         assert.match(await card('c').innerText(), /Reported peak 3 N/);
         assert.match(await card('c').innerText(), /Reported peak 0.3 kgf/);
         assert.equal(await card('b').locator('svg').count(), 0, 'No-burn row');
+        assert.doesNotMatch(await card('b').innerText(), /Reported peak/, 'Explicit no-burn suppresses saved peak values.');
         assert.equal(await card('a').locator('svg').count(), 0, 'Invalid preview');
         assert.match(await card('d').innerText(), /Burn result unavailable/);
         assert.equal(await card('d').getByRole('img', {name:'Recorded thrust curve'}).count(), 1);
