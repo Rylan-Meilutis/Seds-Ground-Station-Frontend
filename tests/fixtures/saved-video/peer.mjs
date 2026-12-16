@@ -6,9 +6,7 @@ import {spawnSync} from 'node:child_process';
 
 const json = async name => JSON.parse(await fs.readFile(new URL(name, import.meta.url), 'utf8'));
 export const water = await json('./water.json');
-const topology = await json('./waterworks.json');
-export const id = water.recording;
-const prefix = `/api/recordings/${id}/replay/`;
+const id = water.recording;
 const origin = 'http://127.0.0.1:43219';
 const profile = {label:'Water utility', primary_interlocks:false, action_sections:[], section_labels:[], ground_test:'never', ground_test_settings:[]};
 const mode = {effective_mode:'normal', mode_profile:profile, modes:[{id:'normal',label:'Water utility',profile}], options:[], permissions:{can_change:false}};
@@ -16,22 +14,15 @@ const manifest = {label:'Water register',event_start_ms:water.start_ms,event_end
 const capture = {id,event_type:'manual',title:'Water register',label:'Water register',bytes:225,manifest};
 const types = {'.html':'text/html','.js':'text/javascript','.wasm':'application/wasm','.css':'text/css','.woff2':'font/woff2','.png':'image/png','.svg':'image/svg+xml'};
 
-export function portable(hasGeometry=true) {
-    const doc=structuredClone(water);
-    if (hasGeometry) doc.diagram_catalog={origin:'export',diagrams:[topology]};
-    else {
-        delete doc.replay_context.recorded_mode;
-        delete doc.layout.live_diagram;
-    }
-    return {name:'water.seds-replay.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(doc))};
+function portable() {
+    return {name:'water.seds-replay.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(water))};
 }
 
-// Build a tiny stored ZIP entirely in memory. Its manifest covers both source
-// files; no existing recording or bundle file is read by the fixture.
+// Build a tiny ZIP in memory from the fixture and the generated desk clip.
 export function zippedWater(video=null){
     const program=`import base64,hashlib,io,json,sys,zipfile
-doc,layout,video=json.load(sys.stdin)
-entries={"replay.json":json.dumps(doc).encode(),"config/diagrams.json":json.dumps({"diagrams":[layout]}).encode()}
+doc,video=json.load(sys.stdin)
+entries={"replay.json":json.dumps(doc).encode()}
 if video:
  raw=base64.b64decode(video)
  name="2024-01-01_09-00-00-000000.mp4";path="media/video/desk/"+name
@@ -43,7 +34,7 @@ with zipfile.ZipFile(buf,"w",compression=zipfile.ZIP_STORED) as archive:
  for key,data in entries.items(): archive.writestr(key,data)
  archive.writestr("manifest.json",json.dumps(manifest))
 sys.stdout.buffer.write(buf.getvalue())`;
-    const built=spawnSync('python3',['-B','-c',program],{input:JSON.stringify([water,topology,video?.toString("base64")??null])});
+    const built=spawnSync('python3',['-B','-c',program],{input:JSON.stringify([water,video?.toString("base64")??null])});
     assert.equal(built.status,0,built.stderr.toString());
     return {name:'utility.gsreplay',mimeType:'application/octet-stream',buffer:built.stdout};
 }
@@ -62,16 +53,15 @@ function windowPage(url) {
     return {seeds:[...seeds.values()],rows,next_id:rows.at(-1)?.id??after,has_more:false};
 }
 
-export async function openPeer(browser, source, theme, state='normal', mayCommand=false, selectedId=water.recording, fixtureOnline) {
+export async function openPeer(browser, source, theme, selectedId=water.recording, fixtureOnline) {
     const id=selectedId, prefix='/api/recordings/'+id+'/replay/';
     assert.ok(process.env.GS_UI_BUNDLE,'Set GS_UI_BUNDLE to the immutable compiled app');
     const bundle=await fs.realpath(process.env.GS_UI_BUNDLE);
-    const viewer={authenticated:true,anonymous:false,username:mayCommand?'Water supervisor':'Water reader',
-        permissions:{view_data:true,send_commands:mayCommand},operating_mode:mode};
+    const viewer={authenticated:true,anonymous:false,username:'Water reader',
+        permissions:{view_data:true,send_commands:false},operating_mode:mode};
     const context=await browser.newContext({colorScheme:theme,timezoneId:'UTC',serviceWorkers:'block',viewport:{width:1280,height:800}});
-    const writes=[],external=[],live=[],errors=[],windows=[],replayGets=[],timers=new Set();
-    let inspecting=false, unblock;
-    const heldWindow=new Promise(resolve=>{unblock=resolve;});
+    const writes=[],external=[],live=[],errors=[],timers=new Set();
+    let inspecting=false;
     const socketEvents=[];
     await context.addInitScript(({origin,viewer,theme,source,fixtureOnline})=>{
         if(location.origin!==origin)return;
@@ -108,21 +98,18 @@ export async function openPeer(browser, source, theme, state='normal', mayComman
             catch(e){if(e.code!=='ENOENT')throw e;return route.fulfill({status:404});}
         }
         if(name==='/api/i18n/translate'&&source==='station'&&request.method()==='POST'){
-            const {texts,target_lang}=request.postDataJSON();
+            const body=request.postDataJSON();
+            assert.deepEqual(Object.keys(body).sort(),['target_lang','texts']);
+            const {texts,target_lang}=body;
+            assert.ok(typeof target_lang==='string' && Array.isArray(texts) && texts.every(text=>typeof text==='string'));
             return route.fulfill({json:{lang:target_lang,translations:Object.fromEntries(texts.map(t=>[t,t]))}});
         }
         if(!['GET','HEAD'].includes(request.method())){writes.push(request.method()+' '+name);return route.fulfill({status:405});}
         if(source==='local'){if(inspecting)live.push(name);return route.abort('connectionfailed');}
         if(name.startsWith(prefix)){
-            replayGets.push(name);
-            if(name===prefix+'context' && state==='context-refused') return route.fulfill({status:403,json:{reason:'History access ended.'}});
-            if(name===prefix+'context' && state==='context-held') await heldWindow;
-            if(name===prefix+'context')return route.fulfill({json:{...water.replay_context,recording:id,diagram_catalog:{origin:'mode_template',diagrams:state==='empty'?[]:[topology]}}});
+            if(name===prefix+'context')return route.fulfill({json:{...water.replay_context,recording:id}});
             if(name===prefix+'layout')return route.fulfill({json:water.layout});
             if(name===prefix+'window'){
-                windows.push(url.search);
-                if(state==='held' && Number(url.searchParams.get('start_ms'))>=water.start_ms+30000)await heldWindow;
-                if(state==='refused')return route.fulfill({status:403,json:{reason:'Water history is restricted.'}});
                 return route.fulfill({json:windowPage(url)});
             }
             return route.fulfill({json:name.endsWith('/alerts')?[]:{}});
@@ -143,18 +130,17 @@ export async function openPeer(browser, source, theme, state='normal', mayComman
     if(source==='station'){
         await page.getByRole('navigation',{name:'Mission navigation'}).waitFor({timeout:30000});
         await selectTab('Data Export');await page.locator('[data-replay-open="'+id+'"]').click();
-        if(state.startsWith('context-')) await page.locator('.gs26-saved-replay').waitFor();
-        else await page.getByRole('slider',{name:'Replay position',exact:true}).waitFor();
+        await page.getByRole('slider',{name:'Replay position',exact:true}).waitFor();
     } else {
         const pick=page.getByLabel('Open replay file',{exact:true});await pick.first().waitFor({state:'attached',timeout:45000});
-        inspecting=true;await pick.first().setInputFiles(portable(state!=='empty'));
+        inspecting=true;await pick.first().setInputFiles(portable());
         await page.getByText('Replay: water.seds-replay.json',{exact:true}).waitFor({timeout:20000});
         const pause=page.getByRole('toolbar',{name:'Playback'}).getByRole('button',{name:'Pause',exact:true});
         const toolbar=page.getByRole('toolbar',{name:'Playback'});
-            await toolbar.waitFor();if(await pause.isVisible())await pause.click();
-            await toolbar.getByRole('button',{name:'Play',exact:true}).waitFor();
+        await toolbar.waitFor();if(await pause.isVisible())await pause.click();
+        await toolbar.getByRole('button',{name:'Play',exact:true}).waitFor();
     }
-    return {page,source,selectTab,windows,replayGets,socketEvents,mayCommand,release:unblock,startChecks(){inspecting=true;},
+    return {page,socketEvents,startChecks(){inspecting=true;},
         assertReadOnly(){
             assert.deepEqual(writes,[],'Unexpected write');
             assert.deepEqual(external,[],'External request');
@@ -168,5 +154,5 @@ export async function openPeer(browser, source, theme, state='normal', mayComman
             assert.deepEqual(live.filter(name=>!background.has(name)),[],'Unexpected replay request');
             assert.deepEqual(errors,[],'Runtime error');
         },
-        close(){unblock();for(const timer of timers)clearInterval(timer);return context.close();}};
+        close(){for(const timer of timers)clearInterval(timer);return context.close();}};
 }

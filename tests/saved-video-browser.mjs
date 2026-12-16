@@ -4,7 +4,7 @@ import {execFileSync} from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {auditText} from './lib/text-audit.mjs';
-import {openPeer, water, zippedWater} from './fixtures/replay-diagrams/peer.mjs';
+import {openPeer, water, zippedWater} from './fixtures/saved-video/peer.mjs';
 
 const id='event.manual.utility-desk.db';
 const deskClip=execFileSync('ffmpeg',['-v','error','-f','lavfi','-i','color=c=blue:s=48x32:r=4:d=11',
@@ -109,7 +109,7 @@ async function capture(page,region,state,theme) {
 }
 try {
     for (const theme of ['light','dark']) {
-        const peer=await openPeer(browser,'station',theme,'normal',false,id,true);
+        const peer=await openPeer(browser,'station',theme,id,true);
         try {
             const {page}=peer;peer.startChecks();
             page.on('pageerror', err => console.log('SYNTHETIC PAGE ERROR',err.message.slice(0,240)));
