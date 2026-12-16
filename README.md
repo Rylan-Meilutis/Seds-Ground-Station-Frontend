@@ -9,6 +9,7 @@ the header. Close it to keep browsing. Choose **Account** to sign out. Both
 are also available under **Settings → Client → Account**. A station that requires
 sign-in to view its data opens the sign-in screen first. Tab and Shift+Tab
 move the visible focus outline between the two fields in either form.
+The sidebar form scrolls above the station connection notice on small screens.
 
 If a sign-in fails, the previous session stays active until the station reports
 otherwise. Changing stations discards outstanding replies from the prior station.
