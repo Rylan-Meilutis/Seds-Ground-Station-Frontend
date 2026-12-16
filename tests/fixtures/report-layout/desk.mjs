@@ -12,7 +12,7 @@ const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.was
 export async function openReports(browser,bundle,theme,options={}) {
     const ctx=await browser.newContext({colorScheme:theme,locale:'en-US',timezoneId:'UTC',serviceWorkers:'block',viewport:{width:1280,height:800}});
     const log={reads:{},socketOpened:0,socketClosed:0,ticks:0,uncataloguedReads:[],blockedTranslations:0,foreign:[],writes:[],socketWrites:[],errors:[]};
-    const gates=new Map(),timers=new Set();
+    const gates=new Map(),timers=new Map();
     const started=Date.now();
     let confirmSocket;
     const socketReady=new Promise(resolve=>{confirmSocket=resolve;});
@@ -34,7 +34,7 @@ export async function openReports(browser,bundle,theme,options={}) {
             ws.send(JSON.stringify({ty:'NetworkTime',data:{timestamp_ms:cases.stationUtcMs+Date.now()-started}}));
             log.ticks++;if(++ticks===3)confirmSocket();
         },500);
-        timers.add(timer);ws.onClose(()=>{log.socketClosed++;clearInterval(timer);timers.delete(timer);});
+        timers.set(timer,ws);ws.onClose(()=>{log.socketClosed++;clearInterval(timer);timers.delete(timer);});
     });
     await ctx.route('**/*',async route=>{
         const req=route.request(),url=new URL(req.url()),name=url.pathname;
@@ -80,7 +80,11 @@ export async function openReports(browser,bundle,theme,options={}) {
         await Promise.race([socketReady,new Promise((_,reject)=>{const deadline=setTimeout(()=>reject(Error('Fixture socket failed to open')),12000);deadline.unref();})]);}
     catch(e){await ctx.close();throw e;}
     return {page,log,tab,
+        sessionChanged(){
+            assert.equal(timers.size,1,'Expected one open session');
+            for(const ws of timers.values())ws.send(JSON.stringify({ty:'SessionChanged'}));
+        },
         hold(name) {let release;const promise=new Promise(resolve=>{release=resolve;});gates.set(name,{promise,release});return ()=>{gates.delete(name);release();};},
-        async close(){for(const g of gates.values())g.release();for(const t of timers)clearInterval(t);await ctx.close();}
+        async close(){for(const g of gates.values())g.release();for(const t of timers.keys())clearInterval(t);await ctx.close();}
     };
 }

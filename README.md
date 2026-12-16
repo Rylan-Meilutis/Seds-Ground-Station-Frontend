@@ -240,7 +240,9 @@ confirmation at the last step, the item was not deleted. Its links still
 describe the plan. Close the result and review the item again. If a reply is
 lost, check the refreshed list before another attempt. If a permission check
 fails or the station refuses access during a review, all open panels withdraw
-deletion controls. If an individual item becomes unavailable at the final check,
+deletion controls. A permission update from the station also closes the review
+and clears the selection while the app checks access again, even when the
+same person stays signed in. If an individual item becomes unavailable at the final check,
 the review shows the station’s reason and stops before deleting any item.
 **Check permission again** reads access without reopening a review or
 submitting a deletion. If another device removes a selected run, clear the

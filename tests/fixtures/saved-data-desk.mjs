@@ -147,8 +147,10 @@ export async function openDeletion(browser,bundle,theme,{admin=true,grant=true,s
             return page.waitForRequest(req=>req.url()===origin+api+'/preview' && req.method()==='POST');
         },
         revoke(){
-            const settings=overrides['/api/station/settings/access'].body.settings;
-            settings.find(s=>s.id==='delete_saved_data').editable=false;
+            advertisedAccess.settings.find(s=>s.id==='delete_saved_data').editable=false;
+        },
+        restoreDeleteAccess(){
+            advertisedAccess.settings.find(s=>s.id==='delete_saved_data').editable=true;
         },
         async accessReady(){
             const access=observedAccess??await page.waitForResponse(r=>r.url()===origin+'/api/station/settings/access');

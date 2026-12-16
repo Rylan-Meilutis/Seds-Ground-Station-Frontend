@@ -5,6 +5,7 @@ use super::{
     recording_download::{self, ExportOwner},
     settings_access,
 };
+use crate::app::session_view::{AccessStamp, access_stamp};
 use dioxus::prelude::*;
 use model::Item;
 use std::{collections::BTreeSet, rc::Rc, sync::atomic::Ordering};
@@ -94,14 +95,26 @@ fn invalidate_grants() {
     *INVALIDATED.write() = next;
 }
 
-fn account() -> Option<(u64, String)> {
-    (*WS_CONNECTED_SIGNAL.read() && crate::auth::can_view_data())
-        .then(|| (*WS_EPOCH.read(), settings_access::identity()))
+// A station can withdraw just this grant without changing the public
+// session or the socket. Bind pending reads and reviews to that change too.
+#[derive(Clone, PartialEq)]
+struct Account {
+    socket: u64,
+    identity: String,
+    access: AccessStamp,
+}
+
+fn account() -> Option<Account> {
+    (*WS_CONNECTED_SIGNAL.read() && crate::auth::can_view_data()).then(|| Account {
+        socket: *WS_EPOCH.read(),
+        identity: settings_access::identity(),
+        access: access_stamp(),
+    })
 }
 
 struct Grant {
     epoch: u64,
-    account: (u64, String),
+    account: Account,
     owner: Rc<ExportOwner>,
 }
 
