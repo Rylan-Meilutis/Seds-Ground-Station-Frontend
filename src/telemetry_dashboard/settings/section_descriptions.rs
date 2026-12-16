@@ -62,6 +62,10 @@ pub(super) const CLIENT: &[(&str, &[Item])] = &[
     ),
     ("data", &[item("Data filters", "section_data_filters")]),
     (
+        "keyboard",
+        &[item("Desktop shortcuts", "desktop_keyboard_settings")],
+    ),
+    (
         "history",
         &[item("How much history to keep and show", "HistorySettings")],
     ),

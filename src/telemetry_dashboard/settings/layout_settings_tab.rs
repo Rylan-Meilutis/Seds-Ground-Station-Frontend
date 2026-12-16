@@ -885,7 +885,7 @@ pub fn SettingsPage(
                     ("maintenance", settings_tab_maintenance.clone(), super::section_descriptions::client("maintenance"), "M14 7l3-3 3 3-3 3 M4 20l9-9 M12 4l8 8"),
                 ];
                 #[cfg(all(not(target_arch="wasm32"),any(target_os="macos",target_os="linux",target_os="windows")))]
-                sections.push(("keyboard", "Keyboard".into(), "Desktop shortcuts".into(), "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"));
+                sections.push(("keyboard", "Keyboard".into(), super::section_descriptions::client("keyboard"), "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"));
                 if show_watch_settings {
                     sections.push(("watch", "Watch".to_string(), super::section_descriptions::client("watch"), "M8 2h8l1 4H7z M7 18h10l-1 4H8z M6 6h12v12H6z"));
                 }
