@@ -10,6 +10,7 @@ enum Action {
     None,
     Edit,
     Delete,
+    Kept,
 }
 
 #[component]
@@ -20,13 +21,18 @@ pub(super) fn RowActions(row: RunRow, bridge: Bridge, library: Signal<Library>) 
             rsx! { EditRun { row, bridge, library, on_close: move |_| action.set(Action::None) } }
         }
         Action::Delete => {
-            rsx! { DeleteRun { row, bridge, library, on_close: move |_| action.set(Action::None) } }
+            rsx! { DeleteRun { row, bridge, library, on_close: move |_| action.set(Action::Kept) } }
         }
-        Action::None => rsx! {
+        Action::None | Action::Kept => rsx! {
             div { class: "gs-btn-row",
                 button { class: "gs-btn", r#type: "button", aria_label: "Edit {row.caption()}",
                     onclick: move |_| action.set(Action::Edit), "Edit" }
                 button { class: "gs-btn", r#type: "button", aria_label: "Delete {row.caption()}",
+                    onmounted: move |event| async move {
+                        if *action.peek() == Action::Kept {
+                            let _ = event.data().set_focus(true).await;
+                        }
+                    },
                     onclick: move |_| action.set(Action::Delete), "Delete" }
             }
         },
@@ -172,6 +178,14 @@ fn deletion_confirmed(value: &serde_json::Value, id: &str) -> Result<(), String>
     }
 }
 
+fn block_delete_key(event: KeyboardEvent) {
+    let key = event.key();
+    if key == Key::Enter || key.to_string() == " " {
+        event.prevent_default();
+        event.stop_propagation();
+    }
+}
+
 #[component]
 fn DeleteRun(
     row: RunRow,
@@ -212,11 +226,21 @@ fn DeleteRun(
     };
     rsx! {
         section { class: "gs-card", aria_label: "Delete {row.caption()}",
+            onkeydown: move |event| {
+                if event.key() == Key::Escape && !busy() {
+                    event.prevent_default();
+                    event.stop_propagation();
+                    on_close.call(());
+                }
+            },
             h4 { "Delete {row.caption()}?" }
             if let Some(reason) = reason() { p { class: "gs-notice gs-notice--warn", role: "status", "{reason}" } }
             div { class: "gs-btn-row",
-                button { class: "gs-btn", r#type: "button", disabled: busy(), onclick: move |_| on_close.call(()), "Keep run" }
-                button { class: "gs-btn gs-btn--danger", r#type: "button", disabled: busy(), onclick: delete, "Delete run" }
+                button { class: "gs-btn", r#type: "button", disabled: busy(),
+                    onmounted: move |event| async move { let _ = event.data().set_focus(true).await; },
+                    onclick: move |_| on_close.call(()), "Keep run" }
+                button { class: "gs-btn gs-btn--danger", r#type: "button", disabled: busy(),
+                    onkeydown: block_delete_key, onkeyup: block_delete_key, onclick: delete, "Delete run" }
             }
             if busy() { p { class: "gs-disabled-reason", role: "status", "Deleting the run…" } }
         }

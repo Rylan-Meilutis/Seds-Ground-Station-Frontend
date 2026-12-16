@@ -309,6 +309,69 @@ async function returnToFinishedRun(page, requests) {
     assert.equal(requests.filter(request => request.method === 'job.cancel').length, 0);
 }
 
+async function savedRunDeleteKeys(browser) {
+    const state = {rows: structuredClone(library)};
+    await previewStates(browser, state, '', async (page, requests) => {
+        await section(page, 'Runs');
+        const row = page.locator('[data-run-id="r-blue"]');
+        const open = row.getByRole('button', {name: /^Delete Sample run/});
+        const keep = row.getByRole('button', {name: 'Keep run', exact: true});
+        const confirm = row.getByRole('button', {name: 'Delete run', exact: true});
+        const deletions = () => requests.filter(request => request.method === 'runs.delete');
+        async function focused(button, message) {
+            await button.waitFor();
+            const handle = await button.elementHandle();
+            try {
+                await page.waitForFunction(el => document.activeElement === el, handle, {timeout: 3000});
+            } catch (error) {
+                throw new Error(message, {cause: error});
+            } finally {
+                await handle.dispose();
+            }
+        }
+
+        for (const key of ['Enter', 'Space']) {
+            await open.press(key);
+            await focused(keep, 'Opening confirmation must focus Keep run');
+            await page.keyboard.press(key);
+            await focused(open, 'Keeping the run must restore focus to its Delete button');
+        }
+        await open.click();
+        await focused(keep, 'Opening by pointer must also focus Keep run');
+        await page.keyboard.press('Tab');
+        await focused(confirm, 'Tab must reach Delete run without activating it');
+        for (const key of ['Enter', 'Space']) {
+            await page.keyboard.down(key);
+            await page.keyboard.down(key); // Held key repeat.
+            await page.keyboard.up(key);
+            await focused(confirm, 'Keyboard activation must leave confirmation open');
+            assert.equal(deletions().length, 0);
+        }
+        await page.keyboard.press('Escape');
+        await focused(open, 'Escape must cancel and restore focus to the same row');
+        assert.equal(deletions().length, 0);
+
+        let finishDelete;
+        state.holdMethod = 'runs.delete';
+        state.resume = new Promise(resolve => { finishDelete = resolve; });
+        await open.click();
+        const sent = page.waitForRequest(request => new URL(request.url()).pathname === '/preview/reply'
+            && request.method() === 'POST' && request.postDataJSON().method === 'runs.delete');
+        try {
+            await confirm.click();
+            await sent;
+            assert(await keep.isDisabled() && await confirm.isDisabled());
+            await page.keyboard.press('Escape');
+            assert(await keep.isVisible(), 'An already submitted request must stay pending');
+        } finally {
+            finishDelete();
+        }
+        await row.waitFor({state: 'detached'});
+        assert.deepEqual(deletions().map(request => request.params), [{runs: ['r-blue']}]);
+        assert(await page.locator('[data-run-id="r-rose"]').isVisible());
+    });
+}
+
 async function savedRuns(browser) {
     const state = {rows: structuredClone(library)};
     await previewStates(browser, state, '', async (page, requests) => {
@@ -467,8 +530,7 @@ async function workerSettings(browser) {
     });
 }
 
-const browser = await chromium.launch({headless: true, executablePath: process.env.CHROME_BINARY || undefined});
-try {
+async function fullSuite(browser) {
     await appSmoke(browser);
     await appSmoke(browser, {...session, roles: ['admin'], permissions: {
         view_data: false, run_simulations: false, simulator_settings: false
@@ -548,6 +610,13 @@ try {
     await compareRuns(browser);
     await workerSettings(browser);
     console.log('PASS FlightForge station navigation, form, results, saved runs, compare, settings and permissions (' + checks + ' layout and text checks).');
+}
+
+const browser = await chromium.launch({headless: true, executablePath: process.env.CHROME_BINARY || undefined});
+try {
+    await savedRunDeleteKeys(browser);
+    if (!process.argv.includes('--worker-delete-keys')) await fullSuite(browser);
+    console.log('PASS saved worker run confirmation keys and explicit pointer deletion.');
 } finally {
     await browser.close();
 }

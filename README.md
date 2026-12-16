@@ -195,7 +195,11 @@ Escape cancels until the deletion has been sent. Enter and Space never
 confirm deletion. The result lists each record separately. If a reply is
 lost, check the refreshed list before another attempt.
 
-The station cannot remove runs stored by FlightForge.
+FlightForge owns its saved runs. Its standalone catalogue uses the worker’s
+run-management permission (`run_simulations`) to delete one selected run.
+The station’s bulk deletion and file preview cover station-owned records.
+In the worker confirmation, **Keep run** receives focus. Escape cancels before
+submission. Enter and Space cannot activate **Delete run**.
 
 ## Data capture downloads
 
