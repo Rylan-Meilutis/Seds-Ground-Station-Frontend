@@ -21,16 +21,17 @@ const SETTINGS_LIST_CSS: &str = r#"
 .gs26-settings-section-text small{font-size:12px;font-weight:400;color:var(--gs26-text-muted,#94a3b8);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .gs26-settings :is(.gs26-settings-scope,.gs26-settings-layout > div,.gs26-dashboard-view-settings > div) > button:not(.gs26-info-button){height:auto!important;max-width:100%;white-space:normal;line-height:1.5!important}
 .gs26-settings .gs26-settings-sections button[data-settings-tab]{flex-wrap:wrap}
-.gs26-settings-sections [data-settings-tab] .gs26-settings-section-text{flex-basis:min-content;min-width:0;max-width:100%;overflow-wrap:break-word}
-.gs26-settings-sections [data-settings-tab] .gs26-settings-section-text :is(b,small){white-space:normal;overflow:visible;text-overflow:clip;line-height:1.5}
+.gs26-settings .gs26-settings-sections button[data-station-section]{min-width:0;max-width:100%;white-space:normal;line-height:1.5!important}
+.gs26-settings-sections .gs26-settings-section-text{flex-basis:min-content;min-width:0;max-width:100%;overflow-wrap:break-word;white-space:normal}
+.gs26-settings-sections .gs26-settings-section-text :is(b,small){white-space:normal;overflow:visible;text-overflow:clip;line-height:1.5}
 .gs26-settings .gs26-station-choice button{height:auto!important;min-height:44px!important;max-width:100%;white-space:normal;line-height:1.25!important}
 .gs26-settings-about{container-type:inline-size;min-width:0}
 @container(max-width:340px){.gs26-settings-about > div{--gs26-version-inset:2px}}
 /* Reclaim nested insets inside the scroll viewport, keeping the full card visible. */
 @media(max-width:390px){
-  .gs26-settings-dialog:has(:is([data-settings-tab],[data-testid="account-settings"],.gs26-settings-appearance,.gs26-settings-layout)){padding-inline:var(--gs-space-2)!important}
-  .gs26-settings:has(:is([data-settings-tab],[data-testid="account-settings"],.gs26-settings-appearance,.gs26-settings-layout)){padding-inline:var(--gs-space-1)!important}
-  .gs26-settings .gs26-settings-sections button[data-settings-tab]{flex-wrap:nowrap;gap:var(--gs-space-1);padding-inline:var(--gs-space-1)!important}
+  .gs26-settings-dialog:has(:is(.gs26-settings-sections,[data-testid="account-settings"],.gs26-settings-appearance,.gs26-settings-layout)){padding-inline:var(--gs-space-2)!important}
+  .gs26-settings:has(:is(.gs26-settings-sections,[data-testid="account-settings"],.gs26-settings-appearance,.gs26-settings-layout)){padding-inline:var(--gs-space-1)!important}
+  .gs26-settings .gs26-settings-sections button{flex-wrap:nowrap;gap:var(--gs-space-1);padding-inline:var(--gs-space-1)!important}
   .gs26-settings :is([data-testid="account-settings"],.gs26-settings-appearance){padding-inline:var(--gs-space-1)!important}
 }
 /* Match the closed native menu to the app palette even when the OS uses the opposite theme. */

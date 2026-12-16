@@ -139,7 +139,7 @@ impl Observation {
         if field.is_motor() {
             declared.label = field.label.clone();
             declared.level = setting_confirm::Level::Required;
-            declared.affects.push_str(" This changes Predicted in the burn report, live prediction, reruns and the Simulator.");
+            declared.affects.push_str(" This changes the Predicted values in the burn report, live prediction, reruns and the Simulator.");
         }
         Some((proposal, declared))
     }

@@ -607,13 +607,18 @@ const DIALOG_CSS: &str = r#"
 .gs26-setting-confirm-backdrop{position:fixed;inset:0;z-index:200001;background:#000a;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box}
 .gs26-setting-confirm{width:min(100%,480px);max-height:90vh;overflow:auto;background:var(--gs26-panel-background,#142534);color:var(--gs26-app-text,#e5e7eb);border:1px solid var(--gs26-border,#526579);border-radius:14px;padding:20px;box-sizing:border-box;box-shadow:0 12px 60px #0008}
 .gs26-setting-confirm h2{margin:0 0 12px;font-size:19px;line-height:1.3;overflow-wrap:anywhere}
-.gs26-setting-confirm dl{display:grid;gap:8px;margin:0}
-.gs26-setting-confirm dl>div{display:grid;grid-template-columns:minmax(64px,auto) 1fr;gap:10px;align-items:baseline}
+.gs26-setting-confirm dl{display:grid;gap:8px;margin:0;container:change-details / inline-size}
+.gs26-setting-confirm dl>div{display:grid;grid-template-columns:minmax(64px,auto) minmax(0,1fr);gap:10px;align-items:baseline}
+@container change-details (max-width:22em){
+  .gs26-setting-confirm dl>div{grid-template-columns:minmax(0,1fr);gap:var(--gs-space-1)}
+}
 .gs26-setting-confirm dt{font-size:13px;font-weight:600;color:var(--gs-text-muted,#94a3b8)}
 .gs26-setting-confirm dd{margin:0;line-height:1.45;overflow-wrap:anywhere}
 .gs26-setting-confirm-note{margin:14px 0 0;font-size:13px;color:var(--gs-text-muted,#94a3b8)}
 .gs26-setting-confirm-buttons{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:12px;margin-top:18px}
-.gs26-setting-confirm-buttons .gs-btn{min-height:44px;padding:10px 18px;width:auto}
+.gs26-setting-confirm-buttons .gs-btn{min-height:44px;padding:10px 18px;width:auto;max-width:100%;height:auto!important;line-height:1.4!important;white-space:normal}
+.gs26-setting-confirm-buttons .gs-btn.gs-btn--primary:enabled{background:var(--gs-accent);border-color:var(--gs-accent);color:var(--gs-surface)}
+.gs26-setting-confirm-buttons [data-setting-cancel]:focus{outline:2px solid var(--gs-accent);outline-offset:2px}
 "#;
 
 #[cfg(test)]
