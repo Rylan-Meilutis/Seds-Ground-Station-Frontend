@@ -25,7 +25,15 @@ The DAQ input selector is no longer duplicated in Data or Calibration. Loadcells
 shows one input control per setting the station lists in `GET /api/calibration/inputs`
 (today the 50 kg and the 1000 kg input), with the station's labels and choices.
 
-Ground Station also shows station-described choices in their listed categories. These read-only rows identify the saved choice, an unset value, or a saved choice no longer offered. Long selection labels wrap within choice buttons and dropdown fields. A disabled selection shows the station’s reason below the field. The options information button lists the captions and reasons for all choices.
+Ground Station shows the station’s choices in their listed categories.
+Readers see the current value. **Default** marks the option the station uses
+when no selection is saved. The info button lists option names, IDs and
+reasons for unavailable options. When the station grants editing, choose a
+button or use the drop-down. If the station requires confirmation, review the
+current and new choices and what the change affects. Choices with the same
+name show their positions in the list. The new value appears after the station
+accepts the change. A refusal keeps the last confirmed value. **Reload**
+reads the current list again.
 
 Both scopes open at a list of categories (icon, title, one-line summary), each
 opening its own page with **‹ All station settings** (or **‹ All settings**) to
@@ -112,7 +120,13 @@ controls; selecting a label never changes hardware policy.
 
 ## Checklists
 
-**File details** shows the station’s grain, its reported source, the motor filename and its SHA-256 version. Open any checklist to read the current station configuration, or use **Refresh** to read it again. Each missing field says **Not provided**. When the grain is missing, a station note can explain why. This applies to a pre-fire list regardless of its name. The panel is independent of checklist progress and sign-off.
+A checklist marked as required before launch includes the station’s short
+grain summary. **View file details** opens Ground Station settings when the
+station has provided the file information. The
+**File details** section shows the source and the first 12 characters of the
+file version. **Details** reveals the full SHA-256 value. **Copy full hash**
+copies it. This device remembers the disclosure state without saving the
+hash in that preference. Browsing a checklist never writes a setting.
 
 In **Checklists**, choose **Read only** to browse the station’s lists without changing them.
 Choose a list to see its items in the station’s order with their recorded status. If two

@@ -6,22 +6,33 @@ const endpoint = '/api/station/motor-prediction';
 const digest = '0123456789abcdef'.repeat(4);
 const lists = {revision:1,enforce_before_launch:false,checklists:[
     {id:'cabinet',title:'Desk inventory',required_before_launch:false,items:[{id:'paper',text:'Paper entry',checked:false}]},
-    {id:'folder',title:'Library notes',required_before_launch:false,items:[]}
+    {id:'folder',title:'Library notes',required_before_launch:true,items:[]},
+    {id:'index',title:'Index notes',required_before_launch:true,items:[]}
 ]};
 const example = await readJson('tests/fixtures/station-choice-readout.json');
 const input = (grain,grain_source,motor) => ({...example, setup:{...example.setup,grain,grain_source,motor}});
 const before = process.env.GS_PROVENANCE_BEFORE === '1';
+const region = '[data-station-file-details]';
+const status = '[data-station-select-status]';
+const isRead = request => new URL(request.url()).pathname===endpoint && request.method()==='GET';
 const browser = await launch();
 try {
     for (const theme of themes) {
         const held = deferred();
         let response = {json:example};
         let wait = held.promise;
+        let fixtureStarted, fixtureReturned;
         let replacementSession; const renewed = deferred();
         const client = await openStation(browser,{theme,reply:async(request,name)=>{
             if(name==='/api/checklists')return {json:lists};
+            if(name==='/api/station/settings/access')return {json:{version:1,settings:[]}};
             if(name==='/api/auth/session' && replacementSession){renewed.resolve();return {json:replacementSession};}
-            if(name===endpoint){assert.equal(request.method(),'GET');const reply=response;await wait;return reply;}
+            if(name===endpoint){
+                assert.equal(request.method(),'GET');
+                const reply=response,returned=fixtureReturned;
+                fixtureStarted?.resolve();
+                await wait;returned?.resolve();return reply;
+            }
         }});
         const {page} = client;
         const reads = () => client.gets.filter(p=>p===endpoint).length;
@@ -30,17 +41,44 @@ try {
             await navigate(page,'Checklists');
             const main = page.getByRole('main',{name:'Shared checklists'});
             await main.getByText('Paper entry',{exact:true}).waitFor();
-            const panel = main.getByRole('region',{name:'File details'});
+            const checklistPanel = main.getByRole('region',{name:'File details'});
+            const panel = page.locator(region);
+            const scope = page.getByRole('navigation',{name:'Settings scope'});
+            const mission = page.locator('[data-station-section="mission"]');
+            const clientTab = scope.getByRole('button',{name:'Client',exact:true});
+            const stationTab = scope.getByRole('button',{name:'Ground Station',exact:true});
             if(before){
                 await capture(page,'main[aria-label="Shared checklists"]','before-checklists',theme);
-                assert.equal(await panel.count(),0,'Before image unexpectedly contains File details');
+                assert.equal(await checklistPanel.count(),0,'Before image unexpectedly contains File details');
                 console.log('BASELINE '+theme+' · original checklist mounted, File details missing');
                 continue;
             }
-            await panel.getByText('Loading file details…',{exact:true}).waitFor();
-            const picture = async name=>capture(page,'[data-checklist-file-details]',name,theme,panel);
-            await picture('loading');
+            await main.getByRole('button',{name:'Read only',exact:true}).click();
+            const summary=main.locator('[data-checklist-file-summary]');
+            assert.equal(await checklistPanel.count(),0);
+            assert.equal(await summary.count(),0);
+            assert.equal(reads(),0);
+            await main.getByRole('button',{name:'Library notes',exact:true}).click();
+            await summary.getByText('Loading file details…',{exact:true}).waitFor();
+            await capture(page,'[data-checklist-file-summary]','checklist-loading',theme,summary);
             held.resolve();wait=undefined;
+            await summary.getByText('Motor grain: Sample entry, from the station setting',{exact:true}).waitFor();
+            await main.getByRole('button',{name:'Index notes',exact:true}).click();
+            await main.getByRole('heading',{name:'Index notes',exact:true}).waitFor();
+            await main.getByRole('button',{name:'Update progress',exact:true}).click();
+            const link=summary.getByRole('link',{name:'View file details',exact:true});
+            await link.waitFor();
+            assert.equal(await checklistPanel.count(),0);
+            assert.doesNotMatch(await main.innerText(),/sample-catalogue\.txt|[a-f0-9]{64}/i);
+            assert.equal(reads(),1,'two relevant checklists and the view switch reuse the current metadata');
+            await page.evaluate(()=>{
+                Object.defineProperty(navigator,'clipboard',{configurable:true,value:{
+                    writeText:async value=>{window.__deskClipboard=value;}
+                }});
+            });
+            await link.click();
+            await panel.waitFor();
+            const picture = name=>capture(page,region,name,theme,panel);
             const field = async(label,value)=>{
                 const term=panel.getByText(label,{exact:true});
                 assert.equal(await term.count(),1,label);
@@ -49,20 +87,43 @@ try {
             };
             await panel.getByText('Sample entry',{exact:true}).waitFor();
             await field('Grain','Sample entry');await field('Grain source','Station setting');
-            await field('Motor file','sample-catalogue.txt');await field('File version (SHA-256)',digest);
+            await field('Motor file','sample-catalogue.txt');await field('File version (SHA-256)',digest.slice(0,12));
+            const copy=panel.getByRole('button',{name:'Copy full hash',exact:true});
+            assert.ok(!(await panel.innerText()).includes(digest));
+            await copy.click();
+            await page.waitForFunction(expected=>window.__deskClipboard===expected,digest);
+            const disclosure=panel.getByRole('button',{name:'Details',exact:true});
+            await disclosure.click();await panel.getByText(digest,{exact:true}).waitFor();
+            assert.equal(await disclosure.getAttribute('aria-expanded'),'true');
+            await disclosure.click();await panel.getByText(digest,{exact:true}).waitFor({state:'detached'});
+            assert.equal(await disclosure.getAttribute('aria-expanded'),'false');
             assert.doesNotMatch(await panel.innerText(),/0\.1\.0-example|Notebook entries|Filed/);
             await picture('configured');
-            await main.getByRole('button',{name:'Read only',exact:true}).click();
-            await main.getByRole('button',{name:'Library notes',exact:true}).click();
-            await main.getByRole('heading',{name:'Library notes',exact:true}).waitFor();
-            await panel.getByText('Sample entry',{exact:true}).waitFor();
-            assert.equal(reads(),1,'view and list switches reuse the same read');
-            const refresh=async(body,verify)=>{
-                const initial=reads();response=body;
-                const delivered=page.waitForResponse(r=>new URL(r.url()).pathname===endpoint && r.request().method()==='GET');
-                await panel.getByRole('button',{name:'Refresh',exact:true}).click();
-                await delivered;
-                await verify();assert.equal(reads(),initial+1);
+            assert.equal(reads(),2,'Mission settings used its single catalogue GET for rows and metadata');
+            // Keep the underlying dashboard free of checklist reads during the owner checks.
+            await page.getByRole('button',{name:'Close',exact:true}).click();
+            await navigate(page,'Dashboard');
+            await navigate(page,'Settings');
+            const beginRead=async (body,heldOpen=false)=>{
+                await clientTab.click();
+                await panel.waitFor({state:'detached'});
+                const initial=reads();
+                response=body;
+                fixtureStarted=deferred();
+                const event=heldOpen?page.waitForRequest(isRead):page.waitForResponse(r=>isRead(r.request()));
+                await stationTab.click();
+                await event;
+                await fixtureStarted.promise;
+                fixtureStarted=undefined;
+                assert.equal(reads(),initial+1,'entering Ground Station makes exactly one catalogue GET');
+                return initial+1;
+            };
+            const refresh=async(body,verify,openMission=true)=>{
+                // Re-enter Ground Station to remount its catalogue reader after each fixture change.
+                const expected=await beginRead(body);
+                if(openMission)await mission.click();
+                await verify();
+                assert.equal(reads(),expected,'file identity uses the same read as the settings rows');
             };
             await refresh({json:input('Recorded entry','record',{name:'plain.txt',sha256:null})},async()=>{
                 await panel.getByText('Recorded entry',{exact:true}).waitFor();await field('Grain source','Record');await field('File version (SHA-256)','Not provided');
@@ -72,62 +133,86 @@ try {
             });await picture('file-default');
             await refresh({json:input(null,null,{name:'retained.txt',sha256:'invalid'})},async()=>{
                 await panel.getByText('retained.txt',{exact:true}).waitFor();await field('Grain','Not provided');await field('Grain source','Not provided');await field('File version (SHA-256)','Not provided');
+                assert.equal(await copy.count(),0);assert.equal(await disclosure.count(),0);
             });await picture('partial');
-            await refresh({status:404,body:'Missing route'},()=>panel.getByText('This station does not provide file details.',{exact:true}).waitFor());
-            await picture('older-station');
-            await refresh({json:{settings:[]}},()=>panel.getByText('This station does not provide file details.',{exact:true}).waitFor());
-            await refresh({contentType:'text/html',body:'<!DOCTYPE html><html><body>Private fixture shell</body></html>'},()=>panel.getByText('This station does not provide file details.',{exact:true}).waitFor());
-            assert.equal(await panel.getByText('Private fixture shell').count(),0);
-            await refresh({json:{setup:'invalid'}},()=>panel.getByText('The station’s file details could not be read.',{exact:true}).waitFor());
+            const absent=async()=>{
+                await page.locator('[data-settings-access="none"]').filter({hasText:'No editable settings.'}).waitFor();
+                await page.locator(status).waitFor({state:'detached'});
+                assert.equal(await panel.count(),0);
+                assert.equal(await page.locator('[data-station-select-group]').count(),0);
+            };
+            await refresh({status:404,body:'Missing route'},absent,false);
+            await capture(page,'[data-settings-access="none"]','older-station',theme);
+            await refresh({json:{settings:[]}},absent,false);
+            const {setup:unusedSetup,...choicesOnly}=example;
+            await refresh({json:choicesOnly},async()=>{
+                await page.locator('[data-station-select-group]').getByRole('heading',{name:'Notebook entries'}).waitFor();
+                assert.equal(await panel.count(),0,'offered settings alone do not establish file identity');
+            });
+            await refresh({contentType:'text/html',body:'<!DOCTYPE html><html><body>Stationery index shell</body></html>'},absent,false);
+            assert.equal(await page.getByText('Stationery index shell',{exact:true}).count(),0);
+            await refresh({json:{...example,setup:'invalid'}},()=>panel.getByText('The station’s file details could not be read.',{exact:true}).waitFor());
             await picture('malformed');
             const refusal='The sample entry has no recorded source.';
-            await refresh({json:{setup:{grain:null,refusal,motor:{name:'notes.txt',sha256:null}}}},async()=>{
+            await refresh({json:{version:1,settings:[],setup:{grain:null,refusal,motor:{name:'notes.txt',sha256:null}}}},async()=>{
                 await panel.getByText(refusal,{exact:true}).waitFor();await field('Grain','Not provided');
                 await field('Motor file','notes.txt');await field('File version (SHA-256)','Not provided');
             });await picture('station-note');
             const longReason='This sample was archived before the catalogue supplied an entry for this page.';
-            await refresh({json:{setup:{refusal:longReason}}},()=>panel.getByRole('button',{name:'About Station note',exact:true}).waitFor());
+            await refresh({json:{...example,setup:{refusal:longReason}}},()=>panel.getByRole('button',{name:'About Station note',exact:true}).waitFor());
             await panel.getByRole('button',{name:'About Station note',exact:true}).click();
             const note=page.getByRole('dialog',{name:'Station note',exact:true});
             await note.getByText(longReason,{exact:true}).waitFor();
             await note.getByRole('button',{name:'Close',exact:true}).click();
-            await refresh({status:403,json:{reason:'Archive access denied.'}},()=>panel.getByText('Archive access denied.',{exact:true}).waitFor());
-            assert.equal(await panel.getByText('retained.txt',{exact:true}).count(),0);
-            await picture('denied');
-            // Check unmount while this viewer is still current. Replacing a login can
-            // independently remount the dashboard and return it to its default tab.
-            const pending=deferred();wait=pending.promise;
-            const count=reads();await panel.getByRole('button',{name:'Refresh',exact:true}).click();
-            await panel.getByText('Loading file details…',{exact:true}).waitFor();assert.equal(reads(),count+1);
-            await navigate(page,'Dashboard');pending.resolve();await panel.waitFor({state:'detached'});
-            assert.equal(reads(),count+1);
-            wait=undefined;response={json:example};
-            await navigate(page,'Checklists');
-            await panel.getByText('Sample entry',{exact:true}).waitFor();
-            assert.equal(reads(),count+2,'returning to the checklist starts a new viewer read');
-            const previous=deferred();wait=previous.promise;
-            response={json:input('Earlier entry','setting',{name:'earlier.txt',sha256:digest})};
-            await panel.getByRole('button',{name:'Refresh',exact:true}).click();
-            await panel.getByText('Loading file details…',{exact:true}).waitFor();
+            await refresh({status:403,json:{reason:'Archive access denied.'}},async()=>{
+                await page.locator(status).filter({hasText:'Archive access denied.'}).waitFor();
+                assert.equal(await panel.count(),0);
+                assert.equal(await page.getByText('retained.txt',{exact:true}).count(),0);
+            },false);
+            await capture(page,status,'denied',theme);
+            const pending=deferred(), detachedReply=deferred();
+            wait=pending.promise;fixtureReturned=detachedReply;
+            await beginRead({json:input('Detached entry','record',{name:'detached.txt',sha256:digest})},true);
+            await page.locator(status).filter({hasText:'Reading station choices…'}).waitFor();
+            await capture(page,status,'loading',theme);
+            const count=reads();
+            await clientTab.click();
+            pending.resolve();await detachedReply.promise;
+            assert.equal(await panel.count(),0);
+            assert.equal(reads(),count,'unmounted settings do not start another read');
+            wait=undefined;fixtureReturned=undefined;
+            await refresh({json:example},()=>panel.getByText('Sample entry',{exact:true}).waitFor());
+            assert.equal(reads(),count+1,'returning to Ground Station starts a new read');
+            const previous=deferred(), oldReply=deferred();
+            wait=previous.promise;fixtureReturned=oldReply;
+            await beginRead({json:input('Earlier entry','setting',{name:'earlier.txt',sha256:digest})},true);
+            await page.locator(status).filter({hasText:'Reading station choices…'}).waitFor();
             const oldCount=reads();
             const fixtureSession=await page.evaluate(()=>JSON.parse(localStorage.getItem('auth_session_v1')).entries[0].session.session);
             assert.ok(fixtureSession.username && fixtureSession.username!=='Second sample viewer');
             replacementSession={...fixtureSession,username:'Second sample viewer'};
-            response={json:input('Replacement entry','setting',{name:'second.txt',sha256:null})};wait=undefined;
+            response={json:input('Replacement entry','setting',{name:'second.txt',sha256:null})};wait=undefined;fixtureReturned=undefined;
             await Promise.race([renewed.promise,page.waitForTimeout(12000).then(()=>{throw new Error('The authenticated session was never refreshed');})]);
             await page.waitForFunction(()=>JSON.parse(localStorage.getItem('auth_session_v1')).entries[0].session.session.username==='Second sample viewer');
-            // A host may remount its entire dashboard on sign-in. If it chooses the default tab,
-            // return through the ordinary navigation; the reader must request the new owner itself.
-            await page.waitForTimeout(350);
-            if(!await main.isVisible())await navigate(page,'Checklists');
+            // A sign-in change may remount the whole dashboard. Reopen Settings only
+            // if it closed; an already-mounted reader must adopt the new owner itself.
+            await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+            if(!await scope.isVisible())await navigate(page,'Settings');
+            if(await clientTab.getAttribute('aria-pressed')==='true')await stationTab.click();
+            await page.waitForSelector('[data-station-section="mission"],[data-station-file-details]');
+            if(await mission.isVisible())await mission.click();
             await panel.getByText('Replacement entry',{exact:true}).waitFor();
             assert.ok(reads()>oldCount,'a replacement viewer got an automatic read');
-            previous.resolve();
-            await field('Motor file','second.txt');assert.equal(await panel.getByText('Earlier entry',{exact:true}).count(),0);
+            previous.resolve();await oldReply.promise;
+            await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+            await field('Motor file','second.txt');
+            assert.equal(await panel.getByText('Earlier entry',{exact:true}).count(),0);
+            assert.equal(await panel.getByText('earlier.txt',{exact:true}).count(),0);
+            assert.equal(await copy.count(),0);
             await picture('replacement');
             client.assertIsolated();assert.deepEqual(client.puts,[]);assert.deepEqual(client.records,[]);
-            console.log('PASS '+theme+' · ten states and source/permission checks, no writes');
+            console.log('PASS '+theme+' · read-only checklist and settings provenance, failure and owner changes, no writes');
         } finally {held.resolve();await client.close();}
     }
-    assert.ok(!before,'The visible checklist is missing its read-only File details');
+    assert.ok(!before,'Historical baseline only: the original checklist had no file provenance readout');
 } finally {await browser.close();}

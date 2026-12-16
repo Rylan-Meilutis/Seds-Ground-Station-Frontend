@@ -1,5 +1,5 @@
 //! GroundStation-owned checklist progress and administrator-managed templates.
-mod file_details;
+pub(in crate::telemetry_dashboard) mod file_details;
 mod read_only;
 
 use super::{
@@ -30,6 +30,10 @@ struct Checklist {
     required_before_launch: bool,
     items: Vec<Item>,
 }
+fn show_file_summary(selected: Option<&Checklist>, editing: bool, current_document: bool) -> bool {
+    current_document && !editing && selected.is_some_and(|list| list.required_before_launch)
+}
+
 #[derive(Clone, Default, Serialize, Deserialize, PartialEq)]
 struct Signoff {
     checklist_id: String,
@@ -297,13 +301,15 @@ pub(super) fn ChecklistsTab(theme: ThemeConfig) -> Element {
             .or_else(|| snapshot.checklists.first())
             .cloned()
     };
-    let show_file_details = current.is_some()
-        && draft.read().is_none()
-        && *loaded.read()
-        && document_owner
-            .read()
-            .as_ref()
-            .is_some_and(|owner| owner.is_current());
+    let show_file_details = show_file_summary(
+        current.as_ref(),
+        draft.read().is_some(),
+        *loaded.read()
+            && document_owner
+                .read()
+                .as_ref()
+                .is_some_and(|owner| owner.is_current()),
+    );
 
     let signoffs_supported = document.read().signoffs.is_some();
     let missing = document
@@ -474,6 +480,20 @@ pub(super) fn ChecklistsTab(theme: ThemeConfig) -> Element {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn file_summary_requires_a_current_unedited_list_with_the_station_flag() {
+        let mut list = Checklist {
+            title: "Desk inventory".into(),
+            ..Default::default()
+        };
+        assert!(!show_file_summary(None, false, true));
+        assert!(!show_file_summary(Some(&list), false, true));
+        list.required_before_launch = true;
+        assert!(show_file_summary(Some(&list), false, true));
+        assert!(!show_file_summary(Some(&list), true, true));
+        assert!(!show_file_summary(Some(&list), false, false));
+    }
+
     #[test]
     fn checklist_read_errors_show_the_station_reason_or_the_status() {
         let reason = "Sample access refused";

@@ -118,3 +118,16 @@ not the page behind them. A control merely overlapping text is not such a
 layer and is still reported.
 
 Use **Antenna aim** and **Mic controls** in Tools. Keep **Sign in** and **Sign out** under Client → Account. Use **Client → About** for version information. In installed apps, **Change station** under **Client → Station** opens the station chooser and **App icon** changes the icon on this device.
+
+## Station choices
+
+Use the option label the station provides. If it has no label, show its ID.
+Show **Default** beside the station’s default choice. Put identifiers and
+the full list of explanations in the info dialog. **No selection** means the
+station has neither a saved choice nor a known default. **Saved choice
+unavailable** means the stored choice no longer matches the offered list.
+If the saved and proposed names look alike, identify each choice by its
+position in the confirmation and the station’s audit.
+
+File versions use the first 12 characters in the summary. **Details** and
+**Copy full hash** expose the complete value only when it is valid.

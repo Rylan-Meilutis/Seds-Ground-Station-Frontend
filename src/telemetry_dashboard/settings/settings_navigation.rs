@@ -143,6 +143,7 @@ pub(in crate::telemetry_dashboard) static CALIBRATION_REQUEST: GlobalSignal<u64>
     Signal::global(|| 0);
 pub(in crate::telemetry_dashboard) fn select_scope(scope: &str) {
     let scope = normalize_scope(scope);
+    clear_file_details_focus();
     super::persist::set_string("settings-scope", scope);
     *SCOPE.write() = scope.into();
 }
@@ -152,12 +153,14 @@ pub(super) static SECTION_OPEN: GlobalSignal<bool> =
     Signal::global(|| super::persist::get_string("station-settings-open").as_deref() == Some("1"));
 /// Opens a Ground Station category's page.
 pub(in crate::telemetry_dashboard) fn select_section(section: StationSection) {
+    clear_file_details_focus();
     super::persist::set_string("station-settings-section", section.key());
     *SECTION.write() = section;
     *SECTION_OPEN.write() = true;
 }
 /// Back to the list of Ground Station categories.
 pub(super) fn close_section() {
+    clear_file_details_focus();
     *SECTION_OPEN.write() = false;
 }
 /// Open the procedure page without changing remembered settings preferences.
@@ -194,6 +197,26 @@ pub(in crate::telemetry_dashboard) const STATION_LOCATIONS_PATH: &str =
 pub(in crate::telemetry_dashboard) fn open_station_positions() {
     open_station_category(StationSection::Locations, false);
 }
+/// The checklist link scrolls to the read-only region once Settings has mounted it.
+static FILE_DETAILS_FOCUS: GlobalSignal<bool> = Signal::global(|| false);
+
+pub(in crate::telemetry_dashboard) fn open_station_file_details() {
+    open_station_category(StationSection::Mission, false);
+    *FILE_DETAILS_FOCUS.write() = true;
+}
+
+fn clear_file_details_focus() {
+    if *FILE_DETAILS_FOCUS.peek() {
+        *FILE_DETAILS_FOCUS.write() = false;
+    }
+}
+
+pub(in crate::telemetry_dashboard) fn take_file_details_focus() -> bool {
+    let pending = *FILE_DETAILS_FOCUS.peek();
+    clear_file_details_focus();
+    pending
+}
+
 /// Settings > Ground Station at `section`, from anywhere in the app.
 fn open_station_category(section: StationSection, scroll_pairing: bool) {
     select_scope("station");
@@ -712,6 +735,25 @@ mod station_pairing_link_tests {
             open_station_positions();
             assert_eq!(*SECTION.peek(), StationSection::Locations);
             assert_eq!(*STATION_PAIRING_REQUEST.peek(), before + 2);
+        });
+    }
+    #[test]
+    fn file_details_link_uses_mission_and_focuses_the_region_only_once() {
+        let mut dom = VirtualDom::new(|| rsx! {});
+        dom.rebuild_in_place();
+        dom.in_runtime(|| {
+            let before = *STATION_PAIRING_REQUEST.peek();
+            open_station_file_details();
+            assert_eq!(*STATION_PAIRING_REQUEST.peek(), before + 1);
+            assert_eq!(&*SCOPE.peek(), "station");
+            assert_eq!(*SECTION.peek(), StationSection::Mission);
+            assert!(*SECTION_OPEN.peek());
+            assert!(!take_station_pairing_scroll());
+            assert!(take_file_details_focus());
+            assert!(!take_file_details_focus());
+            open_station_file_details();
+            open_station_positions();
+            assert!(!take_file_details_focus());
         });
     }
     #[test]

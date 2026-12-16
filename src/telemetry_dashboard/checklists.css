@@ -6,6 +6,14 @@
 
 .gs26-checklist-sync,.gs26-checklist-conflict,.gs26-checklist-versions button{min-width:0;box-sizing:border-box}.gs26-checklist-conflict h4{overflow-wrap:anywhere}
 
+.gs26-checklists > header > button,
+.gs26-checklist-layout > nav > button[aria-current],
+.gs26-checklists > .gs-btn-row > button[aria-pressed],
+.gs26-checklist-readonly [role="group"][aria-label="Checklist"] button {
+  height: auto !important;
+  line-height: 1.4 !important;
+}
+
 /* Reviewed versions contain receipt metadata, so their touch target grows to fit. */
 .gs26-checklists .gs26-checklist-versions button{height:auto!important;min-height:5rem!important}
 
@@ -14,10 +22,5 @@
 .gs26-checklist-readonly .gs-btn { height: auto !important; white-space: normal; }
 .gs26-checklist-readonly .gs-btn > span { min-width: 0; overflow-wrap: anywhere; }
 
-.gs26-checklist-file-details { min-width: 0; margin-top: var(--gs-space-3); }
-.gs26-checklist-file-details .gs-section-header { flex-wrap: wrap; }
-.gs26-checklist-file-details h3 { margin: 0; }
-.gs26-checklist-file-details dl { display: grid; grid-template-columns: fit-content(45%) minmax(0, 1fr); gap: var(--gs-space-2) var(--gs-space-3); }
-.gs26-checklist-file-details dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
-.gs26-checklist-file-hash { font: inherit; }
-@media (max-width: 640px) { .gs26-checklist-file-details dl { grid-template-columns: minmax(0, 1fr); } }
+[data-checklist-file-summary] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--gs-space-2); }
+[data-checklist-file-summary] .gs-btn { height: auto !important; line-height: 1.35 !important; max-width: 100%; white-space: normal; padding-block: var(--gs-space-2) !important; }

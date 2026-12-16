@@ -10,7 +10,7 @@ const many=[short[0],{...short[1],disabled:true,reason:'The desk is closed.'},{v
 const field=(id,label,options,extra={})=>({id,label,section,group,type:'select',options:options.map(o=>({disabled:false,reason:null,...o})),
     value:null,default:'short',configured:false,editable:true,help:'Office sample.',...extra});
 const rows=[field('page','Page format',many,{configured:true,value:'long'}),field('index','Index style',short),
-    field('stock','Paper stock',many,{configured:true,value:'retired'}),field('unused','Spare list',[])];
+    field('stock','Paper stock',many,{configured:true,value:'retired'}),field('unused','Spare list',[],{default:null})];
 const selector='[data-station-select-group]';
 async function enter(page){
     await navigate(page,'Settings');
@@ -21,26 +21,36 @@ async function sectionPage(page){
 }
 function readableSelection(row, expected) {
     return async frame => {
-        const visible = await row.evaluate(root => {
-            const caption = root.querySelector('.gs26-readout-caption');
-            const field = root.querySelector('select:disabled');
-            if (!field || !caption?.checkVisibility({opacityProperty:true, visibilityProperty:true})) return null;
-            const range = document.createRange();
-            range.selectNodeContents(caption);
-            const box = field.getBoundingClientRect();
-            const lines = [...range.getClientRects()].filter(line => line.width && line.height);
-            const fits = lines.length > 0 && lines.every(line =>
-                line.left >= box.left && line.right <= box.right - 12 &&
-                line.top >= box.top - 1 && line.bottom <= box.bottom + 1);
-            const wholeWords = [...caption.textContent.matchAll(/\S+/g)].every(match => {
-                const word = document.createRange();
-                word.setStart(caption.firstChild, match.index);
-                word.setEnd(caption.firstChild, match.index + match[0].length);
-                return word.getClientRects().length === 1;
-            });
-            return {text:caption.textContent, fits, wholeWords, hidden:caption.getAttribute('aria-hidden')};
+        const caption = row.getByText(expected,{exact:true});
+        await caption.waitFor();
+        const visible = await caption.evaluate(text => {
+            const row = text.closest('[data-station-select-id]');
+            const box = row.getBoundingClientRect();
+            const walker = document.createTreeWalker(text, NodeFilter.SHOW_TEXT);
+            let words = 0, fits = true, wholeWords = true;
+            for (let node=walker.nextNode(); node; node=walker.nextNode()) {
+                for (const word of node.textContent.matchAll(/\S+/g)) {
+                    const range = document.createRange();
+                    range.setStart(node,word.index);
+                    range.setEnd(node,word.index+word[0].length);
+                    const lines = [...range.getClientRects()].filter(line=>line.width && line.height);
+                    words++;
+                    wholeWords &&= lines.length===1;
+                    fits &&= lines.every(line=>line.left>=box.left-1 && line.right<=box.right+1 &&
+                        line.top>=box.top-1 && line.bottom<=box.bottom+1);
+                    for (let el=text; el && el!==row; el=el.parentElement) {
+                        const style=getComputedStyle(el), clip=el.getBoundingClientRect();
+                        if (['hidden','clip','auto','scroll'].includes(style.overflowX))
+                            fits &&= lines.every(line=>line.left>=clip.left-1 && line.right<=clip.right+1);
+                        if (['hidden','clip','auto','scroll'].includes(style.overflowY))
+                            fits &&= lines.every(line=>line.top>=clip.top-1 && line.bottom<=clip.bottom+1);
+                    }
+                }
+            }
+            return {visible:text.checkVisibility({opacityProperty:true,visibilityProperty:true}) &&
+                !text.closest('[aria-hidden=true]'), fits:words>0 && fits, wholeWords};
         });
-        assert.deepEqual(visible, {text:expected, fits:true, wholeWords:true, hidden:'true'}, JSON.stringify(frame));
+        assert.deepEqual(visible,{visible:true,fits:true,wholeWords:true},JSON.stringify(frame));
     };
 }
 async function exercise(browser,theme) {
@@ -68,25 +78,34 @@ async function exercise(browser,theme) {
         const card=page.locator(selector).filter({has:page.getByRole('heading',{name:group,exact:true})});
         await card.waitFor();
         await capture(page,'.gs26-station-subhead','readout-subhead',theme);
-        const selected=card.getByRole('combobox',{name:'Page format'}), retired=card.getByRole('combobox',{name:'Paper stock'});
-        assert.ok(await selected.isDisabled()); assert.equal(await selected.inputValue(),'long');
-        assert.equal(await selected.locator('option:checked').textContent(),'Columns — The desk is closed.');
-        await card.locator('[data-station-select-id=page] p.gs-disabled-reason').filter({hasText:'The desk is closed.'}).waitFor();
-        assert.equal(await retired.inputValue(),'');assert.equal(await retired.locator('option:checked').textContent(),'Saved choice unavailable');
-        const index=card.locator('[data-station-select-id="index"]');
-        assert.equal(await index.getByRole('button',{name:'Columns',exact:true}).count(),2);
-        assert.equal(await index.locator('[aria-pressed=true]').count(),0);
-        await index.getByText('Not set',{exact:true}).waitFor(); await card.getByText('No options',{exact:true}).waitFor();
-        await card.getByText('4 options',{exact:true}).first().waitFor();
         const pageField=card.locator('[data-station-select-id="page"]');
-        await capture(page,selector,'readout-values',theme,pageField,undefined,readableSelection(pageField,'Columns'));
         const retiredField=card.locator('[data-station-select-id="stock"]');
+        const index=card.locator('[data-station-select-id="index"]');
+        const spare=card.locator('[data-station-select-id="unused"]');
+        assert.equal(await card.locator('select,button[aria-pressed]').count(),0,'a viewer sees plain values');
+        assert.equal(await card.getByRole('button',{name:'Save',exact:true}).count(),0);
+        await pageField.getByText('Columns',{exact:true}).waitFor();
+        await pageField.locator('.gs-disabled-reason').filter({hasText:'The desk is closed.'}).waitFor();
+        await retiredField.getByText('Saved choice unavailable',{exact:true}).waitFor();
+        assert.match(await index.innerText(),/\bColumns\b/);
+        await index.getByText('Default',{exact:true}).waitFor();
+        await spare.getByText('No selection',{exact:true}).waitFor();
+        assert.doesNotMatch(await card.innerText(),/\bNot set\b|\b\d+ options?\b|View only\./i);
+        await capture(page,selector,'readout-values',theme,pageField,undefined,readableSelection(pageField,'Columns'));
         await capture(page,selector,'readout-retired',theme,retiredField,undefined,readableSelection(retiredField,'Saved choice unavailable'));
-        const info=card.getByRole('button',{name:'About Options for Page format',exact:true});
+        const info=pageField.getByRole('button',{name:'About Page format',exact:true});
         await info.focus();await page.keyboard.press('Enter');
-        const dialog=page.getByRole('dialog',{name:'Options for Page format'});
-        await dialog.getByText(/The sample has no grid\./).waitFor();
-        await capture(page,'[role="dialog"][aria-label="Options for Page format"]','readout-reasons',theme);
+        const dialog=page.getByRole('dialog',{name:'Page format',exact:true});
+        await dialog.waitFor();
+        const help=await dialog.innerText();
+        for(const item of many){
+            assert.ok(help.includes(item.value), 'Help identifies each offered value');
+            assert.ok(help.includes(item.label), 'Help includes the supplied option label');
+            if(item.reason)assert.ok(help.includes(item.reason), 'Help includes the station refusal');
+        }
+        assert.equal(await dialog.locator('input,select,a[href]').count(),0);
+        assert.deepEqual(await dialog.getByRole('button').allTextContents(),['Close']);
+        await capture(page,'[role="dialog"][aria-label="Page format"]','readout-reasons',theme);
         await dialog.getByRole('button',{name:'Close',exact:true}).click();
         assert.deepEqual(station.puts,[]);assert.deepEqual(station.records,[]);
         assert.equal(station.gets.filter(p=>p===path).length,1);
@@ -95,6 +114,7 @@ async function exercise(browser,theme) {
 }
 async function state(browser,theme,which) {
     let accessReads=0;
+    const duplicateCase=which==='duplicate-editor' || which==='legacy-viewer';
     const station=await openStation(browser,{theme,allowed:which==='contract',reply:async(req,name)=>{
         if(which==='retry' && name==='/api/station/settings/access'){
             accessReads++;
@@ -102,6 +122,12 @@ async function state(browser,theme,which) {
                 {json:{version:1,settings:[{id:'example_desk',section:'network',label:'Desk access',editable:true}]}};
         }
         if(name==='/api/station/parameters')return {json:{version:1,revision:0,parameters:[],warnings:[]}};
+        if(which==='mixed-grants' && name==='/api/station/settings/access')
+            return {json:{version:1,settings:[
+                {id:'page',section,label:'Page format',editable:false},
+                {id:'index',section,label:'Index style',editable:true}]}};
+        if(duplicateCase && name==='/api/station/settings/access')
+            return {json:{version:1,settings:[{id:'page',section,label:'Page format',editable:true}]}};
         if(which==='contract' && name==='/api/station/settings/access'){
             const settings=example.settings.map(({id,label,section,editable,edit_permission})=>
                 ({id,label,section,editable,requires:[[edit_permission]]}));
@@ -112,6 +138,11 @@ async function state(browser,theme,which) {
         if(name===path){
             assert.equal(req.method(),'GET');
             if(which==='contract')return {json:example};
+            if(which==='mixed-grants')return {json:{version:1,revision:3,settings:[
+                field('page','Page format',many,{configured:true,value:'ruled',editable:true}),
+                field('index','Index style',short,{configured:true,value:'short',editable:false})]}};
+            if(duplicateCase)return {json:{version:1,...(which==='duplicate-editor'?{revision:3}:{}),
+                settings:[field('page','Page format',many,{configured:true,value:'long',edit_permission:'edit_settings'})]}};
             if(which==='shell')return {status:200,contentType:'text/html',body:'<!doctype html><html lang="en"></html>'};
             if(which==='malformed')return {status:200,contentType:'text/plain',body:'unreadable sample'};
             if(which==='custom')return {json:{settings:[field('custom','Desk book',[],{section:'custom-paper',group:'Paper trays'})]}};
@@ -132,15 +163,45 @@ async function state(browser,theme,which) {
             const first = rows.nth(0).getByRole('button',{name:'Sample catalogue',exact:true});
             const second = rows.nth(1).getByRole('button',{name:'Filed',exact:true});
             for(const choice of [first, second]){
+                await choice.waitFor();
                 assert.equal(await choice.getAttribute('aria-pressed'),'true');
-                assert.ok(await choice.isDisabled());
+                assert.ok(await choice.isEnabled());
             }
-            assert.equal(await card.getByText(example.setup.motor.name,{exact:true}).count(),0);
-            assert.equal(await card.getByRole('button',{name:'Save',exact:true}).count(),0);
+            assert.ok(await rows.nth(0).getByRole('button',{name:/^Desk notes/}).isDisabled());
+            assert.equal(await rows.getByText(example.setup.motor.name,{exact:true}).count(),0);
             assert.equal(station.gets.filter(name=>name===path).length,1);
             await capture(p,selector,'readout-contract',theme);
+        }else if(which==='mixed-grants'){
+            await sectionPage(p);
+            const card=p.locator(selector);
+            await card.locator('[data-station-select-id="page"]').getByText('Ruled',{exact:true}).waitFor();
+            const index=card.locator('[data-station-select-id="index"]');
+            await index.waitFor();
+            assert.match(await index.innerText(),/\bColumns\b/);
+            assert.equal(await card.locator('select,button[aria-pressed]').count(),0,
+                'row permission and independent settings access are both required');
+        }else if(duplicateCase){
+            await sectionPage(p);
+            const row=p.locator('[data-station-select-id="page"]');
+            await row.waitFor();
+            if(which==='duplicate-editor'){
+                const select=row.getByRole('combobox',{name:'Page format',exact:true});
+                await select.waitFor();
+                assert.ok(await select.isEnabled());
+                assert.equal(await select.inputValue(),'long');
+                const options=await select.locator('option').evaluateAll(items=>items.map(o=>[o.value,o.disabled]));
+                assert.deepEqual(options,[['short',false],['long',true],['grid',true],['ruled',false]]);
+                assert.equal(await select.getByRole('option',{name:/^Columns\b/}).count(),2);
+            }else{
+                assert.equal(await row.locator('select,button[aria-pressed]').count(),0,
+                    'matching grants cannot edit without a station revision');
+                await row.getByText('Columns',{exact:true}).waitFor();
+            }
+            await row.locator('.gs-disabled-reason').filter({hasText:'The desk is closed.'}).waitFor();
         }else if(which==='reader'){
-            await sectionPage(p);const card=p.locator(selector);await card.waitFor();assert.equal(await card.locator('button[aria-pressed=true]').count(),1);
+            await sectionPage(p);const card=p.locator(selector);await card.waitFor();
+            assert.equal(await card.locator('select,button[aria-pressed]').count(),0);
+            await card.getByText('Columns',{exact:true}).waitFor();
             assert.equal(await p.locator('[data-station-parameter]').count(),0);await capture(p,selector,'readout-reader',theme);
         }else if(which==='retry'){
             const error=p.locator('[data-settings-access=failed]');await error.getByRole('button',{name:'Try again'}).waitFor();
@@ -158,6 +219,7 @@ async function state(browser,theme,which) {
             const card=p.locator(selector);await card.getByRole('heading',{name:'Paper trays'}).waitFor();await capture(p,selector,'readout-custom-section',theme);
         }else if(which==='denied'||which==='error'||which==='malformed'){
             const status=p.locator('[data-station-select-status]');await status.getByText(which==='denied'?'Reader access paused.':which==='malformed'?'Choice list unreadable.':'Desk catalogue unavailable.',{exact:true}).waitFor();
+            assert.equal(await p.locator('[data-station-select-id]').count(),0);
             await capture(p,'[data-station-select-status]','readout-'+which,theme);
         }else{
             await p.waitForFunction(()=>document.querySelector('[data-settings-access=none]')&&!document.querySelector('[data-station-select-status]'));
@@ -169,6 +231,6 @@ async function state(browser,theme,which) {
 }
 const browser=await launch();
 try {
-    for(const theme of themes){await exercise(browser,theme);if(!before)for(const name of ['contract','reader','retry','custom','empty','older','shell','malformed','denied','error'])await state(browser,theme,name);}
+    for(const theme of themes){await exercise(browser,theme);if(!before)for(const name of ['contract','duplicate-editor','legacy-viewer','mixed-grants','reader','retry','custom','empty','older','shell','malformed','denied','error'])await state(browser,theme,name);}
     console.log('PASS station choice presentation,',before?'prior UI':'configured and unavailable values, permission, disabled reasons, zero writes');
 } finally {await browser.close();}

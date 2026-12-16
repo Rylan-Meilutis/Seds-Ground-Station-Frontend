@@ -11,7 +11,7 @@ fn desk(configured: bool, value: Option<&str>) -> Value {
 fn saved_choice_joins_by_value_and_reports_the_existing_disabled_reason() {
     let catalog = Catalog::from_wire(json!({"settings":[desk(true,Some("two"))]})).unwrap();
     assert!(catalog.contains("mission"));
-    let field = &catalog.0[0];
+    let field = &catalog.fields[0];
     let picked = field.selected().unwrap();
     assert_eq!(picked.value, "two");
     assert_eq!(picked.label, "Printed");
@@ -24,7 +24,7 @@ fn saved_choice_joins_by_value_and_reports_the_existing_disabled_reason() {
 #[test]
 fn implicit_defaults_conflicting_selections_and_retired_options_remain_distinct() {
     for (configured, value, caption) in [
-        (false, None, NOT_SET),
+        // Implicit choices are covered by the station default test below.
         (true, None, UNAVAILABLE),
         (true, Some("retired"), UNAVAILABLE),
         (false, Some("one"), UNAVAILABLE),
@@ -32,8 +32,8 @@ fn implicit_defaults_conflicting_selections_and_retired_options_remain_distinct(
         let mut row = desk(configured, value);
         row["default"] = json!("one");
         let catalog = Catalog::from_wire(json!({"settings":[row]})).unwrap();
-        assert!(catalog.0[0].selected().is_none());
-        assert_eq!(catalog.0[0].missing_label(), caption);
+        assert!(catalog.fields[0].selected().is_none());
+        assert_eq!(catalog.fields[0].missing_label(), caption);
     }
 }
 
@@ -90,7 +90,7 @@ fn missing_value_is_not_an_unset_choice_and_duplicate_setting_ids_are_invalid() 
     field.as_object_mut().unwrap().remove("value");
     assert!(Catalog::from_wire(json!({"settings":[field]})).is_err());
     let valid = Catalog::from_wire(json!({"settings":[desk(false,None)]})).unwrap();
-    assert_eq!(valid.0[0].missing_label(), NOT_SET);
+    assert_eq!(valid.fields[0].missing_label(), NO_SELECTION);
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -120,6 +120,8 @@ fn same_username_and_grants_cannot_display_a_previous_credentials_readout() {
             })
         };
         let observe = || Observation {
+            status: edit::Status::Ready,
+            writer: None,
             scope: "reading room".into(),
             owner: Some(
                 recording_download::ExportOwner::capture_observer_selected(|| true).unwrap(),
@@ -142,4 +144,193 @@ fn same_username_and_grants_cannot_display_a_previous_credentials_readout() {
             None => auth::set_logged_out_status(prior_status),
         }
     });
+}
+
+#[test]
+fn a_known_default_is_visible_without_a_saved_value_and_is_never_guessed() {
+    let mut row = desk(false, None);
+    let unselected = Catalog::from_wire(json!({"settings":[row.clone()]})).unwrap();
+    assert!(unselected.fields[0].selected().is_none());
+    row["default"] = json!("one");
+    let default = Catalog::from_wire(json!({"settings":[row.clone()]})).unwrap();
+    let choice = default.fields[0].selected().unwrap();
+    assert!(choice.is_default);
+    assert_eq!(choice.value, "one");
+    row["default"] = json!("removed");
+    let removed = Catalog::from_wire(json!({"settings":[row]})).unwrap();
+    assert!(removed.fields[0].selected().is_none());
+    assert_eq!(removed.fields[0].missing_label(), UNAVAILABLE);
+}
+
+#[test]
+fn option_ids_survive_missing_labels_and_are_not_confused_by_duplicate_captions() {
+    let mut row = desk(false, None);
+    row["options"] = json!([
+        {"id":"stock_20","disabled":false, "is_default":true},
+        {"id":"stock_17","label":"Small","disabled":false},
+        {"id":"stock_21","label":"Small","disabled":false}
+    ]);
+    let list = Catalog::from_wire(json!({"settings":[row.clone()]})).unwrap();
+    let selected = list.fields[0].selected().unwrap();
+    assert_eq!(selected.value, "stock_20");
+    assert_eq!(selected.label, "stock_20");
+    assert!(list.fields[0].option_notes().contains("Small (stock_21)"));
+    row["options"][1]["is_default"] = json!(true);
+    assert_eq!(
+        Catalog::from_wire(json!({"settings":[row.clone()]})),
+        Err(INCOMPLETE.into())
+    );
+    row["options"][1]["is_default"] = json!(false);
+    row["default"] = json!("stock_21");
+    assert_eq!(
+        Catalog::from_wire(json!({"settings":[row]})),
+        Err(INCOMPLETE.into())
+    );
+}
+
+#[test]
+fn a_choice_change_is_limited_to_the_offered_value_revision_and_both_grants() {
+    let mut row = desk(true, Some("two"));
+    let mut list = Catalog::from_wire(json!({"settings":[row.clone()],"revision":8})).unwrap();
+    let mut change = edit::Change {
+        field: "desk".into(),
+        value: "one".into(),
+        revision: 8,
+    };
+    assert_eq!(
+        list.update(&change, true).map(|proposal| proposal.body),
+        Some(json!({"expected_revision":8,"values":{"desk":"one"}}))
+    );
+    assert_eq!(list.update(&change, false), None);
+    list.fields[0].editable = false;
+    assert_eq!(list.update(&change, true), None);
+    list.fields[0].editable = true;
+    for invalid in ["", "two", "retired"] {
+        change.value = invalid.to_string();
+        assert_eq!(list.update(&change, true), None);
+    }
+    change.value = "one".into();
+    change.revision = 9;
+    assert_eq!(list.update(&change, true), None);
+    change.revision = 8;
+    list.revision = None;
+    assert_eq!(list.update(&change, true), None);
+    row["value"] = json!("one");
+    let same = Catalog::from_wire(json!({"settings":[row],"revision":8})).unwrap();
+    assert_eq!(same.update(&change, true), None);
+    assert!(!same.accepted(&change));
+}
+
+#[test]
+fn a_refused_or_mismatched_response_never_becomes_an_acknowledged_selection() {
+    let change = edit::Change {
+        field: "desk".into(),
+        value: "one".into(),
+        revision: 12,
+    };
+    for (rev, value, ok) in [
+        (11, "one", false),
+        (12, "one", false),
+        (13, "two", false),
+        (13, "one", true),
+    ] {
+        let list = Catalog::from_wire(json!({"settings":[desk(true,Some(value))],"revision":rev}))
+            .unwrap();
+        assert_eq!(list.accepted(&change), ok);
+    }
+    assert!(Catalog::from_wire(json!({"reason":"Refused."})).is_err());
+    assert_eq!(
+        edit::refusal(409, r#"{"reason":"This desk changed."}"#),
+        "This desk changed."
+    );
+    assert!(!edit::refusal(500, "unexpected diagnostic").contains("diagnostic"));
+}
+
+#[test]
+fn only_supplied_file_information_adds_a_section_for_a_reader() {
+    let empty = Catalog::from_wire(json!({"settings":[]})).unwrap();
+    assert!(!empty.contains("mission"));
+    let with_info =
+        Catalog::from_wire(json!({"settings":[],"setup":{"motor":{"name":"Notebook.txt"}}}))
+            .unwrap();
+    assert!(with_info.contains("mission"));
+    assert!(!with_info.is_empty());
+    assert!(!with_info.contains("network"));
+    assert_eq!(empty.metadata, FileMetadata::NotProvided);
+}
+
+#[test]
+fn a_catalogue_cannot_grant_itself_an_edit_without_unique_settings_access() {
+    use settings_access::{Access, Known};
+    let grant = |pairs: &[bool]| {
+        let rows: Vec<_> = pairs
+            .iter()
+            .map(|editable| json!({"id":"desk","section":"mission","editable":editable}))
+            .collect();
+        Known::Loaded(serde_json::from_value::<Access>(json!({"settings":rows})).unwrap())
+    };
+    for unavailable in [
+        Known::Loading,
+        Known::Failed("Refused.".into()),
+        grant(&[]),
+        grant(&[false]),
+        grant(&[true, false]),
+        grant(&[true, true]),
+    ] {
+        assert!(!edit::granted(&unavailable, "desk"));
+    }
+    assert!(edit::granted(&grant(&[true]), "desk"));
+    assert!(!edit::granted(&grant(&[true]), "shelf"));
+}
+
+#[test]
+fn reviewing_a_choice_again_detects_a_changed_grant_consequence_or_default() {
+    let change = edit::Change {
+        field: "desk".into(),
+        value: "one".into(),
+        revision: 8,
+    };
+    let mut field = desk(false, None);
+    field["default"] = json!("two");
+    let observe = |field: &Value| Observation {
+        scope: "reading room".into(),
+        owner: None,
+        read: Read::Loaded(Catalog::from_wire(json!({"settings":[field], "revision":8})).unwrap()),
+        status: edit::Status::Ready,
+        writer: None,
+    };
+    let access = |editable: bool, level: &str, affects: &str| {
+        settings_access::Known::Loaded(
+            serde_json::from_value(json!({"settings":[
+                {"id":"desk", "section":"mission", "label":"Desk style", "editable":editable,
+                 "confirm":level, "affects":affects}
+            ]}))
+            .unwrap(),
+        )
+    };
+    let initial = access(true, "required", "Notebook appearance.");
+    let observed = observe(&field);
+    let reviewed = observed.review(&change, &initial).unwrap();
+    assert_eq!(reviewed.0.from, "Choice 2 of 2 (Printed)");
+    assert_eq!(reviewed.0.to, "Choice 1 of 2 (Printed)");
+    assert_eq!(
+        reviewed.0.body,
+        json!({"expected_revision":8,"values":{"desk":"one"}})
+    );
+    assert!(
+        observed
+            .review(&change, &access(false, "required", "Notebook appearance."))
+            .is_none()
+    );
+    for other in [
+        access(true, "none", "Notebook appearance."),
+        access(true, "required", "Shared notebooks."),
+    ] {
+        assert_ne!(observed.review(&change, &other).unwrap(), reviewed);
+    }
+    field["default"] = Value::Null;
+    let unselected = observe(&field).review(&change, &initial).unwrap();
+    assert_ne!(unselected, reviewed);
+    assert_eq!(unselected.0.from, NO_SELECTION);
+    assert_eq!(unselected.0.to, "Printed");
 }

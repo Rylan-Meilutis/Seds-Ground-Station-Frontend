@@ -1,28 +1,35 @@
-//! Station-described, read-only choices on the ordinary Settings page.
+//! Display the station's current choices, scoped to a single mounted observation.
 use crate::telemetry_dashboard::{
+    checklists::file_details::{FileDetailsSection, FileMetadata},
     list_keys, recording_download,
     settings::{
         form_controls::{MAX_BUTTON_CHOICES, SelectOption, SettingSelect},
         info_modal::InfoButton,
-        station_settings_request,
+        settings_access, station_settings_request,
     },
     station_mode_observer,
 };
 use dioxus::prelude::*;
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 const PATH: &str = "/api/station/motor-prediction";
 const UNREADABLE: &str = "Choice list unreadable.";
-const NOT_SET: &str = "Not set";
+const INCOMPLETE: &str = "Incomplete station choice.";
+const NO_SELECTION: &str = "No selection";
 const UNAVAILABLE: &str = "Saved choice unavailable";
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 struct Choice {
+    #[serde(default)]
     value: String,
+    id: Option<String>,
+    #[serde(default)]
     label: String,
     disabled: bool,
     reason: Option<String>,
+    #[serde(default)]
+    is_default: bool,
 }
 
 impl Choice {
@@ -34,10 +41,25 @@ impl Choice {
                 .unwrap_or("Unavailable.")
         })
     }
+
     fn caption(&self) -> String {
+        let label = if self.is_default {
+            format!("{} (Default)", self.label)
+        } else {
+            self.label.clone()
+        };
         match self.reason() {
-            Some(reason) => format!("{} — {reason}", self.label),
-            None => self.label.clone(),
+            Some(reason) => format!("{label} — {reason}"),
+            None => label,
+        }
+    }
+
+    fn note(&self) -> String {
+        let id = self.id.as_deref().unwrap_or(&self.value);
+        if id == self.label {
+            self.caption()
+        } else {
+            format!("{} ({id})", self.caption())
         }
     }
 }
@@ -51,36 +73,86 @@ struct Field {
     options: Vec<Choice>,
     configured: bool,
     value: Option<String>,
+    default: Option<String>,
     help: Option<String>,
+    #[serde(default)]
+    editable: bool,
 }
 
 impl Field {
+    // Old catalogues use value. New ones may also supply a display id.
+    // Never use the human label as a storage key or guess a missing default.
+    fn normalize(&mut self) -> Result<(), String> {
+        let mut values = std::collections::HashSet::new();
+        let mut defaults = 0;
+        for option in &mut self.options {
+            if option.value.is_empty() {
+                option.value = option.id.clone().unwrap_or_default();
+            }
+            if option.value.trim().is_empty() || !values.insert(option.value.clone()) {
+                return Err(INCOMPLETE.into());
+            }
+            if option.label.trim().is_empty() {
+                option.label = option
+                    .id
+                    .as_ref()
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or(&option.value)
+                    .clone();
+            }
+            if let Some(default) = self.default.as_ref() {
+                let matches = &option.value == default;
+                if option.is_default && !matches {
+                    return Err(INCOMPLETE.into());
+                }
+                option.is_default = matches;
+            }
+            defaults += usize::from(option.is_default);
+        }
+        if defaults > 1 {
+            return Err(INCOMPLETE.into());
+        }
+        Ok(())
+    }
+
     fn selected(&self) -> Option<&Choice> {
-        let value = self.value.as_ref().filter(|_| self.configured)?;
-        let mut matches = self.options.iter().filter(|choice| &choice.value == value);
-        let chosen = matches.next()?;
-        matches.next().is_none().then_some(chosen)
+        match (self.configured, self.value.as_deref()) {
+            (true, Some(value)) => self.options.iter().find(|o| o.value == value),
+            (false, None) => self.options.iter().find(|o| o.is_default),
+            _ => None,
+        }
     }
 
     fn missing_label(&self) -> &'static str {
-        if !self.configured && self.value.is_none() {
-            NOT_SET
+        if !self.configured && self.value.is_none() && self.default.is_none() {
+            NO_SELECTION
         } else {
             UNAVAILABLE
         }
     }
 
     fn option_notes(&self) -> String {
-        self.options
-            .iter()
-            .map(Choice::caption)
+        self.help
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .map(str::to_string)
+            .into_iter()
+            .chain(self.options.iter().map(Choice::note))
             .collect::<Vec<_>>()
             .join("\n\n")
+    }
+
+    fn can_change(&self, revision: Option<u64>, granted: bool) -> bool {
+        revision.is_some() && granted && self.editable && !self.options.is_empty()
     }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(super) struct Catalog(Vec<Field>);
+pub(super) struct Catalog {
+    fields: Vec<Field>,
+    revision: Option<u64>,
+    metadata: FileMetadata,
+}
 
 impl Catalog {
     fn from_wire(body: Value) -> Result<Self, String> {
@@ -92,32 +164,34 @@ impl Catalog {
         let mut ids = std::collections::HashSet::new();
         for row in rows.iter().filter(|r| r["type"] == "select") {
             if row.get("value").is_none() {
-                return Err("Incomplete station choice.".to_owned());
+                return Err(INCOMPLETE.into());
             }
-            let field: Field = serde_json::from_value(row.clone())
-                .map_err(|_| "Incomplete station choice.".to_owned())?;
-            let mut values = std::collections::HashSet::new();
+            let mut field: Field =
+                serde_json::from_value(row.clone()).map_err(|_| INCOMPLETE.to_owned())?;
             if [&field.id, &field.label, &field.group, &field.section]
                 .iter()
                 .any(|part| part.trim().is_empty())
                 || !ids.insert(field.id.clone())
-                || field.options.iter().any(|o| {
-                    o.value.is_empty() || o.label.trim().is_empty() || !values.insert(&o.value)
-                })
             {
-                return Err("Incomplete station choice.".to_owned());
+                return Err(INCOMPLETE.into());
             }
+            field.normalize()?;
             fields.push(field);
         }
-        Ok(Self(fields))
+        Ok(Self {
+            fields,
+            revision: body.get("revision").and_then(Value::as_u64),
+            metadata: FileMetadata::from_setup(body.get("setup")),
+        })
     }
 
     pub(super) fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.fields.is_empty() && self.metadata == FileMetadata::NotProvided
     }
+
     pub(super) fn extra_sections(&self) -> Vec<(&str, &str)> {
         let mut seen = std::collections::HashSet::new();
-        self.0
+        self.fields
             .iter()
             .filter(|f| {
                 !super::StationSection::ALL
@@ -129,10 +203,17 @@ impl Catalog {
             .collect()
     }
 
+    fn shows_file(&self, section: &str) -> bool {
+        section == super::StationSection::Mission.key()
+            && self.metadata != FileMetadata::NotProvided
+    }
+
     pub(super) fn contains(&self, section: &str) -> bool {
-        self.0.iter().any(|f| f.section == section)
+        self.fields.iter().any(|f| f.section == section) || self.shows_file(section)
     }
 }
+
+mod edit;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Read {
@@ -178,6 +259,8 @@ pub(super) struct Observation {
     scope: String,
     owner: Option<std::rc::Rc<recording_download::ExportOwner>>,
     read: Read,
+    status: edit::Status,
+    writer: Option<Callback<edit::Change>>,
 }
 
 impl Observation {
@@ -194,6 +277,7 @@ pub(super) fn Loader(
     mut retired: Signal<u64>,
 ) -> Element {
     let alive = recording_download::use_export_lifetime();
+    let writer = edit::use_writer(result);
     use_future(move || {
         let scope = scope.clone();
         let alive = alive.clone();
@@ -222,6 +306,8 @@ pub(super) fn Loader(
                 scope,
                 owner: owner.clone(),
                 read,
+                status: edit::Status::Ready,
+                writer: Some(writer),
             }));
             if let Some(owner) = owner {
                 // Subscribe to this mounted observer's cancellation, including a new
@@ -237,9 +323,14 @@ pub(super) fn Loader(
 }
 
 #[component]
-pub(super) fn Cards(catalog: Catalog, section: String) -> Element {
+pub(super) fn Cards(
+    catalog: Catalog,
+    section: String,
+    result: Signal<Option<Observation>>,
+    mut retired: Signal<u64>,
+) -> Element {
     let rows: Vec<_> = catalog
-        .0
+        .fields
         .iter()
         .filter(|row| row.section == section)
         .collect();
@@ -248,13 +339,125 @@ pub(super) fn Cards(catalog: Catalog, section: String) -> Element {
         .iter()
         .copied()
         .filter(|f| seen.insert(f.group.as_str()));
+    let Some((writer, status)) = result
+        .read()
+        .as_ref()
+        .map(|view| (view.writer, view.status.clone()))
+    else {
+        return rsx! {};
+    };
+    let metadata = catalog.shows_file(&section);
+    let first = rows.first().map(|f| f.id.as_str());
     rsx! {
         for (group_key, group) in list_keys::keyed(groups, |row|row.id.clone()) {
             section { key:"{group_key}", class:"gs-card gs26-station-card gs-fit", "data-station-select-group":"true",
                 h3 { "{group.group}" }
-                p { class:"gs-lead", "View only." }
                 for (field_key, field) in list_keys::keyed(rows.iter().copied().filter(|f|f.group==group.group), |f|f.id.clone()) {
-                    Row { key:"{field_key}", field:field.clone() }
+                    Row { key:"{field_key}", field:field.clone(), revision:catalog.revision, writer, status:status.clone(),
+                        reload:move |_| retired.set(retired().saturating_add(1)) }
+                }
+                if metadata && first == Some(group.id.as_str()) {
+                    FileDetailsSection {metadata:catalog.metadata.clone()}
+                }
+            }
+        }
+        if metadata && rows.is_empty() {
+            section { class:"gs-card gs26-station-card gs-fit",
+                FileDetailsSection {metadata:catalog.metadata.clone()}
+            }
+        }
+    }
+}
+
+#[component]
+fn Row(
+    field: Field,
+    revision: Option<u64>,
+    writer: Option<Callback<edit::Change>>,
+    status: edit::Status,
+    reload: EventHandler<()>,
+) -> Element {
+    let selected = field.selected();
+    let chosen = selected.map(|o| o.value.clone()).unwrap_or_default();
+    let missing = field.missing_label();
+    let notes = field.option_notes();
+    let count = field.options.len();
+    let editable = field.can_change(
+        revision,
+        edit::granted(&settings_access::ACCESS.read(), &field.id),
+    );
+    let busy = status != edit::Status::Ready;
+    let id = field.id.clone();
+    let submit = move |value: String| {
+        if let (Some(revision), Some(writer)) = (revision, writer) {
+            writer.call(edit::Change {
+                revision,
+                field: id.clone(),
+                value,
+            });
+        }
+    };
+    rsx! {
+        div {class:"gs-form-row", "data-station-select-id":"{field.id}",
+            div {class:"gs26-info-heading",
+                span {class:"gs-form-label", "{field.label}"}
+                if !notes.is_empty() {
+                    InfoButton {title:field.label.clone(),body:notes}
+                }
+            }
+            div { class:"gs26-choice-value",
+                if !editable || writer.is_none() {
+                    if let Some(option) = selected {
+                        div { class:"gs26-choice-current",
+                            span {"{option.label}"}
+                            if option.is_default { DefaultTag {} }
+                        }
+                    } else {
+                        span {class:"gs-disabled-reason", "{missing}"}
+                    }
+                } else if count>MAX_BUTTON_CHOICES {
+                    {
+                        let mut options:Vec<_>=field.options.iter().map(|o|SelectOption::new(&o.value,o.caption()).disabled(o.disabled)).collect();
+                        if selected.is_none() { options.insert(0,SelectOption::new("",missing).disabled(true)); }
+                        let caption=selected.map_or(missing,|o|o.label.as_str()).to_owned();
+                        rsx! {
+                            for (select_key, value) in list_keys::keyed([chosen.clone()], |v|format!("{v}-{busy}")) {
+                                SettingSelect {key:"{select_key}",label:String::new(),aria_label:field.label.clone(),options:options.clone(),value:value.clone(),disabled:busy,readout_caption:caption.clone(),onchange:submit.clone()}
+                            }
+                            if selected.is_some_and(|o|o.is_default) { DefaultTag {} }
+                        }
+                    }
+                } else {
+                    div {class:"gs-btn-row",role:"group",aria_label:"{field.label}",
+                        for (choice_key, choice) in list_keys::keyed(field.options.iter(),|o|o.value.clone()){
+                            {
+                                let pressed=chosen==choice.value;
+                                let value=choice.value.clone();
+                                let select=submit.clone();
+                                rsx! {
+                                    button {key:"{choice_key}",r#type:"button",disabled:busy || choice.disabled,aria_pressed:pressed,
+                                        class:if pressed {"gs-btn gs-btn--primary"}else{"gs-btn gs-btn--ghost"},
+                                        onclick:move |_|select(value.clone()),
+                                        span {"{choice.label}"}
+                                        if choice.is_default { DefaultTag {} }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if selected.is_none() {span {class:"gs-disabled-reason", "{missing}"}}
+                    for (option_key, option) in list_keys::keyed(field.options.iter().filter(|o|o.disabled && o.value!=chosen),|o|o.value.clone()){
+                        p {key:"{option_key}",class:"gs-disabled-reason", "{option.caption()}"}
+                    }
+                }
+                if let Some(reason)=selected.and_then(Choice::reason){p {class:"gs-disabled-reason", "{reason}"}}
+                match &status {
+                    edit::Status::Pending(id) if id == &field.id => rsx! { p {role:"status", "Saving…"} },
+                    edit::Status::Failed(id, reason) if id == &field.id => rsx! {
+                        p {role:"alert", class:"gs-disabled-reason","{reason}"}
+                        button {r#type:"button", class:"gs-btn gs-btn--ghost",onclick:move |_|reload.call(()),"Reload"}
+                    },
+                    _ => rsx! {},
                 }
             }
         }
@@ -262,50 +465,8 @@ pub(super) fn Cards(catalog: Catalog, section: String) -> Element {
 }
 
 #[component]
-fn Row(field: Field) -> Element {
-    let selected = field.selected();
-    let chosen = selected.map(|o| o.value.clone()).unwrap_or_default();
-    let missing = field.missing_label();
-    let count = field.options.len();
-    let count_text = match count {
-        0 => "No options".to_owned(),
-        1 => "1 option".to_owned(),
-        n => format!("{n} options"),
-    };
-    let detail_needed = count > MAX_BUTTON_CHOICES || field.options.iter().any(|o| o.disabled);
-    rsx! {
-        div {class:"gs-form-row", "data-station-select-id":"{field.id}",
-            div {class:"gs26-info-heading",
-                span {class:"gs-form-label", "{field.label}"}
-                if let Some(help)=field.help.as_deref().filter(|s|!s.trim().is_empty()){
-                    InfoButton {title:field.label.clone(),body:help.to_owned(),full_size:true}
-                }
-            }
-            div {
-                if count>MAX_BUTTON_CHOICES {
-                    {
-                        let mut options:Vec<_>=field.options.iter().map(|o|SelectOption::new(&o.value,o.caption()).disabled(o.disabled)).collect();
-                        if selected.is_none() { options.insert(0,SelectOption::new("",missing).disabled(true)); }
-                        let caption=selected.map_or(missing,|o|o.label.as_str()).to_owned();
-                        rsx! { SettingSelect {label:String::new(),aria_label:field.label.clone(),options,value:chosen.clone(),disabled:true,readout_caption:caption,onchange:move |_|{}} }
-                    }
-                } else if count>0 {
-                    div {class:"gs-btn-row",role:"group",aria_label:"{field.label}",
-                        for (choice_key, choice) in list_keys::keyed(field.options.iter(),|o|o.value.clone()){
-                            {let pressed=selected.is_some_and(|s|s.value==choice.value);
-                            rsx! {button {key:"{choice_key}",r#type:"button",disabled:true,aria_pressed:pressed,
-                                class:if pressed {"gs-btn"}else{"gs-btn gs-btn--ghost"}, "{choice.label}"}}}
-                        }
-                    }
-                }
-                if let Some(reason)=selected.and_then(Choice::reason){p {class:"gs-disabled-reason", "{reason}"}}
-                if selected.is_none() && count<=MAX_BUTTON_CHOICES {span {class:"gs-disabled-reason", "{missing}"}}
-                div {class:"gs26-info-heading", span {class:"gs-lead", "{count_text}"}
-                    if detail_needed {InfoButton {title:format!("Options for {}",field.label),body:field.option_notes(),full_size:true}}
-                }
-            }
-        }
-    }
+fn DefaultTag() -> Element {
+    rsx! { small {class:"gs26-choice-default","Default"} }
 }
 
 #[cfg(test)]

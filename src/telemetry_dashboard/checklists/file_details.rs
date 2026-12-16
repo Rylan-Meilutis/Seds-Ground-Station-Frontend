@@ -1,6 +1,8 @@
 //! Read-only file provenance from the selected station. Checklist progress has its own owner.
 use super::{ExportOwner, Rc};
-use crate::telemetry_dashboard::{incoming_epoch, recording_download, station_settings_request};
+use crate::telemetry_dashboard::{
+    incoming_epoch, recording_download, settings_navigation, station_settings_request,
+};
 use dioxus::prelude::*;
 use serde_json::Value;
 
@@ -9,10 +11,58 @@ const NOT_PROVIDED: &str = "Not provided";
 const NO_DETAILS: &str = "This station does not provide file details.";
 const UNREADABLE: &str = "The station’s file details could not be read.";
 
-#[derive(Default, PartialEq, Debug)]
-struct Details {
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(in crate::telemetry_dashboard) enum FileMetadata {
+    #[default]
+    NotProvided,
+    Provided(Details),
+    Unavailable(String),
+}
+
+impl FileMetadata {
+    /// Use the setup from this catalogue response, never an earlier read or a setting's draft.
+    pub(in crate::telemetry_dashboard) fn from_setup(setup: Option<&Value>) -> Self {
+        match parse_setup(setup) {
+            Ok(Some(details)) => Self::Provided(details),
+            Ok(None) => Self::NotProvided,
+            Err(reason) => Self::Unavailable(reason),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum GrainSource {
+    Record,
+    Setting,
+    File,
+    Unknown,
+}
+
+impl GrainSource {
+    fn from_wire(value: &str) -> Self {
+        match value {
+            "record" => Self::Record,
+            "setting" => Self::Setting,
+            "motor_file_default" => Self::File,
+            _ => Self::Unknown,
+        }
+    }
+
+    fn words(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Record => ("Record", ", from the record"),
+            Self::Setting => ("Station setting", ", from the station setting"),
+            Self::File => ("Motor file default", ", from the motor file"),
+            Self::Unknown => ("Source not identified", " (source not identified)"),
+        }
+    }
+}
+
+#[derive(Clone, Default, PartialEq, Debug)]
+pub(in crate::telemetry_dashboard) struct Details {
+    provider: Option<String>,
     grain: Option<String>,
-    source: Option<String>,
+    source: Option<GrainSource>,
     file: Option<String>,
     version: Option<String>,
     refusal: Option<String>,
@@ -26,7 +76,10 @@ fn text(value: &Value) -> Option<&str> {
 
 impl Details {
     fn from_setup(setup: &serde_json::Map<String, Value>) -> Self {
-        let grain = setup.get("grain").and_then(text);
+        let grain = setup
+            .get("grain_label")
+            .and_then(text)
+            .or_else(|| setup.get("grain").and_then(text));
         let motor = setup.get("motor");
         let version = motor
             .and_then(|file| text(&file["sha256"]))
@@ -35,17 +88,20 @@ impl Details {
             });
         let source = grain
             .and_then(|_| setup.get("grain_source").and_then(text))
-            .map(|value| match value {
-                "setting" => "Station setting",
-                "record" => "Record",
-                "motor_file_default" => "Motor file default",
-                _ => "Source not identified",
-            });
+            .map(GrainSource::from_wire);
+        let provider = match (
+            setup.get("provider").and_then(text),
+            setup.get("provider_label").and_then(text),
+        ) {
+            (Some("built-in"), None | Some("Built-in model")) => Some("Built-in motor model"),
+            (_, label) => label,
+        };
         Self {
+            provider: provider.map(str::to_owned),
             grain: grain.map(str::to_owned),
-            source: source.map(str::to_owned),
+            source,
             file: motor
-                .and_then(|file| text(&file["name"]))
+                .and_then(|file| text(&file["label"]).or_else(|| text(&file["name"])))
                 .map(str::to_owned),
             version: version.map(str::to_owned),
             refusal: if grain.is_none() {
@@ -55,6 +111,27 @@ impl Details {
             },
         }
     }
+
+    fn summary(&self) -> String {
+        match &self.grain {
+            Some(grain) => format!(
+                "Motor grain: {grain}{}",
+                self.source.map_or("", |source| source.words().1)
+            ),
+            None => "Motor grain not provided.".into(),
+        }
+    }
+}
+
+fn parse_setup(setup: Option<&Value>) -> Result<Option<Details>, String> {
+    setup
+        .map(|value| {
+            value
+                .as_object()
+                .map(Details::from_setup)
+                .ok_or_else(|| UNREADABLE.to_owned())
+        })
+        .transpose()
 }
 
 fn received(status: u16, body: &str) -> Result<Option<Details>, String> {
@@ -78,17 +155,7 @@ fn received(status: u16, body: &str) -> Result<Option<Details>, String> {
         return Ok(None);
     }
     let value: Value = serde_json::from_str(body).map_err(|_| UNREADABLE)?;
-    value
-        .as_object()
-        .ok_or(UNREADABLE)?
-        .get("setup")
-        .map(|setup| {
-            setup
-                .as_object()
-                .map(Details::from_setup)
-                .ok_or_else(|| UNREADABLE.to_owned())
-        })
-        .transpose()
+    parse_setup(value.as_object().ok_or(UNREADABLE)?.get("setup"))
 }
 
 async fn read(owner: Rc<ExportOwner>) -> Result<Option<Details>, String> {
@@ -121,14 +188,14 @@ fn read_failure(status: u16, body: &str) -> String {
 /// reader when the checklist accepts a different station, login or connection.
 pub(super) fn for_owner(generation: Option<u64>) -> Element {
     rsx! { for (scope_key, _) in crate::telemetry_dashboard::list_keys::keyed(generation, |id| id.to_string()) {
-        FileDetails { key:"{scope_key}" }
+        ChecklistFileSummary { key:"{scope_key}" }
     } }
 }
 
 #[component]
-fn FileDetails() -> Element {
+fn ChecklistFileSummary() -> Element {
     let mut response = use_signal(|| None);
-    let mut fetch = use_future(move || async move {
+    use_future(move || async move {
         let owner = ExportOwner::capture_observer_selected(|| true);
         let result = match &owner {
             Ok(owner) => read(owner.clone()).await,
@@ -137,37 +204,94 @@ fn FileDetails() -> Element {
         response.set(Some((owner.ok(), result)));
     });
     let value = response.read();
-    let loading = value.is_none();
+    let (message, available) = match &*value {
+        None => ("Loading file details…".to_owned(), false),
+        Some((Some(owner), Ok(Some(details)))) if owner.is_current() => (details.summary(), true),
+        Some((Some(owner), Ok(None))) if owner.is_current() => (NO_DETAILS.into(), false),
+        Some(_) => ("Station file details unavailable.".into(), false),
+    };
     rsx! {
-        section { "aria-label":"File details", "data-checklist-file-details":"", class:"gs26-checklist-file-details",
-            div {class:"gs-section-header", h3 {"File details"}
-                if !loading {
-                    button {class:"gs-btn gs-btn--ghost", r#type:"button", onclick:move |_|{response.set(None);fetch.restart();}, "Refresh"}
-                }
+        p { "data-checklist-file-summary":"",
+            span {role:"status", "{message}"}
+            if available {
+                a {href:"#station-file-details", onclick:move |event| {
+                    event.prevent_default();
+                    if response.peek().as_ref().is_some_and(|(owner, result)| {
+                        owner.as_ref().is_some_and(|owner| owner.is_current()) && matches!(result, Ok(Some(_)))
+                    }) {
+                        settings_navigation::open_station_file_details();
+                    }
+                }, "View file details"}
             }
-            if let Some((owner,result))=&*value {
-                if !owner.as_ref().is_some_and(|owner:&Rc<ExportOwner>| owner.is_current()) {
-                    p {class:"gs-empty",role:"status","Station file details unavailable."}
-                } else { match result {
-                    Ok(Some(details))=>rsx!{dl {
+        }
+    }
+}
+
+#[component]
+pub(in crate::telemetry_dashboard) fn FileDetailsSection(metadata: FileMetadata) -> Element {
+    rsx! {
+        section {id:"station-file-details", "aria-label":"File details", "data-station-file-details":"", tabindex:"-1",
+            onmounted:move |event| async move {
+                if settings_navigation::take_file_details_focus() {
+                    let target = event.data();
+                    let _ = target.set_focus(true).await;
+                    let _ = target.scroll_to(ScrollBehavior::Instant).await;
+                }
+            },
+            h3 {"File details"}
+            match metadata {
+                FileMetadata::NotProvided => rsx! { p { role:"status", "{NO_DETAILS}" } },
+                FileMetadata::Unavailable(reason) => rsx! { p { role:"status", "{reason}" } },
+                FileMetadata::Provided(details) => rsx! {
+                    dl {
+                        if let Some(provider) = &details.provider {
+                            dt {"Motor model"} dd {"{provider}"}
+                        }
                         dt {"Grain"} dd {{details.grain.as_deref().unwrap_or(NOT_PROVIDED)}}
-                        dt {"Grain source"} dd {{details.source.as_deref().unwrap_or(NOT_PROVIDED)}}
+                        dt {"Grain source"} dd {{details.source.map_or(NOT_PROVIDED, |source| source.words().0)}}
                         dt {"Motor file"} dd {{details.file.as_deref().unwrap_or(NOT_PROVIDED)}}
                         dt {"File version (SHA-256)"} dd {
-                            if let Some(version)=&details.version { code {class:"gs26-checklist-file-hash","{version}"} }
-                            else {{NOT_PROVIDED}}
+                            if let Some(version) = &details.version {
+                                code {"data-file-short-hash":"", {&version[..12]}}
+                            } else {{NOT_PROVIDED}}
                         }
                     }
-                    if let Some(reason)=&details.refusal {
+                    for (version_key, version) in crate::telemetry_dashboard::list_keys::keyed(details.version, String::clone) {
+                        HashDetails {key:"{version_key}", version:version.clone()}
+                    }
+                    if let Some(reason) = details.refusal {
                         if reason.chars().count() > 48 {
-                            crate::telemetry_dashboard::info_modal::InfoHeading {title:"Station note".to_owned(),info:reason.clone(),level:4}
-                        } else { p {class:"gs-empty","{reason}"} }
-                    }},
-                    Ok(None)=>rsx!{p {class:"gs-empty",role:"status","{NO_DETAILS}"}},
-                    Err(reason)=>rsx!{p {class:"gs-empty",role:"status","{reason}"}},
-                }}
-            } else { p {class:"gs-empty",role:"status","Loading file details…"} }
+                            crate::telemetry_dashboard::info_modal::InfoHeading {title:"Station note".to_owned(),info:reason,level:4}
+                        } else {p {role:"status", "{reason}"}}
+                    }
+                },
+            }
         }
+    }
+}
+
+#[component]
+fn HashDetails(version: String) -> Element {
+    use crate::telemetry_dashboard::remembered_details;
+    const SECTION: &str = "settings.file.version";
+    let expanded = remembered_details::is_open(SECTION, false);
+    let mut feedback = use_signal(|| "");
+    let digest = version.clone();
+    rsx! {
+        button {class:"gs-btn gs-btn--ghost", r#type:"button", "data-file-copy":"",
+            onclick:move |_| {
+                let task = document::eval("const hash = await dioxus.recv(); try { await navigator.clipboard.writeText(hash); return true; } catch { return false; }");
+                let sent = task.send(&digest).is_ok();
+                spawn(async move {
+                    let copied = sent && task.join::<bool>().await.unwrap_or(false);
+                    feedback.set(if copied {"Hash copied."} else {"Copy unavailable. Open Details to select the full hash."});
+                });
+            }, "Copy full hash"
+        }
+        button {class:"gs-btn gs-btn--ghost", r#type:"button", "aria-expanded":expanded.to_string(),
+            onclick:move |_| remembered_details::save(SECTION,!expanded), "Details"}
+        if expanded {p {code {"data-file-full-hash":"", "{version}"}}}
+        if !feedback().is_empty() {p {role:"status", "{feedback}"}}
     }
 }
 
@@ -190,7 +314,7 @@ mod tests {
         ] {
             let actual=details(&json!({"settings":[{"value":"unused"}],"setup":{"grain":"Paper sample","grain_source":raw}})).unwrap();
             assert_eq!(actual.grain.as_deref(), Some("Paper sample"));
-            assert_eq!(actual.source.as_deref(), Some(label));
+            assert_eq!(actual.source.map(|source| source.words().0), Some(label));
         }
         assert_eq!(
             details(&json!({"setup":{"grain":" ","grain_source":"setting"}})),
@@ -271,6 +395,68 @@ mod tests {
         }
     }
 
+    #[test]
+    fn returned_labels_precede_legacy_names_and_the_summary_omits_file_identity() {
+        let hash = "c9".repeat(32);
+        let mut setup = json!({
+            "provider":"built-in", "provider_label":"Built-in model",
+            "grain":"stock_011", "grain_label":"Dotted", "grain_source":"motor_file_default",
+            "motor":{"name":"desk.txt","label":"Notebook file","sha256":hash}
+        });
+        let FileMetadata::Provided(labels) = FileMetadata::from_setup(Some(&setup)) else {
+            panic!("the synthetic catalogue returned setup")
+        };
+        assert_eq!(labels.summary(), "Motor grain: Dotted, from the motor file");
+        assert_eq!(labels.file.as_deref(), Some("Notebook file"));
+        assert_eq!(labels.provider.as_deref(), Some("Built-in motor model"));
+        setup["provider_label"] = json!("Station notebook");
+        setup["grain_label"] = json!("  ");
+        setup["motor"]["label"] = json!("unable\nto display");
+        let legacy = parse_setup(Some(&setup)).unwrap().unwrap();
+        assert_eq!(legacy.grain.as_deref(), Some("stock_011"));
+        assert_eq!(legacy.provider.as_deref(), Some("Station notebook"));
+        assert_eq!(legacy.file.as_deref(), Some("desk.txt"));
+        assert_eq!(FileMetadata::from_setup(None), FileMetadata::NotProvided);
+        assert_eq!(
+            FileMetadata::from_setup(Some(&Value::Null)),
+            FileMetadata::Unavailable(UNREADABLE.into())
+        );
+    }
+
+    #[test]
+    fn settings_starts_with_a_short_digest_and_no_copy_for_missing_or_invalid_hashes() {
+        let hash = "0123456789ABCDEF".repeat(4);
+        let render = |setup: Value| {
+            let metadata = FileMetadata::from_setup(Some(&setup));
+            dioxus::ssr::render_element(rsx! { FileDetailsSection { metadata } })
+        };
+        let rendered = render(json!({"grain":"Paper","motor":{"sha256":hash}}));
+        assert!(rendered.contains("0123456789AB"));
+        assert!(rendered.contains("Copy full hash"));
+        assert!(rendered.contains(r#"aria-expanded="false""#));
+        assert!(!rendered.contains(&hash));
+        for value in [json!("not-a-digest"), Value::Null] {
+            let partial = render(json!({"motor":{"name":"Notebook.txt", "sha256":value}}));
+            assert!(partial.contains("Notebook.txt"));
+            assert!(!partial.contains("Copy full hash"));
+            assert!(!partial.contains("data-file-full-hash"));
+        }
+    }
+
+    #[test]
+    fn settings_preserves_read_outcomes_without_retained_file_data() {
+        for (metadata, expected) in [
+            (
+                FileMetadata::Unavailable("Desk access refused.".into()),
+                "Desk access refused.",
+            ),
+            (FileMetadata::NotProvided, NO_DETAILS),
+        ] {
+            let rendered = dioxus::ssr::render_element(rsx! { FileDetailsSection { metadata } });
+            assert!(rendered.contains(expected));
+            assert!(!rendered.contains("data-file-short-hash"));
+        }
+    }
     #[test]
     fn unavailable_fields_and_old_responses_carry_no_guessed_setup() {
         assert!(details(&json!({"settings":[],"program_version":"test"})).is_none());

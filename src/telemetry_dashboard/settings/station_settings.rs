@@ -113,14 +113,14 @@ pub(in crate::telemetry_dashboard) fn GroundStationSettings(
                 }
             }}
             for (section_key, (_,name)) in super::list_keys::keyed(choices.extra_sections(),|(id,_)|id.to_string()) {
-                select_readout::Cards {key:"{section_key}",catalog:choices.clone(),section:name.to_owned()}
+                select_readout::Cards {key:"{section_key}",catalog:choices.clone(),section:name.to_owned(),result:choice_result,retired}
             }
         } else {
             div {class:"gs26-settings-subhead gs26-station-subhead",
                 button {r#type:"button","aria-label":"Back to all Ground Station settings",onclick:move |_|settings_navigation::close_section(),"‹ All station settings"}
                 h2 {"{section.label()}"}
             }
-            if choices.contains(section.key()) {select_readout::Cards {catalog:choices.clone(),section:section.key().to_owned()}}
+            if choices.contains(section.key()) {select_readout::Cards {catalog:choices.clone(),section:section.key().to_owned(),result:choice_result,retired}}
             if section==StationSection::Mode {
                 // A mode change is station configuration with its own server
                 // checks and typed confirmation, not an output action: Actions
@@ -348,6 +348,24 @@ const STATION_SETTINGS_CSS: &str = r#"
 .gs26-settings .gs26-station-card h3{text-transform:none;letter-spacing:normal}
 .gs26-station-card label{text-transform:none!important;letter-spacing:normal!important}
 .gs26-station-card{gap:10px}
+.gs26-settings [data-station-select-id]{min-width:0;align-items:baseline}
+.gs26-settings [data-station-select-id]>.gs26-info-heading{align-items:center;flex-wrap:nowrap;min-width:0}
+.gs26-settings [data-station-select-id] .gs-form-label{margin:0}
+.gs26-settings [data-station-select-id] .gs26-info-button{flex:none;align-self:center}
+.gs26-settings .gs26-choice-value{display:grid;gap:var(--gs-space-1);min-width:0;justify-items:start}
+.gs26-settings .gs26-choice-current,.gs26-settings [data-station-select-id] .gs-btn-row{display:flex;flex-wrap:wrap;gap:var(--gs-space-2);align-items:center;max-width:100%}
+.gs26-settings .gs26-choice-current span{overflow-wrap:anywhere}
+.gs26-settings [data-station-select-id] .gs-btn[aria-pressed]{display:inline-flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:var(--gs-space-1);max-width:100%}
+.gs26-settings .gs26-choice-default{display:inline-block;white-space:nowrap;border:1px solid currentColor;border-radius:var(--gs-radius-sm);padding-inline:var(--gs-space-1);font-size:var(--gs-text-xs);line-height:1.35}
+.gs26-settings [data-station-file-details]{min-width:0;scroll-margin:var(--gs-space-3);overflow-wrap:anywhere}
+.gs26-settings [data-station-file-details] dl{display:grid;margin:0;gap:var(--gs-space-1) var(--gs-space-3);grid-template-columns:fit-content(40%) minmax(0,1fr)}
+.gs26-settings [data-station-file-details] :is(dt,dd){margin:0;min-width:0}
+.gs26-settings [data-station-file-details] dt{color:var(--gs-text-muted)}
+.gs26-settings [data-station-file-details] .gs-btn{height:auto!important;line-height:1.35!important;max-width:100%;white-space:normal;padding-block:var(--gs-space-2)!important}
+@media(max-width:650px){
+ .gs26-settings [data-station-file-details] dl{grid-template-columns:minmax(0,1fr)}
+ .gs26-settings [data-station-file-details] dt:not(:first-child){margin-top:var(--gs-space-2)}
+}
 .gs26-settings [data-site-preference-group]{display:grid;gap:var(--gs-space-3);min-inline-size:0}
 .gs26-settings [data-station-select-id] .gs-btn[aria-pressed],
 .gs26-settings [data-site-preferences] .gs-btn{height:auto!important;line-height:1.3!important;white-space:normal;overflow-wrap:anywhere;padding-block:var(--gs-space-2)!important}
