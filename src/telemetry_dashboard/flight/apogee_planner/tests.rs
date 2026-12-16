@@ -568,3 +568,40 @@ fn planner_settings_are_editable_with_actions_disabled_and_enabled() {
         );
     }
 }
+
+#[test]
+fn the_fit_defaults_to_the_most_recent_fire_on_newer_stations_and_all_on_older() {
+    let fire = |id: &str, recent: bool, ms: Option<i64>| AvailableFire {
+        id: id.into(),
+        most_recent: recent,
+        fire_ms: ms,
+        ..AvailableFire::default()
+    };
+    let newer = [fire("a", false, Some(1)), fire("b", true, Some(2))];
+    assert_eq!(default_fit_ids(&newer), vec!["b".to_owned()]);
+    let older = [fire("a", false, None), fire("b", false, None)];
+    assert_eq!(
+        default_fit_ids(&older),
+        vec!["a".to_owned(), "b".to_owned()]
+    );
+    assert_eq!(fire_name("Test fire", None), "Test fire");
+    let excluded = ExcludedFire {
+        id: "x".into(),
+        label: "Simulated burn".into(),
+        status: "rejected".into(),
+        reason: Some("no burn detected".into()),
+        reviewed_by: Some("station".into()),
+        ..ExcludedFire::default()
+    };
+    assert_eq!(
+        excluded_reason(&excluded),
+        "rejected (no burn detected), reviewed by station"
+    );
+    let status: Status = serde_json::from_value(serde_json::json!({
+        "excluded_fires": [{"id": "x", "label": "Simulated burn", "fire_ms": 5, "status": "accepted", "why": "simulated", "simulated": true}],
+        "available_fires": [{"id": "b", "label": "Test fire", "fire_ms": 9, "most_recent": true, "selected": true}]
+    }))
+    .unwrap();
+    assert_eq!(status.excluded_fires[0].why.as_deref(), Some("simulated"));
+    assert!(status.available_fires[0].most_recent);
+}

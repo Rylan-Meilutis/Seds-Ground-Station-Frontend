@@ -735,7 +735,7 @@ pub(super) fn ApogeePlannerView(
                 p { style: "margin:0;color:{theme.text_muted};", "Impulse = c(P) × fill reading, fitted from the accepted fires in the fire archive (reference pressure {s.motor_fit.p_ref_psi:.0} psi). Drag scale from flights: {s.flight_calibration.cd_scale:.3} ({s.flight_calibration.points.len()} point(s))." }
                 ul {
                     for f in s.motor_fit.fires.iter() {
-                        li { key: "{f.id}", "{f.label}: {f.fill_kg:.2} kg, {f.impulse_ns / 1000.0:.2} kN·s, weight {f.weight:.2}" }
+                        li { key: "{f.id}", "{fire_name(&f.label, f.fire_ms)}: {f.fill_kg:.2} kg, {f.impulse_ns / 1000.0:.2} kN·s, weight {f.weight:.2}" }
                     }
                 }
                 if admin && !s.available_fires.is_empty() {
@@ -744,30 +744,43 @@ pub(super) fn ApogeePlannerView(
                         for f in s.available_fires.iter().cloned() {
                             label { key: "{f.id}", style: "display:flex;gap:8px;align-items:center;overflow-wrap:anywhere;",
                                 input { r#type: "checkbox", "data-fit-fire": "{f.id}",
-                                    checked: selection.as_ref().is_none_or(|ids| ids.contains(&f.id)),
+                                    checked: selection.as_ref().map_or(f.selected, |ids| ids.contains(&f.id)),
                                     onchange: {
                                         let id = f.id.clone();
-                                        let all: Vec<String> = s.available_fires.iter().map(|x| x.id.clone()).collect();
+                                        let default = default_fit_ids(&s.available_fires);
                                         move |e: Event<FormData>| {
                                             let on = e.checked();
                                             let id = id.clone();
-                                            let all = all.clone();
+                                            let default = default.clone();
                                             edit(&move |st: &mut Settings| {
-                                                let mut ids = st.fit_fire_ids().unwrap_or_else(|| all.clone());
+                                                let mut ids = st.fit_fire_ids().unwrap_or_else(|| default.clone());
                                                 ids.retain(|x| *x != id);
                                                 if on { ids.push(id.clone()); }
-                                                // Every fire ticked: no selection (new fires join automatically).
-                                                let every = all.iter().all(|a| ids.contains(a));
-                                                st.set_fit_fire_ids(if every { None } else { Some(ids) });
+                                                // The station's default set: no saved selection (it follows new fires).
+                                                let same = ids.len() == default.len() && default.iter().all(|a| ids.contains(a));
+                                                st.set_fit_fire_ids(if same { None } else { Some(ids) });
                                             });
                                         }
                                     }
                                 }
-                                "{f.label}: {f.fill_kg:.2} kg, {f.impulse_ns / 1000.0:.2} ± {f.impulse_sigma_ns / 1000.0:.2} kN·s"
+                                "{fire_name(&f.label, f.fire_ms)}: {f.fill_kg:.2} kg, {f.impulse_ns / 1000.0:.2} ± {f.impulse_sigma_ns / 1000.0:.2} kN·s"
+                                if f.most_recent { " (most recent)" }
                                 if !f.has_thrust_curve { " (no thrust curve)" }
                             }
                         }
                         if admin { p { style: "margin:0;color:{theme.text_muted};font-size:13px;", "Save the settings to fit from the ticked fires." } }
+                    }
+                }
+                if !s.excluded_fires.is_empty() {
+                    div { "data-excluded-fires": "", style: "display:grid;gap:2px;min-width:0;",
+                        strong { "Not used by the fit" }
+                        ul { style: "margin:0;",
+                            for (f_key, f) in crate::telemetry_dashboard::list_keys::keyed(s.excluded_fires.iter(), |f| f.id.clone()) {
+                                li { key: "{f_key}", "data-excluded-fire": "{f.id}", style: "overflow-wrap:anywhere;",
+                                    "{fire_name(&f.label, f.fire_ms)}: {excluded_reason(f)}"
+                                }
+                            }
+                        }
                     }
                 }
                 if let Some(q) = fit_quality.as_ref().filter(|q| !q.quality.is_empty()) {

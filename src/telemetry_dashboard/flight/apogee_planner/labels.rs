@@ -180,6 +180,11 @@ pub(crate) fn preview_lines(preview: &ApplyPreview) -> Vec<String> {
     );
     if !preview.basis.is_empty() {
         lines.push(format!("From: {}", preview.basis));
+    } else if preview.computed_ms > 0 {
+        lines.push(format!(
+            "From the plan computed {}.",
+            crate::telemetry_dashboard::format_timestamp_ms_local_datetime(preview.computed_ms)
+        ));
     }
     lines.push("Only these two nitrous targets change, as when editing them by hand. The fill is not started and nothing is actuated. The station logs who set them and from which plan.".into());
     lines
@@ -450,4 +455,62 @@ pub(crate) fn parse_optional(text: &str) -> Result<Option<f64>, ()> {
         .filter(|v| v.is_finite())
         .map(Some)
         .ok_or(())
+}
+
+/// A fire's name with its local time when the station sends one.
+pub(crate) fn fire_name(label: &str, fire_ms: Option<i64>) -> String {
+    match fire_ms {
+        Some(ms) => format!(
+            "{label} · {}",
+            crate::telemetry_dashboard::format_timestamp_ms_local_datetime(ms)
+        ),
+        None => label.to_owned(),
+    }
+}
+
+/// The fires the fit uses when no selection is saved: a station that marks
+/// the most recent fire uses only that one; an older station uses them all.
+pub(crate) fn default_fit_ids(fires: &[AvailableFire]) -> Vec<String> {
+    let recent: Vec<String> = fires
+        .iter()
+        .filter(|f| f.most_recent)
+        .map(|f| f.id.clone())
+        .collect();
+    if recent.is_empty() && !fires.iter().any(|f| f.fire_ms.is_some()) {
+        fires.iter().map(|f| f.id.clone()).collect()
+    } else {
+        recent
+    }
+}
+
+/// Why the fit leaves this record out, in the station's words when it gives them.
+pub(crate) fn excluded_reason(fire: &ExcludedFire) -> String {
+    let mut text = fire
+        .why
+        .clone()
+        .filter(|w| !w.trim().is_empty())
+        .unwrap_or_else(|| match fire.status.as_str() {
+            "rejected" => "rejected".into(),
+            "pending" => "pending review".into(),
+            _ if fire.simulated => "simulated".into(),
+            _ if fire.burn_detected == Some(false) => "no burn detected".into(),
+            other => other.to_owned(),
+        });
+    if let Some(reason) = fire
+        .reason
+        .as_ref()
+        .filter(|r| !r.trim().is_empty() && !text.contains(r.as_str()))
+    {
+        text.push_str(&format!(" ({reason})"));
+    }
+    if let Some(by) = &fire.reviewed_by {
+        text.push_str(&format!(", reviewed by {by}"));
+        if let Some(at) = fire.reviewed_ms {
+            text.push_str(&format!(
+                " {}",
+                crate::telemetry_dashboard::format_timestamp_ms_local_datetime(at)
+            ));
+        }
+    }
+    text
 }

@@ -334,6 +334,7 @@ pub(crate) struct FitFire {
     pub fill_kg: f64,
     pub impulse_ns: f64,
     pub weight: f64,
+    pub fire_ms: Option<i64>,
 }
 
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
@@ -429,6 +430,26 @@ pub(crate) struct AvailableFire {
     pub impulse_sigma_ns: f64,
     pub has_thrust_curve: bool,
     pub selected: bool,
+    /// When it fired, network time (newer stations).
+    pub fire_ms: Option<i64>,
+    /// The most recent valid fire: the fit's default (newer stations).
+    pub most_recent: bool,
+}
+
+/// A record the fit never uses, and why (newer stations).
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub(crate) struct ExcludedFire {
+    pub id: String,
+    pub label: String,
+    pub fire_ms: Option<i64>,
+    pub status: String,
+    pub why: Option<String>,
+    pub reason: Option<String>,
+    pub reviewed_by: Option<String>,
+    pub reviewed_ms: Option<i64>,
+    pub burn_detected: Option<bool>,
+    pub simulated: bool,
 }
 
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
@@ -507,6 +528,7 @@ pub(crate) struct Status {
     pub online_request_preview: String,
     pub apply_preview: Option<ApplyPreview>,
     pub available_fires: Vec<AvailableFire>,
+    pub excluded_fires: Vec<ExcludedFire>,
     pub station_limits: StationLimits,
     pub station_pressure: Option<StationPressure>,
     pub weather_fetch: WeatherFetch,

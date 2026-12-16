@@ -19,6 +19,8 @@ pub(crate) struct Review {
     pub notes: String,
     pub reviewed_by: Option<String>,
     pub reviewed_ms: Option<i64>,
+    /// Why it was rejected (newer stations; older ones keep it in `notes`).
+    pub reason: Option<String>,
 }
 
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
@@ -56,8 +58,11 @@ pub(crate) struct Fire {
     pub environment: Environment,
     /// When the fire happened, in network time (ms since the Unix epoch).
     /// Newer stations send it; older ones only have it inside `label`.
-    #[serde(alias = "fired_at_ms", alias = "time_ms")]
+    #[serde(alias = "ignition_ms", alias = "fired_at_ms", alias = "time_ms")]
     pub fired_ms: Option<i64>,
+    /// Whether the station found a burn in the traces. Newer stations send it,
+    /// and with it take reviews on `POST /api/fire_archive/{id}/review`.
+    pub burn_detected: Option<bool>,
     /// A plain name without the time. Newer stations send it.
     #[serde(alias = "plain_label")]
     pub display_label: Option<String>,
@@ -153,9 +158,14 @@ pub(crate) struct Curve {
     pub curve: Vec<[f64; 2]>,
 }
 
-/// `PATCH /api/fire_archive/{id}`: only the fields that change.
+/// `PATCH /api/fire_archive/{id}`: only the fields that change. With
+/// `review` set, the status (and its reason) go to the station's review route.
 #[derive(Serialize, Clone, Debug, PartialEq, Default)]
 pub(crate) struct Patch {
+    #[serde(skip)]
+    pub review: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub status: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -181,6 +191,39 @@ impl Patch {
 
 pub(crate) fn record_path(id: &str) -> String {
     format!("{PATH}/{}", encode_segment(id))
+}
+
+/// `POST /api/fire_archive/{id}/review` `{status, reason}` on newer stations.
+pub(crate) fn review_path(id: &str) -> String {
+    format!("{}/review", record_path(id))
+}
+
+/// The station takes reviews on its review route (it reports `burn_detected`).
+pub(crate) fn review_route(archive: &Archive) -> bool {
+    archive.fires.iter().any(|f| f.burn_detected.is_some())
+}
+
+/// Why Accept cannot be pressed for this record, whoever is signed in.
+pub(crate) fn accept_blocked(fire: &Fire) -> Option<&'static str> {
+    if fire.burn_detected == Some(false) {
+        Some("No burn was detected in this record.")
+    } else if fire.simulated && fire.burn_detected.is_some() {
+        Some("A simulated burn is not used by the motor fit.")
+    } else {
+        None
+    }
+}
+
+/// The station's rejection reason: its own field, else the first line of the notes.
+pub(crate) fn rejection_reason(fire: &Fire) -> Option<String> {
+    fire.review
+        .reason
+        .clone()
+        .filter(|r| !r.trim().is_empty())
+        .or_else(|| {
+            let notes = fire.review.notes.trim();
+            (!notes.is_empty()).then(|| notes.lines().next().unwrap_or(notes).to_owned())
+        })
 }
 
 pub(crate) fn thrust_path(id: &str) -> String {
@@ -260,17 +303,45 @@ pub(in crate::telemetry_dashboard) fn FireArchivePanel(
         let request = factory.get::<Archive>(PATH);
         spawn(async move { archive.set(Some(request.await)) });
     });
+    let new_route = archive
+        .read()
+        .as_ref()
+        .and_then(|a| a.as_ref().ok())
+        .is_some_and(review_route);
     let mut send = move |id: String, patch: Patch| {
         if *busy.peek() || patch.is_empty() {
             return;
         }
         busy.set(true);
         let owner = factory.capture();
-        let work = super::station_settings_request::patch_captured::<_, Fire>(
-            &record_path(&id),
-            &patch,
-            owner,
-        );
+        let work: std::pin::Pin<Box<dyn std::future::Future<Output = Result<Fire, String>>>> =
+            if patch.review && new_route {
+                #[derive(Serialize)]
+                struct Review<'a> {
+                    status: &'a str,
+                    reason: &'a str,
+                }
+                let body = Review {
+                    status: patch.status.as_deref().unwrap_or("pending"),
+                    reason: patch.reason.as_deref().unwrap_or(""),
+                };
+                Box::pin(super::station_settings_request::post_captured::<_, Fire>(
+                    &review_path(&id),
+                    &body,
+                    owner,
+                ))
+            } else {
+                let mut patch = patch;
+                // An older station keeps the reason in the notes.
+                if let Some(reason) = patch.reason.take().filter(|r| !r.trim().is_empty()) {
+                    patch.notes.get_or_insert(reason);
+                }
+                Box::pin(super::station_settings_request::patch_captured::<_, Fire>(
+                    &record_path(&id),
+                    &patch,
+                    owner,
+                ))
+            };
         spawn(async move {
             match work.await {
                 Ok(_) => result.set(Some((true, "Fire record updated.".into()))),
@@ -283,8 +354,17 @@ pub(in crate::telemetry_dashboard) fn FireArchivePanel(
             revision += 1;
         });
     };
+    let review_reason: &'static str = if new_route {
+        "Reviewing fires needs the fire review permission (an administrator)."
+    } else {
+        "Reviewing fires needs command permission (operator or administrator)."
+    };
     rsx! {
-        FireArchiveView { theme, archive: archive(), can_review: crate::auth::can_view_actions(), busy: busy(), result: result(),
+        FireArchiveView { theme, archive: archive(),
+            // Newer stations: the settings permission (fire_review). Older: command permission.
+            can_review: if new_route { super::settings_access::can("fire_review") } else { crate::auth::can_view_actions() },
+            review_reason,
+            busy: busy(), result: result(),
             on_patch: move |(id, patch): (String, Patch)| send(id, patch) }
     }
 }
@@ -294,6 +374,8 @@ pub(super) fn FireArchiveView(
     theme: super::layout::ThemeConfig,
     archive: Option<Result<Archive, String>>,
     can_review: bool,
+    #[props(default = "Reviewing fires needs command permission (operator or administrator).")]
+    review_reason: &'static str,
     busy: bool,
     result: Option<(bool, String)>,
     on_patch: EventHandler<(String, Patch)>,
@@ -310,7 +392,7 @@ pub(super) fn FireArchiveView(
                 Some(Ok(a)) => rsx! {
                     div { class: "gs26-fire-grid", role: "list",
                         for fire in a.fires.iter().cloned() {
-                            FireRow { key: "{fire.id}", theme: theme.clone(), fire, can_review, busy, on_patch }
+                            FireRow { key: "{fire.id}", theme: theme.clone(), fire, can_review, review_reason, busy, on_patch }
                         }
                     }
                 },
@@ -348,17 +430,13 @@ pub(crate) fn state_pill(fire: &Fire) -> (&'static str, String) {
                 "Accepted · not in the fit".into()
             },
         ),
-        "rejected" => {
-            let reason = fire.review.notes.trim();
-            (
-                "gs-badge gs-badge--danger",
-                if reason.is_empty() {
-                    "Rejected".into()
-                } else {
-                    format!("Rejected · {}", reason.lines().next().unwrap_or(reason))
-                },
-            )
-        }
+        "rejected" => (
+            "gs-badge gs-badge--danger",
+            match rejection_reason(fire) {
+                Some(reason) => format!("Rejected · {reason}"),
+                None => "Rejected".into(),
+            },
+        ),
         _ => ("gs-badge gs-badge--warn", "Pending review".into()),
     }
 }
@@ -368,9 +446,11 @@ fn FireRow(
     theme: super::layout::ThemeConfig,
     fire: Fire,
     can_review: bool,
+    review_reason: &'static str,
     busy: bool,
     on_patch: EventHandler<(String, Patch)>,
 ) -> Element {
+    let mut reject_reason = use_signal(String::new);
     let factory = super::station_settings_request::use_factory();
     let mut curve = use_signal(|| None::<Result<Curve, String>>);
     let label = use_signal(|| fire.label.clone());
@@ -409,10 +489,15 @@ fn FireRow(
     let set_status = |status: &'static str| {
         let id = id.clone();
         move |_| {
+            let reason = (status == "rejected")
+                .then(|| reject_reason.peek().trim().to_owned())
+                .filter(|r| !r.is_empty());
             on_patch.call((
                 id.clone(),
                 Patch {
+                    review: true,
                     status: Some(status.into()),
+                    reason,
                     ..Patch::default()
                 },
             ))
@@ -457,8 +542,8 @@ fn FireRow(
         .map(crate::telemetry_dashboard::format_timestamp_ms_local_datetime)
         .unwrap_or_else(|| fire.date.clone());
     let (pill_class, pill_text) = state_pill(&fire);
-    let review_reason = (!can_review)
-        .then_some("Reviewing fires needs command permission (operator or administrator).");
+    let permission_reason = (!can_review).then_some(review_reason);
+    let accept_reason = accept_blocked(&fire);
     rsx! {
         article { class: "gs-card gs26-fire-card", role: "listitem", "data-fire": "{fire.id}",
             h3 { "{name}" }
@@ -467,12 +552,23 @@ fn FireRow(
                 dt { "Time" } dd { time { "{when}" } }
                 dt { "Impulse" } dd { "{num(fire.impulse_ns, \"N·s\", 0)}" }
                 dt { "Fill" } dd { "{num(fire.fill_kg, \"kg\", 2)}" }
+                if let Some(burn) = fire.burn_detected {
+                    dt { "Burn" } dd { "data-fire-burn": "{burn}", if burn { "Detected" } else { "Not detected" } }
+                }
             }
             div { class: "gs-btn-row", "data-review-controls": "", style: "display:flex;flex-wrap:wrap;gap:6px;",
-                button { r#type: "button", class: "gs-btn", "data-fire-accept": "{fire.id}", disabled: disabled || fire.review.status == "accepted", title: review_reason, onclick: set_status("accepted"), "Accept" }
-                button { r#type: "button", class: "gs-btn", "data-fire-reject": "{fire.id}", disabled: disabled || fire.review.status == "rejected", title: review_reason, onclick: set_status("rejected"), "Reject" }
+                button { r#type: "button", class: "gs-btn", "data-fire-accept": "{fire.id}", disabled: disabled || accept_reason.is_some() || fire.review.status == "accepted", title: permission_reason.or(accept_reason), onclick: set_status("accepted"), "Accept" }
+                button { r#type: "button", class: "gs-btn", "data-fire-reject": "{fire.id}", disabled: disabled || fire.review.status == "rejected", title: permission_reason, onclick: set_status("rejected"), "Reject" }
             }
-            if let Some(reason) = review_reason {
+            if can_review && fire.review.status != "rejected" {
+                label { style: "display:grid;gap:2px;font-weight:700;", "Reason for rejecting"
+                    input { r#type: "text", "data-fire-reject-reason": "{fire.id}", value: "{reject_reason}", disabled, oninput: move |e| reject_reason.set(e.value()) }
+                }
+            }
+            if let Some(reason) = accept_reason.filter(|_| can_review && fire.review.status != "accepted") {
+                p { class: "gs-disabled-reason", "data-fire-accept-blocked": "", style: "margin:0;", "Accept: {reason}" }
+            }
+            if let Some(reason) = permission_reason {
                 p { class: "gs-disabled-reason", style: "margin:0;", "{reason}" }
             }
             crate::telemetry_dashboard::RememberedDetails { section_id: "flight.fire_archive.fire.{fire.id}", on_open: load_curve, summary: rsx! { "Details" },
@@ -533,7 +629,12 @@ fn FireRow(
                 }
             }
             if let Some(by) = fire.review.reviewed_by.clone() {
-                p { style: "margin:0;color:{theme.text_muted};font-size:12px;", "Reviewed by {by}." }
+                p { style: "margin:0;color:{theme.text_muted};font-size:12px;",
+                    match fire.review.reviewed_ms {
+                        Some(at) => format!("Reviewed by {by} · {}", crate::telemetry_dashboard::format_timestamp_ms_local_datetime(at)),
+                        None => format!("Reviewed by {by}."),
+                    }
+                }
             }
             }
         }
@@ -726,5 +827,52 @@ mod tests {
             viewer
                 .contains("Reviewing fires needs command permission (operator or administrator).")
         );
+    }
+
+    #[test]
+    fn newer_stations_review_on_their_route_and_refuse_records_without_a_burn() {
+        let newer: Fire = serde_json::from_value(json!({
+            "id": "f1", "label": "Test fire", "ignition_ms": 1_797_196_953_000_i64, "burn_detected": false,
+            "simulated": false, "review": {"status": "rejected", "reason": "no burn detected", "reviewed_by": "station", "reviewed_ms": 1_797_196_960_000_i64, "notes": ""}
+        }))
+        .unwrap();
+        assert_eq!(fired_ms(&newer), Some(1_797_196_953_000));
+        assert_eq!(display_name(&newer), "Test fire");
+        assert_eq!(state_pill(&newer).1, "Rejected · no burn detected");
+        assert_eq!(
+            accept_blocked(&newer),
+            Some("No burn was detected in this record.")
+        );
+        let simulated = Fire {
+            simulated: true,
+            burn_detected: Some(true),
+            ..newer.clone()
+        };
+        assert_eq!(
+            accept_blocked(&simulated),
+            Some("A simulated burn is not used by the motor fit.")
+        );
+        assert!(review_route(&Archive { fires: vec![newer] }));
+        // An older station: no burn_detected, the reason lives in the notes, PATCH as before.
+        let older = fire("rejected");
+        assert!(!review_route(&Archive {
+            fires: vec![older.clone()]
+        }));
+        assert_eq!(accept_blocked(&older), None);
+        let mut noted = older;
+        noted.review.notes = "KG1000 did not take load\nmore".into();
+        assert_eq!(
+            rejection_reason(&noted).as_deref(),
+            Some("KG1000 did not take load")
+        );
+        assert_eq!(review_path("a b"), "/api/fire_archive/a%20b/review");
+        // The review flag never reaches the PATCH body.
+        let body = serde_json::to_value(Patch {
+            review: true,
+            status: Some("accepted".into()),
+            ..Patch::default()
+        })
+        .unwrap();
+        assert_eq!(body, json!({"status": "accepted"}));
     }
 }
