@@ -28,6 +28,7 @@ fn station(reviews: Vec<Review>) -> Shared {
 
 fn by(who: &str, row: &Record, action: Action) -> Review {
     Review {
+        run_authority: "desk".into(),
         authority: row.authority.clone(),
         occurrence_id: row.occurrence_id.clone(),
         action,
@@ -40,27 +41,63 @@ fn by(who: &str, row: &Record, action: Action) -> Review {
 fn another_viewers_acknowledgement_applies_here_and_a_recurrence_alerts_again() {
     let first = record("1", ConditionState::Active, "binder");
     let shared = station(vec![by("Archivist", &first, Action::Acknowledge)]);
-    let shown = reviewed(Some(&shared), &[], true, &first, Action::Acknowledge).unwrap();
+    let shown = reviewed(
+        Some(&shared),
+        &[],
+        true,
+        "desk",
+        &first,
+        Action::Acknowledge,
+    )
+    .unwrap();
     assert_eq!(shown.by.as_deref(), Some("Archivist"));
     assert_eq!(shown.at_ms, 50);
     let recurrence = record("2", ConditionState::Active, "binder");
-    assert!(reviewed(Some(&shared), &[], true, &recurrence, Action::Acknowledge).is_none());
+    assert!(
+        reviewed(
+            Some(&shared),
+            &[],
+            true,
+            "desk",
+            &recurrence,
+            Action::Acknowledge
+        )
+        .is_none()
+    );
     // Another station's occurrence with the same number is not this one.
     let mut foreign = first.clone();
     foreign.authority = "other".into();
-    assert!(reviewed(Some(&shared), &[], true, &foreign, Action::Acknowledge).is_none());
+    assert!(
+        reviewed(
+            Some(&shared),
+            &[],
+            true,
+            "desk",
+            &foreign,
+            Action::Acknowledge
+        )
+        .is_none()
+    );
 }
 
 #[test]
 fn a_client_that_ignores_remote_reviews_keeps_only_its_own() {
     let row = record("1", ConditionState::Active, "binder");
     let shared = station(vec![by("Archivist", &row, Action::Acknowledge)]);
-    assert!(reviewed(Some(&shared), &[], false, &row, Action::Acknowledge).is_none());
-    let own = vec![(local_id(&row, Action::Acknowledge), 7)];
-    let shown = reviewed(Some(&shared), &own, false, &row, Action::Acknowledge).unwrap();
+    assert!(reviewed(Some(&shared), &[], false, "desk", &row, Action::Acknowledge).is_none());
+    let own = vec![(local_id("desk", &row, Action::Acknowledge), 7)];
+    let shown = reviewed(
+        Some(&shared),
+        &own,
+        false,
+        "desk",
+        &row,
+        Action::Acknowledge,
+    )
+    .unwrap();
     assert_eq!(shown.by, None, "this device's own review");
     assert_eq!(shown.at_ms, 7);
-    assert!(reviewed(None, &own, true, &row, Action::Dismiss).is_none());
+    assert!(reviewed(None, &own, true, "desk", &row, Action::Dismiss).is_none());
 }
 
 #[test]
@@ -92,7 +129,62 @@ fn only_signed_in_reviewers_share_and_the_keep_local_setting_keeps_it_here() {
 #[test]
 fn local_reviews_survive_a_restart_and_stay_bounded_by_the_line_format() {
     let row = record("1", ConditionState::Resolved, "binder");
-    let text = format!("{}\t42\nbroken line\n", local_id(&row, Action::Dismiss));
+    let text = format!(
+        "{}\t42\nbroken line\n",
+        local_id("desk", &row, Action::Dismiss)
+    );
     let parsed = parse_local(&text);
-    assert_eq!(parsed, vec![(local_id(&row, Action::Dismiss), 42)]);
+    assert_eq!(parsed, vec![(local_id("desk", &row, Action::Dismiss), 42)]);
+}
+
+#[test]
+fn a_review_from_an_earlier_station_run_does_not_silence_the_restored_row() {
+    // The row keeps its earlier authority ("desk"); the station now runs as "desk-2".
+    let restored = record("1", ConditionState::Unknown, "binder");
+    let earlier = station(vec![by("Archivist", &restored, Action::Acknowledge)]);
+    let own = vec![(local_id("desk", &restored, Action::Acknowledge), 7)];
+    assert!(
+        reviewed(
+            Some(&earlier),
+            &own,
+            true,
+            "desk-2",
+            &restored,
+            Action::Acknowledge
+        )
+        .is_none()
+    );
+    let mut fresh = by("Archivist", &restored, Action::Acknowledge);
+    fresh.run_authority = "desk-2".into();
+    let now = station(vec![fresh]);
+    let shown = reviewed(
+        Some(&now),
+        &[],
+        true,
+        "desk-2",
+        &restored,
+        Action::Acknowledge,
+    )
+    .unwrap();
+    assert_eq!(shown.by.as_deref(), Some("Archivist"));
+    let here = vec![(local_id("desk-2", &restored, Action::Acknowledge), 9)];
+    assert!(reviewed(None, &here, true, "desk-2", &restored, Action::Acknowledge).is_some());
+}
+
+#[test]
+fn an_acknowledged_error_under_a_dismissed_abort_leaves_another_error_blinking() {
+    let acked = record("1", ConditionState::Active, "board_abort:VB");
+    let other = record("2", ConditionState::Active, "binder");
+    let resolved = record("3", ConditionState::Resolved, "binder");
+    let rows = [acked.clone(), other, resolved];
+    let acknowledged = BTreeSet::from([acked.occurrence_id.as_str()]);
+    let dismissed_aborts = BTreeSet::from([acked.occurrence_id.as_str()]);
+    assert_eq!(
+        attention(&rows, Severity::Error, &[&acknowledged, &dismissed_aborts]),
+        1,
+        "the unacknowledged error still blinks"
+    );
+    assert_eq!(attention(&rows, Severity::Warning, &[]), 0);
+    let both = BTreeSet::from(["desk:1", "desk:2"]);
+    assert_eq!(attention(&rows, Severity::Error, &[&both]), 0);
 }

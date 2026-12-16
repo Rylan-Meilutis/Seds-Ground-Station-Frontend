@@ -3,11 +3,14 @@
 //! review, or kept on this device (the client setting "Keep my own dismissals
 //! local", a station without the route, or a viewer without the grant).
 //! A review only changes attention: an acknowledged active or unknown
-//! condition stays listed; only a resolved one can be dismissed.
-use super::alert_conditions::{ConditionState, Record};
+//! condition stays listed and counted; only a resolved one can be dismissed.
+//! A review counts only in the station run (snapshot authority) it was made
+//! in: after a station restart a restored row needs a fresh acknowledgement.
+use super::alert_conditions::{ConditionState, Record, Severity};
 use super::recording_download::{ExportOwner, ReadFailureText};
 use super::*;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
 const PATH: &str = "/api/alerts/reviews";
@@ -34,6 +37,9 @@ impl Action {
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub(in crate::telemetry_dashboard) struct Review {
+    /// The station run (snapshot authority) the review was made in.
+    #[serde(default)]
+    pub run_authority: String,
     pub authority: String,
     pub occurrence_id: String,
     pub action: Action,
@@ -55,7 +61,8 @@ pub(in crate::telemetry_dashboard) struct Shared {
 pub(in crate::telemetry_dashboard) static SHARED: GlobalSignal<Option<Shared>> =
     Signal::global(|| None);
 static REFRESH: GlobalSignal<u64> = Signal::global(|| 0);
-/// Reviews made on this device: `authority \x1f occurrence \x1f action \t at_ms`.
+/// Reviews made on this device:
+/// `run \x1f authority \x1f occurrence \x1f action \t at_ms`.
 static LOCAL: GlobalSignal<Vec<(String, i64)>> = Signal::global(|| {
     persist::get_string(LOCAL_STORAGE_KEY)
         .map(|text| parse_local(&text))
@@ -77,9 +84,18 @@ fn apply_remote() -> bool {
     persist::get_or(REMOTE_ALERT_ACKS_ENABLED_STORAGE_KEY, "on") != "off"
 }
 
-fn local_id(record: &Record, action: Action) -> String {
+/// The station run the current snapshot belongs to.
+fn current_run() -> String {
+    super::ALERT_CONDITION_VIEW
+        .read()
+        .snapshot()
+        .map(|snapshot| snapshot.authority.clone())
+        .unwrap_or_default()
+}
+
+fn local_id(run: &str, record: &Record, action: Action) -> String {
     format!(
-        "{}\u{1f}{}\u{1f}{}",
+        "{run}\u{1f}{}\u{1f}{}\u{1f}{}",
         record.authority,
         record.occurrence_id,
         action.wire()
@@ -95,8 +111,8 @@ fn parse_local(text: &str) -> Vec<(String, i64)> {
         .collect()
 }
 
-fn remember_locally(record: &Record, action: Action, at_ms: i64) {
-    let id = local_id(record, action);
+fn remember_locally(run: &str, record: &Record, action: Action, at_ms: i64) {
+    let id = local_id(run, record, action);
     let mut rows = LOCAL.write();
     if rows.iter().any(|(known, _)| *known == id) {
         return;
@@ -119,18 +135,24 @@ pub(in crate::telemetry_dashboard) struct Shown {
     pub at_ms: i64,
 }
 
-/// The review in force: the station's (unless this client ignores remote
-/// reviews), else this device's own.
+/// The review in force in station run `run`: the station's (unless this
+/// client ignores remote reviews), else this device's own. A review from an
+/// earlier run does not count.
 pub(in crate::telemetry_dashboard) fn reviewed(
     shared: Option<&Shared>,
     local: &[(String, i64)],
     remote: bool,
+    run: &str,
     record: &Record,
     action: Action,
 ) -> Option<Shown> {
+    if run.is_empty() {
+        return None;
+    }
     let station = shared.filter(|_| remote).and_then(|shared| {
         shared.reviews.iter().find(|r| {
-            r.authority == record.authority
+            r.run_authority == run
+                && r.authority == record.authority
                 && r.occurrence_id == record.occurrence_id
                 && r.action == action
         })
@@ -141,7 +163,7 @@ pub(in crate::telemetry_dashboard) fn reviewed(
             at_ms: review.reviewed_at_ms,
         });
     }
-    let id = local_id(record, action);
+    let id = local_id(run, record, action);
     local
         .iter()
         .find(|(known, _)| *known == id)
@@ -156,6 +178,7 @@ pub(in crate::telemetry_dashboard) fn shown(record: &Record, action: Action) -> 
         SHARED.read().as_ref(),
         &LOCAL.read(),
         apply_remote(),
+        &current_run(),
         record,
         action,
     )
@@ -185,6 +208,27 @@ pub(in crate::telemetry_dashboard) fn offered(record: &Record) -> Option<Action>
         }
         _ => (!acknowledged(record)).then_some(Action::Acknowledge),
     }
+}
+
+/// How many active or unknown conditions of `severity` still need attention
+/// (blinking): those in none of the `quiet` sets of occurrence ids
+/// (acknowledged, matched to a dismissed board Abort, lower priority).
+/// Counted directly, so one record in several sets is never subtracted twice.
+pub(in crate::telemetry_dashboard) fn attention(
+    records: &[Record],
+    severity: Severity,
+    quiet: &[&BTreeSet<&str>],
+) -> usize {
+    records
+        .iter()
+        .filter(|record| {
+            record.severity == severity
+                && record.state != ConditionState::Resolved
+                && !quiet
+                    .iter()
+                    .any(|set| set.contains(record.occurrence_id.as_str()))
+        })
+        .count()
 }
 
 fn board_outage(record: &Record) -> bool {
@@ -236,7 +280,12 @@ pub(in crate::telemetry_dashboard) async fn review(
     record: Record,
     action: Action,
 ) -> Result<(), String> {
-    remember_locally(&record, action, clock::current_wallclock_ms());
+    remember_locally(
+        &current_run(),
+        &record,
+        action,
+        clock::current_wallclock_ms(),
+    );
     if !shares(SHARED.peek().as_ref(), keep_local(), &record, action) {
         return Ok(());
     }

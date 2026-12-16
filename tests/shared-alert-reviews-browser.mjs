@@ -36,9 +36,10 @@ function station(kind) {
             row(1, 'gateway_low_voltage:GB', 'GB', 'warning', 'active', 'Gateway supply low.'),
             row(2, 'board_abort:DAQ', 'DAQ', 'error', 'resolved', 'DAQ abort latch cleared.'),
         ];
-        peer.conditions = () => ({version: 1, authority: 'office', revision: peer.revision, complete: true,
+        peer.run = 'office';
+        peer.conditions = () => ({version: 1, authority: peer.run, revision: peer.revision, complete: peer.run === 'office',
             evaluated: peer.records.filter(r => r.state !== 'resolved').map(({key, source}) => ({key, source})),
-            awaiting_evidence: [], persistence_error: null, records: peer.records,
+            awaiting_evidence: peer.records.filter(r => r.state === 'unknown').map(r => r.key), persistence_error: null, records: peer.records,
             active_display_occurrence_ids: peer.records.filter(r => r.state === 'active').map(r => r.occurrence_id),
             outage_ack_targets: []});
     }
@@ -46,7 +47,8 @@ function station(kind) {
     peer.tick = () => { peer.revision++; peer.tell('AlertConditions', peer.conditions()); };
     peer.read = (name, user) => {
         if (name === reviewsPath) return {json: {version: 1, can_review: user !== guest, can_review_outages: user === admin,
-            reviews: peer.reviews.filter(r => peer.records.some(c => c.occurrence_id === r.occurrence_id))}};
+            reviews: peer.reviews.filter(r => r.run_authority === peer.conditions().authority
+                && peer.records.some(c => c.occurrence_id === r.occurrence_id))}};
         if (name === notesPath && kind === 'restart') {
             const error = peer.records[0];
             return {json: {can_acknowledge: user === admin, boards: error.state === 'resolved' ? [] : [{
@@ -68,9 +70,10 @@ function station(kind) {
         const record = peer.records.find(r => r.authority === authority && r.occurrence_id === occurrence_id);
         if (!record) return {status: 409, json: {code: 'occurrence_changed', reason: 'This alert is no longer listed by the station.'}};
         if (user === guest) return {status: 403, json: {code: 'sign_in_required', reason: 'Sign in to share.'}};
-        let review = peer.reviews.find(r => r.occurrence_id === occurrence_id && r.action === action);
+        const run = peer.conditions().authority;
+        let review = peer.reviews.find(r => r.run_authority === run && r.occurrence_id === occurrence_id && r.action === action);
         if (!review) {
-            review = {authority, occurrence_id, source: record.source, action, reviewed_by: user, reviewed_at_ms: now + 200};
+            review = {run_authority: run, authority, occurrence_id, source: record.source, action, reviewed_by: user, reviewed_at_ms: now + 200};
             peer.reviews.push(review);
             peer.tell('AlertReviewsChanged');
         }
@@ -89,6 +92,7 @@ async function join(engine, peer, theme, user, storage = {}) {
 }
 const alertOf = (ui, label) => ui.page.locator('#gs26-sidebar-navigation').getByRole('link', {name: label, exact: true}).getAttribute('data-alert');
 const occurrence = (ui, id) => ui.page.locator(`[data-occurrence-id="${id}"]`);
+const warningCount = ui => ui.page.locator('.gs26-status-count').filter({hasText: /^Warnings: /});
 
 async function shots(ui, theme, name, selector = '.gs26-message-history') {
     if (!output) return;
@@ -165,6 +169,10 @@ try {
                 }
                 assert.equal(peer.posts.length, 1);
                 assert.deepEqual(peer.posts[0].body, {authority: 'office', occurrence_id: 'office:1', action: 'acknowledge'});
+                for (const ui of [a, b]) {
+                    assert.equal(await warningCount(ui).textContent(), 'Warnings: 1', 'an acknowledged warning stays counted');
+                    assert.equal(await warningCount(ui).getAttribute('data-alert'), 'none', 'without attention');
+                }
                 await shots(a, theme, 'warnings-acknowledged');
                 // Dismiss a resolved error from B: it leaves A's list too.
                 for (const ui of [a, b]) { await ui.tab('Errors'); await occurrence(ui, 'office:2').waitFor(); }
@@ -180,9 +188,28 @@ try {
                     await occurrence(ui, 'office:3').getByRole('button', {name: 'Acknowledge', exact: true}).waitFor();
                     await waitFor(async () => await alertOf(ui, 'Warnings') === 'warning', 'recurrence alerts again');
                 }
+                // A station restart: the active warning comes back State unknown
+                // under its earlier authority. Its acknowledgement from the
+                // earlier run does not count; it blinks until acknowledged again.
+                await occurrence(b, 'office:3').getByRole('button', {name: 'Acknowledge', exact: true}).click();
+                for (const ui of [a, b]) await waitFor(async () => await alertOf(ui, 'Warnings') === 'none', 'acknowledged before the restart');
+                peer.run = 'office-2';
+                peer.records[2] = {...peer.records[2], state: 'unknown'};
+                peer.tick();
+                for (const ui of [a, b]) {
+                    await occurrence(ui, 'office:3').getByRole('button', {name: 'Acknowledge', exact: true}).waitFor();
+                    await waitFor(async () => await alertOf(ui, 'Warnings') === 'warning', 'restored row blinks again after a restart');
+                }
+                await shots(a, theme, 'warnings-restored-after-restart');
+                await occurrence(a, 'office:3').getByRole('button', {name: 'Acknowledge', exact: true}).click();
+                for (const ui of [a, b]) {
+                    await occurrence(ui, 'office:3').getByText(`Acknowledged by ${admin}`, {exact: false}).waitFor();
+                    await waitFor(async () => await alertOf(ui, 'Warnings') === 'none', 'a fresh acknowledgement in this run stops it');
+                }
+                assert.equal(peer.reviews.filter(r => r.occurrence_id === 'office:3').length, 2, 'both runs stay in the history');
                 assert.deepEqual([a, b, c].flatMap(ui => ui.errors), []);
                 assert(peer.posts.every(p => p.path === reviewsPath), 'reviews only: no command');
-                console.log('PASS', theme, 'shared acknowledge and dismiss on every client, keep-local stays local, recurrence alerts again');
+                console.log('PASS', theme, 'shared acknowledge and dismiss on every client, keep-local stays local, recurrence alerts again, restart needs a fresh acknowledgement');
                 // The client setting: Settings → Client → Telemetry → alerts.
                 await a.tab('Settings');
                 await a.page.locator('[data-settings-tab="telemetry"]').click();

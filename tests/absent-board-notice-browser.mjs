@@ -305,7 +305,8 @@ async function run(engine,theme,input,editableLifecycle,scenario='office') {
                 await counter(client,'Errors','1','error');
                 await client.tab('Warnings');await stamp(client).waitFor();
                 assert.equal(await warning(client).getAttribute('data-condition-state'),'Active');
-                await counter(client,'Warnings','0','none');
+                // An acknowledged (outage-noted) warning stays counted, without attention.
+                await counter(client,'Warnings','1','none');
             }
             outage.state='resolved';outage.resolved_at_ms=outage.updated_at_ms+20;
             snapshot.active_display_occurrence_ids=[independent.occurrence_id];snapshot.outage_ack_targets=[];

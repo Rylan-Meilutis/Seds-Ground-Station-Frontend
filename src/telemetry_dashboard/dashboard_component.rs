@@ -2177,36 +2177,31 @@ pub(super) fn TelemetryDashboardInner() -> Element {
     let mut reviewed_warnings = std::collections::BTreeSet::new();
     let mut pending_error_outages = std::collections::BTreeSet::new();
     let mut noted_error_outages = std::collections::BTreeSet::new();
-    // Active or unknown errors acknowledged (outage note or shared review):
-    // still listed and counted, without attention.
-    let mut acknowledged_errors = std::collections::BTreeSet::new();
+    // Active or unknown conditions acknowledged (outage note or shared or
+    // local review): still listed and counted, without attention.
+    let mut acknowledged_conditions = std::collections::BTreeSet::new();
     if let Some(snapshot) = condition_view.snapshot() {
         for record in &snapshot.records {
             if record.state != alert_conditions::ConditionState::Resolved
                 && occurrence_reviews::acknowledged(record)
             {
-                match record.severity {
-                    alert_conditions::Severity::Error => {
-                        acknowledged_errors.insert(record.occurrence_id.as_str());
-                    }
-                    alert_conditions::Severity::Warning
-                        if !secondary_warnings.contains(record.occurrence_id.as_str()) =>
-                    {
-                        reviewed_warnings.insert(record.occurrence_id.as_str());
-                    }
-                    _ => {}
+                acknowledged_conditions.insert(record.occurrence_id.as_str());
+                if record.severity == alert_conditions::Severity::Warning
+                    && !secondary_warnings.contains(record.occurrence_id.as_str())
+                {
+                    reviewed_warnings.insert(record.occurrence_id.as_str());
                 }
             }
             if let Some((id, reviewed)) = outage_report.review_status(&condition_view, record) {
+                if reviewed && record.state != alert_conditions::ConditionState::Resolved {
+                    acknowledged_conditions.insert(record.occurrence_id.as_str());
+                }
                 match record.severity {
                     alert_conditions::Severity::Error if !reviewed => {
                         pending_error_outages.insert(id);
                     }
                     alert_conditions::Severity::Error => {
                         noted_error_outages.insert(id);
-                        if record.state != alert_conditions::ConditionState::Resolved {
-                            acknowledged_errors.insert(record.occurrence_id.as_str());
-                        }
                     }
                     alert_conditions::Severity::Warning
                         if reviewed
@@ -2262,7 +2257,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
         })
         .count();
     // A dismissed abort's matching condition record is dismissed with it.
-    let dismissed_abort_conditions = condition_records
+    let dismissed_abort_ids = condition_records
         .iter()
         .filter(|record| {
             record.state == alert_conditions::ConditionState::Active
@@ -2275,13 +2270,33 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                             .contains(&error.dismissal_key())
                 })
         })
-        .count();
+        .map(|record| record.occurrence_id.as_str())
+        .collect::<std::collections::BTreeSet<_>>();
+    let dismissed_abort_conditions = dismissed_abort_ids.len();
     let condition_error_count = condition_error_count.saturating_sub(dismissed_abort_conditions);
     let active_error_count =
         (active_board_error_count + condition_error_count + dismissed_abort_conditions)
             .saturating_sub(board_abort_overlap);
+    // Acknowledged warnings stay counted, as acknowledged errors do; only
+    // lower-priority duplicates leave the count.
     let visible_condition_warnings =
-        condition_warning_count.saturating_sub(secondary_warnings.len() + reviewed_warnings.len());
+        condition_warning_count.saturating_sub(secondary_warnings.len());
+    // Attention (blinking) is counted directly over the records: active or
+    // unknown, not acknowledged, not matched to a dismissed board Abort.
+    let all_condition_records = condition_view
+        .snapshot()
+        .map(|snapshot| snapshot.records.as_slice())
+        .unwrap_or(&[]);
+    let condition_error_attention = occurrence_reviews::attention(
+        all_condition_records,
+        alert_conditions::Severity::Error,
+        &[&acknowledged_conditions, &dismissed_abort_ids],
+    );
+    let condition_warning_attention = occurrence_reviews::attention(
+        all_condition_records,
+        alert_conditions::Severity::Warning,
+        &[&acknowledged_conditions, &secondary_warnings],
+    );
     let warn_count_label = if !condition_status.status_represented
         && unacked_warning_count + visible_condition_warnings == 0
     {
@@ -2350,13 +2365,12 @@ pub(super) fn TelemetryDashboardInner() -> Element {
 
     let has_unacked_warnings = unacked_warning_count > 0;
     let has_unacked_errors = unacked_error_count > 0;
-    let condition_error_attention = condition_error_count.saturating_sub(acknowledged_errors.len());
     let active_error_alert = (has_unacked_errors && has_errors)
         || active_board_error_count > 0
         || condition_error_attention > 0;
     let error_tab_attention = active_error_alert;
     let active_warning_alert = (has_unacked_warnings && has_warnings)
-        || visible_condition_warnings > 0
+        || condition_warning_attention > 0
         || !condition_status.status_represented
         || condition_unknown_event;
     let latest_visible_warning = warnings
@@ -4191,7 +4205,8 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                             dismissed_error_ts,
                                         }
                                     }
-                                    if warning_tab_attention {
+                                    // Acknowledged warnings stay counted without attention.
+                                    if warning_tab_attention || visible_condition_warnings > 0 {
                                     button {
                                         onclick:move |_|active_main_tab.set(MainTab::Warnings),
                                         "data-alert":if warning_tab_attention {"warning"}else{"none"},
