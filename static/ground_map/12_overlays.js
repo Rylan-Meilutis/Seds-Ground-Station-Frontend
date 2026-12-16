@@ -316,14 +316,9 @@ function mapOverlayLabelCandidates(kind, w, h) {
     return out;
 }
 
-function isPlaceOrSearcherLabel(label) {
-    return (label.kind === "marker" && label.role === "place") ||
-        (label.kind === "track" && label.role === "searcher");
-}
-
 function labelCandidatesInViewport(item, viewport) {
     const offsets = mapOverlayLabelCandidates(item.kind, item.w, item.h);
-    if (!isPlaceOrSearcherLabel(item) || !viewport || !(viewport.width > 0 && viewport.height > 0) ||
+    if (!viewport || !(viewport.width > 0 && viewport.height > 0) ||
         item.x < 0 || item.x > viewport.width || item.y < 0 || item.y > viewport.height) return offsets;
     const lastX = Math.max(0, viewport.width - item.w);
     const lastY = Math.max(0, viewport.height - item.h);
@@ -434,15 +429,9 @@ function createMapOverlayLabelElement(label) {
     if (label.role) el.dataset.role = label.role;
     el.dataset.priority = String(mapOverlayLabelPriority(label));
     el.textContent = label.text;
-    el.style.cssText = "pointer-events:none;white-space:nowrap;font:700 11px/1.2 system-ui,sans-serif;"
+    el.style.cssText = "pointer-events:none;white-space:normal;overflow-wrap:anywhere;width:max-content;box-sizing:border-box;font:700 11px/1.2 system-ui,sans-serif;"
         + "padding:2px 6px;border-radius:6px;background:rgba(15,23,42,0.82);color:#f8fafc;"
         + `border:1px solid ${label.color};`;
-    if (isPlaceOrSearcherLabel(label)) {
-        el.style.whiteSpace = "normal";
-        el.style.overflowWrap = "anywhere";
-        el.style.width = "max-content";
-        el.style.boxSizing = "border-box";
-    }
     return el;
 }
 
@@ -489,7 +478,7 @@ function layoutMapOverlayLabelsNow() {
     const viewport = container && {width: container.clientWidth, height: container.clientHeight};
     if (viewport && viewport.width > 0) {
         for (const entry of mapOverlayLabelEntries) {
-            if (isPlaceOrSearcherLabel(entry.label) && entry.wrapWidth !== viewport.width) {
+            if (entry.wrapWidth !== viewport.width) {
                 entry.el.style.maxWidth = `${viewport.width}px`;
                 entry.wrapWidth = viewport.width;
                 entry.size = null;
@@ -668,12 +657,11 @@ function rasterFallbackOverlaySvg(project, width, height) {
         if (p.dashed) el.setAttribute("stroke-dasharray", "8 6");
         svg.appendChild(el);
     }
-    const placeWidth = labels.some(isPlaceOrSearcherLabel) ? staticPlaceLabelMeasure() : null;
+    const measure = labels.length ? staticPlaceLabelMeasure() : null;
     const items = labels.map(label => {
         const [x, y] = project(label.latLng[0], label.latLng[1]);
-        const ordinary = isPlaceOrSearcherLabel(label);
-        const lines = ordinary ? staticPlaceLabelLines(label.text, width, placeWidth) : [label.text];
-        const w = ordinary ? Math.max(...lines.map(placeWidth)) : estimateMapOverlayLabelSize(label.text)[0];
+        const lines = staticPlaceLabelLines(label.text, width, measure);
+        const w = Math.max(...lines.map(measure));
         const h = 18 + 14 * (lines.length - 1);
         return {x, y, w, h, lines, priority: mapOverlayLabelPriority(label), kind: label.kind, role: label.role};
     });
@@ -693,7 +681,7 @@ function rasterFallbackOverlaySvg(project, width, height) {
         text.setAttribute("paint-order", "stroke");
         text.setAttribute("font-size", "11");
         text.setAttribute("font-weight", "700");
-        if (isPlaceOrSearcherLabel(label)) text.setAttribute("font-family", "system-ui,sans-serif");
+        text.setAttribute("font-family", "system-ui,sans-serif");
         text.setAttribute("data-priority", String(item.priority));
         if (item.lines.length === 1) {
             text.textContent = label.text;

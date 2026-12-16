@@ -48,3 +48,10 @@ test('Large glyphs and long unbroken names use their measured width', () => {
     assert(lines.every(line => measured(line) <= 50));
     assert.equal(lines.join('').replaceAll(' ', ''), text.replaceAll(' ', ''));
 });
+
+test('an area caption stays readable at the right edge without moving its anchor', () => {
+    const item = {x:319, y:60, w:181, h:32, kind:'area', role:'boundary', priority:1};
+    const [position] = context.layoutMapOverlayLabels([item], [], view);
+    assert(position.visible);
+    assert(item.x + position.dx >= 0 && item.x + position.dx + item.w <= view.width);
+});

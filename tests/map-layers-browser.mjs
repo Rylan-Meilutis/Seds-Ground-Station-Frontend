@@ -58,9 +58,9 @@ const OVERLAYS = {
 const SIM_TRACK = [near(-200, -200), near(-150, -100), near(-100, 0)];
 
 // The ids each view draws, and the switches tested (in the sheet's order).
-const IDS_2D = ['rocket', 'me', 'station.gs', 'station.pad', 'station.rrls', 'guide', 'searchers', 'sim_track', 'flight_plan', 'predicted_path', 'actual_path', 'landing_area', 'searched_area', 'signal_loss'];
+const IDS_2D = ['rocket', 'me', 'station.gs', 'station.pad', 'station.rrls', 'guide', 'searchers', 'sim_track', 'flight_plan', 'predicted_path', 'actual_path', 'landing_area', 'landing_spot', 'searched_area', 'signal_loss'];
 const IDS_3D = IDS_2D.filter(id => id !== 'sim_track');
-const ALWAYS = ['buildings', 'rocket', 'me', 'flight_plan', 'predicted_path', 'actual_path', 'landing_area', 'searched_area'];
+const ALWAYS = ['buildings', 'rocket', 'me', 'flight_plan', 'predicted_path', 'actual_path', 'landing_area', 'landing_spot', 'searched_area'];
 
 async function openContext(phone) {
   const context = await browser.newContext(phone
@@ -140,16 +140,19 @@ const drawn3d = page => page.evaluate(() => {
   return [...out].sort();
 });
 /** How much of the station's real layer (overlay id) each view draws: 2D features, 3D objects. */
-const REAL_LAYERS = ['landing_area', 'predicted_path', 'searched_area'];
+const REAL_LAYERS = ['landing_area', 'predicted_path', 'landing_spot', 'searched_area'];
 const real2d = page => page.evaluate(async ids => {
   const m = window.__gs26_ground_map, out = {};
   const features = (await m.getSource('gs26-map-overlays-source').getData()).features;
-  for (const id of ids) out[id] = features.filter(f => f.properties.overlay === id).length;
+  for (const id of ids) out[id] = features.filter(({properties: p}) => {
+    if (!ids.includes(p.overlay)) return false;
+    return (p.role === 'ov-marker' && p.kind === 'landing' ? 'landing_spot' : p.overlay) === id;
+  }).length;
   return out;
 }, REAL_LAYERS);
 const real3d = page => page.evaluate(ids => {
   const v = window.__gs26Map3dView, out = {};
-  for (const id of ids) out[id] = v.overlayGroup.children.filter(c => c.userData.overlay === id).length;
+  for (const id of ids) out[id] = v.overlayGroup.children.filter(c => ids.includes(c.userData.overlay) && c.userData.layer === id).length;
   return out;
 }, REAL_LAYERS);
 /** Each real layer's toggle hides exactly that layer, and shows it again. */
@@ -202,6 +205,7 @@ async function sheetBehaviour(page, phone, who) {
   // Every switch is labelled and announced as a switch; the always-listed ones are there.
   const listed = await page.$$eval('[data-map-layer]', inputs => inputs.map(i => ({id: i.dataset.mapLayer, role: i.getAttribute('role'), label: i.closest('label')?.textContent.trim()})));
   assert(!listed.some(l => l.id === 'view_3d'), `${who}: the view control stays outside the layer sheet`);
+  assert(!listed.some(l => l.id === 'preview_distances'), `${who}: preview distance labels stay out of the main Map`);
   for (const id of ALWAYS) assert(listed.some(l => l.id === id), `${who}: "${id}" is listed`);
   for (const id of IDS_2D) await until(() => page.$$eval('[data-map-layer]', i => i.map(x => x.dataset.mapLayer)), ids => ids.includes(id), `${who}: "${id}" is listed once the map draws it`);
   for (const l of listed) assert(l.role === 'switch' && l.label, `${who}: ${l.id} is a labelled switch`);
@@ -252,8 +256,47 @@ const renders2d = (page, ms) => page.evaluate(ms => new Promise(resolve => {
   setTimeout(() => {m.off('render', f);resolve(n);}, ms);
 }), ms);
 
+/** Capture the same scrolled Paths and areas switches on a baseline or candidate web bundle. */
+async function captureLayers(directory) {
+  fs.mkdirSync(directory, {recursive: true});
+  const report = [];
+  for (const width of [320, 430, 1280]) for (const scheme of ['light', 'dark']) {
+    const phone = width < 700, height = phone ? 932 : 900;
+    const context = await openContext(phone);
+    try {
+      await context.addInitScript(scheme => localStorage.setItem('gs_theme_preset', scheme === 'dark' ? 'default' : 'light'), scheme);
+      const page = await context.newPage();
+      await page.setViewportSize({width, height});
+      await page.emulateMedia({colorScheme: scheme});
+      await openMap(page, phone);
+      await openSheet(page);
+      for (const scale of [1, 2]) {
+        if (scale === 2) await page.addStyleTag({content: 'html {font-size:200% !important}'});
+        const spot = toggle(page)('landing_spot');
+        const hasSpot = await spot.count() === 1;
+        const last = hasSpot ? spot : toggle(page)('landing_area');
+        await last.evaluate(el => el.closest('label').scrollIntoView({block: 'center'}));
+        assert(await last.isVisible());
+        const sheet = page.locator('[data-map-layers-sheet]');
+        const overflow = await sheet.evaluate(el => el.scrollWidth - el.clientWidth);
+        assert(overflow <= 1, `sheet overflows at ${width}px ${scheme} ${scale}x: ${overflow}`);
+        const name = `map-layers-${width}-${scheme}-${scale}x.png`;
+        await page.screenshot({path: path.join(directory, name), scale: 'css'});
+        report.push({name, width, height, scheme, scale, hasSpot, overflow});
+      }
+    } finally {
+      await context.close();
+    }
+  }
+  fs.writeFileSync(path.join(directory, 'captures.json'), JSON.stringify(report, null, 2) + '\n');
+  console.log(`PASS captured ${report.length} Map layers views`);
+}
+
 try {
-  for (const phone of [true, false]) {
+  if (process.argv.includes('--gallery')) {
+    assert(process.env.GS_UI_ARTIFACTS, 'set GS_UI_ARTIFACTS to an output directory');
+    await captureLayers(process.env.GS_UI_ARTIFACTS);
+  } else for (const phone of [true, false]) {
     const who = phone ? 'phone 430x932' : 'desktop 1440x900';
     const context = await openContext(phone);
     const page = await context.newPage();
@@ -308,10 +351,13 @@ try {
     for (const id of IDS_3D) await setLayer(page, id, true);
 
     // ---- Remembered across a reload: some hidden, 3D on.
-    const keep = ['rocket', 'station.pad', 'landing_area', 'searched_area', 'actual_path'];
+    const keep = ['rocket', 'station.pad', 'landing_area', 'landing_spot', 'searched_area', 'actual_path'];
     for (const id of keep) await setLayer(page, id, false);
-    const stored = await page.evaluate(ids => ids.map(id => localStorage.getItem('gs26_map_layer_v1.' + id)), [...keep, 'view_3d']);
-    assert.deepEqual(stored, ['0', '0', '0', '0', '0', '1'], `${who}: one key per switch`);
+    const stored = await page.evaluate(ids => ids.map(id => {
+      const prefix = ['landing_area','landing_spot','actual_path'].includes(id) ? 'gs26_map_layer_user_v1.4:perf.' : 'gs26_map_layer_v1.';
+      return localStorage.getItem(prefix + id);
+    }), [...keep, 'view_3d']);
+    assert.deepEqual(stored, ['0', '0', '0', '0', '0', '0', '1'], `${who}: one key per switch`);
     station.stream(40);
     await page.reload();
     await openMap(page, phone);

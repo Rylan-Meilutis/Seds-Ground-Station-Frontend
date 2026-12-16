@@ -13,7 +13,7 @@
 //   rocket, me (the viewer), guide (the line from the viewer to the rocket),
 //   station.<role> (one per station role on the map), actual_path (the flight's
 //   real track), flight_plan (the planned trajectory of the station's flight
-//   plan), predicted_path (the predictor's path), landing_area, searched_area,
+//   plan), predicted_path (the predictor's path), landing_area, landing_spot, searched_area,
 //   searchers (search teams' tracks), sim_track (a simulated GPS track),
 //   signal_loss (a loss-of-signal prediction) and overlay.<kind> for any other
 //   overlay kind.
@@ -23,7 +23,7 @@
 // follows the toggle whose id it carries (`<id>` or `<id>-...`, or metadata
 // "gs26:layer"). So a feature added later lands under its toggle unchanged here.
 // ---------------------------------------------------------------------------
-const MAP_LAYER_STABLE_IDS = ["rocket", "me", "guide", "actual_path", "flight_plan", "predicted_path", "landing_area", "searched_area", "searchers", "sim_track", "signal_loss"];
+const MAP_LAYER_STABLE_IDS = ["rocket", "me", "guide", "actual_path", "flight_plan", "predicted_path", "landing_area", "landing_spot", "searched_area", "searchers", "sim_track", "signal_loss"];
 /** The MapLibre layers that draw only one layer id (the rest are filtered per feature). */
 const MAP_LAYER_STYLE_LAYERS = {
     [ROCKET_LAYER_ID]: "rocket", [ROCKET_LAYER_ID + "-course"]: "rocket",
@@ -63,21 +63,22 @@ function mapLayerVisibility(id) {
 function mapOverlayLayerId(overlay, part, element) {
     const o = overlay && typeof overlay === "object" ? overlay : {};
     const e = element && typeof element === "object" ? element : {};
-    const named = cleanMapLayerId(e.layer) || cleanMapLayerId(o.layer);
-    if (named) return named;
-    for (const name of [o.id, o.provider]) if (MAP_LAYER_STABLE_IDS.includes(name)) return name;
     const kind = e.kind;
-    // A loss-of-signal prediction: its landing point and ellipse are the landing area, the rest its own layer.
-    if (o.kind === "los_prediction") {
-        return (part === "area" && kind === "landing_ellipse") || (part === "marker" && kind === "landing") ? "landing_area" : "signal_loss";
-    }
+    const named = cleanMapLayerId(e.layer);
+    if (named) return named;
+    // A single station overlay can supply both a path and its landing shapes.
+    // Keep explicitly assigned element layers, then separate those shapes
+    // before inheriting the parent overlay's layer.
+    if (part === "marker" && kind === "landing") return "landing_spot";
+    if (part === "area" && mapOverlayIsLanding(kind)) return "landing_area";
+    const parent = cleanMapLayerId(o.layer);
+    if (parent) return parent;
+    for (const name of [o.id, o.provider]) if (MAP_LAYER_STABLE_IDS.includes(name)) return name;
+    if (o.kind === "los_prediction") return "signal_loss";
     if (MAP_LAYER_STABLE_IDS.includes(e.id)) return e.id;
     const search = o.kind === "search_coverage";
     if (part === "area") {
-        if (kind === "landing_ellipse" || kind === "landing_area" || kind === "landing_zone") return "landing_area";
         if (search || kind === "search_swath" || kind === "uncovered" || kind === "searched_area") return "searched_area";
-    } else if (part === "marker") {
-        if (kind === "landing") return "landing_area";
     } else if (part === "track" && (search || e.style === "search" || e.style === "local")) {
         return "searchers";
     }

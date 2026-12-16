@@ -27,8 +27,8 @@ const layersOf=(c,overlay)=>run(c,`(()=>{const o=normalizeMapOverlays([ov])[0];c
 
 test('the flight plan, a loss-of-signal prediction and a search each land under their toggles',()=>{
  const c=runtime();
- assert.deepEqual(layersOf(c,plan),['track:boost=flight_plan','track:coast=flight_plan','track:drogue=flight_plan','track:main=flight_plan','area:landing_ellipse=landing_area','marker:landing=landing_area','marker:apogee=flight_plan']);
- assert.deepEqual(layersOf(c,los),['track:predicted_path=signal_loss','area:position_uncertainty=signal_loss','area:landing_ellipse=landing_area','marker:last_fix=signal_loss','marker:predicted_position=signal_loss','marker:landing=landing_area']);
+ assert.deepEqual(layersOf(c,plan),['track:boost=flight_plan','track:coast=flight_plan','track:drogue=flight_plan','track:main=flight_plan','area:landing_ellipse=landing_area','marker:landing=landing_spot','marker:apogee=flight_plan']);
+ assert.deepEqual(layersOf(c,los),['track:predicted_path=signal_loss','area:position_uncertainty=signal_loss','area:landing_ellipse=landing_area','marker:last_fix=signal_loss','marker:predicted_position=signal_loss','marker:landing=landing_spot']);
  assert.ok(searchOverlay,'the search fixture has a coverage overlay');
  const s=layersOf(c,searchOverlay);
  assert.ok(s.some(x=>x.endsWith('=searchers')),'searcher tracks');
@@ -40,7 +40,7 @@ test('the station\'s live predictor (the Simulator page) draws under landing_are
  const status=json('backend-contract/live-prediction/status.json');
  for(const layer of ['landing_area','predicted_path']){
   const got=run(c,`(()=>{setGroundMapOverlays(layer,[ov]);const o=mergedMapOverlays().find(x=>x.id===layer);const out=new Set();for(const [part,list] of [["track",o.tracks],["area",o.areas],["marker",o.markers]])for(const e of list)out.add(mapOverlayLayerId(o,part,e));return [...out];})()`,{layer,ov:status.overlays[layer]});
-  assert.deepEqual(got,[layer],layer);
+  assert.deepEqual(got,layer === 'predicted_path' ? ['predicted_path', 'landing_spot'] : [layer],layer);
  }
 });
 
@@ -59,7 +59,7 @@ test('a feature added later names its layer: stable overlay ids, providers and l
 });
 
 test('a hidden layer is not drawn or labelled; the data stays',()=>{
- const c=runtime({landing_area:false,flight_plan:false});
+ const c=runtime({landing_area:false,landing_spot:false,flight_plan:false});
  const out=run(c,'(()=>{setGroundMapOverlays("flight_plan",[ov]);const r=mapOverlayFeatureCollection(mergedMapOverlays());return {features:r.collection.features.map(f=>f.properties.role+":"+f.properties.id),labels:r.labels.length,kept:window.__gs26_map_overlays[0].tracks.length};})()',{ov:plan});
  assert.deepEqual(out.features,[],'the plan\'s tracks, apogee, landing point and ellipse are hidden');
  assert.equal(out.labels,0);
@@ -85,7 +85,7 @@ test('the rocket, the viewer, the guide line and each station are separate',()=>
 test('the sheet hears what the map has to draw',()=>{
  const c=runtime();
  const kinds=run(c,`(()=>{setGroundMapStations([{role:"pad",lat:43.2,lon:-78}]);setGroundMapOverlays("los",[ov]);return window.gs26MapLayerKinds().map(k=>k.id);})()`,{ov:los});
- assert.deepEqual(kinds,['station.pad','signal_loss','landing_area']);
+ assert.deepEqual(kinds,['station.pad','signal_loss','landing_area','landing_spot']);
  assert.equal(run(c,'typeof window.gs26MapOverlayLayer'),'function');
 });
 
@@ -120,4 +120,20 @@ test('the guide line is a thin rounded accent line over a soft halo, recoloured 
  // A theme change re-colours the drawn line.
  const painted=run(themed,`(()=>{const out=[];groundMap={getLayer:()=>true,setPaintProperty:(id,k,v)=>out.push(id+"."+k+"="+v)};guideLineThemeKey="";applyGuideLineTheme();applyGuideLineTheme();return out;})()`);
  assert.deepEqual(painted,['gs26-guide-layer.line-color=#1d4ed8','gs26-guide-halo-layer.line-color=#f8fafc'],'once per change');
+});
+
+test('an area, point and path in one supplied overlay switch independently with their labels', () => {
+ const c = runtime();
+ const overlay = {id:'predicted_path', kind:'prediction',
+  tracks:[{id:'way', points:[[1,1],[1,2]]}],
+  areas:[{id:'zone', kind:'landing_zone', label:'Example area', polygon:[[1,1],[2,1],[1,2]]}],
+  markers:[{id:'point', kind:'landing', label:'Example spot', lat_deg:1, lon_deg:2}]};
+ const inspect = choices => run(c, `(() => {
+  window.__gs26_map_layers = choices;
+  const out = mapOverlayFeatureCollection(normalizeMapOverlays([input]));
+  return [out.collection.features.map(f=>f.properties.id).sort(),out.labels.map(l=>l.text).sort()];
+ })()`, {choices,input:overlay});
+ assert.deepEqual(inspect({landing_area:false}), [['point','way'], ['Example spot']]);
+ assert.deepEqual(inspect({landing_spot:false}), [['way','zone'], ['Example area']]);
+ assert.deepEqual(inspect({predicted_path:false}), [['point','zone'], ['Example area','Example spot']]);
 });

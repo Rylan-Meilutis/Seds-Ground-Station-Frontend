@@ -187,4 +187,6 @@ Both views request station imagery through the same source-scoped byte store. Th
 With tile prefetch enabled, a settled visible viewport can warm up to nine neighbouring imagery tiles at each of two levels. Two shared reads can run at once. A camera change replaces the queued area and the optional warmer yields when the page is hidden. The request sends the usual imagery tile address.
 In heading-up mode, both the flat and 3D map follow the viewer’s device compass. Small changes leave the camera steady. Larger turns ease around north on the shorter arc; panning or leaving heading-up restores manual control.
 
-The static preview and interactive map keep ordinary place names and search-team labels inside the map when their marker is visible. Long names wrap. A marker beyond the viewport retains its projected position. Label placement uses local screen dimensions.
+The static preview and interactive map keep overlay captions inside the map when their anchor is visible. Long captions wrap. An anchor beyond the viewport retains its projected position. Label placement uses local screen dimensions.
+
+In **Map → Layers**, Landing area controls the supplied polygon and Landing spot controls the supplied point. Either remains visible when the other or its path is hidden. The previews share the path, area and spot choices and have their own distance-label switch. Map keeps its regular captions. A signed-in user's choices are saved on this device, with existing device choices as the defaults. A previously hidden landing area starts with its spot hidden too.

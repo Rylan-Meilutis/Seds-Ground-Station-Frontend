@@ -2309,9 +2309,15 @@ outside closes it). It has one switch per layer, applied to the 2D map and the
 3D view alike and remembered per device, each under its own key
 `gs26_map_layer_v1.<id>` (`"1"` shown, `"0"` hidden; no value: the default,
 everything shown in 2D; `gs26_map_layer_v1._ids` lists the ids stored).
-The separate **2D / 3D** button remembers the view under
+Signed-in users can override the path, plan, landing area and spot choices on
+this device. Those preferences use `gs26_map_layer_user_v1.<length>:<user>.<id>`
+where length counts the UTF-8 bytes in the name. Each choice inherits the device
+default until that user changes it. A previously hidden landing area keeps its
+spot hidden until the spot gets its own setting. The simulator's
+`preview_distances` choice uses this same convention and stays out of the
+main Map layer list. The separate **2D / 3D** button remembers the view under
 `gs26_map_layer_v1.view_3d`. It also writes the older `gs26_map_view_mode_v1`
-key and reads it when the newer key is absent:
+key and reads it when the newer key is absent.
 
 | Id | Switch | What it draws |
 | --- | --- | --- |
@@ -2325,12 +2331,13 @@ key and reads it when the newer key is absent:
 | `flight_plan` | Flight plan | a flight plan's planned trajectory and apogee (`flight_plan` overlays) |
 | `predicted_path` | Predicted path | the station's live predictor's path (`GET /api/live_prediction` overlay `predicted_path`, also on the Simulator page), or any overlay or layer named `predicted_path` |
 | `actual_path` | Actual flight path | the flight's real track coloured by phase (`GET /api/flight_phases`) and its apogee |
-| `landing_area` | Landing area | the live predictor's landing area (overlay `landing_area`), and every predicted landing zone and point (`landing_ellipse` areas, `landing` markers, anything named `landing_area`) |
+| `landing_area` | Landing area | the supplied landing areas (`landing_area`, `landing_zone`, `landing_ellipse`) |
+| `landing_spot` | Landing spot | the supplied `landing` markers, independently of their parent overlay's path or area. An explicit element layer still takes precedence |
 | `searched_area` | Searched area | the shared searched area (`GET /api/recovery_search/searched_area`, overlay `searched_area`, a colour per user) and the search coverage areas (`search_swath`, `uncovered`, anything named `searched_area`) |
 | `signal_loss` | Signal-loss prediction | a loss-of-signal prediction's path, position and uncertainty |
 | `overlay.<kind>` | the overlay's label | any other overlay kind |
 
-The sheet always lists buildings, the rocket, the viewer and the five
+The sheet always lists buildings, the rocket, the viewer and the
 path and area switches; the others appear when the map has something for them
 (or when this device hid one before). Hiding a layer only stops its drawing:
 the positions, tracks and overlays keep arriving and are published as before

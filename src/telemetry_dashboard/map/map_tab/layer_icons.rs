@@ -64,6 +64,7 @@ pub(crate) fn layer_icon_svg(id: &str) -> Option<String> {
         "predicted_path" => line(&phases, true),
         "flight_plan" => line(&["#f97316"], true),
         "landing_area" => area(LANDING.0, LANDING.1, LANDING.2),
+        "landing_spot" => dot(LANDING.0, LANDING.2),
         "searched_area" => area("#22c55e", "#22c55e", "#0f172a"),
         "searchers" => line(&["#0ea5e9", "#eab308"], false),
         "signal_loss" => line(&["#f472b6"], true),

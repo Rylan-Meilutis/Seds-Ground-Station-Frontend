@@ -16,9 +16,11 @@
 //!   `searchers` (search teams' tracks), `sim_track` (a simulated GPS track);
 //! - paths and areas: `flight_plan` (the station's planned trajectory), `predicted_path` (the
 //!   predictor's path), `actual_path` (the real track), `landing_area` (predicted landing zone),
-//!   `searched_area` (recovery search coverage), `signal_loss` (a loss-of-signal prediction) and
+//!   `landing_spot` (landing marker), `searched_area` (recovery search coverage), `signal_loss` (a loss-of-signal prediction) and
 //!   `overlay.<kind>` for any other overlay kind the station sends.
 //!
+//! The path, area, spot and preview distance choices can have a signed-in account override.
+//! Existing device values remain the defaults for accounts without a choice.
 //! Presentation only: hiding a layer stops its drawing on the 2D map and the 3D view, never the
 //! data behind it (tracking, recording, the search session and the cards go on).
 use super::{js_eval, persist};
@@ -31,6 +33,10 @@ const INDEX_KEY: &str = "gs26_map_layer_v1._ids";
 
 pub(crate) const VIEW_3D: &str = "view_3d";
 pub(crate) const BUILDINGS: &str = "buildings";
+pub(crate) const PREDICTED_PATH: &str = "predicted_path";
+pub(crate) const LANDING_AREA: &str = "landing_area";
+pub(crate) const LANDING_SPOT: &str = "landing_spot";
+pub(crate) const PREVIEW_DISTANCES: &str = "preview_distances";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Section {
@@ -80,9 +86,10 @@ pub(crate) const CATALOGUE: &[LayerDef] = &[
     def("searchers", "Search teams' tracks", Section::Markers, false),
     def("sim_track", "Simulated GPS track", Section::Markers, false),
     def("flight_plan", "Flight plan", Section::Paths, true),
-    def("predicted_path", "Predicted path", Section::Paths, true),
+    def(PREDICTED_PATH, "Predicted path", Section::Paths, true),
     def("actual_path", "Actual flight path", Section::Paths, true),
-    def("landing_area", "Landing area", Section::Paths, true),
+    def(LANDING_AREA, "Landing area", Section::Paths, true),
+    def(LANDING_SPOT, "Landing spot", Section::Paths, true),
     def("searched_area", "Searched area", Section::Paths, true),
     def(
         "signal_loss",
@@ -155,7 +162,9 @@ pub(crate) fn sheet_rows(present: &[(String, String)], stored: &[String]) -> Vec
     let mut extra: Vec<Row> = Vec::new();
     for (id, label) in wanted {
         let Some(id) = clean_id(&id) else { continue };
-        if id == VIEW_3D || CATALOGUE.iter().any(|d| d.id == id) || extra.iter().any(|r| r.id == id)
+        if matches!(id.as_str(), VIEW_3D | PREVIEW_DISTANCES)
+            || CATALOGUE.iter().any(|d| d.id == id)
+            || extra.iter().any(|r| r.id == id)
         {
             continue;
         }
@@ -220,17 +229,60 @@ fn with_cache<R>(f: impl FnOnce(&mut HashMap<String, Option<bool>>) -> R) -> R {
     })
 }
 
-/// The stored choice for `id`, if one was made (no subscription).
-pub(crate) fn stored(id: &str) -> Option<bool> {
-    if let Some(value) = with_cache(|c| c.get(id).copied()) {
+fn signed_in_user() -> Option<String> {
+    let status = crate::auth::current_status();
+    status
+        .username
+        .filter(|name| status.authenticated && !status.anonymous && !name.is_empty())
+}
+
+fn shared_with_preview(id: &str) -> bool {
+    matches!(
+        id,
+        "flight_plan"
+            | "actual_path"
+            | PREDICTED_PATH
+            | LANDING_AREA
+            | LANDING_SPOT
+            | PREVIEW_DISTANCES
+    )
+}
+
+fn preference_key(user: Option<&str>, id: &str) -> String {
+    if let Some(user) = user.filter(|_| shared_with_preview(id)) {
+        // Length-prefix the username: punctuation in an account name cannot alias another key.
+        format!("gs26_map_layer_user_v1.{}:{user}.{id}", user.len())
+    } else {
+        storage_key(id)
+    }
+}
+
+fn read_key(key: &str) -> Option<bool> {
+    if let Some(value) = with_cache(|c| c.get(key).copied()) {
         return value;
     }
-    let value = std::panic::catch_unwind(|| persist::get_string(&storage_key(id)))
+    let value = std::panic::catch_unwind(|| persist::get_string(key))
         .ok()
         .flatten();
     let value = decode(value.as_deref());
-    with_cache(|c| c.insert(id.to_string(), value));
+    with_cache(|c| c.insert(key.to_string(), value));
     value
+}
+
+fn stored_for(user: Option<&str>, id: &str) -> Option<bool> {
+    read_key(&preference_key(user, id))
+        .or_else(|| user.and_then(|_| read_key(&storage_key(id))))
+        .or_else(|| {
+            (id == LANDING_SPOT)
+                .then(|| read_key(&storage_key(LANDING_AREA)))
+                .flatten()
+        })
+}
+
+/// Older device preferences are the initial choices for a new account on this device.
+pub(crate) fn stored(id: &str) -> Option<bool> {
+    let user = shared_with_preview(id).then(signed_in_user).flatten();
+    stored_for(user.as_deref(), id)
 }
 
 /// The ids with a stored choice (the index key).
@@ -244,16 +296,34 @@ pub(crate) fn stored_ids() -> Vec<String> {
 
 /// Records the choice for `id` (its own key and the index) and redraws the map and the sheet.
 pub(crate) fn store(id: &str, shown: bool) {
+    let user = shared_with_preview(id).then(signed_in_user).flatten();
+    store_for(user.as_deref(), id, shown);
+}
+
+fn store_for(user: Option<&str>, id: &str, shown: bool) {
     let Some(id) = clean_id(id) else { return };
+    // The old area switch also hid its spot. Preserve that previous value before
+    // the first change to the device's area switch can overwrite it.
+    if user.is_none() && id == LANDING_AREA && read_key(&storage_key(LANDING_SPOT)).is_none() {
+        store_for(
+            None,
+            LANDING_SPOT,
+            stored_for(None, LANDING_SPOT).unwrap_or(true),
+        );
+    }
+    let key = preference_key(user, &id);
     let _ = std::panic::catch_unwind(|| {
-        persist::set_string(&storage_key(&id), if shown { "1" } else { "0" });
+        persist::set_string(&key, if shown { "1" } else { "0" });
+        if id == PREVIEW_DISTANCES || user.is_some() && shared_with_preview(&id) {
+            return;
+        }
         let mut ids = stored_ids();
         if !ids.contains(&id) {
             ids.push(id.clone());
             persist::set_string(INDEX_KEY, &ids.join(","));
         }
     });
-    with_cache(|c| c.insert(id.clone(), Some(shown)));
+    with_cache(|c| c.insert(key, Some(shown)));
     if dioxus::core::Runtime::try_current().is_some() {
         let next = REVISION.peek().wrapping_add(1);
         *REVISION.write() = next;
@@ -285,7 +355,7 @@ pub(crate) fn set_shown(id: &str, on: bool) {
 
 /// The ids this device hides on the map (not the view or the buildings, which have their own
 /// paths into the 3D view). Subscribes when called while rendering.
-pub(crate) fn hidden_ids() -> Vec<String> {
+fn hidden_for(user: Option<&str>) -> Vec<String> {
     if dioxus::core::Runtime::try_current().is_some() {
         let _ = REVISION.read();
     }
@@ -297,8 +367,8 @@ pub(crate) fn hidden_ids() -> Vec<String> {
     }
     let mut hidden: Vec<String> = ids
         .into_iter()
-        .filter(|id| id != VIEW_3D && id != BUILDINGS)
-        .filter(|id| !stored(id).unwrap_or_else(|| default_shown(id)))
+        .filter(|id| id != VIEW_3D && id != BUILDINGS && id != PREVIEW_DISTANCES)
+        .filter(|id| !stored_for(user, id).unwrap_or_else(|| default_shown(id)))
         .collect();
     hidden.sort();
     hidden
@@ -322,7 +392,10 @@ pub(crate) fn layers_js(hidden: &[String]) -> String {
 /// once on mount and again only when the hidden set changes (the 3D view or buildings switch
 /// changes nothing here).
 pub(crate) fn use_map_layers_sync() {
-    let hidden = use_memo(hidden_ids);
+    let user = signed_in_user();
+    let hidden = use_memo(use_reactive((&user,), |(user,)| {
+        hidden_for(user.as_deref())
+    }));
     use_effect(move || {
         js_eval(&layers_js(&hidden.read()));
     });
@@ -398,6 +471,7 @@ mod tests {
                 "predicted_path",
                 "actual_path",
                 "landing_area",
+                "landing_spot",
                 "searched_area"
             ]
         );
@@ -429,6 +503,7 @@ mod tests {
                 "predicted_path",
                 "actual_path",
                 "landing_area",
+                "landing_spot",
                 "searched_area",
                 "signal_loss",
                 "overlay.weather_cell"
@@ -474,15 +549,37 @@ mod tests {
         assert!(stored_ids().contains(&"landing_area".to_string()));
         CACHE.with(|c| *c.borrow_mut() = (u64::MAX, HashMap::new()));
         assert_eq!(stored("landing_area"), Some(false));
-        assert!(hidden_ids().contains(&"landing_area".to_string()));
+        assert!(hidden_for(None).contains(&"landing_area".to_string()));
         store("station.rrls", false);
-        assert!(hidden_ids().contains(&"station.rrls".to_string()));
+        assert!(hidden_for(None).contains(&"station.rrls".to_string()));
         store("landing_area", true);
         store("station.rrls", true);
-        assert!(!hidden_ids().contains(&"landing_area".to_string()));
+        assert!(!hidden_for(None).contains(&"landing_area".to_string()));
         assert_eq!(
             persist::get_string("gs26_map_layer_v1.station.rrls").as_deref(),
             Some("1")
+        );
+    }
+
+    #[test]
+    fn preview_choices_follow_the_account_and_distance_labels_stay_off_the_main_map() {
+        let first = Some("sample.reader");
+        let second = Some("sample");
+        store_for(first, LANDING_SPOT, false);
+        store_for(second, LANDING_SPOT, true);
+        store_for(first, PREVIEW_DISTANCES, false);
+        CACHE.with(|c| c.borrow_mut().1.clear());
+        assert_eq!(stored_for(first, LANDING_SPOT), Some(false));
+        assert_eq!(stored_for(second, LANDING_SPOT), Some(true));
+        assert_eq!(stored_for(first, PREVIEW_DISTANCES), Some(false));
+        assert_ne!(stored_for(second, PREVIEW_DISTANCES), Some(false));
+        assert!(hidden_for(first).contains(&LANDING_SPOT.to_string()));
+        assert!(!hidden_for(second).contains(&LANDING_SPOT.to_string()));
+        assert!(!hidden_for(first).contains(&PREVIEW_DISTANCES.to_string()));
+        assert!(
+            !sheet_rows(&[], &[PREVIEW_DISTANCES.into()])
+                .iter()
+                .any(|row| row.id == PREVIEW_DISTANCES)
         );
     }
 }
