@@ -5,7 +5,7 @@ const gallery='[data-saved-report-grid]';
 const reports='section[data-burn-reports]';
 const listPath='/api/burn_reports';
 const entries=[
-    {id:'c',capture_label:'Paper register',created_ms:Date.UTC(2031,5,13,9),status:'final',burn_detected:true,total_impulse_ns:0,peak_thrust_n:0,peak_thrust_kgf:0},
+    {id:'c',capture_label:'Paper register',mode:'Archive review',created_ms:Date.UTC(2031,5,13,9),status:'final',burn_detected:true,total_impulse_ns:0,peak_thrust_n:0,peak_thrust_kgf:0},
     {id:'b',capture_label:'Paper register',created_ms:Date.UTC(2031,5,14,11),status:'final',burn_detected:false,total_impulse_ns:0},
     {id:'a',capture_label:'Library copy',created_ms:Date.UTC(2031,5,14,16),status:'final',total_impulse_ns:0},
     {id:'d',capture_label:'Undated binder',status:'final'}
@@ -80,9 +80,16 @@ async function catalog(chromium,theme){
         const report=app.page.locator('[data-burn-report="b"]');await report.waitFor();
         assert.equal(await report.getByText('Archive marker',{exact:true}).count(),1);
         assert.equal(app.reads.filter(p=>p.startsWith(listPath+'/')).length,1);
-        await capture(app.page,reports+' [data-archive-back]','open-report',theme);
+        await capture(app.page,reports+' [data-archive-back]','open-report',theme,reports);
+        await capture(app.page,'[data-burn-report="b"] dl','report-readings',theme,reports);
+        assert.equal(await report.locator('h4').innerText(),'FINAL Paper register');
         await app.page.locator(reports+' [data-archive-back]').click();
         await region.waitFor();assert.equal(await report.count(),0);
+        await region.locator('[data-archive-report-id="c"]').click();
+        const namedTitle = app.page.locator('[data-burn-report="c"] h4');
+        await namedTitle.waitFor();
+        assert.equal(await namedTitle.innerText(),'FINAL Paper register (Archive review)');
+        await capture(app.page,'[data-burn-report="c"] h4','report-title',theme,reports);
     });
 }
 async function recordedPreview(chromium, theme) {

@@ -698,9 +698,14 @@ pub(super) fn ThrustPlot(
 fn BurnReportDetail(theme: super::layout::ThemeConfig, report: Report) -> Element {
     let rows = report_rows(&report);
     let s = report.summary.clone();
+    let mode = s.mode.trim();
     rsx! {
         article { "data-burn-report": "{s.id}", style: "display:grid;gap:6px;border:1px solid {theme.border_soft};border-radius:10px;padding:10px;min-width:0;",
-            h4 { style: "margin:0;", Badges { status: s.status.clone(), simulated: s.simulated } " {s.capture_label} ({s.mode})" }
+            h4 { style: "margin:0;",
+                Badges { status: s.status.clone(), simulated: s.simulated }
+                " {s.capture_label}"
+                if !mode.is_empty() { " ({mode})" }
+            }
             if s.status != "final" {
                 p { role: "status", class: "gs-notice gs-notice--warn", style: "margin:0;", "Provisional: computed from the station's telemetry only. It is recomputed when the DAQ SD launch file arrives." }
             }
@@ -712,11 +717,11 @@ fn BurnReportDetail(theme: super::layout::ThemeConfig, report: Report) -> Elemen
             }
             ThrustPlot { curve: report.curve.clone(), theme: theme.clone(), markers: phase_markers(report.phases.as_ref()) }
             super::motor_prediction_view::ComparisonTable { rows: report.comparison.clone(), label: String::new(), theme: theme.clone() }
-            dl { style: "display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 12px;margin:0;",
+            dl { class: "gs26-report-readings",
                 for (label, value) in rows {
-                    div { key: "{label}", style: "display:contents;",
-                        dt { style: "font-weight:700;", "{label}" }
-                        dd { style: "margin:0;overflow-wrap:anywhere;", "{value}" }
+                    div { key: "{label}",
+                        dt { "{label}" }
+                        dd { "{value}" }
                     }
                 }
             }

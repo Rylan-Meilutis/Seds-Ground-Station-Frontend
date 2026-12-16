@@ -45,3 +45,19 @@
   line-height: 1.35 !important;
   white-space: normal;
 }
+
+.gs26-burn-reports [data-burn-report] { container-type: inline-size; }
+.gs26-report-readings {
+  display: grid;
+  grid-template-columns: fit-content(50%) minmax(0, 1fr);
+  gap: var(--gs-space-1) var(--gs-space-3);
+  margin: 0;
+}
+.gs26-report-readings > div { display: contents; }
+.gs26-report-readings dt { font-weight: 700; }
+.gs26-report-readings dd { margin: 0; overflow-wrap: anywhere; }
+
+@container (max-width: 20em) {
+  .gs26-report-readings { grid-template-columns: minmax(0, 1fr); row-gap: var(--gs-space-2); }
+  .gs26-report-readings > div { display: block; }
+}

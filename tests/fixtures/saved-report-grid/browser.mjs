@@ -128,9 +128,25 @@ export async function capture(page,selector,label,theme,scaleSelector=selector){
     if(shots)await fs.mkdir(shots,{recursive:true});
     for(const [width,height] of shots?[[1280,800],[430,932],[375,812],[320,800]]:[[430,932],[320,800]]){
         await page.setViewportSize({width,height});
-        for(const factor of shots?[1,2]:[1]){
+        for(const factor of [1,2]){
             await scale(scaleRegion,factor);await region.scrollIntoViewIfNeeded();
             const bounds=await region.boundingBox();
+            const splitWords = await region.locator('dt, dd').evaluateAll(fields => {
+                const split = [];
+                for (const field of fields) {
+                    const walker = document.createTreeWalker(field, NodeFilter.SHOW_TEXT);
+                    for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+                        for (const word of text.data.matchAll(/[\p{L}\p{N}]+/gu)) {
+                            const range = document.createRange();
+                            range.setStart(text, word.index);
+                            range.setEnd(text, word.index + word[0].length);
+                            const lines = [...range.getClientRects()].filter(rect => rect.width > 0);
+                            if (lines.some(rect => Math.abs(rect.top - lines[0].top) > 1)) split.push(word[0]);
+                        }
+                    }
+                }
+                return split;
+            });
             const backFits = await page.locator('[data-archive-back]').evaluateAll(buttons => buttons.every(button => {
                 const bounds = button.getBoundingClientRect();
                 const range = document.createRange();
@@ -157,8 +173,8 @@ export async function capture(page,selector,label,theme,scaleSelector=selector){
                 }
                 return problems;
             });
-            if(!bounds||bounds.x< -1||bounds.x+bounds.width>width+1||scroll||clipped.length||audit.error||audit.walls.length||audit.overlaps.length){
-                console.error('FAIL layout',JSON.stringify({label,theme,width,factor,bounds,scroll,clipped,audit}));process.exitCode=1;
+            if(!bounds||bounds.x< -1||bounds.x+bounds.width>width+1||scroll||clipped.length||splitWords.length||audit.error||audit.walls.length||audit.overlaps.length){
+                console.error('FAIL layout',JSON.stringify({label,theme,width,factor,bounds,scroll,clipped,splitWords,audit}));process.exitCode=1;
             }
             if(shots)await page.screenshot({path:path.join(shots,[label,theme,width,factor+'x'].join('-')+'.png'),animations:'disabled'});
         }
