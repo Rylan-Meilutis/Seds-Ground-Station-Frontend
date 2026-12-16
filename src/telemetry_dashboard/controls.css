@@ -22,6 +22,7 @@
   height:auto !important;
   line-height:1.25 !important;
 }
+.gs26-dashboard-shell button.gs-btn[data-replay-review],
 .gs26-recording-export-buttons > .gs26-picker-trigger[data-recording-picked=""],
 .gs26-recording-export-buttons > button:not(.gs26-picker-trigger),
 .gs26-recovery-export > div > button {

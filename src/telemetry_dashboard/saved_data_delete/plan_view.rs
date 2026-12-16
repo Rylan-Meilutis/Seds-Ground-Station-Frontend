@@ -4,7 +4,10 @@ use crate::telemetry_dashboard::{list_keys, review_details};
 use dioxus::prelude::*;
 
 fn link_titles(status: Status) -> [(LinkAction, &'static str); 2] {
-    if matches!(status, Status::Failed | Status::Refused | Status::NotFound) {
+    if matches!(
+        status,
+        Status::Failed | Status::Refused | Status::NotFound | Status::NeedsConfirmation
+    ) {
         [
             (LinkAction::Deleted, "Planned for deletion"),
             (LinkAction::Kept, "Planned to keep"),
@@ -17,8 +20,9 @@ fn link_titles(status: Status) -> [(LinkAction, &'static str); 2] {
     }
 }
 
-fn display_status(plan: &Plan) -> &'static str {
-    match plan.status {
+fn display_status(status: Status, finished: bool) -> &'static str {
+    match status {
+        Status::NeedsConfirmation if finished => "Not deleted. Confirmation required.",
         Status::WouldDelete => "Ready to delete",
         Status::NeedsConfirmation => "Confirmation required",
         Status::NotFound => "No longer available",
@@ -43,14 +47,17 @@ fn file_label(what: &str) -> &'static str {
     }
 }
 
-pub(super) fn rows(plans: &[Plan]) -> Element {
+pub(super) fn rows(plans: &[Plan], finished: bool) -> Element {
     rsx! {
         div { class:"gs26-delete-plans",
             for (plan_key, plan) in list_keys::keyed(plans, |p|p.id.clone()) {
                 article { key:"{plan_key}", "data-delete-plan":"{plan.id}",
                     h3 { if !plan.label.trim().is_empty() {"{plan.label}"} else {"{plan.id}"} }
+                    if let Some(consequence)=&plan.consequence {
+                        p { class:"gs-notice gs-notice--warn", strong {"Accepted fire. "} "{consequence}" }
+                    }
                     {review_details::section("", vec![
-                        ("Status".to_owned(),display_status(plan).to_owned()),
+                        ("Status".to_owned(),display_status(plan.status, finished).to_owned()),
                         ("ID".to_owned(),plan.id.clone()),
                         ("Size".to_owned(),format!("{} bytes",plan.bytes))
                     ], vec![])}
@@ -59,9 +66,6 @@ pub(super) fn rows(plans: &[Plan]) -> Element {
                     }
                     if let Some(reason)=&plan.protected_reason {
                         p { strong {"Protected. "} "{reason}" }
-                    }
-                    if let Some(consequence)=&plan.consequence {
-                        p { class:"gs-notice gs-notice--warn", strong {"Accepted fire. "} "{consequence}" }
                     }
                     if !plan.files.is_empty() {
                         h4 {"Files"}
@@ -100,8 +104,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn another_confirmation_in_the_final_result_means_the_record_was_retained() {
+        assert_eq!(
+            display_status(Status::NeedsConfirmation, false),
+            "Confirmation required"
+        );
+        assert_eq!(
+            display_status(Status::NeedsConfirmation, true),
+            "Not deleted. Confirmation required."
+        );
+    }
+
+    #[test]
     fn unsuccessful_links_are_identified_as_plans_and_never_claim_an_outcome() {
-        for status in [Status::Failed, Status::Refused, Status::NotFound] {
+        for status in [
+            Status::Failed,
+            Status::Refused,
+            Status::NotFound,
+            Status::NeedsConfirmation,
+        ] {
             assert_eq!(
                 link_titles(status),
                 [

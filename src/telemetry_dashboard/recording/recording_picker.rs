@@ -44,6 +44,15 @@ impl ChosenTitle {
     }
 }
 
+pub(super) fn recording_label(recordings: &[Recording], selected: &str) -> Option<String> {
+    recordings
+        .iter()
+        .find(|recording| recording.id == selected)
+        .and_then(|recording| recording.label.as_ref())
+        .filter(|label| !label.trim().is_empty())
+        .cloned()
+}
+
 #[component]
 pub(in crate::telemetry_dashboard) fn RecordingPicker(
     id: &'static str,

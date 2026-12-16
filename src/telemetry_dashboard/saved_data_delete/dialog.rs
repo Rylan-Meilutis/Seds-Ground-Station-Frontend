@@ -342,29 +342,36 @@ fn Review(controls: Controls, turn: u64, on_finished: EventHandler<Vec<String>>)
                         Step::Message(reason)=>rsx!{p {role:"alert","{reason}"}},
                         Step::Finished(result)=>rsx!{
                             p {role:"status","Deleted {result.deleted}. Not deleted {result.not_deleted}. Freed {result.bytes_freed} bytes."}
-                            {plan_view::rows(&result.results)}
+                            {plan_view::rows(&result.results, true)}
                         },
                         Step::Review(plan)|Step::Protected(plan)=>rsx!{
                             if !eligible(plan) {
                                 p {class:"gs-notice gs-notice--warn",role:"status",
-                                    "One or more records are unavailable or share a file. Cancel and select each available record only once."}
+                                    if plan.items.iter().any(|row| matches!(row.status,Status::Refused|Status::NotFound)) {
+                                        "Cancel and leave out unavailable records."
+                                    } else {
+                                        "Cancel and choose only one of the records that share a file."
+                                    }
+                                }
                             } else if protected {
                                 p {class:"gs-notice gs-notice--warn","This selection includes protected data. Confirm that you want to delete the listed files permanently."}
                             } else {
                                 p {"The station will check the files again before deletion. Deletion is permanent."}
                             }
-                            {plan_view::rows(&plan.items)}
-                            if plan.items.iter().any(|row|row.accepted_fire) && eligible(plan) {
-                                label {class:"gs26-delete-accepted",
-                                    input {r#type:"checkbox", "data-delete-accepted":"",checked:accepted(),
-                                        onchange:move |e|accepted.set(e.checked())}
-                                    "I understand how this affects the accepted fire."
-                                }
-                            }
+                            {plan_view::rows(&plan.items, false)}
                         }
                     }
                 }
                 footer { class:"gs-btn-row",
+                    if let Step::Review(plan)|Step::Protected(plan)=&current {
+                        if plan.items.iter().any(|row|row.accepted_fire) && eligible(plan) {
+                            label {class:"gs26-delete-accepted",
+                                input {r#type:"checkbox", "data-delete-accepted":"",checked:accepted(),
+                                    onchange:move |e|accepted.set(e.checked())}
+                                "I understand how this affects the accepted fire."
+                            }
+                        }
+                    }
                     if finished {
                         button {class:"gs-btn gs-btn--ghost",r#type:"button","data-delete-close":"",
                             onmounted:move |_|js_eval(&format!("document.getElementById('{dom_id}')?.querySelector('[data-delete-close]')?.focus()")),

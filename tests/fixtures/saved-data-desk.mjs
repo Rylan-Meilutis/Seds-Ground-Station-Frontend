@@ -96,6 +96,10 @@ export async function openDeletion(browser,bundle,theme,{admin=true,grant=true,s
                 return await route.fulfill({status:403,json:{error:rawDenial}});
             }
             if(path===api+'/preview'){
+                if(step.sharedFile){
+                    assert.equal(plans.length,2);
+                    plans[1].files[0].path=plans[0].files[0].path;
+                }
                 if(step.rowRefusal){
                     assert.equal(plans.length,1);
                     Object.assign(plans[0],{status:'refused',refusal:step.rowRefusal});
@@ -107,6 +111,12 @@ export async function openDeletion(browser,bundle,theme,{admin=true,grant=true,s
             }
             assert(plans.every(p=>p.status==='would_delete'),'Unconfirmed plans cannot produce a mock result');
             const results=plans.map(p=>p.id===step.failed?{...p,status:'failed',refusal:partialReason}:{...p,status:'deleted'});
+            if(step.newProtection){
+                assert.equal(results.length,1);
+                assert(!step.flags.protected);
+                Object.assign(results[0],{status:'needs_confirmation',protected:true,
+                    protected_reason:'This recording is now protected.',needs:['protected']});
+            }
             const removed=results.filter(r=>r.status==='deleted');
             const ids=new Set(removed.filter(r=>r.kind==='recording').map(r=>r.id));
             const fireIds=new Set(removed.filter(r=>r.kind==='fire_archive').map(r=>r.id));

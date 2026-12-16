@@ -20,7 +20,8 @@ const paint=page=>page.evaluate(async()=>{await document.fonts.ready;await new P
 const reader={admin:false,grant:true};
 const followupOnly=process.argv.includes('--delete-follow-up-only');
 const refusalOnly=process.argv.includes('--delete-refusals-only');
-assert(!(followupOnly&&refusalOnly),'Select one focused mode');
+const outcomesOnly=process.env.GS_SAVED_DATA_REVIEW==='outcomes';
+assert([outcomesOnly,refusalOnly,followupOnly].filter(Boolean).length<=1,'Select one focused mode');
 
 async function matrix(d,region,state){
     const page=d.page,root='[data-saved-data-frame]';
@@ -47,6 +48,22 @@ async function matrix(d,region,state){
                 });
                 if(inset&&!(inset.gutter>0&&Math.min(inset.left,inset.right)>=inset.gutter-0.5))
                     layout.out.push('Review outside its phone gutter: '+JSON.stringify(inset));
+                if(state==='accepted-preview'||state==='accepted-extra-confirmation'){
+                    const info=await region.evaluate(el=>{
+                        const box=el.querySelector('[data-delete-accepted]');
+                        const label=box?.closest('label');
+                        const content=el.querySelector('[data-delete-content]');
+                        const rect=label?.getBoundingClientRect(), panel=content?.getBoundingClientRect();
+                        return {
+                            visible:!!rect && !!panel && rect.top>=panel.bottom-1 && rect.bottom<=innerHeight &&
+                                rect.left>=0 && rect.right<=innerWidth && rect.height>=44 && panel.height>0,
+                            inFooter:!!box?.closest('footer'),
+                            checked:box?.checked,
+                        };
+                    });
+                    assert.deepEqual(info,{visible:true,inFooter:true,checked:state==='accepted-extra-confirmation'},
+                        'Keep the acknowledgement visible beside the disabled action at '+width+' × '+scale);
+                }
                 const view=await page.evaluate(()=>[innerWidth,innerHeight,matchMedia('(prefers-color-scheme: dark)').matches]);
                 assert.deepEqual(view,[width,height,d.theme==='dark']);
                 const file=[state,d.theme,width,scale*100].join('-')+'.png';
@@ -69,6 +86,36 @@ async function expectFocus(d,locator){
     try{await d.page.waitForFunction(el=>el===document.activeElement,handle,{timeout:3000});}
     finally{await handle.dispose();}
 }
+async function reviewTabOrder(d){
+    const menu=d.page.locator('.gs26-header-row .gs26-utility-menu:visible').first();
+    assert(await menu.locator(':scope > summary').isVisible());
+    assert(!await menu.evaluate(node=>node.open));
+    const controls=await d.page.locator('.gs26-header-row *,[data-delete-review] *').evaluateAll(
+        els=>els.filter(el=>el.tabIndex>=0).length);
+    const requests=d.calls.length;
+    for(const key of ['Tab','Shift+Tab']){
+        await expectFocus(d,action(d,'cancel'));
+        let tools=false,returned=false;
+        for(let step=0;step<=controls;step++){
+            await d.page.keyboard.press(key);
+            const focus=await d.page.evaluate(()=>{
+                const el=document.activeElement;
+                return {
+                    allowed:!!el.closest('.gs26-header-row,[data-delete-review]') && el.checkVisibility(),
+                    tools:el.matches('.gs26-utility-menu > summary'),
+                    cancel:el.matches('[data-delete-cancel]'),
+                };
+            });
+            assert(focus.allowed,key+' reached an unavailable control');
+            tools||=focus.tools;
+            if(focus.cancel){returned=true;break;}
+        }
+        assert(tools&&returned,key+' must visit Tools and return to Cancel');
+    }
+    assert(!await menu.evaluate(node=>node.open));
+    assert.equal(d.calls.length,requests);
+}
+
 async function keyboardInert(d,button){
     await button.focus();
     assert(await button.evaluate(el=>el===document.activeElement),'Danger control must receive keyboard focus');
@@ -362,6 +409,48 @@ async function failedLinkEffects(d){
     await closeAndReturn(d,null,'close');
 }
 
+async function protectedAfterPreview(d){
+    await legacyRows(d);
+    const items=[recording(legacy)],opener=control(d,items[0]);
+    const review=await start(d,items);
+    d.preview(items);d.execute(items,plain,{newProtection:true});
+    await action(d,'confirm').click();
+    await waitForResult(d);
+    const row=review.locator(byId('plan',legacy));
+    assert.match(await review.innerText(),/Deleted 0\. Not deleted 1\. Freed 0 bytes\./);
+    assert((await row.innerText()).includes('This recording is now protected.'));
+    assert.equal(await action(d,'confirm').count(),0);
+    assert.equal(d.calls.length,3);
+    await matrix(d,review,'protection-changed');
+    assert(await row.getByRole('heading',{name:'Planned for deletion',exact:true}).isVisible(),
+        'Newly protected result must mark links as planned');
+    assert.equal(await row.getByRole('heading',{name:/^(Included in deletion|Kept)$/}).count(),0);
+    assert(await row.getByText('Not deleted. Confirmation required.',{exact:true}).isVisible());
+    await closeAndReturn(d,null,'close');
+    await legacyRows(d);
+    assert(await opener.isVisible());
+    assert.equal(d.calls.length,3);
+}
+
+async function sharedFile(d){
+    const items=['cap-b','cap-a'].map(recording);
+    for(const item of items)await control(d,item,'pick').check();
+    d.preview(items,plain,{sharedFile:true});
+    const bulk=d.page.locator(byId('kind','recording')+' '+hook('selected'));
+    await bulk.click();
+    const review=d.page.locator(modal);
+    await review.locator(byId('plan','cap-a')).waitFor();
+    await quiet(d);
+    assert.equal(await review.locator('[data-delete-plan]').count(),2);
+    assert.equal(await review.locator('[data-delete-confirm],[data-delete-continue],[data-delete-protected]').count(),0);
+    assert.equal(d.calls.length,1);
+    await matrix(d,review,'shared-file');
+    assert((await review.innerText()).includes('Cancel and choose only one of the records that share a file.'),
+        'Shared file must explain how to narrow the selection');
+    await closeAndReturn(d,bulk,'cancel');
+    assert.equal(d.calls.length,1);
+}
+
 async function run(theme,name,options,test){
     const d=await openDeletion(browser,bundle,theme,options);
     d.theme=theme;
@@ -385,21 +474,33 @@ try{
             ['reader-missing-grant',{admin:false,grant:false},d=>permissions(d,{grant:false})],
             ['viewer-explicit-grant',reader,async d=>{
                 await permissions(d,{grant:true});const items=[recording('cap-b')],opener=control(d,items[0]);
+                const name=await opener.getAttribute('aria-label');
+                assert(name);
+                const sameName=d.page.getByRole('button',{name,exact:true});
+                const initial=await sameName.count();
+                assert(initial>0);
+                const store=d.page.locator('.gs26-recording-store');
+                await store.evaluate(el=>el.setAttribute('aria-hidden','false'));
                 const dialog=await start(d,items);
+                await reviewTabOrder(d);
                 const covered=await d.page.evaluate(()=>{
                     const nodes=[...document.querySelectorAll('[data-delete-kind]')];
                     return {
                         count:nodes.length,
-                        behind:nodes.every(node=>!!node.closest('[inert]')),
+                        behind:nodes.every(node=>!!node.closest('[inert]') && !!node.closest('[aria-hidden="true"]')),
                         uncovered:![...document.querySelectorAll('.gs26-header-row,[data-delete-review]')]
-                            .some(node=>node.closest('[inert]')),
+                            .some(node=>node.closest('[inert],[aria-hidden="true"]')),
                     };
                 });
                 assert(covered.count>0 && covered.behind,'Covered saved-data controls remain available');
                 assert(covered.uncovered,'Review or station header is inaccessible');
+                assert.equal(await sameName.count(),0,'A covered deletion control is still discoverable by role');
                 assert(await dialog.getByRole('button',{name:'Cancel',exact:true}).isVisible());
                 await closeAndReturn(d,opener,'cancel');
                 assert(await opener.evaluate(node=>!node.closest('[inert]')),'Collection was not restored');
+                assert.equal(await store.getAttribute('aria-hidden'),'false','Collection state was lost');
+                assert.equal(await sameName.count(),initial,'Controls stayed hidden after Cancel');
+                assert.equal(await d.page.locator('[data-fire-archive][aria-hidden="true"]').count(),0);
             }],
             ['double-click-protected',{},doubleClickProtected],
             ['grant-revoked',{},losesAccess],
@@ -414,8 +515,12 @@ try{
             ['retry-transient-access',{},retryTransientAccess],
             ['failed-row-planned-links',{},failedLinkEffects],
         ];
-        const selected=refusalOnly?(await import('./lib/saved-data-refusals.mjs')).refusalCases(
-            {action,control,legacyRows,paint,quiet,start}):followupOnly?followup:[...scenarios,...followup];
+        const outcomes=[
+            ['protected-after-preview',{},protectedAfterPreview],
+            ['shared-file',{},sharedFile],
+        ];
+        const selected=outcomesOnly?outcomes:refusalOnly?(await import('./lib/saved-data-refusals.mjs')).refusalCases(
+            {action,control,legacyRows,paint,quiet,start}):followupOnly?followup:[...scenarios,...followup,...outcomes];
         for(const [name,options,test] of selected){
             try{await run(theme,name,options,test);}
             catch(e){errors.push({theme,name,error:e.stack??String(e)});console.error(theme,name,String(e));}
@@ -427,7 +532,7 @@ try{
 }
 const bad=frames.filter(f=>f.headerOverlap>1||f.layout.doc>1||f.layout.out.length||f.text.error||f.text.overlaps.length||f.text.walls.length);
 assert.deepEqual(errors,[],'Synthetic deletion scenarios');
-assert.equal(checks.length,refusalOnly?12:followupOnly?8:30);
-assert.equal(frames.length,refusalOnly||followupOnly?0:120);
+assert.equal(checks.length,outcomesOnly?4:refusalOnly?12:followupOnly?8:34);
+assert.equal(frames.length,outcomesOnly?40:refusalOnly||followupOnly?0:160);
 assert.deepEqual(bad.map(f=>({state:f.state,theme:f.theme,width:f.width,scale:f.scale,layout:f.layout.out,text:f.text})),[],'Deletion review layout');
 console.log(checks.length+' scenarios, '+frames.length+' frames, no layout findings.');

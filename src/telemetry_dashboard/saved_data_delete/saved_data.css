@@ -83,6 +83,15 @@
   min-height: 20px;
   accent-color: var(--gs-accent);
 }
+/* Leave the acknowledgement visible even when the file list scrolls. */
+.gs26-delete-dialog footer .gs26-delete-accepted {
+  flex: 1 0 100%;
+  order: -2;
+  min-width: 0;
+  max-width: 100%;
+  line-height: 1.4;
+  white-space: normal;
+}
 /* The pointer used for Continue now lands on Cancel or the gutter. */
 .gs26-delete-dialog [data-delete-protected] { order: -1; margin-inline-end: auto; }
 .gs26-delete-dialog footer { justify-content: flex-end; }

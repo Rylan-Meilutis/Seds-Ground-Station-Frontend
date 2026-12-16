@@ -1,6 +1,8 @@
 //! Recording downloads page, range/clock selection and the system clock settings.
 use super::*;
-use crate::telemetry_dashboard::recording::recording_picker::{Choice, RecordingPicker};
+use crate::telemetry_dashboard::recording::recording_picker::{
+    Choice, RecordingPicker, recording_label,
+};
 
 pub(in crate::telemetry_dashboard) fn input_utc_ms(value: &str) -> Result<i64, String> {
     let format = time::macros::format_description!("[year]-[month]-[day]T[hour]:[minute]");
@@ -278,6 +280,13 @@ pub fn RecordingDownloads(theme: ThemeConfig, on_open_reports: EventHandler<()>)
     let mut selection_epoch = use_signal(|| 1u64);
     let mut list_owner = use_signal(|| None::<std::rc::Rc<ExportOwner>>);
     let mut query_epoch = use_signal(|| 1u64);
+    let mut clear_selection = move || {
+        downloading.set(false);
+        selection_epoch.set(selection_epoch.with_peek(|epoch| epoch.saturating_add(1)));
+        selected.set(String::new());
+        recordings.set(Vec::new());
+        list_unavailable.set(true);
+    };
     // The recording open in the saved-data replay (never live data).
     let mut replaying = use_signal(|| None::<String>);
     let mut reviewing = use_signal(|| None::<String>);
@@ -295,17 +304,18 @@ pub fn RecordingDownloads(theme: ThemeConfig, on_open_reports: EventHandler<()>)
                 list_owner.set(None);
                 query_epoch.set(query_epoch.with_peek(|epoch| epoch.saturating_add(1)));
                 loading.set(false);
-                downloading.set(false);
-                selection_epoch.set(selection_epoch().saturating_add(1));
-                selected.set(String::new());
-                recordings.set(Vec::new());
-                list_unavailable.set(true);
+                clear_selection();
                 status.set("Station or login changed. Refresh recordings before exporting.".into());
             }
         }
     });
     use_effect(move || {
         let _ = refresh();
+        // Check the original owner before advancing the query. Otherwise a
+        // fast retry could adopt an earlier account's selection on a 503.
+        if list_owner.peek().as_ref().is_some_and(|o| !o.is_current()) {
+            clear_selection();
+        }
         let expected_query = (*query_epoch.peek()).saturating_add(1);
         query_epoch.set(expected_query);
         let owner = match ExportOwner::capture_selected(move || {
@@ -316,6 +326,9 @@ pub fn RecordingDownloads(theme: ThemeConfig, on_open_reports: EventHandler<()>)
         }) {
             Ok(owner) => owner,
             Err(error) => {
+                list_owner.set(None);
+                loading.set(false);
+                clear_selection();
                 status.set(error);
                 return;
             }
@@ -324,26 +337,32 @@ pub fn RecordingDownloads(theme: ThemeConfig, on_open_reports: EventHandler<()>)
         list_unavailable.set(false);
         loading.set(true);
         spawn(async move {
-            let result = saved_json::<Vec<Recording>>("/api/recordings", owner.clone()).await;
+            let result = saved_json_classified::<Vec<Recording>>(
+                "/api/recordings",
+                owner.clone(),
+                Some(ReadFailureText {
+                    http: super::super::station_settings_request::archive_read_error,
+                    invalid_json: Some("The recording list is unreadable."),
+                }),
+            )
+            .await;
             if !owner.is_current() {
                 return;
             }
-            match result {
-                Ok(next) => {
-                    let choice = choose_recording(&next, &selected.read());
-                    if choice != selected() {
-                        downloading.set(false);
-                        selection_epoch.set(selection_epoch().saturating_add(1));
-                    }
-                    selected.set(choice);
-                    recordings.set(next);
-                    status.set(String::new());
+            let (replacement, error) = recording_refresh(result);
+            if let Some(next) = replacement {
+                let choice = choose_recording(&next, &selected.read());
+                if choice != selected() {
+                    downloading.set(false);
+                    selection_epoch.set(selection_epoch().saturating_add(1));
                 }
-                Err(error) => {
-                    list_unavailable.set(true);
-                    status.set(format!("Could not load recordings: {error}"));
-                }
+                selected.set(choice);
+                recordings.set(next);
             }
+            list_unavailable.set(error.is_some());
+            status.set(error.map_or_else(String::new, |reason| {
+                format!("Could not load recordings. {reason}")
+            }));
             loading.set(false);
         });
     });
@@ -364,7 +383,12 @@ pub fn RecordingDownloads(theme: ThemeConfig, on_open_reports: EventHandler<()>)
                     RecordingPicker { id:"recording-picker-export", label:"Recording to download",
                         selected:selected(), recordings:recordings(), clearable:true, disabled:loading() || downloading(), unavailable:list_unavailable(),
                         onchoice:move |choice| {
-                            if let Choice::Recording(next) = choice && next != selected() {
+                            if let Choice::Recording(next) = choice
+                                && next != selected()
+                                && !loading()
+                                && list_owner.peek().as_ref().is_some_and(|o| o.is_current())
+                                && choose_recording(&recordings.peek(), &next) == next
+                            {
                                 downloading.set(false); selection_epoch.set(selection_epoch().saturating_add(1)); selected.set(next);
                             }
                         }
@@ -372,7 +396,7 @@ pub fn RecordingDownloads(theme: ThemeConfig, on_open_reports: EventHandler<()>)
                     button { class:"gs-btn gs-btn--ghost", disabled:loading() || downloading(), onclick:move |_| refresh += 1,
                         if loading() { "Refreshing…" } else { "Refresh recordings" }
                     }
-                    button { class:"gs-btn", disabled:selected.read().is_empty() || downloading(), onclick:move |_| {
+                    button { class:"gs-btn", disabled:loading() || selected.read().is_empty() || downloading(), onclick:move |_| {
                         let id = selected();
                         let original_id = id.clone();
                         let original_epoch = selection_epoch();
@@ -389,13 +413,16 @@ pub fn RecordingDownloads(theme: ThemeConfig, on_open_reports: EventHandler<()>)
                             if owner.is_current() { status.set(result.unwrap_or_else(|error| format!("Download failed: {error}"))); downloading.set(false); }
                         });
                     }, if downloading() { "Downloading…" } else { "Download full recording CSV" } }
-                    button { class:"gs-btn gs-btn--ghost", disabled: selected.read().is_empty(), onclick: move |_| replaying.set(Some(selected())), "Replay selected recording" }
+                    button { class:"gs-btn gs-btn--ghost", disabled: loading() || selected.read().is_empty(), onclick: move |_| replaying.set(Some(selected())), "Replay selected recording" }
                 }
                 p { role:"status", style:"overflow-wrap:anywhere;", "{status}" }
             }
             if !selected.read().is_empty() {
                 div {key:"recording-tools-{selected}-{selection_epoch}",
-                    super::super::report_studio::ReportStudio {recording:selected()}
+                    super::super::report_studio::ReportStudio {
+                        recording: selected(),
+                        display_name: recording_label(&recordings.read(), &selected.read()),
+                    }
                     section { aria_label: "SD files and diagnostics",
                         header { class: "gs-section-header", h3 { "SD files and diagnostics" } }
                         super::super::sd_recording_import::SDRecordingImport {recording:selected(),onimport:move |id:String| {if id != selected() {downloading.set(false);selection_epoch.set(selection_epoch().saturating_add(1));selected.set(id);}refresh+=1;}}

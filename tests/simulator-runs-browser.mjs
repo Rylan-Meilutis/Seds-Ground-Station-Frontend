@@ -146,6 +146,8 @@ fixture+=String.raw`try {
    const rows=sim.runs.runs,first=deletion.previews.length;
    const {context,page,commands}=await contextFor({width:1280,height:900});
    try{
+     sim.runs.runs=rows.map(row=>row.id===flightRun.id?{...row,pinned:true}:
+       row.id===groundRun.id?{...row,pinned:false}:row);
      await openSimulator(page);
      const bulk=page.locator('[data-sim-delete-selected]');
      const select=id=>page.locator('[data-sim-pick="'+id+'"]');
@@ -154,9 +156,22 @@ fixture+=String.raw`try {
      await survivor.check();
      await bulk.waitFor();
      assert(await bulk.isEnabled(),'Both saved IDs should be eligible initially');
-     // The next normal poll sees an independently changed in-memory list.
-     sim.runs.runs=rows.filter(row=>row.id!==flightRun.id);
+     const row=id=>page.locator('[data-sim-row="'+id+'"]');
+     const order=()=>page.locator('[data-sim-run-list] > li[data-sim-row]').evaluateAll(
+       nodes=>nodes.map(node=>node.dataset.simRow));
+     const priorOrder=await order();
+     assert(priorOrder.indexOf(flightRun.id)>=0 && priorOrder.indexOf(flightRun.id)<priorOrder.indexOf(groundRun.id));
+     await survivor.focus();
+     const priorRow=await row(groundRun.id).elementHandle(),priorBox=await survivor.elementHandle();
+     assert(await survivor.evaluate(box=>document.activeElement===box && box.checked));
+     // The normal poll removes a preceding row while the keyboard is on the survivor.
+     sim.runs.runs=sim.runs.runs.filter(row=>row.id!==flightRun.id);
      await select(flightRun.id).waitFor({state:'detached'});
+     assert.deepEqual(await order(),priorOrder.filter(id=>id!==flightRun.id));
+     assert(await row(groundRun.id).evaluate((node,prior)=>node===prior,priorRow),'The surviving row remounted');
+     assert(await survivor.evaluate((box,prior)=>box===prior && document.activeElement===box && box.checked,priorBox),
+       'The surviving checkbox lost its identity, focus or selection');
+     await priorRow.dispose();await priorBox.dispose();
      assert(await bulk.isDisabled(),'Bulk action accepted an ID missing from the full list');
      const clear=page.locator('[data-delete-clear-selection]');
      assert(await clear.isVisible(),'No way to clear the disappeared selection on the same page');

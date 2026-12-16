@@ -54,6 +54,18 @@ async function readingGeometry(page,width,factor){
     const choice=await page.getByRole('combobox',{name:/Replay view/}).boundingBox();
     assert.ok(choice && choice.x>=-1 && choice.x+choice.width<=width+1,
         `Recorded view choice exceeds ${width}px at ${factor*100}%`);
+    const fits=await page.locator('[data-replay-review]').evaluate(button=>{
+        const bounds=button.getBoundingClientRect();
+        const text=document.createRange();
+        text.selectNodeContents(button);
+        const lines=[...text.getClientRects()].filter(r=>r.width && r.height);
+        return bounds.height>=44 && lines.length>0 && lines.every((line,index)=>
+            line.left>=bounds.left-1 && line.right<=bounds.right+1 &&
+            line.top>=bounds.top-1 && line.bottom<=bounds.bottom+1 &&
+            (!index || lines[index-1].bottom<=line.top+1)
+        );
+    });
+    assert(fits, 'Overlapping or clipped report button at '+width+' px, '+factor*100+'%');
 }
 function gate(){
     let release;

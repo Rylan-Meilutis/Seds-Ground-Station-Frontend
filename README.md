@@ -225,18 +225,25 @@ Selecting records here leaves the current download and replay unchanged.
 The station must grant permission to delete saved data. Review the file names,
 sizes, linked items and anything the station will keep. A protected record
 needs a second confirmation. For an accepted fire, read and acknowledge the
-effect the station describes. **Cancel** has focus when the review opens.
+effect the station describes. The acknowledgement stays beside the buttons
+as you scroll the list of files. **Cancel** has focus when the review opens.
 The review keeps the station header accessible and takes the covered lists
-out of screen reader navigation until you close it.
+out of both keyboard and screen reader navigation. Tab and Shift+Tab visit
+the Tools heading and skip its choices while the menu is closed. Closing the review restores
+the collection’s previous accessibility settings.
 Escape cancels until the deletion has been sent. Enter and Space never
-confirm deletion. The result lists each record separately. If a reply is
+confirm deletion. If two records share a file, cancel and select just one of
+them. The result lists each record separately. If the station requires new
+confirmation at the last step, the item was not deleted. Its links still
+describe the plan. Close the result and review the item again. If a reply is
 lost, check the refreshed list before another attempt. If a permission check
 fails or the station refuses access during a review, all open panels withdraw
 deletion controls. If an individual item becomes unavailable at the final check,
 the review shows the station’s reason and stops before deleting any item.
 **Check permission again** reads access without reopening a review or
-submitting a deletion. Clear the
-selection if another device removed a selected run.
+submitting a deletion. If another device removes a selected run, clear the
+selection before trying again. When a different run disappears above the
+focused checkbox, keyboard focus and the check mark stay on the same run.
 
 When you close the results, focus returns to the collection heading. If the
 station confirms it deleted a linked report, the app closes that report in
@@ -256,14 +263,22 @@ reports in **Motor & flight** show the station’s reason under the affected
 heading. At larger text sizes the recording chooser and export buttons wrap
 their captions.
 
+If the station refuses a recording list refresh, the picker clears its saved
+titles and selection. Refresh and select the recording again after access
+returns. During a temporary outage the current account keeps its last list.
+
 **Data Export** opens with the recording picker. Download the full recording CSV
 beside the picker, or load the recording’s graphs, choose channels, a time
 window and a file format, then select **Export selected data**. Portable replay
 files and the selected recording’s SD files and diagnostics follow. Recordings
 and the fire archive retain their own sections. Under **Burn reports**, choose
-**Open reports** to browse the saved reports in **Motor & flight**. **Other exports**
+**Open reports** to browse the saved reports in **Motor & flight**. The
+summary button beneath a saved reading grows to fit larger text. **Other exports**
 contains recovery history, checklists and the date-range CSV. Preview graphs use
-fewer samples. Downloads include the selected recorded data. Excel contains
+fewer samples. The preview shows the selected recording’s name when supplied.
+If the name is missing, the full recording ID wraps to fit the available space.
+A channel with no numeric samples shows a short message. A single numeric sample,
+including zero, appears as a point. Downloads include the selected recorded data. Excel contains
 charts and data sheets. PDF contains graphs and full selected data tables.
 Reports include recorded regression coefficients/tare/provenance,
 or explicitly labelled inferred/unavailable metadata for older recordings.
