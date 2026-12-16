@@ -267,7 +267,9 @@ fn EventList(
             header { h2 { id:"r1-event-heading-{id}", "Recorded events" }
                 button { r#type:"button", class:"gs-btn gs-btn--ghost", onclick:move |_|onclose.call(()), "Close" }
             }
-            if crosses_date { p { "Network time" } } else { p { "Network time · {date}" } }
+            if crosses_date { p { "Network time" } } else {
+                p { "Network time · " span { class:"gs26-r1-event-date", "{date}" } }
+            }
             if rows.read().is_empty() {
                 p { "No recorded events." }
             } else {

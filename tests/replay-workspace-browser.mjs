@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {desk} from './fixtures/replay-workspace/peer.mjs';
 import {active,attachment,empty,first,localDocument,mark,rolling,saved,savedRun,second} from './fixtures/replay-workspace/archive.mjs';
-import {capture,failurePage,heights,waitFor} from './fixtures/replay-workspace/screens.mjs';
+import {capture,failurePage,heights,waitFor,textContrast} from './fixtures/replay-workspace/screens.mjs';
 
 const ROOT='[data-replay-workspace]', PICK='[data-replay-picker]', BANNER='[data-replay-banner]';
 const before='c50acfca46114bda52fa5969a42261435ab4fe80';
@@ -74,6 +74,13 @@ async function run(name,fn,options={}){
     }
     console.log(item.pass?'PASS':'FAIL',name,item.error||item.transportError||'');
 }
+async function unbroken(values) {
+    const lines=await values.evaluateAll(nodes=>nodes.map(el=>{
+        const range=document.createRange();range.selectNodeContents(el);
+        return new Set([...range.getClientRects()].filter(r=>r.width>0).map(r=>Math.round(r.top))).size;
+    }));
+    assert.ok(lines.length&&lines.every(n=>n===1),'The date or duration stays together on its own line if needed');
+}
 async function visual(peer){
     const p=peer.page;await openPage(peer);
     if(publishedBase){
@@ -90,14 +97,17 @@ async function visual(peer){
     assert.equal(await rail.locator('a[aria-label="3D replay"]').count(),0);
     await capture(p,ROOT,'opening',result,out);
     await picker(p);await row(p,first).waitFor();
-    await capture(p,PICK,'picker',result,out);
+    await capture(p,PICK,'picker',result,out,async()=>{
+        await textContrast(p.locator(PICK+' input[type="search"]'),true);
+        await unbroken(p.locator(PICK+' .gs26-r1-duration'));
+    });
     await row(p,first).click();await selected(p,first);await position(p,first.start_ms);
     assert.equal(await p.locator(ROOT).getAttribute('data-playing'),'false');
-    await capture(p,ROOT,'paused-recording',result,out);
+    await capture(p,ROOT,'paused-recording',result,out,()=>textContrast(p.locator('[data-r1-play]')));
     await preset(p,'Single view');await chooseView(p,'Sensors');await expectReading(p,17);
     await capture(p,ROOT,'sensors',result,out);
     await p.locator('[data-r1-events]').click();
-    await capture(p,'[data-r1-event-dialog]','events',result,out);
+    await capture(p,'[data-r1-event-dialog]','events',result,out,()=>unbroken(p.locator('.gs26-r1-event-date')));
 }
 async function savedPicker(peer){
     const p=peer.page;await openPage(peer);await picker(p);

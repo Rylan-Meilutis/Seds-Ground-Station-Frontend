@@ -247,7 +247,16 @@ fn StationRows(search: String, on_select: EventHandler<(String, String)>) -> Ele
                     let time = row.time_line(clock24);
                     let choice = (row.id.clone(), row.title.clone());
                     rsx! {li { key:"{record_key}",
-                        div { strong { "{row.title}" } span { "{time} · {item.kind}" }
+                        div { strong { "{row.title}" }
+                            span {
+                                if let Some((stamp, duration)) = time.rsplit_once(" · ") {
+                                    "{stamp} · "
+                                    span { class:"gs26-r1-duration", "{duration}" }
+                                } else {
+                                    "{time}"
+                                }
+                                " · {item.kind}"
+                            }
                             if row.detail.contains(" · ") { span { "{row.detail}" } }
                         }
                         button { r#type:"button", class:"gs-btn gs-btn--ghost", "data-replay-pick":"{row.id}",

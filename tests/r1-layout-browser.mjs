@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {desk} from './fixtures/replay-workspace/peer.mjs';
 import {first} from './fixtures/replay-workspace/archive.mjs';
-import {capture,failurePage,heights,waitFor} from './fixtures/replay-workspace/screens.mjs';
+import {capture,failurePage,heights,waitFor,textContrast} from './fixtures/replay-workspace/screens.mjs';
 
 const pin=process.env.GS_UI_REVISION, theme=process.env.GS_REPLAY_THEME;
 const out=process.env.GS_UI_ARTIFACTS;
@@ -251,6 +251,7 @@ try{
     await button(dlg,'Left / right').click();
     await button(dlg,'Top / bottom').click();
     await dlg.getByLabel('Layout name',{exact:true}).fill(title);
+    await textContrast(button(dlg,'Save layout'));
     await matched(p,'editor',modal);
     // Move focus as soon as the destination exists, before the next paint.
     // A delayed return to the opener must not steal the first divider key.

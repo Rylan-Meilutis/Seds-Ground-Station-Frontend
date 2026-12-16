@@ -451,6 +451,20 @@ dialog.gs26-replay-dialog[open] { display:grid; gap:var(--gs-space-3); }
 .gs26-r1-readout strong { font-size: var(--gs-text-md); color: var(--gs-text); }
 .gs26-r1-readout strong, .gs26-r1-elapsed { font-variant-numeric: tabular-nums; }
 .gs26-r1-readout > * { max-width: 100%; }
+.gs26-r1-duration, .gs26-r1-event-date {
+    display: inline-block;
+    inline-size: max-content;
+    max-inline-size: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.gs26-replay-saved input[type="search"]::placeholder {
+    color: var(--gs-field-text, var(--gs-text));
+    opacity: 1;
+}
+:is(.gs26-r1-workspace, .gs26-replay-dialog) .gs-btn.gs-btn--primary {
+    color: var(--gs-surface);
+}
 .gs26-r1-timeline-actions { display: contents; }
 .gs26-r1-timeline-actions [data-r1-play], .gs26-r1-timeline-actions .gs26-r1-speed { order: -1; }
 .gs26-r1-timeline .gs26-r1-timeline-actions :is(button.gs-btn, select) {
