@@ -6,7 +6,8 @@ import {SavedReplayPlayer} from '/assets/three/saved-replay-player.js';
 const viewer=document.querySelector('gs-vehicle-viewer'),status=document.querySelector('.time'),source=document.querySelector('.label .source');
 // The station names the data the replay reads (FC SD card, its own recording or both).
 const showSource=state=>{const label=typeof state?.data_source?.label==='string'?state.data_source.label.slice(0,120):'';if(source.textContent!==label)source.textContent=label;source.hidden=!label;};
-const player=new SavedReplayPlayer(viewer,{ticket:new URL(location.href).searchParams.get('ticket')||'',status:value=>status.textContent=value,onState:showSource});
+const params=new URLSearchParams(location.search);
+const player=new SavedReplayPlayer(viewer,{ticket:params.get('ticket')||'',scene:params.get('scene'),source:params.get('source'),status:value=>status.textContent=value,onState:showSource});
 for(const button of document.querySelectorAll('[data-camera]'))button.onclick=()=>viewer.cameraAction?.(button.dataset.camera);
 addEventListener('pagehide',()=>player.stop(),{once:true});
 </script></body></html>

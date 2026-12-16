@@ -371,7 +371,12 @@ function specials(want,rects){
   diagram.style.display=want.diagram?'block':'none';if(!want.diagram)window.gsProgramDiagram?.hide(diagram);
   if(mapController&&!want.map){mapController.destroy();mapController=null;}if(!want.map){lastMapInput=null;lastMapFresh=null;}map.style.display=want.map?'block':'none';
   recorded.style.display=want.recorded?'block':'none';
-  if(want.recorded&&!specialWant.recorded)recorded.src='/api/media-assets/recorded-vehicle?ticket='+encodeURIComponent(ticket);else if(!want.recorded)recorded.removeAttribute('src');
+  if(want.recorded&&!specialWant.recorded){
+   const params=new URLSearchParams({ticket});
+   if(studioScene)params.set('scene',studioScene);
+   if(studioSource)params.set('source',studioSource);
+   recorded.src='/api/media-assets/recorded-vehicle?'+params;
+  }else if(!want.recorded)recorded.removeAttribute('src');
   specialActive=key;specialWant=want;
  }
  for(const [node,box]of [[diagram,rects.diagram],[map,rects.map],[recorded,rects.recorded]])Object.assign(node.style,box?{position:'absolute',inset:'auto',...box}:{inset:'0',left:'0',top:'0',width:'100%',height:'100%',zIndex:''});

@@ -13,7 +13,9 @@ const dir='src/telemetry_dashboard/live_diagrams/topologies';
 const topology=JSON.parse(fs.readFileSync(path.join(dir,fs.existsSync(path.join(dir,'flight.json'))?'flight.json':'fill.json'),'utf8'));
 const slot=(id,x,y,width,height,z,source)=>({id,x,y,width,height,z,source});
 const src=(id,kind,view,label,transparent=false)=>({id,kind,view,label,transparent,stream_id:null});
+const savedSource=src('telemetry:recorded-replay','telemetry','recorded_replay','Saved recording');
 const scenes={
+ saved:{scene_id:'saved',name:'Saved recording',program_bar:false,slots:[slot('main',0,0,100,100,0,savedSource)]},
  diagram:{scene_id:'diagram',name:'Diagram',program_bar:false,slots:[
   slot('main',0,0,66,100,0,src('diagram:flight','telemetry','diagram','Flight')),
   slot('top',66,0,34,50,0,src('telemetry:tclock','telemetry','tclock','T-clock')),
@@ -23,22 +25,37 @@ const scenes={
 };
 let current='diagram',seq=1,kind='fade',duration=1500,altitude=100,psi=500,requests=[];
 const observation=url=>{
- const q=url.searchParams,source=q.get('source'),scene=source?{scene_id:'_source',name:source,program_bar:false,slots:[slot('main',0,0,100,100,0,src(source,'overlay','lower_third','Lower third',true))]}:scenes[q.get('scene')||current];
+ const q=url.searchParams,source=q.get('source'),scene=source===savedSource.id?scenes.saved:source?{scene_id:'_source',name:source,program_bar:false,slots:[slot('main',0,0,100,100,0,src(source,'overlay','lower_third','Lower third',true))]}:scenes[q.get('scene')||current];
  const t=Date.now();
- return {server_now_ms:t,broadcast:{label:'SWEET V6 launch',layout:'studio',delay_seconds:3,replay:null},streams:[],
+ return {server_now_ms:t,main_stream:{live:!source&&!q.has('scene')},broadcast:{label:'SWEET V6 launch',layout:'studio',delay_seconds:3,replay:null},streams:[],
   diagram_topology:scene.slots.some(s=>s.source?.view==='diagram')?topology:null,
   studio:{...scene,mode:source?'source':q.get('scene')?'preview':'program',take_seq:seq,transition:{kind,duration_ms:duration}},
   telemetry:{phase:'InFlight',fc_phase:{label:'Ascent'},scene:'inherit',profile:'flight',cycle_seconds:5,stats_per_page:3,t_clock:'T+ 00:'+String(Math.floor(t/1000)%60).padStart(2,'0')+'.00',
    stats:[{label:'Altitude',value:altitude,unit:'m',precision:1,format:'number'},{label:'Velocity',value:altitude/10,unit:'m/s',precision:1},{label:'Tank pressure',value:psi,unit:'psi',precision:0}],
    diagram:{rows:[{t:'PRESSURE_TRANSDUCER_CALIBRATED',s:'VB',v:[psi],age_ms:100},{t:'VALVE_STATE',s:'VB',v:[0,0,0,0,1,0,0],age_ms:100}],boards:[],controls:[],status:{igt:false}}}};
 };
-async function open(page,query){
+async function open(page,query,savedRequests=[]){
  const errors=[];page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(12000);
  await page.route('**/*',async route=>{
   const url=new URL(route.request().url());if(url.origin!=='http://station.invalid')return route.abort();
   const files={'/api/media-assets/program':'station_ui/pages/program.html','/assets/program-studio.js':'station_ui/scripts/program-studio.js','/assets/program-diagram.js':'station_ui/scripts/program-diagram.js','/assets/program-art.js':'station_ui/scripts/program-art.js','/assets/stream-sequence-visuals.js':'station_ui/scripts/stream-sequence-visuals.js'};
   if(files[url.pathname])return route.fulfill({contentType:url.pathname.endsWith('/program')?'text/html':'text/javascript',body:fs.readFileSync(files[url.pathname])});
   if(url.pathname==='/api/media-assets/program/state'){requests.push(url.search);return route.fulfill({json:observation(url)});}
+  const saved='/api/media-assets/recorded-vehicle';
+  if(url.pathname===saved){
+   savedRequests.push(url);
+   return route.fulfill({contentType:'text/html',body:fs.readFileSync('station_ui/pages/recorded-vehicle.html')});
+  }
+  if(url.pathname==='/assets/three/saved-replay-player.js'){
+   return route.fulfill({contentType:'text/javascript',body:fs.readFileSync('station_ui/rendering/three/saved-replay-player.js')});
+  }
+  if(url.pathname.startsWith(saved+'/')){
+   savedRequests.push(url);
+   const plan={recording_id:'example.db',upper_id:2,start_ms:1000,end_ms:2000,position_ms:0,paused:true,speed:1};
+   const value=url.pathname.endsWith('/state')?{plan,config:{},server_now_ms:1000}
+    :{recording_id:plan.recording_id,upper_id:plan.upper_id,rows:[],seeds:[],has_more:false,points:[]};
+   return route.fulfill({json:value});
+  }
   if(url.pathname.startsWith('/api/'))return route.fulfill({json:{}});
   return route.fulfill({contentType:'text/javascript',body:''});
  });
@@ -89,6 +106,22 @@ try{
  await pv.locator('.gs-st-slot[data-view=plot]').waitFor();assert(requests.every(r=>r.includes('scene=plots')));
  assert.equal(await pv.evaluate(()=>window.gsStreamSound.muted),true);assert.deepEqual(pvErrors,[]);await pv.close();
 
+ // The real nested player keeps only the explicit preview selector on every saved read.
+ current='saved';
+ for(const [query,key,value] of [['&scene=saved','scene','saved'],['&source=telemetry%3Arecorded-replay','source',savedSource.id],['&monitor=1',null,null]]){
+  const preview=await browser.newPage(),seen=[];
+  const failures=await open(preview,query+'&unrelated=discard',seen);
+  const player=preview.frameLocator('#recorded-scene');
+  await player.locator('.time').filter({hasText:/Paused/}).waitFor();
+  assert.deepEqual([...new Set(seen.map(url=>url.pathname.split('/').at(-1)))].sort(),['recorded-vehicle','state','trajectory','window']);
+  for(const url of seen){
+   assert.equal(url.searchParams.get('scene'),key==='scene'?value:null);
+   assert.equal(url.searchParams.get('source'),key==='source'?value:null);
+   assert.equal(url.searchParams.get('ticket'),'EXAMPLE');
+   assert.equal(url.searchParams.has('unrelated'),false);
+  }
+  assert.deepEqual(failures,[]);await preview.close();
+ }
  // A transparent browser source: only the overlay, no page background, no bar.
  const ov=await browser.newPage({viewport:{width:1920,height:1080}});const ovErrors=await open(ov,'&source=overlay:lower-third&transparent=1');
  await ov.locator('.gs-st-slot[data-view=lower_third]').getByText('SWEET V6 launch').waitFor();

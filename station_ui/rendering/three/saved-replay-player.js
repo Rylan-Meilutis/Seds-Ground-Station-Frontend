@@ -1,4 +1,4 @@
-// Audience-only saved flight player. No live telemetry subscription or commands.
+// Saved flight player for Programme and the manager’s Preview.
 import './vehicle-renderer.js';
 export function latestSaved(rows,kind,sender,at){
  let selected=null;
@@ -31,11 +31,17 @@ export function savedFrame(rows,config,at,start,gpsSender){
  return {motions,attitude,gps,clip,orbit:config.camera_orbit||'',replay_time_seconds:Math.max(0,at-start)/1000,replay_timestamp_ms:at,phase,phase_value:phaseValue};
 }
 export class SavedReplayPlayer {
- constructor(viewer,{ticket='',fetcher=fetch,status=()=>{},onState=()=>{},clock=()=>performance.now(),automatic=true}={}){
-  this.viewer=viewer;this.ticket=ticket;this.fetcher=fetcher.bind(globalThis);this.status=status;this.onState=onState;this.clock=clock;this.stopped=false;this.rows=[];this.generation=0;this.abort=new AbortController();this.dataAbort=new AbortController();
+ constructor(viewer,{ticket='',scene=null,source=null,fetcher=fetch,status=()=>{},onState=()=>{},clock=()=>performance.now(),automatic=true}={}){
+  this.viewer=viewer;this.ticket=ticket;this.scene=scene;this.source=source;this.fetcher=fetcher.bind(globalThis);this.status=status;this.onState=onState;this.clock=clock;this.stopped=false;this.rows=[];this.generation=0;this.abort=new AbortController();this.dataAbort=new AbortController();
   if(automatic){this.poll();this.pollTimer=setInterval(()=>this.poll(),1000);this.frameTimer=setInterval(()=>this.frame(),50);}
  }
- url(kind,params={}){const q=new URLSearchParams({...params,...(this.ticket?{ticket:this.ticket}:{})});return '/api/media-assets/recorded-vehicle/'+kind+'?'+q;}
+ url(kind,params={}){
+  const q=new URLSearchParams(params);
+  if(this.ticket)q.set('ticket',this.ticket);
+  if(this.scene)q.set('scene',this.scene);
+  if(this.source)q.set('source',this.source);
+  return '/api/media-assets/recorded-vehicle/'+kind+'?'+q;
+ }
  async json(kind,params={},signal=this.abort.signal){const r=await this.fetcher(this.url(kind,params),{signal,credentials:'same-origin',cache:'no-store'});if(!r.ok)throw Error('Saved replay unavailable');return r.json();}
  async poll(){if(this.stopped||this.polling)return;this.polling=true;
   try{const state=await this.json('state');if(this.stopped)return;const p=state.plan;

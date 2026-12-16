@@ -13,7 +13,7 @@ the station checks stream-manager access on every request.
   picked. Click a scene thumbnail to load it into Preview, then **Cut** or
   **Fade** it to Program. The fade duration (100 ms–5 s) is the slider beside
   them. After a take, Program and Preview swap. Double-clicking a scene fades
-  it straight to Program. Preview is yours alone; Program is shared.
+  it straight to Program. Preview is yours alone; Program is shared. A saved-recording slot in Preview shows the configured recording even when the main stream is stopped. The audience sees the recording from the last Take while that scene is on air.
 - **On a phone** Cut, Fade and the fade time stay in one bar at the bottom of
   the screen (the page scrolls clear of it); the monitors show their scene
   names on a row of their own and scene tiles wrap long names. The
