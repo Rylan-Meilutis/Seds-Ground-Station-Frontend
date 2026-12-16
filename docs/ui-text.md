@@ -113,6 +113,11 @@ empty groups and placeholder dashes. Use the station's plain label for a
 source or a decision. Keep notes below the readings and put instructions
 in the heading's info dialog.
 
+Client storage and Version use the same reading rows. In paired settings,
+keep each saved version's rows with its origin and its own decision controls.
+Display the complete saved label and omit missing readings. An explicit
+station default or unset state can distinguish two versions.
+
 Use the full available panel. A value gets its own line below the label
 until the panel can fit both columns with at least 32 characters left for
 the value. Keep words intact even with larger text. A numbered mark on a

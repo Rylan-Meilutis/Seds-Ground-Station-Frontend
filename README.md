@@ -427,6 +427,8 @@ The app uses WebSocket for:
 - Actions tab: while the station is between the fill and the launch, the status area shows "Est. apogee from current fill: X m (target Y m)" from the station's post-fill estimate (a prediction, read-only), and below it the impulse needed with the margin and the predicted liquid and vapour burn times
 - Raw streams tab: every decoded stream with live values and rates, the external read-only feed's connection details and administrator-issued stream viewer tokens
 - Version shows the app build, packages, runtime and credits supplied by the station.
+- Detailed Info uses the same rows for app, session, network and cache readings. Map prefetch updates when you open Storage. Empty readings stay out of the list until a value arrives.
+- In Client Settings, Maintenance lists storage by category and About lists build and runtime details. On narrow screens each value sits below its label. Paired settings use the same rows for each saved version under its station name.
 - Localized UI support through translation catalog and on-demand translation routes
 - Ground Station / App wording in user-facing copy instead of internal `backend` / `frontend` terminology
 

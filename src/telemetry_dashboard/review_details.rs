@@ -1,11 +1,11 @@
 //! Presentation shared by recording details, saved reports and their summaries.
 //! Callers supply one formatted reading per row, including its display unit.
 use super::list_keys;
-use dioxus::prelude::*;
 
 pub(super) mod markers;
 
-type Rows = Vec<(String, String)>;
+mod rows;
+pub(super) use rows::{live_section, metrics, section};
 
 /// The saved-data transport prefixes remote errors with an HTTP status.
 /// Desktop errors can consist only of the response. Keep unparseable server
@@ -24,71 +24,10 @@ pub(super) fn read_problem(error: &str) -> String {
         .unwrap_or_else(|| "The station gave no reason.".into())
 }
 
-fn present(value: &str) -> bool {
-    !matches!(value.trim(), "" | "-" | "–" | "—")
-}
-
-fn readings(mut rows: Rows) -> Rows {
-    rows.retain(|(label, value)| present(label) && present(value));
-    rows
-}
-
-/// Each stateless slot has its own key, even when a station repeats a label.
-/// An explanation can stand on its own when the reading was unavailable.
-pub(super) fn section(title: &str, rows: Rows, notes: Vec<String>) -> Element {
-    let rows = readings(rows);
-    let mut seen = std::collections::HashSet::new();
-    let notes: Vec<_> = notes
-        .iter()
-        .map(|note| note.trim())
-        .filter(|note| present(note) && seen.insert(*note))
-        .collect();
-    if rows.is_empty() && notes.is_empty() {
-        return rsx! {};
-    }
-    rsx! {
-        section { "data-review-details": "",
-            if present(title) {
-                div { class: "gs-section-header", h4 { "{title}" } }
-            }
-            if !rows.is_empty() {
-                dl {
-                    for (row_key, (_, (label, value))) in list_keys::keyed(rows.into_iter().enumerate(), |(i, _)| format!("field-{i}")) {
-                        div { key: "{row_key}",
-                            dt { "{label}" }
-                            dd { "{value}" }
-                        }
-                    }
-                }
-            }
-            for (note_key, (_, note)) in list_keys::keyed(notes.into_iter().enumerate(), |(i, _)| format!("note-{i}")) {
-                p { key: "{note_key}", "{note}" }
-            }
-        }
-    }
-}
-
-/// Compact summary using the same label-over-number layout as run statistics.
-pub(super) fn metrics(rows: Rows) -> Element {
-    let rows = readings(rows);
-    if rows.is_empty() {
-        return rsx! {};
-    }
-    rsx! {
-        dl { "data-review-metrics": "",
-            for (metric_key, (_, (label, value))) in list_keys::keyed(rows.into_iter().enumerate(), |(i, _)| format!("stat-{i}")) {
-                div { key: "{metric_key}",
-                    dt { "{label}" }
-                    dd { "{value}" }
-                }
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use dioxus::prelude::*;
 
     fn render(sample: fn() -> Element) -> String {
         let mut dom = VirtualDom::new(sample);
@@ -116,9 +55,25 @@ mod tests {
     }
 
     #[test]
+    fn pending_browser_readings_keep_their_targets_without_blank_rows() {
+        let html = render(|| {
+            rsx! {
+                {live_section([("Count","pending-count"), ("Count","completed-count")])}
+                {section("Missing",vec![("Count".into(),"--".into())],vec![])}
+            }
+        });
+        assert_eq!(html.matches("hidden").count(), 2);
+        for target in ["pending-count", "completed-count"] {
+            assert_eq!(html.matches(target).count(), 1);
+        }
+        assert_eq!(html.matches("<dd").count(), 2);
+        assert!(!html.contains("Missing"));
+    }
+
+    #[test]
     fn missing_readings_do_not_leave_an_empty_section_or_tile() {
         let page = render(|| {
-            let missing: Rows = ["  ", "-", "–", " — "]
+            let missing: Vec<(String, String)> = ["  ", "-", "–", " — "]
                 .map(|placeholder| ("Reading".into(), placeholder.into()))
                 .into();
             rsx! {

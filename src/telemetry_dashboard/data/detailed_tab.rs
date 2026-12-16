@@ -33,54 +33,6 @@ pub fn DetailedTab(
     cache_stats: Vec<(String, String)>,
     theme: ThemeConfig,
 ) -> Element {
-    use_effect(move || {
-        js_eval(
-            r#"
-            (function() {
-              if (window.__gs26_prefetch_detail_timer) return;
-              const fmtTime = (ms) => {
-                const n = Number(ms);
-                if (!Number.isFinite(n) || n <= 0) return "--";
-                return new Date(n).toLocaleTimeString();
-              };
-              const setText = (id, value) => {
-                const el = document.getElementById(id);
-                if (el && el.textContent !== value) el.textContent = value;
-              };
-              const update = () => {
-                if (!document.getElementById("gs26-prefetch-state")) {
-                  clearInterval(window.__gs26_prefetch_detail_timer);
-                  window.__gs26_prefetch_detail_timer = null;
-                  return;
-                }
-                const state = window.__gs26_ground_map_cache_state || {};
-                const context = window.__gs26_ground_map_prefetch_context || {};
-                const prefetchEnabled = typeof window.__gs26_prefetch_enabled === "boolean"
-                  ? window.__gs26_prefetch_enabled
-                  : true;
-                const completed = Number(state.completed);
-                const failed = Number(state.failed);
-                const grabbed = Number.isFinite(completed) ? Math.max(0, completed - (Number.isFinite(failed) ? failed : 0)) : 0;
-                const stateName = !prefetchEnabled
-                  ? "disabled"
-                  : (state.state ? String(state.state) : "idle");
-                const stateDetail = state.detail ? ` (${String(state.detail)})` : "";
-                setText("gs26-prefetch-state", `${stateName}${stateDetail}`);
-                setText("gs26-prefetch-last-started", fmtTime(state.lastStartedAt));
-                setText("gs26-prefetch-last-completed", fmtTime(state.lastCompletedAt));
-                setText("gs26-prefetch-tiles-grabbed", String(grabbed));
-                setText("gs26-prefetch-tiles-failed", Number.isFinite(failed) ? String(failed) : "0");
-                setText("gs26-prefetch-tiles-pending", Number.isFinite(Number(state.pending)) ? String(Number(state.pending)) : "0");
-                setText("gs26-prefetch-user-context", context.userMessage ? String(context.userMessage) : "--");
-                setText("gs26-prefetch-rocket-context", context.rocketMessage ? String(context.rocketMessage) : "--");
-                setText("gs26-prefetch-context-summary", context.summaryMessage ? String(context.summaryMessage) : "--");
-              };
-              window.__gs26_prefetch_detail_timer = window.setInterval(update, 2000);
-              update();
-            })();
-            "#,
-        );
-    });
     let metrics_snapshot = metrics.read().clone();
     let stream_connected = ws_connected;
     let ws_connected = metrics_snapshot.ws_connected || ws_connected;
@@ -320,7 +272,7 @@ pub fn DetailedTab(
             "connection",
             "App connection",
             "Overview",
-            metric_card(
+            detail_card(
                 &theme,
                 &app_ground_station_title,
                 vec![
@@ -343,7 +295,7 @@ pub fn DetailedTab(
             "timing",
             "Board timing",
             "Overview",
-            metric_card(
+            detail_card(
                 &theme,
                 "Board Timing",
                 vec![
@@ -362,7 +314,7 @@ pub fn DetailedTab(
             "browser",
             "Browser traffic",
             "Network",
-            metric_card(
+            detail_card(
                 &theme,
                 "Browser WebSocket traffic",
                 vec![
@@ -409,13 +361,13 @@ pub fn DetailedTab(
             "session",
             "Session",
             "Overview",
-            metric_card(&theme, "Session", session_rows),
+            detail_card(&theme, "Session", session_rows),
         ),
         InfoPanel::new(
             "mission",
             "Mission state",
             "Overview",
-            metric_card(
+            detail_card(
                 &theme,
                 "Mission State",
                 vec![
@@ -458,7 +410,7 @@ pub fn DetailedTab(
             "position",
             "Positioning",
             "Overview",
-            metric_card_owned(
+            detail_card(
                 &theme,
                 "Positioning",
                 vec![
@@ -490,7 +442,7 @@ pub fn DetailedTab(
             "topology",
             "Topology",
             "Network",
-            metric_card(
+            detail_card(
                 &theme,
                 "Topology",
                 vec![
@@ -511,18 +463,18 @@ pub fn DetailedTab(
             "cache",
             "Cache storage",
             "Storage",
-            metric_card_owned(&theme, "Cache Storage", cache_stats.clone()),
+            detail_card(&theme, "Cache Storage", cache_stats.clone()),
         ),
         InfoPanel::new(
             "map-prefetch",
             "Map prefetch",
             "Storage",
-            prefetch_status_card(&theme),
+            rsx! { PrefetchStatusCard { theme:theme.clone() } },
         ),
     ];
     for (title, rows) in router_traffic_cards {
         let id = format!("router-{title}");
-        let content = metric_card(&theme, &title, rows);
+        let content = detail_card(&theme, &title, rows);
         panels.push(InfoPanel::new(&id, &title, "Network", content));
     }
     panels.push(InfoPanel::new("health", "Network health", "Network", rsx! {
@@ -620,39 +572,85 @@ pub fn DetailedTab(
     }
 }
 
-fn metric_card(theme: &ThemeConfig, title: &str, rows: Vec<(&'static str, String)>) -> Element {
+fn detail_card(
+    theme: &ThemeConfig,
+    title: &str,
+    rows: Vec<(impl Into<String>, String)>,
+) -> Element {
+    let readings = rows
+        .into_iter()
+        .map(|(label, value)| (label.into(), value))
+        .collect();
+    let content = super::review_details::section("", readings, vec![]);
+    metric_frame(theme, title, content)
+}
+
+fn metric_frame(theme: &ThemeConfig, title: &str, content: Element) -> Element {
     rsx! {
         div { style: "border:1px solid {theme.border}; border-radius:16px; padding:14px; background:linear-gradient(180deg, {theme.panel_background} 0%, {theme.panel_background_alt} 100%);  min-width:0;",
             h3 { style: "margin:0 0 10px 0; color:{theme.text_primary}; font-size:15px; letter-spacing:0.02em;", "{title}" }
-            div { style: "display:flex; flex-direction:column; gap:6px;",
-                for (label, value) in rows {
-                    div { style: "display:flex; justify-content:space-between; gap:16px; align-items:flex-start; min-width:0;",
-                        span { style: "color:{theme.text_muted}; font-size:12px; flex:0 0 auto;", "{label}" }
-                        span { style: "color:{theme.text_primary}; font-size:13px; text-align:right; font-family:var(--gs-font-mono); font-variant-numeric:tabular-nums; flex:1 1 auto; min-width:0; overflow-wrap:anywhere; word-break:break-word;", "{value}" }
-                    }
-                }
-            }
+            {content}
         }
     }
 }
 
-fn metric_card_owned(theme: &ThemeConfig, title: &str, rows: Vec<(String, String)>) -> Element {
-    rsx! {
-        div { style: "border:1px solid {theme.border}; border-radius:16px; padding:14px; background:linear-gradient(180deg, {theme.panel_background} 0%, {theme.panel_background_alt} 100%);  min-width:0;",
-            h3 { style: "margin:0 0 10px 0; color:{theme.text_primary}; font-size:15px; letter-spacing:0.02em;", "{title}" }
-            div { style: "display:flex; flex-direction:column; gap:6px;",
-                for (label, value) in rows {
-                    div { style: "display:flex; justify-content:space-between; gap:16px; align-items:flex-start; min-width:0;",
-                        span { style: "color:{theme.text_muted}; font-size:12px; flex:0 0 auto;", "{label}" }
-                        span { style: "color:{theme.text_primary}; font-size:13px; text-align:right; font-family:var(--gs-font-mono); font-variant-numeric:tabular-nums; flex:1 1 auto; min-width:0; overflow-wrap:anywhere; word-break:break-word;", "{value}" }
-                    }
+// Keep the updater with its mounted panel. Detailed Info can start in a
+// different category with no map status elements in the document.
+#[component]
+fn PrefetchStatusCard(theme: ThemeConfig) -> Element {
+    use_effect(move || {
+        js_eval(
+            r#"
+            (function() {
+              // The Storage panel can mount after Detailed Info, or return before
+              // the previous timer notices its removal. Refresh the new targets now.
+              clearInterval(window.__gs26_prefetch_detail_timer);
+              const fmtTime = (ms) => {
+                const n = Number(ms);
+                if (!Number.isFinite(n) || n <= 0) return "--";
+                return new Date(n).toLocaleTimeString();
+              };
+              const setText = (id, value) => {
+                const el = document.getElementById(id);
+                if (!el) return;
+                const text = value === "--" ? "" : value;
+                if (el.textContent !== text) el.textContent = text;
+                el.parentElement.hidden = !text.trim();
+              };
+              const update = () => {
+                if (!document.getElementById("gs26-prefetch-state")) {
+                  clearInterval(window.__gs26_prefetch_detail_timer);
+                  window.__gs26_prefetch_detail_timer = null;
+                  return;
                 }
-            }
-        }
-    }
-}
-
-fn prefetch_status_card(theme: &ThemeConfig) -> Element {
+                const state = window.__gs26_ground_map_cache_state || {};
+                const context = window.__gs26_ground_map_prefetch_context || {};
+                const prefetchEnabled = typeof window.__gs26_prefetch_enabled === "boolean"
+                  ? window.__gs26_prefetch_enabled
+                  : true;
+                const completed = Number(state.completed);
+                const failed = Number(state.failed);
+                const grabbed = Number.isFinite(completed) ? Math.max(0, completed - (Number.isFinite(failed) ? failed : 0)) : 0;
+                const stateName = !prefetchEnabled
+                  ? "disabled"
+                  : (state.state ? String(state.state) : "idle");
+                const stateDetail = state.detail ? ` (${String(state.detail)})` : "";
+                setText("gs26-prefetch-state", `${stateName}${stateDetail}`);
+                setText("gs26-prefetch-last-started", fmtTime(state.lastStartedAt));
+                setText("gs26-prefetch-last-completed", fmtTime(state.lastCompletedAt));
+                setText("gs26-prefetch-tiles-grabbed", String(grabbed));
+                setText("gs26-prefetch-tiles-failed", Number.isFinite(failed) ? String(failed) : "0");
+                setText("gs26-prefetch-tiles-pending", Number.isFinite(Number(state.pending)) ? String(Number(state.pending)) : "0");
+                setText("gs26-prefetch-user-context", context.userMessage ? String(context.userMessage) : "--");
+                setText("gs26-prefetch-rocket-context", context.rocketMessage ? String(context.rocketMessage) : "--");
+                setText("gs26-prefetch-context-summary", context.summaryMessage ? String(context.summaryMessage) : "--");
+              };
+              window.__gs26_prefetch_detail_timer = window.setInterval(update, 2000);
+              update();
+            })();
+            "#,
+        );
+    });
     let rows = [
         ("State", "gs26-prefetch-state"),
         ("Context", "gs26-prefetch-context-summary"),
@@ -665,19 +663,11 @@ fn prefetch_status_card(theme: &ThemeConfig) -> Element {
         ("Tiles failed", "gs26-prefetch-tiles-failed"),
     ];
 
-    rsx! {
-        div { style: "border:1px solid {theme.border}; border-radius:16px; padding:14px; background:linear-gradient(180deg, {theme.panel_background} 0%, {theme.panel_background_alt} 100%);  min-width:0;",
-            h3 { style: "margin:0 0 10px 0; color:{theme.text_primary}; font-size:15px; letter-spacing:0.02em;", "Map Prefetch" }
-            div { style: "display:flex; flex-direction:column; gap:6px;",
-                for (label, id) in rows {
-                    div { style: "display:flex; justify-content:space-between; gap:16px; align-items:flex-start; min-width:0;",
-                        span { style: "color:{theme.text_muted}; font-size:12px; flex:0 0 auto;", "{label}" }
-                        span { id: "{id}", style: "color:{theme.text_primary}; font-size:13px; text-align:right; font-family:var(--gs-font-mono); font-variant-numeric:tabular-nums; flex:1 1 auto; min-width:0; overflow-wrap:anywhere; word-break:break-word;", "--" }
-                    }
-                }
-            }
-        }
-    }
+    metric_frame(
+        &theme,
+        "Map Prefetch",
+        super::review_details::live_section(rows),
+    )
 }
 
 fn opt_ms(value: Option<f64>) -> String {

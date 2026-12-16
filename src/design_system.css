@@ -230,6 +230,7 @@ button.gs26-info-button.gs26-info-button{display:inline-flex;align-items:center;
 [data-review-details] > dl {
   display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gs-space-2); margin: 0;
 }
+[data-review-details] > dl > div[hidden] { display: none; }
 [data-review-details] > dl > div, [data-review-metrics] > div {
   display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr);
   gap: var(--gs-space-1); align-content: start; align-items: baseline;

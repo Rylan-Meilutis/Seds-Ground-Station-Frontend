@@ -1509,17 +1509,7 @@ pub fn SettingsPage(
             }
             div { style: "margin-top:12px; {card_style}",
                 div { style: "font-size:15px; color:{theme.text_primary}; font-weight:700;", "{section_storage}" }
-                div { style: "display:flex; flex-direction:column; gap:12px;",
-                    div { style: "display:flex; flex-direction:column; gap:8px;",
-                        div { style: "font-size:13px; color:{theme.text_muted};", "{storage_breakdown_title}" }
-                        div { style: "display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:6px 14px; align-items:center; max-width:520px;",
-                            for (label, value) in storage_breakdown.iter() {
-                                div { style: "font-size:13px; color:{theme.text_soft}; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;", "{label}" }
-                                div { style: "font-size:13px; color:{theme.text_primary}; font-family:var(--gs-font-mono); text-align:right;", "{value}" }
-                            }
-                        }
-                    }
-                }
+                {super::review_details::section(&storage_breakdown_title, storage_breakdown, vec![])}
             }
 
             div { style: "margin-top:12px; {card_style}",
