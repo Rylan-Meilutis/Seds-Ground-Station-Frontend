@@ -708,6 +708,8 @@ and GroundStation26 `docs/backend/paired-calibration.md` and
 | GET | `/api/recordings/flights` | → `Flights` `{flights: [{capture_id, label, event_type, station_mode, simulated, window_start_ms, window_end_ms, replay_id, data_source, alternatives: [{replay_id, data_source}]}], can_broadcast}`: saved launch/HITL captures, newest first, each with the station's best source first (the capture merged with its board SD files once they reached the station, else the capture). `data_source` is `{kind, label, boards}` (`board_sd_merged`, `board_sd`, `ground_station`, `attachment`, `fire_archive`); the UI shows `label` as it is. `can_broadcast` = stream-manager access | recorded broadcast (Stream Manager), `replay/vehicle_replay.rs` `Flights` | view_data | K (the recording list alone) |
 | GET | `/api/recordings/{id}/replay/flight` | → `{start_ms?, end_ms?, upper_id, data_source}` | recorded broadcast | view_data | M |
 | GET | `/api/recordings/{id}/replay/context` | → `ReplayContext` (series, mode spans, `data_source`, `view_profiles`: each view's `label`, `tabs` and `split_bodies`; the replay names views and lists tabs from these only) | saved replay (overview: Replayed from) | view_data | M |
+| GET | `/api/recordings/{id}/replay/video` | Trusted local capture ID, UTC start/end, and finalized archived camera or explicitly identified Program clip descriptors. | Saved replay → Recorded video | view_data plus stream management | M |
+| GET | `/api/media-assets/recordings/{stream}/{file}` | Existing private MP4. Playback sends the current station session in the normal authorization header. | Selected archived video segment | view_data plus stream management | M |
 | GET | `/api/recordings/{id}/replay/overlays` | → overlays | saved replay | view_data | K |
 | GET | `/api/recordings/{id}/replay/alerts` | → alerts | saved replay | view_data | K |
 | GET | `/api/recordings/{id}/replay/layout` | query `view` (`normal`, `test_fire`, `testing`, `hitl`, `integrated_ground_test`) → `LayoutConfig` | saved replay | view_data | M |
@@ -2805,6 +2807,8 @@ A lost response must never trigger an automatic repeat.
 - `GET /api/recordings/flights`
 - `GET /api/recordings/{id}/replay/flight`
 - `GET /api/recordings/{id}/replay/context`
+- `GET /api/recordings/{id}/replay/video`
+- `GET /api/media-assets/recordings/{stream}/{file}`
 - `GET /api/recordings/{id}/replay/overlays`
 - `GET /api/recordings/{id}/replay/alerts`
 - `GET /api/recordings/{id}/replay/layout`
@@ -3012,11 +3016,6 @@ example `{"configuration_id":"Register revision B"}`. The viewer shows that labe
 from the selected recording. An absent or blank label is shown as “Not recorded”.
 
 ### Recorded video in saved replay
-
-| Method | Path | Response | Used by | Permission | Status |
-| --- | --- | --- | --- | --- | --- |
-| GET | `/api/recordings/{id}/replay/video` | Trusted local capture ID, UTC start/end, and finalized archived camera or explicitly identified Program clip descriptors. | Saved replay → Recorded video | view_data plus stream management | M |
-| GET | `/api/media-assets/recordings/{stream}/{file}` | Existing private MP4. Playback sends the current station session in the normal authorization header. | Selected archived video segment | view_data plus stream management | M |
 
 The selected replay cursor controls the displayed source, play/pause, speed and seek. Gaps use half-open clip intervals. An operator may check several archived sources together. Legacy stations without the index show the read refusal. A local bundle uses only its own video clips. Invalid assets, changed accounts or stations, unsupported clips and incomplete coverage leave the recorded data views usable.
 

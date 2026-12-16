@@ -62,6 +62,7 @@ export async function openPeer(browser, source, theme, selectedId=water.recordin
     const context=await browser.newContext({colorScheme:theme,timezoneId:'UTC',serviceWorkers:'block',viewport:{width:1280,height:800}});
     const writes=[],external=[],live=[],errors=[],timers=new Set();
     let inspecting=false;
+    let archiveIndexReads=0;
     const socketEvents=[];
     await context.addInitScript(({origin,viewer,theme,source,fixtureOnline})=>{
         if(location.origin!==origin)return;
@@ -107,6 +108,7 @@ export async function openPeer(browser, source, theme, selectedId=water.recordin
         if(!['GET','HEAD'].includes(request.method())){writes.push(request.method()+' '+name);return route.fulfill({status:405});}
         if(source==='local'){if(inspecting)live.push(name);return route.abort('connectionfailed');}
         if(name.startsWith(prefix)){
+            if(name===prefix+'video')archiveIndexReads++;
             if(name===prefix+'context')return route.fulfill({json:{...water.replay_context,recording:id}});
             if(name===prefix+'layout')return route.fulfill({json:water.layout});
             if(name===prefix+'window'){
@@ -140,7 +142,7 @@ export async function openPeer(browser, source, theme, selectedId=water.recordin
         await toolbar.waitFor();if(await pause.isVisible())await pause.click();
         await toolbar.getByRole('button',{name:'Play',exact:true}).waitFor();
     }
-    return {page,socketEvents,startChecks(){inspecting=true;},
+    return {page,socketEvents,archiveIndexReads(){return archiveIndexReads;},startChecks(){inspecting=true;},
         assertReadOnly(){
             assert.deepEqual(writes,[],'Unexpected write');
             assert.deepEqual(external,[],'External request');

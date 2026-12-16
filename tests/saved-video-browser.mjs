@@ -165,6 +165,10 @@ try {
                 assetReads++;
                 await route.fulfill({contentType:'video/mp4',body:deskClip});
             });
+            assert.equal(await toggle.getAttribute('aria-expanded'),'false');
+            assert.equal(await replay.getByRole('region',{name:'Recorded video'}).count(),0);
+            assert.equal(peer.archiveIndexReads(),0,'Opening a saved recording must not request the video index');
+            assert.deepEqual(requests,[]);
             await toggle.click();
             const region=replay.getByRole('region',{name:'Recorded video'});
             await region.getByText('No video at this time.').first().waitFor();

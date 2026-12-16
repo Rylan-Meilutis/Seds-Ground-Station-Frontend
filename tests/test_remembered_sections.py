@@ -40,6 +40,9 @@ TOGGLES_NOT_SECTIONS = {
     # on demand (an action, not a disclosure).
     "telemetry_dashboard/flight/flight_review_view.rs",
     "telemetry_dashboard/replay/saved_replay.rs",
+    # Opening the saved-video player issues an authenticated archive read.
+    # Reopening a recording must wait for the reader to choose its video again.
+    "telemetry_dashboard/replay/saved_video.rs",
     # Opens the embedded broadcast audio desk (a live tool with audio), which
     # must not start by itself after a relaunch.
     "telemetry_dashboard/media/stream_studio.rs",
