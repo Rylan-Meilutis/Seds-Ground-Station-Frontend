@@ -39,11 +39,47 @@
     },true);
     root.addEventListener('keydown',disallowKeyCommit,true);
     root.addEventListener('keyup',disallowKeyCommit,true);
+    // Confirmation buttons disappear during the last read. Focus can land on
+    // body before the platform delivers the Cancel button's focus event.
+    const keys=event=>{
+        if(!root.isConnected || event.defaultPrevented || event.isComposing ||
+            event.altKey || event.ctrlKey || event.metaKey) return;
+        const active=document.activeElement;
+        const inHeader=header.some(element=>element.contains(active));
+        const top=[...document.querySelectorAll('[data-delete-review]')].at(-1);
+        if(root!==top) return;
+        if(event.key==='Escape'){
+            if(inHeader) return;
+            const dismiss=root.querySelector('[data-delete-cancel],[data-delete-close]');
+            if(!dismiss || dismiss.disabled) return;
+            event.preventDefault();
+            event.stopPropagation();
+            dismiss.click();
+        }else if(event.key==='Tab'){
+            // Include the persistent station header in the tab order. Never
+            // send keyboard focus to controls covered by the review.
+            const targets=[...header,root].flatMap(element=>[
+                ...element.querySelectorAll('a[href],button,input,select,textarea,[tabindex]')
+            ]).filter(element=>element.tabIndex>=0 && !element.matches(':disabled') &&
+                !element.closest('[inert],[hidden]') && element.getClientRects().length &&
+                getComputedStyle(element).visibility==='visible');
+            const order=[...new Set(targets)];
+            if(!order.length) return;
+            const index=order.indexOf(active);
+            const next=index<0 ? (event.shiftKey?order.length-1:0) :
+                (index+order.length+(event.shiftKey?-1:1))%order.length;
+            event.preventDefault();
+            event.stopPropagation();
+            order[next].focus();
+        }
+    };
+    window.addEventListener('keydown',keys,true);
     const mounted=new MutationObserver(()=>{
         if(root.isConnected) return;
         mounted.disconnect();
         observer.disconnect();
         window.removeEventListener('resize',place);
+        window.removeEventListener('keydown',keys,true);
         requestAnimationFrame(()=>{
             if(opener?.isConnected && !opener.disabled && document.activeElement===document.body){
                 opener.focus({preventScroll:true});

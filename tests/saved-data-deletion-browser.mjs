@@ -18,6 +18,7 @@ const control=(d,item,name='item')=>d.page.locator(byId('kind',item.kind)+' '+by
 const action=(d,name)=>d.page.locator(modal).locator(hook(name));
 const paint=page=>page.evaluate(async()=>{await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));});
 const reader={admin:false,grant:true};
+const followupOnly=process.argv.includes('--delete-follow-up-only');
 
 async function matrix(d,region,state){
     const page=d.page,root='[data-saved-data-frame]';
@@ -257,6 +258,99 @@ async function losesAccess(d){
     await quiet(d);
 }
 
+async function escapeDuringPreview(d){
+    await legacyRows(d);
+    const items=[recording(legacy)],review=await start(d,items);
+    let release;
+    const wait=new Promise(resolve=>{release=resolve;});
+    d.preview(items,plain,{wait});
+    let request,cancelled=false;
+    try{
+        [request]=await Promise.all([d.nextPreviewRequest(),action(d,'confirm').click()]);
+        await action(d,'confirm').waitFor({state:'detached'});
+        await paint(d.page);
+        const reachedCancel=await action(d,'cancel').evaluate(button=>button===document.activeElement);
+        for(const key of ['Tab','Tab','Shift+Tab','Shift+Tab']){
+            await d.page.keyboard.press(key);
+            assert(await d.page.evaluate(()=>!!document.activeElement.closest('[data-delete-review],.gs26-header-row')),
+                'Tab reached the covered workspace');
+        }
+        // A pending re-render can temporarily return focus to the document.
+        await d.page.evaluate(()=>document.activeElement.blur());
+        await d.page.keyboard.press('Escape');
+        await paint(d.page);
+        cancelled=await review.count()===0;
+        // Let an older UI leave the pending review before the mock answers.
+        if(!cancelled)await action(d,'cancel').click();
+        assert(reachedCancel,'Checking did not restore focus to Cancel');
+    }finally{release();}
+    const response=await request.response();
+    if(response)await response.finished();
+    await quiet(d);
+    assert(cancelled,'Escape missed the pending second preview after the focused confirmation disappeared');
+    assert.equal(await review.count(),0,'The late preview restored a cancelled review');
+    assert.deepEqual(d.calls.map(call=>call.path),['/api/data/delete/preview','/api/data/delete/preview']);
+}
+
+async function crossCollectionAccess(d){
+    const other=archive('fire-a');
+    for(const name of ['item','pick']){
+        await control(d,other,name).waitFor();
+        assert(await control(d,other,name).isEnabled());
+    }
+    await losesAccess(d);
+    for(const name of ['item','pick'])
+        assert.equal(await control(d,other,name).count(),0,'Archive retained '+name+' after the recording panel observed a denial');
+    const otherBulk=d.page.locator(byId('kind','fire_archive')+' '+hook('selected'));
+    assert.equal(await otherBulk.count(),0,'Archive retained bulk deletion after a denial');
+}
+
+async function retryTransientAccess(d){
+    await legacyRows(d);
+    const item=recording(legacy),opener=control(d,item),review=await start(d,[item]);
+    d.accessAvailable(false);
+    const [failure]=await Promise.all([d.accessResponse(503),action(d,'confirm').click()]);
+    await failure.finished();
+    await review.waitFor({state:'detached'});
+    await quiet(d);
+    assert.equal(await opener.count(),0,'An unavailable grant left Delete available');
+    const retry=d.page.locator('.gs26-recording-store '+hook('retry'));
+    assert(await retry.isVisible(),'A temporary grant read failure offered no retry');
+    d.accessAvailable(true);
+    const [recovery]=await Promise.all([d.accessResponse(200),retry.click()]);
+    await recovery.finished();
+    await opener.waitFor();
+    assert(await opener.isEnabled(),'Fresh read did not restore the eligible action');
+    await quiet(d);
+    assert.equal(await review.count(),0,'Permission recovery reopened the previous confirmation');
+    assert.equal(d.calls.length,1,'A grant retry must only read access');
+    await start(d,[item]);
+    await closeAndReturn(d,opener,'cancel');
+    assert(d.calls.every(call=>call.path==='/api/data/delete/preview' && !call.protected && !call.accepted_fire));
+}
+
+async function failedLinkEffects(d){
+    const items=['cap-b','cap-a'].map(recording);
+    for(const item of items)await control(d,item,'pick').check();
+    const bulk=d.page.locator(byId('kind','recording')+' '+hook('selected'));
+    const review=await start(d,items,bulk);
+    const final=await enterProtected(d,false);
+    d.preview(items,protectedOnly);
+    d.execute(items,protectedOnly,{failed:'cap-a'});
+    await final.click();
+    await waitForResult(d);
+    const successful=review.locator(byId('plan','cap-b')),failed=review.locator(byId('plan','cap-a'));
+    assert(await successful.getByText('Deleted',{exact:true}).isVisible());
+    assert(await failed.getByText('Deletion failed',{exact:true}).isVisible());
+    assert((await failed.innerText()).includes(partialReason));
+    for(const [action,label,heading] of [['deleted','First report','Planned for deletion'],['kept','Retained archive entry','Planned to keep']]){
+        assert(await failed.locator(byId('link-action',action)).filter({hasText:label}).isVisible());
+        assert(await failed.getByRole('heading',{name:heading,exact:true}).isVisible(),'Failed row lacks the heading '+heading);
+    }
+    assert.equal(await failed.getByRole('heading',{name:/^(Included in deletion|Kept)$/}).count(),0);
+    await closeAndReturn(d,null,'close');
+}
+
 async function run(theme,name,options,test){
     const d=await openDeletion(browser,bundle,theme,options);
     d.theme=theme;
@@ -287,7 +381,13 @@ try{
             ['multiple-recordings-partial',{},d=>multiple(d,'recording')],
             ['multiple-archive-partial',{},d=>multiple(d,'fire_archive')],
         ];
-        for(const [name,options,test] of scenarios){
+        const followup=[
+            ['escape-during-second-preview',{},escapeDuringPreview],
+            ['cross-collection-revocation',{},crossCollectionAccess],
+            ['retry-transient-access',{},retryTransientAccess],
+            ['failed-row-planned-links',{},failedLinkEffects],
+        ];
+        for(const [name,options,test] of (followupOnly?followup:[...scenarios,...followup])){
             try{await run(theme,name,options,test);}
             catch(e){errors.push({theme,name,error:e.stack??String(e)});console.error(theme,name,String(e));}
         }
@@ -298,7 +398,7 @@ try{
 }
 const bad=frames.filter(f=>f.headerOverlap>1||f.layout.doc>1||f.layout.out.length||f.text.error||f.text.overlaps.length||f.text.walls.length);
 assert.deepEqual(errors,[],'Synthetic deletion scenarios');
-assert.equal(checks.length,22);
-assert.equal(frames.length,120);
+assert.equal(checks.length,followupOnly?8:30);
+assert.equal(frames.length,followupOnly?0:120);
 assert.deepEqual(bad.map(f=>({state:f.state,theme:f.theme,width:f.width,scale:f.scale,layout:f.layout.out,text:f.text})),[],'Deletion review layout');
 console.log(checks.length+' scenarios, '+frames.length+' frames, no layout findings.');

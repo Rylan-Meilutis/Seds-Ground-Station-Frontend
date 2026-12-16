@@ -1061,6 +1061,10 @@ pub(in crate::telemetry_dashboard) fn SimRuns(theme: ThemeConfig) -> Element {
     let settings = &listing["settings"];
     let running_id = listing["running"].as_str();
     let picked_available = sr::picked_available(&rows, running_id, &picked.read());
+    let missing_pick = picked
+        .read()
+        .iter()
+        .any(|id| !rows.iter().any(|row| row["id"] == id.as_str()));
     with_review(rsx! {
         section { class: "gs-card gs26-sim-run-form", "data-sim-run-form": "", style: "display:grid;gap:10px;min-width:0;",
             h3 { style: "margin:0;", "Run a simulation" }
@@ -1321,6 +1325,11 @@ pub(in crate::telemetry_dashboard) fn SimRuns(theme: ThemeConfig) -> Element {
                     button { r#type: "button", class: "gs-btn", "data-sim-delete-selected": "",
                         disabled: picked().is_empty() || picked().len()>deletion::MAX_ITEMS || !picked_available || removal.busy(),
                         onclick: move |_| removal.open(picked.peek().clone()), "Delete selected" }
+                    if missing_pick {
+                        p { role:"status", "A selected run is no longer in the list." }
+                        button { r#type:"button", class:"gs-btn gs-btn--ghost", "data-delete-clear-selection":"",
+                            disabled:removal.busy(), onclick:move |_|picked.set(Vec::new()), "Clear selection" }
+                    }
                 }
                 if can_edit {
                     label { class: "gs-btn", style: "cursor:pointer;", "Import a run"

@@ -3,6 +3,20 @@ use super::model::{LinkAction, Plan, Status};
 use crate::telemetry_dashboard::{list_keys, review_details};
 use dioxus::prelude::*;
 
+fn link_titles(status: Status) -> [(LinkAction, &'static str); 2] {
+    if matches!(status, Status::Failed | Status::Refused | Status::NotFound) {
+        [
+            (LinkAction::Deleted, "Planned for deletion"),
+            (LinkAction::Kept, "Planned to keep"),
+        ]
+    } else {
+        [
+            (LinkAction::Deleted, "Included in deletion"),
+            (LinkAction::Kept, "Kept"),
+        ]
+    }
+}
+
 fn display_status(plan: &Plan) -> &'static str {
     match plan.status {
         Status::WouldDelete => "Ready to delete",
@@ -61,7 +75,7 @@ pub(super) fn rows(plans: &[Plan]) -> Element {
                             }
                         }
                     }
-                    for (action,word) in [(LinkAction::Deleted,"Included in deletion"),(LinkAction::Kept,"Kept")] {
+                    for (action,word) in link_titles(plan.status) {
                         if plan.linked.iter().any(|link|link.action==action) {
                             h4 {"{word}"}
                             ul {
@@ -78,5 +92,24 @@ pub(super) fn rows(plans: &[Plan]) -> Element {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unsuccessful_links_are_identified_as_plans_and_never_claim_an_outcome() {
+        for status in [Status::Failed, Status::Refused, Status::NotFound] {
+            assert_eq!(
+                link_titles(status),
+                [
+                    (LinkAction::Deleted, "Planned for deletion"),
+                    (LinkAction::Kept, "Planned to keep"),
+                ]
+            );
+        }
+        assert_eq!(link_titles(Status::Deleted)[1], (LinkAction::Kept, "Kept"));
     }
 }

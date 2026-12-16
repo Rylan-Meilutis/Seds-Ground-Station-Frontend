@@ -142,10 +142,50 @@ fixture+=String.raw`try {
      assert.equal(sim.posts.length,0);
    } finally {session.roles=roles;session.permissions=permissions;deletion.allowed=true;}
  }
- await permissionOnly();
- if(process.argv.includes('--delete-access-only')){
+ async function vanishedSelection(){
+   const rows=sim.runs.runs,first=deletion.previews.length;
+   const {context,page,commands}=await contextFor({width:1280,height:900});
+   try{
+     await openSimulator(page);
+     const bulk=page.locator('[data-sim-delete-selected]');
+     const select=id=>page.locator('[data-sim-pick="'+id+'"]');
+     const survivor=select(groundRun.id);
+     await select(flightRun.id).check();
+     await survivor.check();
+     await bulk.waitFor();
+     assert(await bulk.isEnabled(),'Both saved IDs should be eligible initially');
+     // The next normal poll sees an independently changed in-memory list.
+     sim.runs.runs=rows.filter(row=>row.id!==flightRun.id);
+     await select(flightRun.id).waitFor({state:'detached'});
+     assert(await bulk.isDisabled(),'Bulk action accepted an ID missing from the full list');
+     const clear=page.locator('[data-delete-clear-selection]');
+     assert(await clear.isVisible(),'No way to clear the disappeared selection on the same page');
+     await clear.click();
+     assert(!await survivor.isChecked(),'Clear did not reset remaining checkboxes');
+     assert(await bulk.isDisabled(),'Clearing must leave bulk deletion unavailable');
+     assert.equal(deletion.previews.length,first,'Clearing a selection requested a preview');
+     await survivor.check();
+     await bulk.click();
+     const review=page.locator('[data-delete-review]');
+     await review.locator('[data-delete-confirm]').waitFor();
+     assert.deepEqual(deletion.previews.slice(first),[{ids:[groundRun.id],protected:false}]);
+     assert.equal(await review.locator('[data-delete-plan]').count(),1);
+     assert(await review.locator('[data-delete-plan="'+groundRun.id+'"]').isVisible());
+     await review.locator('[data-delete-cancel]').click();
+     await review.waitFor({state:'detached'});
+     assert.deepEqual(deletion.commits,[]);
+     assert.deepEqual(commands,[]);
+     assert.equal(sim.posts.length,0);
+   }finally{
+     try{await context.close();}finally{sim.runs.runs=rows;}
+   }
+ }
+ const followupOnly=process.argv.includes('--delete-follow-up-only');
+ if(!followupOnly)await permissionOnly();
+ await vanishedSelection();
+ if(followupOnly || process.argv.includes('--delete-access-only')){
    assert.deepEqual(errors,[]);
-   console.log('PASS saved-row grant, two IDs, Cancel, zero changes');
+   console.log(followupOnly?'PASS vanished saved selection, fresh single-ID review, zero changes':'PASS saved-row grant, two IDs, vanished selection, Cancel, zero changes');
  }else{
  const stats=flightRun.result.stats;
  for(const viewport of [{width:390,height:844},{width:1440,height:900}]){

@@ -212,8 +212,16 @@ pub(in crate::telemetry_dashboard) fn ReviewDialog(
     controls: Controls,
     on_finished: EventHandler<Vec<String>>,
 ) -> Element {
-    if let Some(reason) = controls.unavailable.read().as_ref() {
-        return rsx! { p { "data-delete-denied":"", role:"status", class:"gs-notice gs-notice--warn", "{reason}" } };
+    if let Some(reason) = *controls.unavailable.read() {
+        return rsx! {
+            div { class:"gs-btn-row",
+                p { "data-delete-denied":"", role:"status", class:"gs-notice gs-notice--warn",
+                    "{reason.message()}"
+                }
+                button { class:"gs-btn gs-btn--ghost", r#type:"button", "data-delete-retry":"",
+                    onclick:move |_|controls.retry(), "Check permission again" }
+            }
+        };
     }
     if !controls.allowed() || !controls.busy() {
         return rsx! {};
@@ -258,6 +266,7 @@ fn Review(controls: Controls, turn: u64, on_finished: EventHandler<Vec<String>>)
     let setup = include_str!("dialog.js").replace("__IDENTIFIER__", &id);
     let dom_next = id.clone();
     let dom_id = id.clone();
+    let check_id = id.clone();
     rsx! {
         style { {STYLE} }
         div {
@@ -273,7 +282,10 @@ fn Review(controls: Controls, turn: u64, on_finished: EventHandler<Vec<String>>)
                 div { "data-delete-content":"",tabindex:"0",
                     match &current {
                         Step::Loading=> rsx!{ p {role:"status","Checking the selected items…"} },
-                        Step::Checking=>rsx!{p {role:"status","Checking the files again…"}},
+                        Step::Checking=>rsx!{p {role:"status",
+                            onmounted:move |_|js_eval(&format!("document.getElementById('{check_id}')?.querySelector('[data-delete-cancel]')?.focus()")),
+                            "Checking the files again…"
+                        }},
                         Step::Waiting=>rsx!{p {role:"status","Waiting for the station to finish…"}},
                         Step::Message(reason)=>rsx!{p {role:"alert","{reason}"}},
                         Step::Finished(result)=>rsx!{

@@ -57,6 +57,9 @@ export async function openDeletion(browser,bundle,theme,{admin=true,grant=true}=
     store.legacy.push({id:legacy,bytes:48},{id:rolling,bytes:9});
     overrides['/api/recordings'].body.push({id:legacy,kind:'legacy',active:false,bytes:48},{id:rolling,kind:'rolling',active:false,bytes:9});
     if(grant)overrides['/api/station/settings/access'].body.settings.push({id:'delete_saved_data',section:'flight',editable:true,requires:[['admin']]});
+    const accessPath='/api/station/settings/access';
+    const accessReply=overrides[accessPath];
+    const advertisedAccess=accessReply.body;
     const desk=await openReports(browser,bundle,theme,{responses:overrides});
     const page=desk.page;
     // Watch the original desk's response so an absent-grant assertion cannot pass during loading.
@@ -87,6 +90,7 @@ export async function openDeletion(browser,bundle,theme,{admin=true,grant=true}=
             calls.push({path,items:body.items,protected:body.protected,accepted_fire:body.accepted_fire});
             if(path===api+'/preview'){
                 const ready=plans.filter(r=>r.status==='would_delete');
+                if(step.wait)await step.wait;
                 return await route.fulfill({json:{items:plans,would_delete:ready.length,total_bytes:total(ready),needs:[...new Set(plans.flatMap(r=>r.needs))]}});
             }
             assert(plans.every(p=>p.status==='would_delete'),'Unconfirmed plans cannot produce a mock result');
@@ -108,6 +112,17 @@ export async function openDeletion(browser,bundle,theme,{admin=true,grant=true}=
     await page.route(origin+api+'/preview',handle);
     await page.route(origin+api,handle);
     return {...desk,calls,
+        accessAvailable(available){
+            accessReply.status=available?200:503;
+            accessReply.body=available?advertisedAccess:{reason:'Temporary fixture read failure.'};
+        },
+        accessResponse(status){
+            return page.waitForResponse(reply=>reply.url()===origin+accessPath &&
+                reply.request().method()==='GET' && reply.status()===status);
+        },
+        nextPreviewRequest(){
+            return page.waitForRequest(req=>req.url()===origin+api+'/preview' && req.method()==='POST');
+        },
         revoke(){
             const settings=overrides['/api/station/settings/access'].body.settings;
             settings.find(s=>s.id==='delete_saved_data').editable=false;

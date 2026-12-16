@@ -43,7 +43,28 @@ fn advertised(access: &settings_access::Access) -> bool {
         && entries.next().is_none()
 }
 
-async fn check_access(owner: Rc<ExportOwner>) -> Result<(), String> {
+// All panels in a window share a station session. A negative recheck invalidates
+// every earlier grant, including checks that have not yet finished. A retry
+// starts new read-only checks without restoring an earlier selection.
+static INVALIDATED: GlobalSignal<u64> = Signal::global(|| 0);
+static RETRY: GlobalSignal<u64> = Signal::global(|| 0);
+
+#[derive(Clone, Copy, PartialEq)]
+enum Unavailable {
+    Denied,
+    Unconfirmed,
+}
+
+impl Unavailable {
+    fn message(self) -> &'static str {
+        match self {
+            Self::Denied => "The station has not granted permission to delete saved data.",
+            Self::Unconfirmed => "The station could not confirm permission to delete saved data.",
+        }
+    }
+}
+
+async fn check_access(owner: Rc<ExportOwner>) -> Result<(), Unavailable> {
     let read = recording_download::saved_json::<settings_access::Access>(
         settings_access::PATH,
         owner.clone(),
@@ -51,7 +72,8 @@ async fn check_access(owner: Rc<ExportOwner>) -> Result<(), String> {
     let grant = super::station_settings_request::bounded(read).await;
     match grant {
         Ok(access) if owner.is_current() && advertised(&access) => Ok(()),
-        _ => Err("The station has not confirmed permission to delete saved data.".into()),
+        Ok(_) => Err(Unavailable::Denied),
+        Err(_) => Err(Unavailable::Unconfirmed),
     }
 }
 
@@ -61,6 +83,7 @@ fn account() -> Option<(u64, String)> {
 }
 
 struct Grant {
+    epoch: u64,
     account: (u64, String),
     owner: Rc<ExportOwner>,
 }
@@ -70,7 +93,7 @@ pub(super) struct Controls {
     kind: Kind,
     grant: Signal<Option<Grant>>,
     selected: Signal<BTreeSet<String>>,
-    unavailable: Signal<Option<String>>,
+    unavailable: Signal<Option<Unavailable>>,
     review: Signal<Vec<Item>>,
     turn: Signal<u64>,
 }
@@ -85,6 +108,8 @@ pub(super) fn use_controls(kind: Kind) -> Controls {
     let identity = use_memo(account);
     use_effect(move || {
         let current = identity();
+        let _retry = *RETRY.read();
+        let epoch = *INVALIDATED.peek();
         let tick = (*turn.peek()).wrapping_add(1);
         turn.set(tick);
         grant.set(None);
@@ -99,14 +124,23 @@ pub(super) fn use_controls(kind: Kind) -> Controls {
             return;
         };
         spawn(async move {
-            if check_access(owner.clone()).await.is_ok()
-                && *turn.peek() == tick
-                && account().as_ref() == Some(&original)
+            let access = check_access(owner.clone()).await;
+            if *turn.peek() != tick
+                || *INVALIDATED.peek() != epoch
+                || account().as_ref() != Some(&original)
+                || !owner.is_current()
             {
-                grant.set(Some(Grant {
+                return;
+            }
+            match access {
+                Ok(()) => grant.set(Some(Grant {
+                    epoch,
                     account: original,
                     owner,
-                }));
+                })),
+                // A read-only visitor does not need a denied-action notice.
+                Err(Unavailable::Denied) => (),
+                Err(reason) => unavailable.set(Some(reason)),
             }
         });
     });
@@ -124,8 +158,10 @@ impl Controls {
     fn owner(self) -> Option<Rc<ExportOwner>> {
         let original = self.grant.read();
         let grant = original.as_ref()?;
-        (account().as_ref() == Some(&grant.account) && grant.owner.is_current())
-            .then(|| grant.owner.clone())
+        (grant.epoch == *INVALIDATED.read()
+            && account().as_ref() == Some(&grant.account)
+            && grant.owner.is_current())
+        .then(|| grant.owner.clone())
     }
 
     pub(super) fn allowed(self) -> bool {
@@ -162,11 +198,22 @@ impl Controls {
         self.turn.set(next);
     }
 
-    fn revoke(mut self, reason: String) {
+    fn revoke(mut self, reason: Unavailable) {
+        let next = (*INVALIDATED.peek()).wrapping_add(1);
+        *INVALIDATED.write() = next;
         self.grant.set(None);
         self.selected.set(BTreeSet::new());
         self.unavailable.set(Some(reason));
         self.close();
+    }
+
+    fn retry(mut self) {
+        if self.unavailable.peek().is_none() || account().is_none() {
+            return;
+        }
+        self.unavailable.set(None);
+        let next = (*RETRY.peek()).wrapping_add(1);
+        *RETRY.write() = next;
     }
 
     fn close(mut self) {
