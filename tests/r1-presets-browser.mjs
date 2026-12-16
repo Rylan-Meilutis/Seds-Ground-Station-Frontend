@@ -138,6 +138,22 @@ async function content(page, layout, stacked) {
     if(layout==='cameras-graphs'){
         await decoded(page,'camera:Bank',3,'red');
         if(!stacked)await decoded(page,'camera:Marsh',7,'blue');
+        const frames=await page.locator('[data-replay-camera] video').evaluateAll(videos=>videos.map(video=>{
+            const box=el=>{
+                const {height,width,x,y}=el.getBoundingClientRect();
+                return {height,width,x,y};
+            };
+            return {video:box(video),pane:box(video.closest('[data-replay-pane]')),
+                fit:getComputedStyle(video).objectFit,source:[video.videoWidth,video.videoHeight]};
+        }));
+        assert.equal(frames.length,stacked?1:2);
+        for(const {video,pane,fit,source} of frames){
+            assert.equal(fit,'contain');
+            assert.deepEqual(source,[64,48]);
+            assert.ok(video.x>=pane.x-1&&video.y>=pane.y-1&&video.width>=32&&video.height>=32
+                && video.x+video.width<=pane.x+pane.width+1 && video.y+video.height<=pane.y+pane.height+1,
+                'The entire recorded frame fits its pane '+JSON.stringify({video,pane}));
+        }
         for(const s of [sensors[0],sensors[2]]){
             const chart=page.locator('[data-replay-chart="'+s.label+'"]');
             await chart.locator('[data-replay-chart-cursor="'+millis(notebook.anchor)+'"]').waitFor({state:'attached'});

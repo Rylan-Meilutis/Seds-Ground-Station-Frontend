@@ -3,7 +3,14 @@ import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {crc32, deflateSync} from 'node:zlib';
 import {localDocument} from './archive.mjs';
-import {clip} from '../saved-video/peer.mjs';
+import {clip as colourClip} from '../saved-video/peer.mjs';
+
+// A four-sided inset border and an upper-left marker make frame cropping
+// visible in the review pictures. Keep the timed colour change at two seconds.
+const clip=execFileSync('ffmpeg',['-v','error','-threads','1','-i','pipe:0',
+    '-vf','drawbox=x=2:y=2:w=60:h=44:c=white:t=1,drawbox=x=6:y=6:w=6:h=4:c=white:t=fill',
+    '-an','-c:v','libx264','-threads','1','-pix_fmt','yuv420p',
+    '-movflags','frag_keyframe+empty_moov+default_base_moof','-f','mp4','pipe:1'],{input:colourClip});
 
 export const notebook = {
     id: 'willow-marsh.db', title: 'Willow Marsh survey',

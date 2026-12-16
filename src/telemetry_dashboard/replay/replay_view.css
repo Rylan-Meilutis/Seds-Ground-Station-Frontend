@@ -621,6 +621,18 @@ dialog.gs26-r1-event-dialog {
     min-inline-size:0; max-inline-size:100%; max-block-size:100%;
     object-fit:contain; border-radius:var(--gs-radius-sm);
 }
+/* A split owns the available height. The intrinsic aspect ratio of a
+   decoder must not grow the first camera beyond the divider. */
+.gs26-replay-canvas[data-replay-stacked="false"] .gs-replay-camera:has(> video) {
+    min-block-size: 0;
+    flex: 1 1 0;
+    grid-template-rows: minmax(0,1fr);
+}
+.gs26-replay-canvas[data-replay-stacked="false"] .gs-replay-camera > video {
+    min-block-size: 0;
+    block-size: 100%;
+    aspect-ratio: auto;
+}
 .gs26-replay-canvas[data-replay-stacked="true"] .gs26-replay-pane:has(> [data-r1-terrain]) {
     min-block-size:clamp(16em,31vh,28em);
 }
