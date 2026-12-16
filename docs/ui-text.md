@@ -127,7 +127,9 @@ the full list of explanations in the info dialog. **No selection** means the
 station has neither a saved choice nor a known default. **Saved choice
 unavailable** means the stored choice no longer matches the offered list.
 If the saved and proposed names look alike, identify each choice by its
-position in the confirmation and the station’s audit.
+position in the confirmation and the station’s audit. Read and save failures
+show the station’s named reason or message. Other responses use a short
+status notice so that upstream diagnostics stay out of the interface.
 
 File versions use the first 12 characters in the summary. **Details** and
 **Copy full hash** expose the complete value only when it is valid.

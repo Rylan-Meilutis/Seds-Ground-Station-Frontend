@@ -222,8 +222,21 @@ pub(super) enum Read {
     Unavailable(String),
 }
 
+// A proxy can return diagnostic text, HTML or even a JSON string. Only the
+// named station response fields carry a user-facing setting refusal.
+fn choice_notice(body: &str) -> Option<String> {
+    let reply = serde_json::from_str::<Value>(body).ok()?;
+    let object = reply.as_object()?;
+    ["reason", "message"]
+        .into_iter()
+        .filter_map(|field| object.get(field)?.as_str())
+        .map(str::trim)
+        .find(|text| !text.is_empty())
+        .map(str::to_owned)
+}
+
 fn read_error(status: u16, body: &str) -> String {
-    super::super::settings_access::response_reason(body).unwrap_or_else(|| match status {
+    choice_notice(body).unwrap_or_else(|| match status {
         401 | 403 => "Station choices are restricted.".to_owned(),
         _ => "Station choices unavailable.".to_owned(),
     })

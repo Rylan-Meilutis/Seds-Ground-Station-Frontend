@@ -51,6 +51,23 @@ fn unreadable_select_rows_do_not_silently_choose_an_option() {
 }
 
 #[test]
+fn diagnostic_bodies_stay_out_of_choice_read_and_write_notices() {
+    for body in [
+        "unexpected diagnostic",
+        r#""private upstream message""#,
+        "<html>Gateway log</html>",
+        r#"{"error":"Internal detail","reason":null}"#,
+        r#"{"reason":"   ","message":42}"#,
+    ] {
+        assert_eq!(read_error(500, body), "Station choices unavailable.");
+        assert_eq!(edit::refusal(500, body), "Could not save this setting.");
+    }
+    let body = r#"{"reason":" ","message":"  The desk has moved. "}"#;
+    assert_eq!(read_error(403, body), "The desk has moved.");
+    assert_eq!(edit::refusal(409, body), "The desk has moved.");
+}
+
+#[test]
 fn refusal_status_reasons_are_distinct_from_unavailable_routes() {
     assert!(matches!(from_reply(404, ""), Read::Loaded(c) if c.is_empty()));
     assert_eq!(

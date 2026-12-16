@@ -105,7 +105,7 @@ pub(super) fn granted(known: &settings_access::Known, id: &str) -> bool {
 }
 
 pub(super) fn refusal(status: u16, body: &str) -> String {
-    settings_access::response_reason(body).unwrap_or_else(|| match status {
+    choice_notice(body).unwrap_or_else(|| match status {
         409 => "Station choices changed. Reload to see the latest values.".to_owned(),
         401 | 403 => "You cannot change this setting.".to_owned(),
         _ => "Could not save this setting.".to_owned(),
