@@ -83,6 +83,8 @@ async function catalog(chromium,theme){
         await capture(app.page,reports+' [data-archive-back]','open-report',theme,reports);
         await capture(app.page,'[data-burn-report="b"] dl','report-readings',theme,reports);
         assert.equal(await report.locator('h4').innerText(),'FINAL Paper register');
+        const sourceEntries = report.locator('dl').getByRole('listitem');
+        assert.deepEqual(await sourceEntries.allTextContents(), ['DAQ SD no (0 rows)', 'GS telemetry no (0 rows)']);
         await app.page.locator(reports+' [data-archive-back]').click();
         await region.waitFor();assert.equal(await report.count(),0);
         await region.locator('[data-archive-report-id="c"]').click();

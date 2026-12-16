@@ -56,6 +56,14 @@
 .gs26-report-readings > div { display: contents; }
 .gs26-report-readings dt { font-weight: 700; }
 .gs26-report-readings dd { margin: 0; overflow-wrap: anywhere; }
+.gs26-report-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gs-space-1) var(--gs-space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
 
 @container (max-width: 20em) {
   .gs26-report-readings { grid-template-columns: minmax(0, 1fr); row-gap: var(--gs-space-2); }

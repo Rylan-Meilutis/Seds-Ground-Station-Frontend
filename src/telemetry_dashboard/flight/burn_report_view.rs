@@ -491,6 +491,8 @@ fn source_text(source: &str, reason: &str, secondary: Option<&str>) -> String {
     }
 }
 
+const DATA_ROW_LABEL: &str = "Data";
+
 pub(crate) fn report_rows(r: &Report) -> Vec<(String, String)> {
     let s = &r.summary;
     let mut rows = vec![
@@ -556,7 +558,7 @@ pub(crate) fn report_rows(r: &Report) -> Vec<(String, String)> {
     rows.extend(environment_rows(&r.environment));
     let c = &r.coverage;
     rows.push((
-        "Data".to_owned(),
+        DATA_ROW_LABEL.to_owned(),
         format!(
             "DAQ SD {} ({} rows), GS telemetry {} ({} rows){}",
             if c.daq_sd { "yes" } else { "no" },
@@ -721,7 +723,17 @@ fn BurnReportDetail(theme: super::layout::ThemeConfig, report: Report) -> Elemen
                 for (label, value) in rows {
                     div { key: "{label}",
                         dt { "{label}" }
-                        dd { "{value}" }
+                        dd {
+                            if label == DATA_ROW_LABEL {
+                                ul { class: "gs26-report-sources", role: "list",
+                                    for source in value.split(", ") {
+                                        li { "{source}" }
+                                    }
+                                }
+                            } else {
+                                "{value}"
+                            }
+                        }
                     }
                 }
             }
