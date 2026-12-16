@@ -80,7 +80,8 @@ try{
  window.__gs26_pending_stations=${JSON.stringify(stations)};
  const view=m.setMapViewMode(el,'3d',{map2d,fetchTile});
  checks.webgl=el.querySelector('.gs26-map3d')?.dataset.webgl==='true';
- checks.mounted3d=el.dataset.mapView==='3d'&&el.style.display==='block'&&getComputedStyle(map2d).visibility==='hidden';
+ // The 2D map stays visible until the 3D view has its imagery (the view handoff), then hides.
+ const mountedNow=el.dataset.mapView==='3d'&&el.style.display==='block';
  view.setTrack(${JSON.stringify(trajectory)});
  view.setTerrain(${heightmap},{check:{radius_m:6000,dem:[{z:12,present:9,checked:9}],imagery:[{z:16,present:0,checked:16}]},dem:{available:true}});
  window.__gs26_map_overlays=${JSON.stringify(overlays)};window.dispatchEvent(new CustomEvent('gs26-map-overlays'));
@@ -89,6 +90,7 @@ try{
  await wait(()=>host.dataset.terrainSource==='dem');
  await wait(()=>host.dataset.imageryReady==='true');
  await wait(()=>Number(host.dataset.rendered)>0);
+ checks.mounted3d=mountedNow&&await wait(()=>getComputedStyle(map2d).visibility==='hidden',3000).then(()=>true).catch(()=>false);
  checks.terrainFromDem=host.dataset.terrainSource==='dem';
  checks.trackColouredByPhase=host.dataset.trackPhases==='pad,boost,coast,drogue,landed'&&view.trackGroup.children.filter(c=>c.name.startsWith('track-')).length===5;
  checks.trackColours=view.trackGroup.getObjectByName('track-boost').material.color.getHexString()==='f97316'&&view.trackGroup.getObjectByName('track-drogue').material.color.getHexString()==='38bdf8';
@@ -139,8 +141,10 @@ try{
  // Controls like the 2D map's: zoom, locate, compass (hidden while north is up).
  const btn=c=>host.querySelector('.gs26-map3d-controls .'+c);
  checks.controls=['gs26-map3d-zoom-in','gs26-map3d-zoom-out','gs26-map3d-locate','gs26-map3d-north'].every(c=>btn(c))&&btn('gs26-map3d-north').parentElement.hidden===true&&btn('gs26-map3d-locate').getAttribute('aria-label')===m.locateLabel('idle')&&btn('gs26-map3d-locate').getAttribute('aria-pressed')==='false';
- const d0=view.distance;btn('gs26-map3d-zoom-in').click();const d1=view.distance;btn('gs26-map3d-zoom-out').click();
- checks.zoomButtons=d1<d0&&Math.abs(view.distance-d0)<1e-6;
+ // The zoom buttons ease like the 2D map's (240 ms); in and out return to the same distance.
+ const d0=view.distance;btn('gs26-map3d-zoom-in').click();const zoomedIn=await wait(()=>Math.abs(view.distance/d0-0.6)<1e-6,2000).then(()=>true).catch(()=>false);
+ btn('gs26-map3d-zoom-out').click();
+ checks.zoomButtons=zoomedIn&&await wait(()=>Math.abs(view.distance/d0-1)<1e-6,2000).then(()=>true).catch(()=>false);
  // The viewer: same dot and heading fan as the 2D map, from the window and its events.
  checks.noUserYet=host.dataset.user==='false'&&getComputedStyle(host.querySelector('.gs26-map3d-user')).display==='none';
  window.__gs26_user_lat=${lat - .003};window.__gs26_user_lon=${lon - .002};window.__gs26_rocket_lat=${lat + .002};window.__gs26_rocket_lon=${lon + .003};
