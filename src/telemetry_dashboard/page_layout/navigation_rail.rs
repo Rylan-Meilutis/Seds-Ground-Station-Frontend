@@ -284,6 +284,7 @@ pub(in crate::telemetry_dashboard) fn NavigationRail(
     error_review_description: Option<String>,
     pending_outage_reviews: usize,
 ) -> Element {
+    let session = use_hook(try_consume_context::<crate::app::session_view::SessionView>);
     let collapsed = sidebar.column_collapsed();
     let popout_open = sidebar.popout_open();
     use_effect(move || {
@@ -317,6 +318,21 @@ pub(in crate::telemetry_dashboard) fn NavigationRail(
        }
       }
       footer {
+       if let Some(view) = session {
+        {
+            let label = if view.signed_in() { "Account" } else { "Sign in" };
+            rsx! {
+                a {href:"#", title:label, "aria-label":label, "aria-expanded":(view.account_open)().to_string(),
+                    onclick:move |e| {e.prevent_default();sidebar.close_popout();view.open_account();},
+                    svg {view_box:"0 0 24 24","aria-hidden":"true",
+                        circle {cx:"12", cy:"7", r:"4"}
+                        path {d:"M4 21v-2a8 6 0 0 1 16 0v2"}
+                    }
+                    span {"{label}"}
+                }
+            }
+        }
+       }
        a {href:"#","data-desktop-settings":"",onclick:move|e|{e.prevent_default();sidebar.close_popout();on_settings.call(());},title:"Settings","aria-label":"Settings",svg {view_box:"0 0 24 24","aria-hidden":"true",path {d:"M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1z"}} span {"Settings"}}
       }
      }

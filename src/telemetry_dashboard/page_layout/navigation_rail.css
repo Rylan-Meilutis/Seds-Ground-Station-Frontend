@@ -135,3 +135,15 @@
 .gs26-dashboard-shell .gs26-title-tab-toggle[data-page="replay"] span:first-child {
     line-height: 1.5;
 }
+
+/* A voluntary sign-in shares the content column with the current page.
+   Keep its controls scrollable when the on-screen keyboard opens. */
+.gs26-rail-account {
+  align-self: center;
+  flex: 0 1 auto;
+  width: min(100%, 36rem);
+  max-height: 72%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin-bottom: var(--gs-space-2);
+}

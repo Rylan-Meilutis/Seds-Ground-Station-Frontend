@@ -187,6 +187,18 @@ Worked sequence (browser, signed-in operator):
 
 ## 3. Auth, session, discovery and local persistence
 
+The current session’s `permissions.view_data` determines whether the dashboard
+can open. The app asks for the guest session again after a sign-out or an
+expired login. A guest with this grant can browse and open the account form
+without leaving the page.
+
+A WebSocket `{"ty":"SessionChanged"}` message asks the app to refresh
+`GET /api/auth/session`. The message contains no permissions. The existing
+five-second session check also covers older stations and missed messages.
+When permissions change, the app refreshes the station layout and resource
+subscriptions with the new session. An unchanged layout version on a grant
+refresh does not imply a change to station definitions.
+
 ### 3.1 Session and roles
 
 `GET /api/auth/session` returns `SessionStatus` (`src/auth.rs`); example:
@@ -195,7 +207,7 @@ schema: [backend-api.md](backend-api.md#get-apiauthsession).
 
 | Field | Type | Used for |
 | --- | --- | --- |
-| `authenticated`, `anonymous` | bool | Sign-in gate; anonymous sessions never get camera/voice |
+| `authenticated`, `anonymous` | bool | Signed-in state. Guest sessions have no camera or voice access. |
 | `username` | string? | Header, audit text |
 | `roles` | string[] | `admin` grants every permission client-side; `stream_master`, `stream_admin`, `stream_viewer` gate broadcast tools |
 | `permissions` | object of bool: `view_data`, `send_commands`, `set_system_time`, `voice_transmit`, `camera_publish`, `sign_checklists`, `upload_board_data`, `simulator_settings` | Tab and control gating (unknown flags default to false); `simulator_settings` is admin-assignable in Users and permissions (shown on and fixed while `send_commands` is on, which implies it) |

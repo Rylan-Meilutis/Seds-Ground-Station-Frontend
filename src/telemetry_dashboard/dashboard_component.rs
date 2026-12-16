@@ -938,6 +938,28 @@ pub(super) fn TelemetryDashboardInner() -> Element {
         action_policy,
     });
 
+    // The same station layout version can produce different visible pages
+    // for two grants. Refresh through the normal guarded reader without
+    // declaring that a station definition changed or clearing the panes.
+    let access_stamp = crate::app::session_view::use_access_stamp();
+    let mut last_access_stamp = use_signal(|| access_stamp);
+    use_effect(use_reactive((&access_stamp,), move |(stamp,)| {
+        if *last_access_stamp.peek() == stamp {
+            return;
+        }
+        last_access_stamp.set(stamp);
+        refresh_layout_after_ws_reconnect(
+            layout_config,
+            layout_loading,
+            layout_error,
+            layout_error_dismissed,
+            layout_request_base,
+            calibration_has_sensors,
+            calibration_request_base,
+            action_policy,
+        );
+    }));
+
     // A mode change on the primary changes the recovery UI's action layout,
     // while every live-operation permission remains enforced by the backend.
     {
@@ -4286,6 +4308,9 @@ pub(super) fn TelemetryDashboardInner() -> Element {
 
                         }
                         div {class:"gs26-page-content", style: "display:flex;flex-direction:column;flex:1 1 auto; min-height:0; width:100%; max-width:100%; min-width:0; box-sizing:border-box; overflow:hidden;",
+                            if !*streamer_mode.read() && !*show_settings_overlay.read() {
+                                super::settings::account_settings::AccountPanel {theme:theme.clone()}
+                            }
                             div {id:"gs26-voice-slot",style:if voice_visible {"display:block;height:100%;width:100%;"}else{"display:none;"}}
                             div {id:"gs26-media-slot",style:if media_visible {"display:block;height:100%;width:100%;"}else{"display:none;"}}
                             if !*streamer_mode.read() && !media_visible && !voice_visible {

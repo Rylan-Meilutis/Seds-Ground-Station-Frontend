@@ -25,7 +25,7 @@ pub(crate) fn request_identity_is_current(identity: &RequestIdentity) -> bool {
     )
 }
 
-pub(super) fn authority_changed(before: &SessionStatus, after: &SessionStatus) -> bool {
+pub(crate) fn authority_changed(before: &SessionStatus, after: &SessionStatus) -> bool {
     before.authenticated != after.authenticated
         || before.anonymous != after.anonymous
         || before.username != after.username

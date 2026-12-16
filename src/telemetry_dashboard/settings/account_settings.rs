@@ -2,6 +2,7 @@
 //! the account may do, and Sign in / Sign out. Stream-only viewers and the
 //! watch use this same account entry.
 use super::*;
+use crate::app::session_view::SessionView;
 use crate::telemetry_dashboard::layout::ThemeConfig;
 
 /// What Settings → Account shows for a session.
@@ -16,7 +17,7 @@ impl AccountView {
     pub(in crate::telemetry_dashboard) fn of(
         session: Option<&crate::auth::StoredAuthSession>,
     ) -> Self {
-        let named = session.filter(|s| !s.session.anonymous);
+        let named = session.filter(|s| s.session.authenticated && !s.session.anonymous);
         Self {
             user: named
                 .and_then(|s| s.session.username.clone())
@@ -34,75 +35,122 @@ impl AccountView {
     }
 }
 
-/// Signs out (revoking the session on the station) or, signed out, opens
-/// the station's sign-in page. Shared by the header button and Settings →
-/// Account.
-pub(in crate::telemetry_dashboard) fn sign_in_or_out(nav: dioxus_router::Navigator) {
-    if crate::auth::current_session().is_some() {
-        let base = UrlConfig::base_http();
-        let skip_tls = UrlConfig::_skip_tls_verify();
-        spawn(async move {
-            let _ = crate::auth::logout(&base, skip_tls).await;
-            crate::auth::clear_current_session();
-            set_dashboard_alive(false);
-            bump_ws_epoch();
-            reconnect_and_reseed_after_auth_change();
-            let _ = nav.replace(Route::Login {});
-        });
-    } else {
-        set_dashboard_alive(false);
-        bump_ws_epoch();
-        crate::auth::clear_current_session();
-        let _ = nav.replace(Route::Login {});
+/// The panel shares the dashboard's height with the current page. The
+/// page, its scroll position and the station header stay mounted.
+#[component]
+pub(in crate::telemetry_dashboard) fn AccountPanel(theme: ThemeConfig) -> Element {
+    let controller = use_hook(try_consume_context::<SessionView>);
+    let Some(mut session) = controller else {
+        return rsx! {};
+    };
+    if (session.account_open)() {
+        let title = if session.signed_in() {
+            "Account"
+        } else {
+            "Sign in"
+        };
+        return rsx! {
+            section {
+                "aria-label": "{title}",
+                class: "gs-card gs-fit gs26-rail-account",
+                onkeydown: move |event| {
+                    if event.key() == Key::Escape {
+                        event.stop_propagation();
+                        session.account_open.set(false);
+                    }
+                },
+                div { class:"gs-section-header",
+                    h2 { "{title}" }
+                    button { class:"gs-btn", r#type:"button",
+                        onclick:move |_| session.account_open.set(false), "Close"
+                    }
+                }
+                AccountSettings {theme, station_connected:true, expanded:true}
+            }
+        };
     }
+    if (session.expired)() {
+        return rsx! {
+            div { class:"gs-notice gs-notice--warn gs-section-header", role:"status",
+                button {class:"gs-btn gs-btn--ghost",r#type:"button",
+                    onclick:move |_| session.open_account(), "Signed out — sign in again"
+                }
+                button {class:"gs-btn", r#type:"button",
+                    onclick:move |_| session.expired.set(false), "Dismiss"
+                }
+            }
+        };
+    }
+    rsx! {}
 }
 
 #[component]
 pub(in crate::telemetry_dashboard) fn AccountSettings(
     theme: ThemeConfig,
     station_connected: bool,
+    #[props(default = false)] expanded: bool,
 ) -> Element {
-    let nav = dioxus_router::use_navigator();
-    let view = AccountView::of(crate::auth::current_session().as_ref());
+    let session = use_hook(try_consume_context::<SessionView>);
+    let stamp = crate::app::session_view::use_access_stamp();
+    let status = crate::auth::current_status();
+    let mut show_form = use_signal(|| expanded);
     let station = crate::auth::station_name();
-    let card = format!(
-        "padding:16px; border-radius:14px; border:1px solid {}; background:{}; display:flex; flex-direction:column; gap:10px; max-width:640px; min-width:0; overflow-wrap:anywhere;",
-        theme.border, theme.panel_background
-    );
-    let muted = format!(
-        "color:{}; font-size:0.9rem; margin:0;",
-        theme.text_secondary
-    );
-    let button = format!(
-        "align-self:flex-start; min-height:44px; padding:6px 16px; border-radius:10px; border:1px solid {}; background:{}; color:{}; font-weight:700; cursor:pointer;",
-        theme.button_border, theme.button_background, theme.button_text
-    );
+    let signed_in = status.authenticated && !status.anonymous;
+    let named = status.username.as_deref().filter(|name| !name.is_empty());
+    let allowed = status.permissions.send_commands;
+    let pending = session.is_some_and(|s| (s.signing_out)());
     rsx! {
-        div { style: "{card}", "data-testid": "account-settings",
-            match &view.user {
-                Some(user) => rsx! {
-                    p { style: "margin:0; font-size:1.05rem;", "Signed in as " strong { "{user}" } " on {station}." }
-                    p { style: "{muted}",
-                        if view.can_send_commands {
-                            "This account can send commands. Your watch settings sync with it, and the watch can reach the station by itself (direct link) with a token for this account."
+        div { class:"gs-fit", "data-testid":"account-settings",
+            style:"display:grid; min-width:0; gap:var(--gs-space-3); color:{theme.text_primary};",
+            if signed_in {
+                div {class:"gs-section-header",
+                    p {style:"margin:0;",
+                        if let Some(user) = named {
+                            "Signed in as " strong { "{user}" } " on {station}."
                         } else {
-                            "This account can view data but not send commands. Your watch settings sync with it; the watch's Actions page stays hidden."
+                            "Signed in on {station}."
                         }
                     }
-                    button { r#type: "button", style: "{button}", onclick: move |_| sign_in_or_out(nav), "Sign out" }
-                },
-                None if station_connected => rsx! {
-                    p { style: "margin:0; font-size:1.05rem;", "Not signed in" }
-                    p { style: "{muted}",
-                        "You see what {station} shares with everyone. Sign in with your station account to send commands, "
-                        "keep your watch settings with your account and let your watch reach the station by itself (direct link)."
+                    super::info_modal::InfoButton {
+                        title: "Account",
+                        body: if allowed {
+                            "Watch settings sync with your account. Your watch can connect to the station directly.".to_owned()
+                        } else {
+                            "Watch settings sync with your account. Actions stay hidden on your watch.".to_owned()
+                        },
                     }
-                    button { r#type: "button", style: "{button}", onclick: move |_| sign_in_or_out(nav), "Sign in" }
-                },
-                None => rsx! {
-                    p { style: "margin:0; font-size:1.05rem;", "Not signed in" }
-                    p { style: "{muted}", "Connect to a station, then sign in here with your station account." }
-                },
+                }
+                p {class:"gs-lead",
+                    if allowed { "This account can send commands." }
+                    else { "View only." }
+                }
+                if let Some(view) = session {
+                    div { class:"gs-btn-row",
+                        button {
+                            r#type:"button", class:"gs-btn", disabled:pending,
+                            onclick: move |_| view.sign_out(),
+                            if pending { "Signing out…" } else { "Sign out" }
+                        }
+                    }
+                    if (view.sign_out_failed)() {
+                        p {class:"gs-notice gs-notice--warn", role:"status","Account changed. Check who is signed in."}
+                    }
+                }
+            } else if station_connected && session.is_some() {
+                if show_form() {
+                    for (form_key, _) in crate::telemetry_dashboard::list_keys::keyed([stamp.login], u64::to_string) {
+                        crate::app::SignInForm {key:"{form_key}", back_route:None}
+                    }
+                } else {
+                    p { class:"gs-lead", "Viewing public data from {station}." }
+                    div {class:"gs-btn-row",
+                        button { r#type:"button", class:"gs-btn gs-btn--primary",
+                            onclick:move |_| show_form.set(true), "Sign in"
+                        }
+                    }
+                }
+            } else {
+                p {class:"gs-lead", "Connect to a station to sign in."}
             }
         }
     }

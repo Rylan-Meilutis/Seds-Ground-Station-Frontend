@@ -4,7 +4,17 @@ This repository contains the Dioxus-based frontend for the UBSEDS ground station
 
 ## Settings and calibration
 
-Use **Settings → Client → Account** to sign in or out. **Tools → Antenna aim** opens
+If the station shares public data, **Sign in** in the sidebar opens a form below
+the header. Close it to keep browsing. Choose **Account** to sign out. Both
+are also available under **Settings → Client → Account**. A station that requires
+sign-in to view its data opens the sign-in screen first.
+
+When a session expires, the app checks guest access again. A public station
+keeps the dashboard open and offers **Signed out — sign in again**. Changes
+to your permissions refresh the page list in place. A page that you can no
+longer view closes.
+
+**Tools → Antenna aim** opens
 alignment. With voice access, **Tools → Mic controls** opens the existing voice
 panel below the header. Closing it keeps your voice connection.
 

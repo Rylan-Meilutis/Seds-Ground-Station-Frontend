@@ -1,7 +1,7 @@
 //! Session, pairing, proxy and login DTOs.
 use super::*;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct StationPeer {
     pub id: String,
     pub role: String,
@@ -9,7 +9,7 @@ pub struct StationPeer {
     pub urls: Vec<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct StationPairing {
     pub installation_id: String,
     pub station_id: String,
@@ -101,7 +101,7 @@ pub(crate) struct FlightForgeGrants {
     pub simulator_settings: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
 pub struct SessionStatus {
     /// Set only on a live session response, before local role defaults are applied.
     #[serde(skip)]

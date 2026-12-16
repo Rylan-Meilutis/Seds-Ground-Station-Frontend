@@ -1,0 +1,6 @@
+{
+  "PasswordManagerEnabled": false,
+  "PasswordLeakDetectionEnabled": false,
+  "MetricsReportingEnabled": false,
+  "SyncDisabled": true
+}

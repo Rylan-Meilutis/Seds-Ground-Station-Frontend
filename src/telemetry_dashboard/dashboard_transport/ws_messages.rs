@@ -428,6 +428,7 @@ pub(in crate::telemetry_dashboard) fn handle_ws_message(
             }
         }
 
+        WsInMsg::SessionChanged => crate::app::session_view::session_changed(),
         WsInMsg::DisconnectionNotesChanged => {
             super::network::disconnection_notes::condition_row::refresh()
         }

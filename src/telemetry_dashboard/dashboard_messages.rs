@@ -20,6 +20,7 @@ pub(super) enum WsInMsg {
     AlertAckState(AlertAckStateMsg),
     DisconnectionNotesChanged,
     AlertReviewsChanged,
+    SessionChanged,
     AlertConditions(alert_conditions::Snapshot),
     BoardStatus(BoardStatusMsg),
     BoardAbort(BoardAbortSnapshot),
@@ -897,5 +898,22 @@ mod cosmetic_requested_decode_tests {
         ).unwrap();
         assert_eq!(current.requested, Some(false));
         assert_eq!(current.actuated, None);
+    }
+}
+
+#[cfg(test)]
+mod session_notice_tests {
+    use super::WsInMsg;
+
+    #[test]
+    fn a_session_change_is_an_invalidation_without_account_data() {
+        assert!(matches!(
+            serde_json::from_str::<WsInMsg>(r#"{"ty":"SessionChanged"}"#),
+            Ok(WsInMsg::SessionChanged)
+        ));
+        assert!(
+            serde_json::from_str::<WsInMsg>(r#"{"ty":"SessionChanged","data":{"permissions":{}}}"#)
+                .is_err()
+        );
     }
 }
