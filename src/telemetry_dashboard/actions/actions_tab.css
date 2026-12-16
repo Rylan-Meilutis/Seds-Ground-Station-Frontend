@@ -54,8 +54,9 @@
    clear-coat gloss over the top half, the colour shading from a lighter upper
    left to a deeper lower right, a lit top edge). A disabled card is matte:
    the flat fill, no gloss, no edge light, so the two never look alike. An
-   open card keeps its glow and Abort its ring and bloom (with the lit edge)
-   when disabled. Pressed or held: the gloss goes and the card sinks in.
+   open card keeps its glow when disabled. A disabled Abort stays red but
+   matte and darker: its outline ring only, no gloss, lit edge or bloom.
+   Pressed or held: the gloss goes and the card sinks in.
    Presentation only (design_system.css --gs-paint-*). */
 .gs26-action-card[data-role]{background-image:var(--gs-paint-gloss),linear-gradient(135deg,color-mix(in srgb,var(--gs26-role-fill),var(--gs-paint-light) 16%),var(--gs26-role-fill) 46%,color-mix(in srgb,var(--gs26-role-fill),var(--gs-paint-dark) 26%));box-shadow:var(--gs-paint-edge)}
 .gs26-action-card[data-role]:disabled{background-image:none}
@@ -68,6 +69,7 @@
 .gs26-action-card.is-danger.is-on{box-shadow:var(--gs-paint-edge),inset 0 0 10px var(--gs26-role-glow-inner,transparent),0 0 0 1px var(--gs26-role-border,var(--gs-danger-line)),0 0 22px 4px var(--gs26-role-glow,transparent),0 4px 14px rgba(0,0,0,.35)}
 .gs26-action-card[data-role]:active:not(:disabled).is-on{box-shadow:var(--gs-paint-pressed),0 0 16px 2px var(--gs26-role-glow,rgba(124,198,255,.55))}
 .gs26-action-card[data-role]:active:not(:disabled).is-danger{box-shadow:var(--gs-paint-pressed),0 0 0 1px var(--gs26-role-border,var(--gs-danger-line)),0 0 12px 1px var(--gs26-role-glow,transparent)}
+.gs26-action-card[data-role].is-danger:disabled:not(.is-on){background-color:color-mix(in srgb,var(--gs26-role-fill),var(--gs-paint-dark) 22%);box-shadow:0 0 0 1px var(--gs26-role-border,var(--gs-danger-line))}
 .gs26-action-card:disabled{cursor:not-allowed}
 .gs26-action-card.is-unknown{border-style:solid}
 .gs26-action-card:not([data-role]).is-off,.gs26-action-card:not([data-role]).is-unknown{opacity:.62}

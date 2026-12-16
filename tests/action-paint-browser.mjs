@@ -5,7 +5,8 @@
 //   fill, a lit edge); a disabled card is matte (no gradient, no edge light), in both themes.
 // - Pressed (and held, the same look: the app has no hold state) an enabled card loses the
 //   gloss and sinks in; a disabled card does not change.
-// - An open valve keeps its glow, Abort its ring and bloom, enabled or disabled.
+// - An open valve keeps its glow, enabled or disabled. Abort keeps its ring and bloom when
+//   enabled; disabled it stays red but matte: its ring only, no lit edge or bloom.
 // - No card is pressed for real: pressed and held are the browser's :active, forced
 //   through DevTools, so nothing is clicked or sent.
 // GS_PAINT_SHEET=<dir> saves every card in every state and one combined sheet.
@@ -35,7 +36,7 @@ fixture+=String.raw` + '`' + String.raw`try {
   await page.waitForTimeout(1200);
   return {context,page,errors};
  }
- const look=card=>card.evaluate(c=>{const s=getComputedStyle(c);return {img:s.backgroundImage,shadow:s.boxShadow,disabled:c.disabled,on:c.classList.contains('is-on'),danger:c.classList.contains('is-danger'),cmd:c.dataset.dispatchCommand||c.dataset.sequenceCommand||'',name:c.querySelector('.gs26-action-name')?.textContent.trim()};});
+ const look=card=>card.evaluate(c=>{const s=getComputedStyle(c);return {fill:s.backgroundColor,img:s.backgroundImage,shadow:s.boxShadow,disabled:c.disabled,on:c.classList.contains('is-on'),danger:c.classList.contains('is-danger'),cmd:c.dataset.dispatchCommand||c.dataset.sequenceCommand||'',name:c.querySelector('.gs26-action-name')?.textContent.trim()};});
  const cardsOf=page=>page.locator('.gs26-actions-body .gs26-action-card[data-role]').filter({visible:true});
  for(const theme of ['default','light']){
   for(const enabled of [true,false]){
@@ -57,7 +58,12 @@ fixture+=String.raw` + '`' + String.raw`try {
      assert(/inset/.test(rest.shadow),where+': enabled has a lit edge');
     }
     if(rest.on)assert(/16px 2px|22px 4px/.test(rest.shadow),where+': an open valve keeps its glow '+rest.shadow);
-    if(rest.danger)assert(/12px 1px|22px 4px/.test(rest.shadow),where+': Abort keeps its bloom '+rest.shadow);
+    if(rest.danger&&(!rest.disabled||rest.on))assert(/12px 1px|22px 4px/.test(rest.shadow),where+': Abort keeps its bloom '+rest.shadow);
+    if(rest.danger&&rest.disabled&&!rest.on){
+     assert(/0px 0px 0px 1px/.test(rest.shadow)&&!/inset|12px 1px/.test(rest.shadow),where+': disabled Abort has its ring only '+rest.shadow);
+     const scale=rest.fill.startsWith('color(srgb')?255:1,[r,g,b]=(rest.fill.replace(/^color\(srgb/,'').match(/[\d.]+/g)||[]).map(n=>Number(n)*scale);
+     assert(r>g+40&&r>b+40,where+': disabled Abort stays red '+rest.fill);
+    }
     const entry=shots[key]??={};const col=(theme==='light'?'light':'dark')+'-';
     if(sheet)entry[col+(enabled?'enabled':'disabled')]=(await card.screenshot()).toString('base64');
     // Pressed: the browser's :active, forced (nothing is pointed at, nothing sent).

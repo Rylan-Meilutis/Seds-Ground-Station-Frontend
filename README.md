@@ -231,8 +231,9 @@ Cards keep the same column width through the last row. The state badge and tint 
 An enabled card is painted like metallic car paint in its role colour (a gloss
 over the top half, the colour shading from a lighter upper left to a deeper lower
 right, a lit edge); a disabled card is matte (flat, no gloss, no edge light).
-Pressed or held, a card loses the gloss and sinks in. An open valve keeps its glow
-and Abort its ring and bloom. Only the look changes (`--gs-paint-*` in
+Pressed or held, a card loses the gloss and sinks in. An open valve keeps its glow.
+Abort keeps its ring and bloom; a disabled Abort stays red, matte and darker, with
+its ring only. Only the look changes (`--gs-paint-*` in
 `design_system.css`, `tests/action-paint-browser.mjs`).
 
 ## Dashboard
