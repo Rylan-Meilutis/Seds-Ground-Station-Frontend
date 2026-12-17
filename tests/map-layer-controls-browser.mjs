@@ -93,9 +93,17 @@ async function verifyDenials(page){
 
 async function openPage(page,surface,width){
     await page.goto(origin+'/dashboard');
-    if(width<=900)await page.getByRole('button',{name:'Show navigation sidebar',exact:true}).click();
-    const name={main:'Map',station:'Simulator',flightforge:'FlightForge'}[surface];
-    await page.getByRole('navigation',{name:'Mission navigation'}).getByRole('link',{name,exact:true}).click();
+    // Wait for WASM and the station layout to load before timing the controls themselves.
+    const link=page.getByRole('navigation',{name:'Mission navigation'}).getByRole('link',{
+        name:{main:'Map',station:'Simulator',flightforge:'FlightForge'}[surface],exact:true
+    });
+    if(width<=900){
+        const menu=page.getByRole('button',{name:'Show navigation sidebar',exact:true});
+        await menu.waitFor({timeout:60000});
+        await menu.click();
+    }
+    await link.waitFor({timeout:60000});
+    await link.click();
     await page.locator(surface==='main'?'[data-map-layers-button]':'[data-sim-open-map]').waitFor();
 }
 
@@ -153,6 +161,7 @@ async function run(browser,surface,width,height,theme){
                         visible:r.left>=-1&&r.right<=innerWidth+1&&r.top>=-1&&r.bottom<=innerHeight+1,
                         textFits:glyphs.length>0&&glyphs.every(b=>b.left>=r.left-1&&b.right<=r.right+1&&b.top>=r.top-1&&b.bottom<=r.bottom+1)};
                 });
+                if(scope===buttons)assert.ok(frame.width>=44 && frame.height>=44,'Keep the map view touch target');
                 const audit=await page.evaluate(auditText,{root:scope});
                 const overflow=await root.evaluate(e=>e.scrollWidth-e.clientWidth);
                 const issues=[];

@@ -52,12 +52,17 @@ pub(super) const MAP_CHROME_CSS: &str = r#"
     }
     .gs26-map-view-buttons button {
       display:grid; place-items:center; box-sizing:border-box;
-      width:44px; min-width:44px; height:44px; min-height:44px;
+      width:auto; min-width:44px; height:44px; min-height:44px;
       padding:0; margin:0; border:0; border-radius:0;
       background:var(--gs26-button-background, #1e293b);
       color:var(--gs26-button-text, #e2e8f0);
       font:800 15px/1 system-ui, sans-serif; letter-spacing:0.02em;
       cursor:pointer; touch-action:manipulation;
+    }
+    /* The group can widen for enlarged 2D/3D text. Keep its four rows aligned and
+       the same height so the map controls below it stay clear. */
+    .gs26-map-view-buttons button[data-map-view] {
+      padding-inline:4px !important; line-height:1 !important; white-space:nowrap;
     }
     .gs26-map-view-buttons button + button { border-top:1px solid var(--gs26-border, #46566e); }
     .gs26-map-view-buttons button:hover { filter:brightness(1.15); }
