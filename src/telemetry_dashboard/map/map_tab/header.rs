@@ -134,10 +134,8 @@ pub(super) struct SearchButton {
     pub on_click: EventHandler<MouseEvent>,
 }
 
-/// The floating view buttons, top right over both views: the Layers sheet (markers, paths,
-/// buildings and the 3D view, layers_sheet.rs), the recovery search sheet (recovery_search_view.rs;
-/// a dot on the icon while a search runs), 2D/3D (labelled with the view it switches to, like
-/// a navigation app's; the sheet's 3D view toggle is the same switch) and full screen.
+/// Top right over both views: Layers (layers_sheet.rs), recovery search (recovery_search_view.rs,
+/// with a dot while a search runs), 2D/3D (labelled with the view it switches to) and full screen.
 pub(super) fn map_view_buttons(
     three_d: bool,
     layers_open: bool,

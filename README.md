@@ -580,11 +580,10 @@ its launch site), a "No map tiles from the station" notice sits over the map,
 as on the watches; it goes away once the station has its map data
 (`download_map.py` on the station).
 
-The **layers** button (top right, above the 2D/3D button) opens the map's
-Layers sheet: switch the 3D view and the buildings, each marker (the rocket,
-you, each station such as the ground station, RRLS and pad, the line from you
-to the rocket, search teams' tracks) and each path or area (flight plan,
-predicted path, actual flight path, landing area, searched area) on or off.
+Use the **2D/3D** button at the top right of the map to switch views. This
+device remembers the view. Open **Layers** above it to show or hide buildings,
+markers (the rocket, you, each station, the line from you to the rocket and
+search teams' tracks), paths, landing areas, landing spots and searched areas.
 Each switch shows the layer as the maps draw it: the station badges' icons (a
 laptop for the ground station, a backpack for the RRLS, a rocket on its launch
 stand for the pad) and swatches of the paths and areas in their map colours.

@@ -7,7 +7,7 @@
 // - Every switch hides and shows its layer on the 2D map (MapLibre layout visibility and the
 //   features in its GeoJSON sources) and on the 3D view (its three.js objects and DOM markers),
 //   one at a time, the others staying drawn; the data behind a hidden layer keeps arriving.
-// - The 3D view switch in the sheet switches the map between 2D and 3D.
+// - The separate map control switches between 2D and 3D. The sheet lists overlays.
 // - The choices survive a reload (gs26_map_layer_v1.<id> in localStorage) on both views.
 // - A hidden layer costs nothing: with every layer hidden the 2D map draws no frame while the
 //   rocket keeps moving, and the 3D view none while idle.
@@ -60,7 +60,7 @@ const SIM_TRACK = [near(-200, -200), near(-150, -100), near(-100, 0)];
 // The ids each view draws, and the switches tested (in the sheet's order).
 const IDS_2D = ['rocket', 'me', 'station.gs', 'station.pad', 'station.rrls', 'guide', 'searchers', 'sim_track', 'flight_plan', 'predicted_path', 'actual_path', 'landing_area', 'searched_area', 'signal_loss'];
 const IDS_3D = IDS_2D.filter(id => id !== 'sim_track');
-const ALWAYS = ['view_3d', 'buildings', 'rocket', 'me', 'flight_plan', 'predicted_path', 'actual_path', 'landing_area', 'searched_area'];
+const ALWAYS = ['buildings', 'rocket', 'me', 'flight_plan', 'predicted_path', 'actual_path', 'landing_area', 'searched_area'];
 
 async function openContext(phone) {
   const context = await browser.newContext(phone
@@ -201,6 +201,7 @@ async function sheetBehaviour(page, phone, who) {
   await page.waitForFunction(() => document.querySelector('[data-map-layers-sheet]').contains(document.activeElement), null, {timeout: 3000});
   // Every switch is labelled and announced as a switch; the always-listed ones are there.
   const listed = await page.$$eval('[data-map-layer]', inputs => inputs.map(i => ({id: i.dataset.mapLayer, role: i.getAttribute('role'), label: i.closest('label')?.textContent.trim()})));
+  assert(!listed.some(l => l.id === 'view_3d'), `${who}: the view control stays outside the layer sheet`);
   for (const id of ALWAYS) assert(listed.some(l => l.id === id), `${who}: "${id}" is listed`);
   for (const id of IDS_2D) await until(() => page.$$eval('[data-map-layer]', i => i.map(x => x.dataset.mapLayer)), ids => ids.includes(id), `${who}: "${id}" is listed once the map draws it`);
   for (const l of listed) assert(l.role === 'switch' && l.label, `${who}: ${l.id} is a labelled switch`);
@@ -284,10 +285,11 @@ try {
     assert(hiddenFrames <= 1, `${who}: hidden layers draw nothing (${hiddenFrames} frames)`);
     for (const id of IDS_2D) await setLayer(page, id, true);
 
-    // ---- 3D, switched on from the sheet.
-    await setLayer(page, 'view_3d', true);
+    // ---- 3D, switched on from the map controls.
+    await page.locator('[data-map-layers-close]').click();
+    await page.getByRole('button',{name:'Show the 3D map',exact:true}).click();
     await page.waitForFunction(() => document.getElementById('gs26-map-3d')?.dataset.mapView === '3d' && window.__gs26Map3dView?.renderer, null, {timeout: 30000});
-    assert.equal(await page.locator('button[data-map-view]').getAttribute('data-map-view'), '2d', `${who}: the 2D/3D button follows the sheet`);
+    assert.equal(await page.locator('button[data-map-view]').getAttribute('data-map-view'), '2d', `${who}: the map control now offers 2D`);
     await eachSwitch(page, IDS_3D, drawn3d, `${who} 3D`);
     await realLayers(page, real3d, `${who} 3D`);
     await setLayer(page, 'buildings', false);
@@ -317,8 +319,9 @@ try {
     await until(() => drawn3d(page), d => d.includes('station.gs') && d.includes('flight_plan') && keep.every(id => !d.includes(id)), `${who}: after a reload the 3D view still hides ${keep}`, 30000);
     await openSheet(page);
     for (const id of keep) assert.equal(await toggle(page)(id).isChecked(), false, `${who}: the sheet remembers ${id} hidden`);
-    assert.equal(await toggle(page)('view_3d').isChecked(), true);
-    await setLayer(page, 'view_3d', false);
+    assert.equal(await toggle(page)('view_3d').count(), 0, 'Remembering 3D does not add a switch to Layers');
+    await page.locator('[data-map-layers-close]').click();
+    await page.getByRole('button',{name:'Show the 2D map',exact:true}).click();
     await page.waitForFunction(() => document.getElementById('gs26-map-3d')?.dataset.mapView === '2d', null, {timeout: 30000});
     await until(() => drawn2d(page), d => d.includes('station.gs') && d.includes('flight_plan') && keep.every(id => !d.includes(id)), `${who}: the 2D map hides the same layers`, 30000);
     for (const id of keep) await setLayer(page, id, true);

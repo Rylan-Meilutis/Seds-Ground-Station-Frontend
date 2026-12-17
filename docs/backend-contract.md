@@ -1822,8 +1822,8 @@ check that nothing stays selected or alive.
 The map tab has a **2D / 3D** button floating over the map, top right, like a
 navigation app's (it reads "3D" in 2D and "2D" in 3D; 2D is the default and the
 fallback; the choice is remembered on the device). The same floating group holds
-**Map layers** (the Layers sheet below: markers, paths, buildings and the 3D
-view), **Recovery search** (its sheet; "Recovery search" below) and **Full screen**; nothing about the map sits in a row above it. Full screen covers the window (clear of a phone's notch and home
+**Map layers** (markers, paths, areas and buildings), **Recovery search** (see
+"Recovery search" below) and **Full screen**. Full screen covers the window (clear of a phone's notch and home
 indicator) in 2D and 3D, and the same button (**Exit Fullscreen**) puts the map
 back in the page; the full-screen look is a class on the map card
 (`gs26-map-card-fullscreen`), not an inline style, because Dioxus keeps inline
@@ -2280,11 +2280,13 @@ screens, a modal dialog (focus stays in it; Escape, the close button or a tap
 outside closes it). It has one switch per layer, applied to the 2D map and the
 3D view alike and remembered per device, each under its own key
 `gs26_map_layer_v1.<id>` (`"1"` shown, `"0"` hidden; no value: the default,
-everything shown in 2D; `gs26_map_layer_v1._ids` lists the ids stored):
+everything shown in 2D; `gs26_map_layer_v1._ids` lists the ids stored).
+The separate **2D / 3D** button remembers the view under
+`gs26_map_layer_v1.view_3d`. It also writes the older `gs26_map_view_mode_v1`
+key and reads it when the newer key is absent:
 
 | Id | Switch | What it draws |
 | --- | --- | --- |
-| `view_3d` | 3D view | the 3D view instead of the 2D map (the 2D/3D button is the same switch; also kept as `gs26_map_view_mode_v1`) |
 | `buildings` | Buildings (3D view) | the station's 3D buildings (also kept as `gs26_map_buildings_v1`) |
 | `rocket` | Rocket | the rocket glyph (and its line to the ground in 3D) |
 | `me` | Me | the viewer's position and heading |
@@ -2300,7 +2302,7 @@ everything shown in 2D; `gs26_map_layer_v1._ids` lists the ids stored):
 | `signal_loss` | Signal-loss prediction | a loss-of-signal prediction's path, position and uncertainty |
 | `overlay.<kind>` | the overlay's label | any other overlay kind |
 
-The sheet always lists the view switches, the rocket, the viewer and the five
+The sheet always lists buildings, the rocket, the viewer and the five
 path and area switches; the others appear when the map has something for them
 (or when this device hid one before). Hiding a layer only stops its drawing:
 the positions, tracks and overlays keep arriving and are published as before

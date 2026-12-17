@@ -1,6 +1,4 @@
-//! The map tab's 2D/3D switch and its data feeds. The switch itself is a floating button on the
-//! map (map_tab/header.rs `map_view_buttons`) and the Layers sheet's 3D view toggle (map_layers.rs,
-//! stored as `gs26_map_layer_v1.view_3d`), not a row above it.
+//! The map tab's floating 2D/3D button (map_tab/header.rs `map_view_buttons`) and its data feeds.
 //!
 //! - The flight track with the station's phase segmentation (`GET /api/flight_phases`) feeds
 //!   both views: the 2D map draws it coloured by phase (`setGroundMapFlightTrack` in
@@ -267,7 +265,7 @@ impl TerrainStatus {
     }
 }
 
-/// The Layers sheet's `view_3d` choice (map_layers.rs), else the older key.
+/// Read this device's saved map view, falling back to the older key.
 fn load_view_mode() -> bool {
     super::map_layers::stored(super::map_layers::VIEW_3D)
         .unwrap_or_else(|| super::persist::get_string(VIEW_STORAGE_KEY).as_deref() == Some("3d"))

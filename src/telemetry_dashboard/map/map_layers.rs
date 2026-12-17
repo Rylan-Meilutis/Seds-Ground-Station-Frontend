@@ -1,6 +1,5 @@
-//! The map's layers: which markers, paths and areas this device draws, the 3D view and the
-//! buildings, chosen in the map's Layers sheet (map_tab/layers_sheet.rs) and remembered per
-//! device across reloads and relaunches.
+//! The map's Layers sheet (map_tab/layers_sheet.rs) chooses which buildings, markers, paths
+//! and areas to draw. The separate 2D/3D map button remembers the view on this device.
 //!
 //! Each layer has a stable id and its own stored value, `gs26_map_layer_v1.<id>` = `"1"` (shown)
 //! or `"0"` (hidden), in `persist` (browser `localStorage`, the native apps' `storage.json`); no
@@ -11,7 +10,7 @@
 //! absent.
 //!
 //! Ids (static/ground_map/13_layers.js classifies what the map draws into them):
-//! - view: `view_3d`, `buildings`;
+//! - view: `buildings`;
 //! - markers: `rocket`, `me` (the viewer), `station.<role>` (one per station role the station
 //!   reports: `gs`, `rrls`, `pad`, ...), `guide` (the line from the viewer to the rocket),
 //!   `searchers` (search teams' tracks), `sim_track` (a simulated GPS track);
@@ -69,7 +68,6 @@ const fn def(id: &'static str, label: &'static str, section: Section, always: bo
 
 /// In the sheet's order.
 pub(crate) const CATALOGUE: &[LayerDef] = &[
-    def(VIEW_3D, "3D view", Section::View, true),
     def(BUILDINGS, "Buildings (3D view)", Section::View, true),
     def("rocket", "Rocket", Section::Markers, true),
     def("me", "Me (my position)", Section::Markers, true),
@@ -157,7 +155,7 @@ pub(crate) fn sheet_rows(present: &[(String, String)], stored: &[String]) -> Vec
     let mut extra: Vec<Row> = Vec::new();
     for (id, label) in wanted {
         let Some(id) = clean_id(&id) else { continue };
-        if CATALOGUE.iter().any(|d| d.id == id) || extra.iter().any(|r| r.id == id) {
+        if id == VIEW_3D || CATALOGUE.iter().any(|d| d.id == id) || extra.iter().any(|r| r.id == id) {
             continue;
         }
         let row = if let Some(role) = id.strip_prefix("station.") {
@@ -373,8 +371,9 @@ mod tests {
 
     #[test]
     fn defaults_show_everything_in_2d() {
+        assert!(!default_shown(VIEW_3D));
         for d in CATALOGUE {
-            assert_eq!(default_shown(d.id), d.id != VIEW_3D, "{}", d.id);
+            assert!(default_shown(d.id), "{}", d.id);
         }
         assert!(default_shown("station.rrls"));
         assert!(default_shown("overlay.anything"));
@@ -391,7 +390,6 @@ mod tests {
         assert_eq!(
             ids(&empty),
             [
-                "view_3d",
                 "buildings",
                 "rocket",
                 "me",
@@ -419,7 +417,6 @@ mod tests {
         assert_eq!(
             ids(&rows),
             [
-                "view_3d",
                 "buildings",
                 "rocket",
                 "me",
@@ -442,6 +439,17 @@ mod tests {
         assert_eq!(label("overlay.weather_cell"), "Storm cell");
         assert_eq!(station_label("base"), "BASE station");
         assert!(rows.iter().find(|r| r.id == "station.pad").unwrap().section == Section::Markers);
+    }
+
+    #[test]
+    fn stored_and_reported_ids_cannot_add_the_view_button_to_layers() {
+        let present = [
+            (VIEW_3D.into(), "3D view".into()),
+            ("overlay.view_3d".into(), "Sample overlay".into()),
+        ];
+        let rows = sheet_rows(&present, &[VIEW_3D.into()]);
+        assert!(!rows.iter().any(|row| row.id == VIEW_3D));
+        assert!(rows.iter().any(|row| row.id == "overlay.view_3d"));
     }
 
     #[test]
