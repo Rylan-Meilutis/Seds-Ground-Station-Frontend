@@ -149,8 +149,10 @@ try {
                     // hides at 0) and the status returns to its normal label.
                     await waitFor(async () => await ui.page.locator('.gs26-status-value').first().textContent() === 'Nominal',
                         'only acknowledged items: the normal status label');
-                    assert.equal(await ui.page.locator('.gs26-status-count').filter({hasText: /^Errors: /}).getAttribute('data-active'), 'false',
-                        'the Errors block hides once every error is acknowledged');
+                    // The acknowledged error leaves the count; the block stays only for the
+                    // resolved history this viewer has not dismissed (session-a:7).
+                    assert.equal((await ui.page.locator('.gs26-status-count').filter({hasText: /^Errors: /}).textContent()).trim(), 'Errors: 0',
+                        'an acknowledged error is not counted');
                 }
                 await shots(b, theme, 'restart-errors-acknowledged');
                 // Another restart: the note from the earlier run is history and

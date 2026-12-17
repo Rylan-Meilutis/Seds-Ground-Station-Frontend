@@ -146,6 +146,11 @@ async function header(ui,name,theme) {
     await textSize(shell,2);
     try {
         const badge=shell.locator('.gs26-status-count').filter({hasText:/^Errors:/});
+        // With every error acknowledged the block is hidden (msg358/359): nothing to measure.
+        if(await badge.getAttribute('data-active')==='false'){
+            if(output)await page.screenshot({path:path.join(output,name+'-header-'+theme+'-320-2x.png'),animations:'disabled'});
+            return;
+        }
         await badge.scrollIntoViewIfNeeded();
         const geometry=await badge.evaluate(button=>{
             const box=button.getBoundingClientRect(),r=document.createRange();
