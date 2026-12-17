@@ -15,6 +15,13 @@ station's Simulator runs fly FlightForge's burn) and `title` heads the page
 `model` once (the model, or the station's reason for its fallback) and each
 run's `motor_provider` as a "Motor: …" line.
 
+The navigation rail, page title, tab picker and Pages editor use the
+FlightForge menu icon for the FlightForge provider and for a station page
+labelled `FlightForge`. All other Simulator entries keep the flask, including
+older stations that omit the metadata. A different motor provider alone
+does not rename or rebrand the tab. The saved page ID stays `simulator`.
+Neither watch currently offers this page.
+
 The built-in Simulator distinguishes a missing catalog, an access refusal, an unreadable reply and a station outage. Failed status reads replace the loading message. A long station reason opens in the explanation dialog.
 
 The Simulator archive list reads the existing `GET /api/sim/runs`. A successful response with `{"runs":[]}` identifies an empty archive. The reader shows the station’s refusal for a failed request and an unreadable-list message for a successful document without a `runs` array.

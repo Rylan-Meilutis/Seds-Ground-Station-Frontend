@@ -35,11 +35,12 @@ pub(in crate::telemetry_dashboard) fn pages_target(
         .iter()
         .map(|tab| {
             let id = main_tab_to_str(*tab);
+            let label = main_tab_label(layout, *tab);
             EditorItem {
                 id: id.to_string(),
-                label: main_tab_label(layout, *tab),
+                icon: Some(navigation_rail::entry_icon(id, &label)),
+                label,
                 group: navigation_rail::group(id).to_string(),
-                icon: Some(navigation_rail::icon(id)),
                 locked: *tab == MainTab::State,
                 hint: String::new(),
                 ..Default::default()

@@ -3841,7 +3841,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                 if *navigation_rail::SIDEBAR_NAVIGATION.read() {
                                     navigation_rail::SidebarHeaderButtons {sidebar,on_show:move |_|{let mut tools=header_actions_expanded;tools.set(false);}}
                                 }
-                                span {class:"gs26-desktop-tab-title", "{main_tab_label(&layout, *active_main_tab.read())}"}
+                                span {class:"gs26-desktop-tab-title", {navigation_rail::tab_caption(&layout, *active_main_tab.read())}}
                                 button {
                                     class: "gs26-title-tab-toggle gs26-mobile-tab-picker",
                                     "aria-expanded": tabs_expanded.read().to_string(),
@@ -3855,7 +3855,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                             actions.set(false);
                                         }
                                     },
-                                    span { "{main_tab_label(&layout, *active_main_tab.read())}" }
+                                    span { {navigation_rail::tab_caption(&layout, *active_main_tab.read())} }
                                     span { "aria-hidden": "true", style: "font-size:12px;flex-shrink:0;", if *tabs_expanded.read() { "▴" } else { "▾" } }
                                 }
                             }
@@ -4186,7 +4186,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                                 "aria-current": if *active_main_tab.read() == tab { "page" } else { "false" },
                                                 style: if *active_main_tab.read() == tab { tab_style_active(&main_tab_accent(main_tab_to_str(tab), "#38bdf8")) } else { tab_style_inactive.clone() },
                                                 onclick: move |_| { active_main_tab.set(tab); tabs_expanded.set(false); },
-                                                "{main_tab_label(&layout, tab)}"
+                                                {navigation_rail::tab_caption(&layout, tab)}
                                                 if tab == MainTab::Warnings { span { style:"{warnings_tab_icon_style}", " ⚠" } }
                                                 if tab == MainTab::Errors { span { style:"{errors_tab_icon_style}", role:"img", "aria-label":error_review_description.clone(), title:error_review_description.clone(), "data-error-attention-icon":"true", " ⛔" } errors_tab::OutageReviewCount {count:pending_error_outages.len()} }
                                                 if tab == MainTab::Notifications { span { style:"{notifications_tab_icon_style}", " ●" } }

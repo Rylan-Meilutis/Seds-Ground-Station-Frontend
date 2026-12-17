@@ -87,8 +87,15 @@ fn station_names(status: u16, body: &str) -> Names {
         (!text.is_empty() && text != "Simulator" && text.chars().count() <= 60)
             .then(|| text.to_owned())
     };
+    // Layout editing keeps the canonical simulator slot even when the
+    // runtime page has its own provider tab. Use the same name there.
+    let label = match value.get("provider").and_then(|v| v.as_str()) {
+        Some("flightforge") => Some("FlightForge".to_owned()),
+        Some("station") => name("label"),
+        _ => None,
+    };
     Names {
-        label: name("label"),
+        label,
         title: name("title"),
         model: ProgramIdentity::read(&value["motor_provider"], "provider")
             .or_else(|| ProgramIdentity::read(&value["model"], "provider")),
@@ -408,6 +415,27 @@ mod tests {
                 ..Default::default()
             })
         );
+    }
+
+    #[test]
+    fn simulator_brand_requires_current_successful_provider_metadata() {
+        for body in [
+            r#"{"provider":"flightforge"}"#,
+            r#"{"provider":"station","label":"FlightForge"}"#,
+        ] {
+            assert_eq!(
+                station_names(200, body).label.as_deref(),
+                Some("FlightForge")
+            );
+            assert_eq!(station_names(403, body).label, None);
+        }
+        for body in [
+            r#"{"provider":"station","motor_provider":"flightforge"}"#,
+            r#"{"provider":"unknown","label":"FlightForge"}"#,
+            r#"{"label":"FlightForge"}"#,
+        ] {
+            assert_eq!(station_names(200, body).label, None);
+        }
     }
 
     #[test]

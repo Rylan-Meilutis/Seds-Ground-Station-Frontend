@@ -170,6 +170,38 @@ pub(in crate::telemetry_dashboard) fn group(id: &str) -> &'static str {
         _ => "Management",
     }
 }
+/// A station can name the built-in page FlightForge while keeping the
+/// simulator route. Only the artwork follows that name. Never use the
+/// icon key for navigation, saved layouts or permission checks.
+fn icon_key<'a>(id: &'a str, label: &str) -> &'a str {
+    if id == "simulator" && label.trim().eq_ignore_ascii_case("FlightForge") {
+        "flightforge"
+    } else {
+        id
+    }
+}
+
+pub(super) fn entry_icon(id: &str, label: &str) -> &'static str {
+    icon(icon_key(id, label))
+}
+
+/// Shared by the page title, the phone's current tab and the tab picker.
+pub(in crate::telemetry_dashboard) fn tab_caption(
+    layout: &super::layout::LayoutConfig,
+    tab: super::MainTab,
+) -> Element {
+    let label = super::main_tab_label(layout, tab);
+    let key = icon_key(super::main_tab_to_str(tab), &label);
+    rsx! {
+        if matches!(key, "simulator" | "flightforge") {
+            svg { view_box: "0 0 24 24", "aria-hidden": "true", "data-simulator-icon": key,
+                path { d: icon(key) }
+            }
+        }
+        "{label}"
+    }
+}
+
 pub(super) fn icon(id: &str) -> &'static str {
     match id {
         "checklists" => "M9 4h11v17H4V4h3 M9 2h6v4H9z M7 11l2 2 3-4 M14 11h3 M7 17h10",
@@ -300,7 +332,7 @@ fn NavigationLink(
         .flatten();
     rsx! {
         a {href:"#","data-desktop-page":"",title:review.clone().unwrap_or_else(||item.label.clone()),"aria-description":review.clone(),"aria-label":item.label.clone(),"data-alert":if item.id=="warnings" && warning_alert {"warning"}else if item.id=="errors" && error_alert {"error"}else{"none"},"aria-current":if active==id {"page"}else{"false"},onclick:move |e|{e.prevent_default();on_navigate.call(id.clone());},
-         svg {view_box:"0 0 24 24", role:review.as_ref().map(|_|"img"),"aria-hidden":review.is_none().then_some("true"),"aria-label":review.clone(),"data-error-attention-icon":(item.id=="errors").then_some("true"),path {d:icon(&item.id)}}
+         svg {view_box:"0 0 24 24", role:review.as_ref().map(|_|"img"),"aria-hidden":review.is_none().then_some("true"),"aria-label":review.clone(),"data-error-attention-icon":(item.id=="errors").then_some("true"),path {d:entry_icon(&item.id, &item.label)}}
          if item.id=="errors" {super::errors_tab::OutageReviewCount {count:pending_outage_reviews}}
          span {"{item.label}"}
         }
@@ -310,7 +342,28 @@ fn NavigationLink(
 #[cfg(test)]
 mod tests {
     use super::super::{MainTab, main_tab_to_str};
-    use super::{POPOUT_JS, icon};
+    use super::{POPOUT_JS, entry_icon, icon, icon_key};
+
+    #[test]
+    fn station_branded_page_keeps_its_route_but_uses_the_approved_mark() {
+        let route = main_tab_to_str(MainTab::Simulator);
+        assert_eq!(route, "simulator");
+        let mark = include_str!("../../../icons/menu/flightforge.svg");
+        let path = mark
+            .split_once("<path d=\"")
+            .unwrap()
+            .1
+            .split_once('"')
+            .unwrap()
+            .0;
+        assert_eq!(entry_icon(route, "FlightForge"), path);
+        assert_eq!(entry_icon(route, "  flightforge  "), path);
+        assert_eq!(entry_icon("flightforge", "FlightForge"), path);
+        for label in ["", "Simulator", "Simulateur", "FlightForge unavailable"] {
+            assert_eq!(entry_icon(route, label), icon("simulator"));
+        }
+        assert_eq!(icon_key("data", "FlightForge"), "data");
+    }
 
     /// Back on Android is the WebView's `goBack`, so the open pop-out must own
     /// one history entry that back pops and every other close removes.
