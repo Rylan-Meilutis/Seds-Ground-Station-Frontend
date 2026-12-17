@@ -612,6 +612,9 @@ Layout-sensitive behavior is backend-driven. Board ids, data tab labels, graph e
 the first saved instant. Open a file from connection setup, a connection-failure
 card or another app, or drop it on the connection screen. The file supplies its
 own data, even on a device that has never connected to the station.
+The **Replay · Read only** label stays in view while you move the timeline.
+At large text sizes, scroll the recording title to reach **Choose recording**
+or **Close replay**.
 
 **Explore offline** opens the normal dashboard with a looping demo from a local
 station. On the web, open `/preview` directly for the demo. [Demo mode and replay files](docs/offline-preview.md).

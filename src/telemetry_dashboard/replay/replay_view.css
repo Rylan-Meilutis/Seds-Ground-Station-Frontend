@@ -28,6 +28,11 @@
     min-height: 44px;
     max-inline-size: 100%;
 }
+/* A keyboard seek can scroll an overflow-hidden ancestor. While Replay is
+   open, let only its panes and controls scroll, keeping the header in view. */
+.gs26-dashboard-shell:has(.gs26-r1-workspace[data-at-ms]) {
+    overflow: clip !important;
+}
 .gs26-r1-workspace[data-at-ms] {
     container: replay-player / size;
     display: flex;
@@ -94,6 +99,7 @@
     flex-wrap: wrap;
     gap: var(--gs-space-2);
     align-self: stretch;
+    padding-block: var(--gs-space-1);
     overflow: auto;
 }
 .gs26-r1-title {
@@ -191,14 +197,23 @@
     .gs26-r1-banner .gs26-r1-buttons .gs-btn { width: 100%; }
 }
 /* On a short phone keep the source visible and let the rest of the heading
-   scroll if the file name and actions need more than half the screen. */
+   scroll when the file name and actions need extra space. */
 @container replay-player (max-width: 23em) or (max-height: 24em) {
     .gs26-r1-workspace .gs26-r1-banner {
         display: flex;
         align-items: flex-start;
         flex-direction: column;
+        padding-block: var(--gs-space-1);
+        gap: var(--gs-space-1);
+        max-height: 55%;
     }
-    .gs26-r1-heading { display: flex; flex-shrink: 1; }
+    .gs26-r1-tag {
+        letter-spacing: normal;
+        text-transform: none;
+        padding-inline: var(--gs-space-2);
+    }
+    .gs26-r1-title > small { text-wrap: balance; }
+    .gs26-r1-heading { display: flex; flex-shrink: 1; scrollbar-width: thin; }
     .gs26-r1-banner .gs26-r1-buttons {
         width: 100%;
         grid-template-columns: repeat(auto-fit,minmax(min(100%,9em),1fr));
