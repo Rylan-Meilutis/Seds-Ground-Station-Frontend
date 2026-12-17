@@ -29,14 +29,24 @@
     max-inline-size: 100%;
 }
 .gs26-r1-workspace[data-at-ms] {
-    container: replay-player / inline-size;
+    container: replay-player / size;
     display: flex;
     flex-direction: column;
     align-items: stretch;
     height: 100%;
 }
-.gs26-r1-workspace[data-at-ms] > * { flex: none; }
-.gs26-r1-workspace[data-at-ms] > .gs26-r1-content {
+/* The single read-only marker stays above the scroll area, including when
+   seeking focuses a timeline that is taller than the available space. */
+.gs26-r1-playback {
+    display: flex;
+    flex: 1 1 auto;
+    min-height: 0;
+    flex-direction: column;
+    gap: var(--gs-space-2);
+    overflow: auto;
+}
+.gs26-r1-playback > * { flex: none; min-width: 0; }
+.gs26-r1-playback > .gs26-r1-content {
     flex: 1 1 0;
     box-sizing: border-box;
     min-height: 13em;
@@ -44,9 +54,9 @@
     overflow: auto;
 }
 /* A large type size on a narrow screen leaves no useful independent
-   scrolling area. Let the page scroll from the banner to the controls. */
+   scrolling area. Keep the panes and transport in one scroll area. */
 @container replay-player (max-width: 23em) {
-    .gs26-r1-workspace[data-at-ms] > .gs26-r1-content {
+    .gs26-r1-playback > .gs26-r1-content {
         flex: none;
         min-height: 0;
         overflow: visible;
@@ -68,22 +78,34 @@
 .gs26-r1-workspace .gs26-r1-banner {
     box-sizing: border-box;
     display: flex;
+    flex: none;
+    max-height: 50%;
     align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
     padding: var(--gs-space-2) var(--gs-space-3);
     gap: var(--gs-space-2);
 }
+.gs26-r1-heading {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--gs-space-2);
+    align-self: stretch;
+    overflow: auto;
+}
 .gs26-r1-title {
     min-width: 0;
-    flex: 1 1 17em;
-    display: grid;
-    grid-template-columns: max-content minmax(0, 1fr);
-    align-items: center;
-    gap: var(--gs-space-1) var(--gs-space-3);
+    flex: 1 1 12em;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--gs-space-1);
 }
 .gs26-r1-title > strong, .gs26-r1-title > small {
-    grid-column: 2;
+    max-width: 100%;
     line-height: 1.3;
     overflow-wrap: break-word;
     word-break: normal;
@@ -92,7 +114,9 @@
 .gs26-r1-title > small { color: var(--gs-text-muted); }
 .gs26-r1-title > .gs26-r1-sim { font-size: .9em; }
 .gs26-r1-tag {
-    grid-row: 1 / 3;
+    flex: none;
+    box-sizing: border-box;
+    max-width: 100%;
     justify-self: start;
     padding: .25em .8em;
     border: 1px solid var(--gs-accent);
@@ -148,15 +172,37 @@
     background: var(--gs-surface);
 }
 @container (max-width: 44em) {
-    .gs26-r1-workspace .gs26-r1-banner { padding: var(--gs-space-2); }
-    .gs26-r1-title { flex: 1 1 10em; display: flex; flex-direction: column; align-items: flex-start; gap: var(--gs-space-1); }
-    .gs26-r1-title > strong { max-width: 100%; font-size: 1em; }
-    .gs26-r1-banner .gs26-r1-buttons { display: grid; flex: 0 1 auto; grid-template-columns: minmax(0,1fr); gap: var(--gs-space-1); }
+    .gs26-r1-workspace .gs26-r1-banner {
+        padding: var(--gs-space-2);
+        display: grid;
+        grid-template-columns: minmax(0,1fr) auto;
+        row-gap: var(--gs-space-1);
+    }
+    .gs26-r1-heading { display: contents; }
+    .gs26-r1-title { grid-column: 1; }
+    .gs26-r1-title > strong { font-size: 1em; }
+    .gs26-r1-banner .gs26-r1-buttons {
+        display: grid;
+        grid-column: 2;
+        grid-row: 1 / 3;
+        grid-template-columns: minmax(0,1fr);
+        gap: var(--gs-space-1);
+    }
     .gs26-r1-banner .gs26-r1-buttons .gs-btn { width: 100%; }
 }
-@container (max-width: 23em) {
-    .gs26-r1-banner .gs26-r1-buttons { width: 100%; grid-template-columns: repeat(auto-fit,minmax(min(100%,9em),1fr)); }
-    .gs26-r1-tag { max-width: 100%; box-sizing: border-box; }
+/* On a short phone keep the source visible and let the rest of the heading
+   scroll if the file name and actions need more than half the screen. */
+@container replay-player (max-width: 23em) or (max-height: 24em) {
+    .gs26-r1-workspace .gs26-r1-banner {
+        display: flex;
+        align-items: flex-start;
+        flex-direction: column;
+    }
+    .gs26-r1-heading { display: flex; flex-shrink: 1; }
+    .gs26-r1-banner .gs26-r1-buttons {
+        width: 100%;
+        grid-template-columns: repeat(auto-fit,minmax(min(100%,9em),1fr));
+    }
 }
 
 /* Layouts and pane controls */
