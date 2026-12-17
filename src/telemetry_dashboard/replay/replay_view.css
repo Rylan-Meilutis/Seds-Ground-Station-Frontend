@@ -86,7 +86,8 @@
     flex: none;
     max-height: 50%;
     align-items: center;
-    padding: var(--gs-space-2) var(--gs-space-3);
+    /* The scrollable heading supplies the other half of the block padding. */
+    padding: var(--gs-space-1) var(--gs-space-3);
     gap: var(--gs-space-2);
 }
 .gs26-r1-heading {

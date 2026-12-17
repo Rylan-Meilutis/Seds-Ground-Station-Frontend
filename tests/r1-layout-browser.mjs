@@ -295,6 +295,10 @@ try{
     await pointerDrag(p,vertical,'x',-70);
     await waitFor(async()=>await val(vertical)<beforeDrag,'Pointer updates a vertical divider');
     const beforeHeight=await val(horizontal);
+    const minimum=Number(await horizontal.getAttribute('aria-valuemin'));
+    const maximum=Number(await horizontal.getAttribute('aria-valuemax'));
+    check(minimum<beforeHeight&&beforeHeight<maximum,
+        `The desktop heading leaves room to resize both ways (${minimum} < ${beforeHeight} < ${maximum})`);
     await horizontal.focus();await horizontal.press('ArrowDown');
     await waitFor(async()=>await val(horizontal)>beforeHeight,'Horizontal divider responds to Down');
     await horizontal.press('Home');
