@@ -42,7 +42,7 @@ function station(kind) {
             row(2, 'board_abort:DAQ', 'DAQ', 'error', 'resolved', 'DAQ abort latch cleared.'),
         ];
         peer.run = 'office';
-        peer.conditions = () => ({version: 1, authority: peer.run, revision: peer.revision, complete: peer.run === 'office',
+        peer.conditions = () => ({version: 1, authority: peer.run, revision: peer.revision, complete: peer.run === 'office' || peer.records.every(r => r.state !== 'unknown'),
             evaluated: peer.records.filter(r => r.state !== 'resolved').map(({key, source}) => ({key, source})),
             awaiting_evidence: peer.records.filter(r => r.state === 'unknown').map(r => r.key), persistence_error: null, records: peer.records,
             active_display_occurrence_ids: peer.records.filter(r => r.state === 'active').map(r => r.occurrence_id),
@@ -72,17 +72,19 @@ function station(kind) {
             return {json: {...entry.body, connected: false, acknowledgement: peer.notes[peer.run]}};
         }
         assert.equal(entry.path, reviewsPath);
-        const {authority, occurrence_id, action} = entry.body;
-        assert.deepEqual(Object.keys(entry.body).sort(), ['action', 'authority', 'occurrence_id']);
+        const {authority, occurrence_id, action, change} = entry.body;
+        assert.deepEqual(Object.keys(entry.body).sort(), ['action', 'authority', 'change', 'occurrence_id']);
         const record = peer.records.find(r => r.authority === authority && r.occurrence_id === occurrence_id);
         if (!record) return {status: 409, json: {code: 'occurrence_changed', reason: 'This alert is no longer listed by the station.'}};
+        // The version the viewer saw must be current (msg361).
+        if (change !== (record.change ?? 0)) return {status: 409, json: {code: 'occurrence_changed', reason: 'This alert changed. Check it again before acknowledging.'}};
         if (user === guest) return {status: 403, json: {code: 'sign_in_required', reason: 'Sign in to share.'}};
         if (!peer.actions.has(user)) return {status: 403, json: {code: 'actions_required',
             reason: 'Only accounts with the Actions permission can acknowledge or dismiss alerts for every viewer.'}};
         const run = peer.conditions().authority;
-        let review = peer.reviews.find(r => r.run_authority === run && r.occurrence_id === occurrence_id && r.action === action);
+        let review = peer.reviews.find(r => r.run_authority === run && r.occurrence_id === occurrence_id && r.action === action && r.change === change);
         if (!review) {
-            review = {run_authority: run, authority, occurrence_id, source: record.source, action, reviewed_by: user, reviewed_at_ms: now + 200};
+            review = {run_authority: run, authority, occurrence_id, source: record.source, action, change, reviewed_by: user, reviewed_at_ms: now + 200};
             peer.reviews.push(review);
             peer.tell('AlertReviewsChanged');
         }
@@ -197,7 +199,7 @@ try {
                     await waitFor(async () => await alertOf(ui, 'Warnings') === 'none', 'shared review stops blinking everywhere');
                 }
                 assert.equal(peer.posts.length, 1);
-                assert.deepEqual(peer.posts[0].body, {authority: 'office', occurrence_id: 'office:1', action: 'acknowledge'});
+                assert.deepEqual(peer.posts[0].body, {authority: 'office', occurrence_id: 'office:1', action: 'acknowledge', change: 0});
                 for (const ui of [a, b]) {
                     assert.equal(await warningCount(ui).count(), 0, 'an acknowledged warning leaves the count; the block hides at 0');
                     await occurrence(ui, 'office:1').waitFor();
@@ -236,6 +238,30 @@ try {
                     await waitFor(async () => await alertOf(ui, 'Warnings') === 'none', 'a fresh acknowledgement in this run stops it');
                 }
                 assert.equal(peer.reviews.filter(r => r.occurrence_id === 'office:3').length, 2, 'both runs stay in the history');
+                // The reason escalates (msg361): a new version of the same
+                // occurrence counts and blinks again everywhere.
+                peer.records[2] = {...peer.records[2], state: 'active', message: 'Gateway supply very low.', change: 1};
+                peer.tick();
+                for (const ui of [a, b]) {
+                    await occurrence(ui, 'office:3').getByRole('button', {name: 'Acknowledge', exact: true}).waitFor();
+                    await waitFor(async () => await alertOf(ui, 'Warnings') === 'warning', 'an escalation alerts again');
+                }
+                // It changes again before A's screen hears of it: A's request
+                // names the version it shows and is refused; nothing is stored.
+                peer.records[2] = {...peer.records[2], message: 'Gateway supply critical.', change: 2};
+                const stored = peer.reviews.length;
+                await occurrence(a, 'office:3').getByRole('button', {name: 'Acknowledge', exact: true}).click();
+                await occurrence(a, 'office:3').getByText('This alert changed. Check it again before acknowledging.', {exact: false}).waitFor();
+                assert.equal(peer.reviews.length, stored, 'a stale acknowledgement stores nothing');
+                assert.equal(await alertOf(b, 'Warnings'), 'warning', 'nobody stops counting it');
+                peer.tick();
+                await occurrence(a, 'office:3').getByText('Gateway supply critical.', {exact: false}).waitFor();
+                await occurrence(a, 'office:3').getByRole('button', {name: 'Acknowledge', exact: true}).click();
+                for (const ui of [a, b]) {
+                    await occurrence(ui, 'office:3').getByText(`Acknowledged by ${admin}`, {exact: false}).waitFor();
+                    await waitFor(async () => await alertOf(ui, 'Warnings') === 'none', 'acknowledged at the new version');
+                }
+                assert.deepEqual(peer.reviews.filter(r => r.occurrence_id === 'office:3').map(r => r.change), [0, 0, 2]);
                 assert.deepEqual([a, b, c].flatMap(ui => ui.errors), []);
                 assert(peer.posts.every(p => p.path === reviewsPath), 'reviews only: no command');
                 console.log('PASS', theme, 'shared acknowledge and dismiss on every client, keep-local stays local, recurrence alerts again, restart needs a fresh acknowledgement');

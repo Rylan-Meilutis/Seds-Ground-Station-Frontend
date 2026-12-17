@@ -15,6 +15,7 @@ fn record(id: &str, state: ConditionState, key: &str) -> Record {
         raised_at_ms: 1,
         updated_at_ms: 1,
         resolved_at_ms: (state == ConditionState::Resolved).then_some(2),
+        change: 0,
     }
 }
 
@@ -32,6 +33,7 @@ fn by(who: &str, row: &Record, action: Action) -> Review {
         authority: row.authority.clone(),
         occurrence_id: row.occurrence_id.clone(),
         action,
+        change: row.change,
         reviewed_by: who.into(),
         reviewed_at_ms: 50,
     }
@@ -317,18 +319,17 @@ fn a_device_local_review_stays_counted_and_a_shared_one_does_not() {
     assert_eq!(counted_errors(Some(&shared), &own, &row), 0);
 }
 
-/// Review msg360 item 2: the reason changes during a fill after the
-/// acknowledgement; the same occurrence counts and is offered again.
+/// Review msg360/361: the reason changes during a fill after the
+/// acknowledgement (the station moves `change`); the same occurrence counts and
+/// is offered again, and only a review at the new version covers it.
 #[test]
 fn a_new_reason_after_the_acknowledgement_counts_again() {
     let mut row = record("1", ConditionState::Active, "tank");
-    row.updated_at_ms = 40;
+    row.change = 1;
     let shared = station(vec![by("Archivist", &row, Action::Acknowledge)]);
     assert_eq!(counted_errors(Some(&shared), &[], &row), 0);
-    // An unchanged message keeps its time (the station debounces it).
-    assert_eq!(counted_errors(Some(&shared), &[], &row.clone()), 0);
     row.message = "Tank pressure reading stale during fill".into();
-    row.updated_at_ms = 60;
+    row.change = 2;
     assert_eq!(counted_errors(Some(&shared), &[], &row), 1);
     let ack = in_force(
         reviewed(Some(&shared), &[], true, "desk", &row, Action::Acknowledge),
@@ -339,20 +340,91 @@ fn a_new_reason_after_the_acknowledgement_counts_again() {
         offer(&row, true, false, ack.is_some(), false),
         Some(Action::Acknowledge)
     );
+    let again = station(vec![
+        by(
+            "Archivist",
+            &record("1", ConditionState::Active, "tank"),
+            Action::Acknowledge,
+        ),
+        by("Steward", &row, Action::Acknowledge),
+    ]);
+    assert_eq!(
+        counted_errors(Some(&again), &[], &row),
+        0,
+        "acknowledged at version 2"
+    );
 }
 
-/// Review msg360 item 2: a restored Unknown row acknowledged in this run goes
-/// Active (the station stamps the change): it counts and flashes again.
+/// Review msg360/361: a restored Unknown row acknowledged in this run goes
+/// Active (a new version): it counts and flashes again.
 #[test]
 fn an_acknowledged_restored_unknown_that_goes_active_counts_again() {
     let mut row = record("8", ConditionState::Unknown, "tank");
     row.authority = "earlier".into();
-    row.updated_at_ms = 10;
+    row.change = 4;
     let mut review = by("Archivist", &row, Action::Acknowledge);
     review.run_authority = "desk".into();
     let shared = station(vec![review]);
     assert_eq!(counted_errors(Some(&shared), &[], &row), 0);
     row.state = ConditionState::Active;
-    row.updated_at_ms = 70;
+    row.change = 5;
     assert_eq!(counted_errors(Some(&shared), &[], &row), 1);
+}
+
+/// Review msg361: coverage compares versions, never clocks. A review stamped
+/// long after the escalation (station clock stepped back, or a device clock
+/// far ahead) still does not cover the escalated version.
+#[test]
+fn no_clock_makes_an_escalation_look_acknowledged() {
+    let mut row = record("1", ConditionState::Active, "tank");
+    row.change = 1;
+    row.updated_at_ms = 5_000;
+    let mut review = by("Archivist", &row, Action::Acknowledge);
+    review.reviewed_at_ms = i64::MAX / 2;
+    let shared = station(vec![review]);
+    row.change = 2;
+    row.updated_at_ms = 10;
+    assert_eq!(counted_errors(Some(&shared), &[], &row), 1);
+}
+
+/// Review msg361: a review on this device (whatever its clock says) is keyed
+/// by the version it saw and covers only that version.
+#[test]
+fn a_local_review_on_a_skewed_clock_covers_only_its_version() {
+    let mut row = record("1", ConditionState::Active, "tank");
+    row.change = 3;
+    let ahead = vec![(local_id("desk", &row, Action::Acknowledge), i64::MAX / 2)];
+    let quiet = |row: &Record| {
+        in_force(
+            reviewed(None, &ahead, true, "desk", row, Action::Acknowledge),
+            row,
+        )
+    };
+    assert_eq!(quiet(&row).map(|r| r.change), Some(3));
+    row.change = 4;
+    assert!(
+        quiet(&row).is_none(),
+        "a device clock ahead covers no later version"
+    );
+    let behind = vec![(local_id("desk", &row, Action::Acknowledge), 1)];
+    assert!(
+        in_force(
+            reviewed(None, &behind, true, "desk", &row, Action::Acknowledge),
+            &row
+        )
+        .is_some()
+    );
+}
+
+/// Review msg361: the station's "changed" refusal shows one plain sentence.
+#[test]
+fn a_changed_alert_refusal_reads_plainly() {
+    assert_eq!(
+        station_reason(409, r#"{"code":"occurrence_changed","reason":"x"}"#),
+        CHANGED
+    );
+    assert_eq!(
+        station_reason(403, r#"{"code":"actions_required","reason":"No."}"#),
+        "No."
+    );
 }

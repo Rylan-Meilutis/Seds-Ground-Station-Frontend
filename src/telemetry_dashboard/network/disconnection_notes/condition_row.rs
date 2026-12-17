@@ -385,6 +385,7 @@ mod tests {
             raised_at_ms: 1,
             updated_at_ms: 1,
             resolved_at_ms: None,
+            change: 0,
         };
         let report = Report {
             can_acknowledge: false,

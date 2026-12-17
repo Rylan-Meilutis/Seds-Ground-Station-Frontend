@@ -37,6 +37,11 @@ pub struct Record {
     pub raised_at_ms: i64,
     pub updated_at_ms: i64,
     pub resolved_at_ms: Option<i64>,
+    /// The station's version of this occurrence: counts each change of its
+    /// state or message. An acknowledgement names it and covers only that
+    /// version. Absent from older stations: 0.
+    #[serde(default)]
+    pub change: u64,
 }
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct KnownCondition {
@@ -479,6 +484,7 @@ mod tests {
             raised_at_ms: 1,
             updated_at_ms: 2,
             resolved_at_ms: (state == ConditionState::Resolved).then_some(2),
+            change: 0,
         }
     }
     fn snapshot(state: Option<ConditionState>) -> Snapshot {

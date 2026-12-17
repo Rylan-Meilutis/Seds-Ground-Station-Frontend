@@ -7,9 +7,11 @@
 //! clears; only a resolved one can be dismissed. A station-shared review (or
 //! outage note) also takes it out of the status card's counts and "Attention";
 //! a review kept on this device only stops its blinking, and it stays counted.
-//! A review covers the occurrence as it was when reviewed: if its state or
-//! message changes afterwards (`updated_at_ms` later than the review), it needs
-//! attention again.
+//! A review covers the occurrence only at the version it was made at (the
+//! record's `change` counter, which the station moves on each state or
+//! message change): after a change it needs attention again. No clock is
+//! compared, so neither a station clock step nor a skewed device clock can
+//! make a newer version look reviewed.
 //! A review counts only in the station run (snapshot authority) it was made
 //! in: after a station restart a restored row needs a fresh acknowledgement.
 use super::alert_conditions::{ConditionState, Record, Severity};
@@ -49,6 +51,9 @@ pub(in crate::telemetry_dashboard) struct Review {
     pub authority: String,
     pub occurrence_id: String,
     pub action: Action,
+    /// The record version (`change`) the review covers.
+    #[serde(default)]
+    pub change: u64,
     pub reviewed_by: String,
     pub reviewed_at_ms: i64,
 }
@@ -68,7 +73,8 @@ pub(in crate::telemetry_dashboard) static SHARED: GlobalSignal<Option<Shared>> =
     Signal::global(|| None);
 static REFRESH: GlobalSignal<u64> = Signal::global(|| 0);
 /// Reviews made on this device:
-/// `run \x1f authority \x1f occurrence \x1f action \t at_ms`.
+/// `run \x1f authority \x1f occurrence \x1f action \x1f change \t at_ms`
+/// (`at_ms` is shown only; coverage is by `change`).
 static LOCAL: GlobalSignal<Vec<(String, i64)>> = Signal::global(|| {
     persist::get_string(LOCAL_STORAGE_KEY)
         .map(|text| parse_local(&text))
@@ -101,10 +107,11 @@ fn current_run() -> String {
 
 fn local_id(run: &str, record: &Record, action: Action) -> String {
     format!(
-        "{run}\u{1f}{}\u{1f}{}\u{1f}{}",
+        "{run}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}",
         record.authority,
         record.occurrence_id,
-        action.wire()
+        action.wire(),
+        record.change
     )
 }
 
@@ -118,20 +125,13 @@ fn parse_local(text: &str) -> Vec<(String, i64)> {
 }
 
 fn remember_locally(run: &str, record: &Record, action: Action, at_ms: i64) {
+    // Keyed by the version reviewed; the device time is shown only.
     let id = local_id(run, record, action);
-    // Never before the record's last change, so a device clock behind the
-    // station's still covers what was reviewed.
-    let at_ms = at_ms.max(record.updated_at_ms);
     let mut rows = LOCAL.write();
-    if let Some(row) = rows.iter_mut().find(|(known, _)| *known == id) {
-        // A fresh review of a changed occurrence moves its time forward.
-        if row.1 >= at_ms {
-            return;
-        }
-        row.1 = at_ms;
-    } else {
-        rows.push((id, at_ms));
+    if rows.iter().any(|(known, _)| *known == id) {
+        return;
     }
+    rows.push((id, at_ms));
     let excess = rows.len().saturating_sub(LOCAL_LIMIT);
     rows.drain(..excess);
     let text = rows
@@ -142,11 +142,13 @@ fn remember_locally(run: &str, record: &Record, action: Action, at_ms: i64) {
     persist::set_string(LOCAL_STORAGE_KEY, &text);
 }
 
-/// Who reviewed an occurrence and when; `by` is `None` for this device.
+/// Who reviewed an occurrence, when, and which version (`change`); `by` is
+/// `None` for this device.
 #[derive(Clone, Debug, PartialEq)]
 pub(in crate::telemetry_dashboard) struct Shown {
     pub by: Option<String>,
     pub at_ms: i64,
+    pub change: u64,
 }
 
 /// The review in force in station run `run`: the station's (unless this
@@ -169,12 +171,14 @@ pub(in crate::telemetry_dashboard) fn reviewed(
                 && r.authority == record.authority
                 && r.occurrence_id == record.occurrence_id
                 && r.action == action
+                && r.change == record.change
         })
     });
     if let Some(review) = station {
         return Some(Shown {
             by: Some(review.reviewed_by.clone()),
             at_ms: review.reviewed_at_ms,
+            change: review.change,
         });
     }
     let id = local_id(run, record, action);
@@ -184,6 +188,7 @@ pub(in crate::telemetry_dashboard) fn reviewed(
         .map(|(_, at)| Shown {
             by: None,
             at_ms: *at,
+            change: record.change,
         })
 }
 
@@ -198,10 +203,10 @@ pub(in crate::telemetry_dashboard) fn shown(record: &Record, action: Action) -> 
     )
 }
 
-/// Whether a review still covers `record`: made at or after its last state or
-/// message change. A later change (escalation, new reason) needs attention again.
+/// Whether a review still covers `record`: made at its current version. A
+/// later change (escalation, new reason) needs attention again.
 pub(in crate::telemetry_dashboard) fn covers(review: &Shown, record: &Record) -> bool {
-    review.at_ms >= record.updated_at_ms
+    review.change == record.change
 }
 
 /// The acknowledgement in force for an active or unknown condition, if any.
@@ -398,7 +403,13 @@ struct Selection<'a> {
     authority: &'a str,
     occurrence_id: &'a str,
     action: Action,
+    /// The version this client displayed; the station refuses another.
+    change: u64,
 }
+
+/// Shown when the station refuses a review because the alert changed.
+pub(in crate::telemetry_dashboard) const CHANGED: &str =
+    "This alert changed. Check it again before acknowledging.";
 
 #[derive(Deserialize)]
 struct Receipt {
@@ -407,8 +418,16 @@ struct Receipt {
 }
 
 fn station_reason(status: u16, body: &str) -> String {
-    serde_json::from_str::<serde_json::Value>(body)
-        .ok()
+    let value = serde_json::from_str::<serde_json::Value>(body).ok();
+    if value
+        .as_ref()
+        .and_then(|v| v.get("code"))
+        .and_then(|c| c.as_str())
+        == Some("occurrence_changed")
+    {
+        return CHANGED.into();
+    }
+    value
         .and_then(|v| v.get("reason").and_then(|r| r.as_str()).map(str::to_owned))
         .filter(|text| !text.trim().is_empty())
         .unwrap_or_else(|| format!("Shared review unavailable (HTTP {status})."))
@@ -437,6 +456,7 @@ pub(in crate::telemetry_dashboard) async fn review(
         authority: &record.authority,
         occurrence_id: &record.occurrence_id,
         action,
+        change: record.change,
     };
     let reply = super::station_settings_request::post_independent_with_reason::<_, Receipt>(
         PATH,

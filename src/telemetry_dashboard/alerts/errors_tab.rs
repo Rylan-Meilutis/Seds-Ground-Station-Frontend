@@ -429,6 +429,7 @@ mod badge_tests {
             raised_at_ms: 1,
             updated_at_ms: 2,
             resolved_at_ms,
+            change: 0,
         }
     }
 
