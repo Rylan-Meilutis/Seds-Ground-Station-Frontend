@@ -173,7 +173,7 @@ async function run(browser,surface,width,height,theme){
             details.initial=await checkMode(page,'2d');
             await capture('controls-2d',buttons,'button[data-map-view]');
             details.rows2d=await mainRows(page,'2d');
-            const first='label:has([data-map-layer="'+(before?'view_3d':'buildings')+'"]) span';
+            const first='label:has([data-map-layer="'+(before?'view_3d':'buildings')+'"]) > span:not([data-layer-icon])';
             await capture('layers-2d',sheet,first);
             const area=page.locator('[data-map-layer="landing_area"]');
             await area.uncheck();
