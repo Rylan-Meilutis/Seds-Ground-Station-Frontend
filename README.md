@@ -615,10 +615,10 @@ own data, even on a device that has never connected to the station.
 The **Replay · Read only** label stays in view while a recording opens and
 while you move the timeline. If opening fails, use **Try again** when
 available or **Close replay**.
-On small screens the banner makes room for **Choose recording** and **Close
-replay**. You can scroll a long recording title independently of the panes.
-On desktop, drag a divider or focus it and use the arrow
-keys to resize the panes. Each pane keeps enough space for its controls.
+With large text on a narrow phone, **Choose recording** and **Close replay**
+share a row to leave room for the reading and its timestamp. You can scroll
+a long recording title independently of the panes. On desktop, drag a divider
+or focus it and use the arrow keys to resize the panes.
 
 **Explore offline** opens the normal dashboard with a looping demo from a local
 station. On the web, open `/preview` directly for the demo. [Demo mode and replay files](docs/offline-preview.md).

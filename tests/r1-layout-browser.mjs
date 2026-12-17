@@ -6,6 +6,7 @@ import path from 'node:path';
 import {desk} from './fixtures/replay-workspace/peer.mjs';
 import {first} from './fixtures/replay-workspace/archive.mjs';
 import {capture,failurePage,heights,waitFor,textContrast} from './fixtures/replay-workspace/screens.mjs';
+import {large} from './lib/phone-width.mjs';
 
 const pin=process.env.GS_UI_REVISION, theme=process.env.GS_REPLAY_THEME;
 const out=process.env.GS_UI_ARTIFACTS;
@@ -144,6 +145,30 @@ async function cameraMenu() {
     check(!JSON.stringify(await read(p)).includes('1.mp4'),'Camera layout preference omits file references');
 }
 
+// Enlarging the app header as well leaves less height than enlarging just
+// Replay. The sensor value and its sampling time still belong together.
+async function enlargedPhoneReading(page, value) {
+    const shell = '.gs26-dashboard-shell';
+    await large(page, shell, true, 2);
+    try {
+        await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+        const result = await value.evaluate(el => {
+            el.scrollIntoView({block: 'center', inline: 'nearest', behavior: 'instant'});
+            const r = el.getBoundingClientRect();
+            const view = el.closest('.gs26-r1-playback').getBoundingClientRect();
+            const heading = document.querySelector('[data-replay-banner] .gs26-r1-heading');
+            return {
+                headingFits: heading.scrollHeight <= heading.clientHeight + 1 && heading.scrollWidth <= heading.clientWidth + 1,
+                readingFits: r.top >= view.top - 1 && r.bottom <= view.bottom + 1 &&
+                    r.top >= -1 && r.bottom <= innerHeight + 1 && r.height > 0,
+            };
+        });
+        assert.deepEqual(result, {headingFits: true, readingFits: true}, 'The banner and full reading fit with the entire phone at 200%');
+    } finally {
+        await large(page, shell, false);
+    }
+}
+
 // The archived diagram and the text-only pane both have to expose the value.
 // The initial viewport can contain only the banner on small phones at 200%.
 async function readingFrames(p,view){
@@ -190,6 +215,7 @@ async function readingFrames(p,view){
             });
             check(visible,view+' reading is visible when scrolled into view at '+width+' '+factor+'×');
         });
+        if (width === 320 && view === 'sensors') await enlargedPhoneReading(p, value);
     }
     receipt.width=1280;
     await p.setViewportSize({width:1280,height:800});

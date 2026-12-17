@@ -225,15 +225,24 @@
     }
 }
 
-/* At 320 px with doubled text, keep both labels in view before scrolling.
-   Reserve space for the layout selector, with the usual split on shorter screens. */
+/* At 320 px with doubled text, share one row and wrap at word boundaries.
+   A taller stack squeezed the sampling time out of the reading below. */
 @container replay-player (max-width: 10em) {
     .gs26-r1-workspace .gs26-r1-banner {
-        max-height: max(55%, calc(100% - 3.25em));
+        gap: 2px;
+        max-height: max(55%, calc(100% - 3.75em));
+    }
+    .gs26-r1-banner .gs26-r1-buttons:has([data-replay-choose]) {
+        grid-template-columns: repeat(2, minmax(min-content, 1fr));
     }
     .gs26-r1-banner .gs26-r1-buttons .gs-btn {
-        padding-inline: var(--gs-space-2) !important;
+        padding: 2px var(--gs-space-1) !important;
+        line-height: 1.15 !important;
     }
+    .gs26-r1-banner .gs26-r1-tag { padding-block: .1em; }
+    .gs26-r1-banner .gs26-r1-heading { padding-block-start: 0; gap: var(--gs-space-1); }
+    .gs26-r1-heading .gs26-r1-title { gap: 0; }
+    .gs26-r1-heading .gs26-r1-title > * { line-height: 1.125; }
 }
 
 /* Layouts and pane controls */
