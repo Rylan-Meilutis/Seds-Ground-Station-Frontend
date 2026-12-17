@@ -47,6 +47,17 @@
 .gs26-navigation-rail nav{overflow:auto;flex:1;min-height:0;scrollbar-width:thin}.gs26-navigation-rail footer{flex:none}.gs26-navigation-rail[data-collapsed=true] a>span,.gs26-navigation-rail[data-collapsed=true] .gs26-navigation-group>p,.gs26-navigation-rail[data-collapsed=true] .gs26-navigation-connection{display:none}.gs26-navigation-rail[data-collapsed=true] a{justify-content:center}.gs26-rail-toggle{margin:0 auto 8px 0;width:44px;height:44px;flex:none}
 .gs26-header-row{grid-area:toolbar}.gs26-header-secondary{grid-area:summary}.gs26-page-content{grid-area:content;min-height:0;min-width:0}.gs26-recovery-status{grid-area:recovery}.gs26-connection-notice{grid-area:connection}.gs26-operating-mode{grid-area:mode;min-width:0}.gs26-admin-menu{display:none}
 :is(.gs26-mobile-sidebar-toggle,.gs26-column-sidebar-toggle) svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+/* Leave room for the complete station name and its menu mark as text grows. */
+.gs26-header-title :is(.gs26-desktop-tab-title,.gs26-title-tab-toggle span:first-child):has(>[data-simulator-icon]){
+  overflow:visible;line-height:1.5;max-width:100%;text-overflow:clip
+}
+.gs26-header-title:has([data-simulator-icon]){flex-wrap:wrap}
+.gs26-header-title [data-simulator-icon]{margin-inline-end:4px}
+@media(max-width:900px){
+ .gs26-header-row:has(.gs26-header-title [data-simulator-icon]) .gs26-header-menu-toggle{align-self:flex-start}
+ .gs26-header-title .gs26-title-tab-toggle:has([data-simulator-icon]){gap:4px;padding-inline:4px}
+ .gs26-header-title .gs26-desktop-tab-title:has(>[data-simulator-icon]){min-width:max-content}
+}
 @media(max-width:900px){
  .gs26-header-row{display:flex !important;align-items:center;flex-wrap:nowrap !important;gap:8px;min-height:44px;margin-bottom:8px !important}
  .gs26-header-title{grid-area:auto;flex:1 1 auto !important;width:auto !important;min-width:0;max-width:none;justify-content:flex-start;justify-self:stretch;flex-wrap:nowrap;text-align:left;font-size:16px !important;line-height:1.2;gap:8px;overflow:hidden}

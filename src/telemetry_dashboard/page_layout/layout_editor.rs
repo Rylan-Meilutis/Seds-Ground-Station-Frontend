@@ -436,6 +436,18 @@ const EDITOR_CSS: &str = r#"
 #gs26-layout-editor .gs26-le-row button{width:40px!important;min-width:40px;padding:0!important;font-size:16px!important}
 #gs26-layout-editor .gs26-le-row .gs26-le-remove{color:#fca5a5}
 @media(max-width:520px){#gs26-layout-editor .gs26-le-row .gs26-le-step{display:none}}
+/* Let enlarged page names use the whole row when the controls need their own line. */
+@media(max-width:520px){
+ .gs26-le-list{container:page-entries / inline-size}
+ @container page-entries (max-width:15em){
+  .gs26-le-row:has(>svg){display:grid;grid-template-columns:36px minmax(0,1fr) auto;row-gap:0}
+  .gs26-le-row>svg{grid-area:1 / 1;justify-self:center}
+  .gs26-le-row:has(>svg) .gs26-le-label{grid-area:1 / 2 / 2 / -1}
+  .gs26-le-row:has(>svg) .gs26-le-label span{white-space:normal;overflow:visible;line-height:1.45}
+  .gs26-le-row:has(>svg) .gs26-le-handle{grid-area:2 / 1}
+  .gs26-le-row:has(>svg) .gs26-le-remove{grid-area:2 / 3}
+ }
+}
 .gs26-le-preview{position:sticky;top:0;align-self:start;padding:12px;border:1px solid var(--gs26-border,#334155);border-radius:12px;background:var(--gs26-panel-background,#0b1220)}
 .gs26-le-preview h2{margin:0 0 10px;font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--gs26-text-muted,#94a3b8)}
 @media(max-width:820px){.gs26-le-preview{position:static}}
