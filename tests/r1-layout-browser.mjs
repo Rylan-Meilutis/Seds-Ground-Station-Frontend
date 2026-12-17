@@ -157,13 +157,21 @@ async function enlargedPhoneReading(page, value) {
             const r = el.getBoundingClientRect();
             const view = el.closest('.gs26-r1-playback').getBoundingClientRect();
             const heading = document.querySelector('[data-replay-banner] .gs26-r1-heading');
+            // A text line can extend beyond its box even when the scroll
+            // height fits. Check the actual title at the clipped top edge.
+            const name = heading.querySelector('.gs26-r1-title > strong');
+            const range = document.createRange();
+            range.selectNodeContents(name);
+            const title = range.getBoundingClientRect();
+            const clip = heading.getBoundingClientRect();
             return {
+                titleFits: title.height > 0 && title.top >= clip.top - 1 && title.bottom <= clip.bottom + 1,
                 headingFits: heading.scrollHeight <= heading.clientHeight + 1 && heading.scrollWidth <= heading.clientWidth + 1,
                 readingFits: r.top >= view.top - 1 && r.bottom <= view.bottom + 1 &&
                     r.top >= -1 && r.bottom <= innerHeight + 1 && r.height > 0,
             };
         });
-        assert.deepEqual(result, {headingFits: true, readingFits: true}, 'The banner and full reading fit with the entire phone at 200%');
+        assert.deepEqual(result, {titleFits: true, headingFits: true, readingFits: true}, 'The banner and full reading fit with the entire phone at 200%');
     } finally {
         await large(page, shell, false);
     }

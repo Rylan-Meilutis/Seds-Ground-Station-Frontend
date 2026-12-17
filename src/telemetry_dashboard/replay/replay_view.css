@@ -240,7 +240,9 @@
         line-height: 1.15 !important;
     }
     .gs26-r1-banner .gs26-r1-tag { padding-block: .1em; }
-    .gs26-r1-banner .gs26-r1-heading { padding-block-start: 0; gap: var(--gs-space-1); }
+    /* Keep the space above the first line for tall glyphs. The card
+       already leaves space below the buttons. */
+    .gs26-r1-banner .gs26-r1-heading { padding-block-end: 0; gap: var(--gs-space-1); }
     .gs26-r1-heading .gs26-r1-title { gap: 0; }
     .gs26-r1-heading .gs26-r1-title > * { line-height: 1.125; }
 }
