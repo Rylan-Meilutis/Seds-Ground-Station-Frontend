@@ -546,7 +546,7 @@ same in both and in live view and replays:
 - Panning, turning or tilting stops following your location; zooming keeps it.
   The compass button puts north back up.
 
-Switching between 2D and 3D keeps the existing map and terrain surfaces. The previous view stays visible while the next view loads its imagery. With reduced motion enabled, the switch and the 3D zoom buttons skip their animation. Leaving the Map tab frees its rendering resources; encoded imagery and terrain data stay in the app's caches.
+Switching between 2D and 3D keeps the existing map and terrain surfaces. The previous view stays visible while the next view loads its imagery. A Map tab that opens in 3D shows the 3D view at once, with no 2D map drawn under it. With reduced motion enabled, the switch and the 3D zoom buttons skip their animation. Leaving the Map tab frees its rendering resources; encoded imagery and terrain data stay in the app's caches.
 
 The 2D map opens once on the rocket's first fix, else on your position, else
 on the pad, unless you moved it or follow mode is on. Switching to 3D keeps the

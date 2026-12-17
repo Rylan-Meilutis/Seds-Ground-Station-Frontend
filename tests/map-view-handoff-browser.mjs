@@ -67,6 +67,8 @@ try {
             style:{version:8,sources:{[TILE_SOURCE_ID]:{type:'raster',tiles:[tileProtocolTemplate()],tileSize:256,maxzoom:14}},layers:[{id:'sample',source:TILE_SOURCE_ID,type:'raster',paint:{'raster-fade-duration':0}}]}});
         window.__gs26_ground_map=map;
         setGroundMapRuntimeActive(true);
+        // The tab starts in its 2D view, as map_3d.rs view_js marks it ('2d'): only a change from it keeps 2D on screen.
+        overlay.dataset.mapView='2d';
         const size=17,values=new Uint8Array(2*size*size);
         for(let i=0;i<size*size;i++)values[2*i]=(i%size)*4;
         const dem={available:true,format:'gs26.heightmap',version:1,lat_deg:lat,lon_deg:lon,size,extent_m:12000,spacing_m:750,zoom:10,min_m:10,max_m:17,encoding:'u16le-base64',base_m:10,scale_m:0.1,values:btoa(String.fromCharCode(...values))};

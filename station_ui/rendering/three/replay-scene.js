@@ -1247,6 +1247,9 @@ export function switchMapSurface(container, mode, opts, mount, cameraState) {
     stopped = true; events.abort(); cancelAnimationFrame(frame); cancelAnimationFrame(cameraFrame); fade?.cancel(); view?.stopGestureAnim?.();
     if (view) view.afterMapFrame = null;
   };
+  // The 2D map stands in only for a change from the 2D view the reader was looking at. A map tab
+  // that opens in 3D shows the 3D view at once and covers the 2D map, which then draws nothing.
+  const fromFlat = !!flat && container.dataset.mapView === '2d';
   container.__gs26Handoff = {mode, cancel};
   container.dataset.mapView = mode;
   const finish = () => {
@@ -1300,8 +1303,8 @@ export function switchMapSurface(container, mode, opts, mount, cameraState) {
     frame = requestAnimationFrame(waitForFlatFrame);
     return null;
   }
-  container.style.display = 'block';container.style.pointerEvents = 'none';
-  if (flat) {flat.style.visibility = '';container.style.opacity = '0';}
+  container.style.display = 'block';
+  if (fromFlat) {container.style.pointerEvents = 'none';flat.style.visibility = '';container.style.opacity = '0';}
   if (!view) view = mount(container, {...opts, viewState:cameraState(opts.viewState)});
   else {
     view.suspended = false;view.resumeMapTiles?.();view.clipmap?.pump();
@@ -1313,6 +1316,7 @@ export function switchMapSurface(container, mode, opts, mount, cameraState) {
     return view;
   }
   view.host.inert = false;
+  if (!fromFlat) {finish();view.invalidate();return view;}
   view.afterMapFrame = () => {
     const ground = view.terrain;
     if (!ground || ground.placeholder) return;
