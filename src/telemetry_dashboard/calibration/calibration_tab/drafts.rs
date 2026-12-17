@@ -52,6 +52,11 @@ pub(crate) struct CalibrationSensorSpec {
     /// The input selected now for this sensor (`sensors[].input`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) input: Option<SensorInput>,
+    /// Re-zero offset (expected units) above which the Calibration Fit card
+    /// suggests recalibrating (`sensors[].recalibrate_offset`, the station
+    /// parameter `recalibrate_offset_kg`). Omitted: no suggestion.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) recalibrate_offset: Option<f64>,
 }
 
 /// A sensor's selected input as the station names it.

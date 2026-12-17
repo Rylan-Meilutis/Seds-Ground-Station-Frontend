@@ -682,18 +682,34 @@ pub(super) fn fit_details_text_voltage(
         .or_else(|| fit.and_then(|f| f.x0))
         .map(|v| format!(", zero {}", unit.format(v, 6)))
         .unwrap_or_default();
+    // What is drawn is the re-zeroed curve base(V) - base(zero): name the
+    // offset so the text evaluates to the drawn line.
+    let offset = rezero_offset(cfg, channel);
+    let shown_offset = zero_raw_for_channel_key(cfg, channel).is_some() && offset.abs() >= 0.0005;
     if matches!(fit_type, "poly2" | "poly3" | "poly4") {
         let coefficients = fit_details_text_parts((linear, fit))?;
         let slope = fit_span_slope(cfg, channel, &readings)
             .map(|m| format!("; mean slope {m:.4} kg/V over the points"))
             .unwrap_or_default();
+        let rezero = if shown_offset {
+            format!("; minus the re-zero offset {offset:.4} kg")
+        } else {
+            String::new()
+        };
         return Some(format!(
-            "kg = {fit_type}(V): {coefficients} (x in V){slope}{zero}"
+            "kg = {fit_type}(V): {coefficients} (x in V){rezero}{slope}{zero}"
         ));
     }
     let m = linear.m?;
+    let b = linear.b.unwrap_or(0.0);
+    if shown_offset {
+        return Some(format!(
+            "kg = m·V + b: slope {m:.4} kg/V, intercept {:+.4} kg after the re-zero (fit b {b:+.4} kg, re-zero offset {:+.4} kg){zero}",
+            b - offset,
+            -offset
+        ));
+    }
     Some(format!(
-        "kg = m·V + b: slope {m:.4} kg/V, intercept {:+.4} kg{zero}",
-        linear.b.unwrap_or(0.0)
+        "kg = m·V + b: slope {m:.4} kg/V, intercept {b:+.4} kg{zero}"
     ))
 }

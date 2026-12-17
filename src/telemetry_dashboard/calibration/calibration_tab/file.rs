@@ -41,6 +41,10 @@ pub(super) struct GenericCalibrationChannel {
     pub(super) points: Vec<CalibrationPoint>,
     #[serde(default)]
     pub(super) fit: Option<FitMeta>,
+    /// When a station re-zero last moved `zero_raw` (station wall clock ms;
+    /// `zero_changed_ms`). Kept on a save; only dates the re-zero offset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) zero_changed_ms: Option<i64>,
 }
 
 /// Calibration file format: version 2 stores load-cell zeros, points and fits

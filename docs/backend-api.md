@@ -832,6 +832,11 @@ same backend-defined precision. Optional `sender_id` names the board the sensor 
 temperature then take only rows from that sender received within the last 2 s. Without it a
 load cell is read from `DAQ` and any other sensor from any sender.
 
+Optional `recalibrate_offset` (the kg sensors; GroundStation26 serves its station parameter
+`recalibrate_offset_kg`, default 2): the Calibration Fit card suggests recalibrating when the
+channel's re-zero offset, what its fit reads at its `zero_raw`, is larger
+([calibration-fit-card.md](calibration-fit-card.md)). Without it no suggestion is shown.
+
 Optional `repeat_points: true` keeps every capture, also several at the same known value: each point
 then carries `direction` (`up` or `down`, from the previous capture) and `at_ms` (capture time, UTC
 ms), and the point list shows how far a `down` point reads from the `up` point at the same value.

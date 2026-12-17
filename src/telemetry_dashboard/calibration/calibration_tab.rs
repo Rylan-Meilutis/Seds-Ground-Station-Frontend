@@ -23,6 +23,8 @@ mod points;
 use points::*;
 mod fit;
 use fit::*;
+mod fit_view;
+use fit_view::*;
 mod panels;
 use panels::*;
 mod rezero;
@@ -34,6 +36,8 @@ mod calibration_sequence_tests;
 
 #[cfg(test)]
 mod calibration_eval_tests;
+#[cfg(test)]
+mod fit_view_tests;
 
 #[component]
 pub fn CalibrationTab(
@@ -636,66 +640,98 @@ pub fn CalibrationTab(
     let pad_r = 14.0_f32;
     let pad_t = 14.0_f32;
     let pad_b = 28.0_f32;
-    let mut x_min = display_points
+    // One reference: the re-zeroed curve the station reads, with each point
+    // drawn where it lies on it (fit_view.rs). The zero reads 0 there.
+    let plot_xy: Vec<(f32, f32)> = display_points
         .iter()
-        .map(|(x, _, _)| *x)
+        .map(
+            |(raw, expected, selection)| match (selection, cfg.read().as_ref()) {
+                (SelectedCalibrationPoint::Weighted(_), Some(c)) => {
+                    plotted_point(c, &channel_key, *raw, *expected)
+                }
+                _ => (*raw, *expected),
+            },
+        )
+        .collect();
+    let mut x_min = plot_xy
+        .iter()
+        .map(|(x, _)| *x)
         .min_by(f32::total_cmp)
         .unwrap_or(0.0);
-    let mut x_max = display_points
+    let mut x_max = plot_xy
         .iter()
-        .map(|(x, _, _)| *x)
-        .max_by(f32::total_cmp)
-        .unwrap_or(1.0);
-    let mut y_min = display_points
-        .iter()
-        .map(|(_, y, _)| *y)
-        .min_by(f32::total_cmp)
-        .unwrap_or(0.0);
-    let mut y_max = display_points
-        .iter()
-        .map(|(_, y, _)| *y)
+        .map(|(x, _)| *x)
         .max_by(f32::total_cmp)
         .unwrap_or(1.0);
     if (x_max - x_min).abs() < 1e-6 {
         x_min -= 1.0;
         x_max += 1.0;
     }
+    let x_pad = (x_max - x_min) * 0.1;
+    x_min -= x_pad;
+    x_max += x_pad;
+    let fit_xy = cfg
+        .read()
+        .as_ref()
+        .map(|c| fit_samples(c, &channel_key, x_min, x_max, 80))
+        .unwrap_or_default();
+    // The y range holds the points and the whole line: nothing is clamped.
+    let mut y_min = plot_xy
+        .iter()
+        .chain(fit_xy.iter())
+        .map(|(_, y)| *y)
+        .min_by(f32::total_cmp)
+        .unwrap_or(0.0);
+    let mut y_max = plot_xy
+        .iter()
+        .chain(fit_xy.iter())
+        .map(|(_, y)| *y)
+        .max_by(f32::total_cmp)
+        .unwrap_or(1.0);
     if (y_max - y_min).abs() < 1e-6 {
         y_min -= 1.0;
         y_max += 1.0;
     }
-    let x_pad = (x_max - x_min) * 0.1;
-    let y_pad = (y_max - y_min) * 0.15;
-    x_min -= x_pad;
-    x_max += x_pad;
+    let y_pad = (y_max - y_min) * 0.08;
     y_min -= y_pad;
     y_max += y_pad;
-    let sx =
-        |x: f32| pad_l + ((x - x_min) / (x_max - x_min)).clamp(0.0, 1.0) * (plot_w - pad_l - pad_r);
-    let sy = |y: f32| {
-        pad_t + (1.0 - ((y - y_min) / (y_max - y_min)).clamp(0.0, 1.0)) * (plot_h - pad_t - pad_b)
-    };
-    let scatter_xy: Vec<(f32, f32)> = display_points
+    let sx = |x: f32| pad_l + ((x - x_min) / (x_max - x_min)) * (plot_w - pad_l - pad_r);
+    let sy = |y: f32| pad_t + (1.0 - ((y - y_min) / (y_max - y_min))) * (plot_h - pad_t - pad_b);
+    let scatter_xy: Vec<(f32, f32)> = plot_xy.iter().map(|(x, y)| (sx(*x), sy(*y))).collect();
+    let fit_path = fit_xy
         .iter()
-        .map(|(x, y, _)| (sx(*x), sy(*y)))
-        .collect();
-    let fit_path = cfg
+        .enumerate()
+        .map(|(i, (x, y))| {
+            format!(
+                "{}{:.2},{:.2} ",
+                if i == 0 { "M" } else { "L" },
+                sx(*x),
+                sy(*y)
+            )
+        })
+        .collect::<String>();
+    // The 0 line, when the range crosses it.
+    let zero_line_y = (y_min < 0.0 && y_max > 0.0).then(|| sy(0.0));
+    let rezero_offset_now = cfg
         .read()
         .as_ref()
-        .map(|c| {
-            let samples = 80;
-            let mut d = String::new();
-            for i in 0..samples {
-                let t = i as f32 / (samples - 1) as f32;
-                let x = x_min + t * (x_max - x_min);
-                if let Some(y) = eval_fit_key(c, &channel_key, x) {
-                    let cmd = if d.is_empty() { "M" } else { "L" };
-                    d.push_str(&format!("{cmd}{:.2},{:.2} ", sx(x), sy(y)));
-                }
-            }
-            d
-        })
-        .unwrap_or_default();
+        .map(|c| rezero_offset(c, &channel_key))
+        .unwrap_or(0.0);
+    let rezero_note = cfg.read().as_ref().and_then(|c| {
+        rezero_shift_label(
+            c,
+            &channel_key,
+            reading_unit,
+            raw_precision,
+            &expected_unit,
+            crate::telemetry_dashboard::format_timestamp_ms_local_datetime,
+        )
+    });
+    let recalibration_note = recalibration_suggestion(
+        rezero_offset_now,
+        selected_sensor.as_ref().and_then(|s| s.recalibrate_offset),
+        &expected_unit,
+    );
     let highlighted_plot_point_idx = (*inspected_point_idx.read()).or(*selected_point.read());
     let inspected_plot_point_idx = *inspected_point_idx.read();
     let active_plot_point = inspected_plot_point_idx.and_then(|selection| {
@@ -776,8 +812,17 @@ pub fn CalibrationTab(
                 let residual = cfg
                     .read()
                     .as_ref()
-                    .and_then(|c| point_residual_kg(c, &channel_key, *raw, *expected))
-                    .map(|r| format!("  residual {r:+.3} kg"))
+                    .map(|c| {
+                        point_fit_text(
+                            c,
+                            &channel_key,
+                            *selection,
+                            *raw,
+                            *expected,
+                            "  ",
+                            &expected_unit,
+                        )
+                    })
                     .unwrap_or_default();
                 format!(
                     "{expected:.3} kg <- {}{residual}{note}",
@@ -836,8 +881,17 @@ pub fn CalibrationTab(
             let residual = cfg
                 .read()
                 .as_ref()
-                .and_then(|c| point_residual_kg(c, &channel_key, *raw, *expected))
-                .map(|r| format!(" · residual {r:+.3} kg"))
+                .map(|c| {
+                    point_fit_text(
+                        c,
+                        &channel_key,
+                        *selection,
+                        *raw,
+                        *expected,
+                        " · ",
+                        &expected_unit,
+                    )
+                })
                 .unwrap_or_default();
             let raw_label = if reading_unit.is_voltage() {
                 format!("{}{residual}", reading_unit.format(*raw, raw_precision))
@@ -1745,6 +1799,12 @@ pub fn CalibrationTab(
                         "{fit_equation_text}"
                     }
                 }
+                if let Some(note) = rezero_note.clone() {
+                    div { class: "gs26-cal-rezero-shift", style: "padding:0 8px 6px 8px; color:{theme.text_secondary}; font-size:12px;", "{note}" }
+                }
+                if let Some(note) = recalibration_note.clone() {
+                    div { class: "gs26-cal-recalibrate", style: "margin:0 8px 8px 8px; padding:6px 10px; border-radius:10px; border:1px solid {theme.warning_border}; background:{theme.warning_background}; color:{theme.warning_text}; font-size:12px;", "{note}" }
+                }
                 div {
                     class: "gs26-cal-plot",
                     style: "position:relative; width:100%; height:260px; overflow:visible;",
@@ -1756,8 +1816,12 @@ pub fn CalibrationTab(
                     rect { x:"0", y:"0", width:"{plot_w}", height:"{plot_h}", fill:"{theme.panel_background_alt}" }
                     line { x1:"{pad_l}", y1:"{pad_t}", x2:"{pad_l}", y2:"{plot_h - pad_b}", stroke:"{theme.border_strong}", "stroke-width":"1" }
                     line { x1:"{pad_l}", y1:"{plot_h - pad_b}", x2:"{plot_w - pad_r}", y2:"{plot_h - pad_b}", stroke:"{theme.border_strong}", "stroke-width":"1" }
+                    if let Some(y0) = zero_line_y {
+                        line { class: "gs26-cal-zero-line", x1:"{pad_l}", y1:"{y0}", x2:"{plot_w - pad_r}", y2:"{y0}", stroke:"{theme.border_strong}", "stroke-width":"1", "stroke-dasharray":"4 4" }
+                        text { class: "gs26-cal-plot-axis", x:"{pad_l + 4.0}", y:"{y0 - 4.0}", fill:"{theme.text_muted}", "font-size":"11", "0 {expected_unit}" }
+                    }
                     if !fit_path.is_empty() {
-                        path { d: "{fit_path}", fill:"none", stroke:"{fit_color}", "stroke-width":"2.5" }
+                        path { class: "gs26-cal-fit-line", d: "{fit_path}", fill:"none", stroke:"{fit_color}", "stroke-width":"2.5" }
                     }
                     for (cx, cy, selection) in plotted_points.clone().into_iter() {
                         circle {
@@ -1766,9 +1830,11 @@ pub fn CalibrationTab(
                             cx:"{cx}",
                             cy:"{cy}",
                             r: if highlighted_plot_point_idx == Some(selection) { "{GRAPH_POINT_RADIUS_ACTIVE}" } else { "{GRAPH_POINT_RADIUS_IDLE}" },
-                            fill: if highlighted_plot_point_idx == Some(selection) { "{theme.info_accent}" } else { "{theme.warning_text}" },
-                            stroke: if highlighted_plot_point_idx == Some(selection) { "{theme.info_text}" } else { "none" },
-                            "stroke-width": if highlighted_plot_point_idx == Some(selection) { "1.5" } else { "0" },
+                            "data-kind": if selection == SelectedCalibrationPoint::Zero { "zero" } else { "point" },
+                            // The zero is where the line reads 0, not a calibration point: a ring.
+                            fill: if highlighted_plot_point_idx == Some(selection) { "{theme.info_accent}" } else if selection == SelectedCalibrationPoint::Zero { "none" } else { "{theme.warning_text}" },
+                            stroke: if highlighted_plot_point_idx == Some(selection) { "{theme.info_text}" } else if selection == SelectedCalibrationPoint::Zero { "{fit_color}" } else { "none" },
+                            "stroke-width": if highlighted_plot_point_idx == Some(selection) { "1.5" } else if selection == SelectedCalibrationPoint::Zero { "2" } else { "0" },
                             style: "cursor:pointer;",
                             onmouseenter: {
                                 let mut inspected_point_idx = inspected_point_idx;
@@ -1809,6 +1875,9 @@ pub fn CalibrationTab(
                                     inspected_point_idx.set(Some(selection));
                                 }
                             }
+                        }
+                        if selection == SelectedCalibrationPoint::Zero {
+                            text { class: "gs26-cal-zero-label", x:"{cx + 8.0}", y:"{cy - 8.0}", fill:"{fit_color}", "font-size":"11", "zero" }
                         }
                     }
                     text { class: "gs26-cal-plot-axis", x:"6", y:"14", fill:"{theme.text_muted}", "font-size":"11", {format!("y max {:.3}", y_max)} }
