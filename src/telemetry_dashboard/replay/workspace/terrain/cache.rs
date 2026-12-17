@@ -13,7 +13,7 @@ pub(crate) struct ReplayTerrainCache {
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
-struct Ground {
+pub(super) struct Ground {
     lat: f64,
     lon: f64,
     version: String,
@@ -44,7 +44,11 @@ impl Ground {
         })
     }
 
-    fn distance(&self, lat: f64, lon: f64) -> Option<f64> {
+    pub(super) fn centre(&self) -> [f64; 2] {
+        [self.lat, self.lon]
+    }
+
+    pub(super) fn distance(&self, lat: f64, lon: f64) -> Option<f64> {
         let north = (lat - self.lat) * 111_195.0;
         let east = ((lon - self.lon + 180.0).rem_euclid(360.0) - 180.0)
             * 111_195.0
@@ -101,42 +105,55 @@ impl ReplayTerrainCache {
         &self.base
     }
 
-    pub(super) async fn ground(&self, lat: f64, lon: f64) -> Option<Value> {
-        let mut nearby: Vec<_> = areas(&self.base)
+    pub(super) async fn coverage(&self) -> Vec<Ground> {
+        areas(&self.base)
             .await
             .into_iter()
             .rev()
-            .filter_map(|p| Some((p.distance(lat, lon)?, p)))
-            .collect();
-        nearby.sort_by(|a, b| a.0.total_cmp(&b.0));
-        for (_, ground) in nearby {
-            let Some(dem) =
-                terrain_cache::cached_json(&self.base, &ground.version, &ground.path, false).await
+            .filter(|area| valid_fix(area.lat, area.lon))
+            .take(MAX_AREAS)
+            .collect()
+    }
+
+    pub(super) async fn read_area(&self, ground: &Ground) -> Option<Value> {
+        let dem =
+            terrain_cache::cached_json(&self.base, &ground.version, &ground.path, false).await?;
+        Ground::from_reply(&ground.version, &ground.path, &dem)?;
+        for low_power in [false, true] {
+            let path = map_3d::buildings_path(ground.lat, ground.lon, low_power);
+            let Some(buildings) =
+                terrain_cache::cached_json(&self.base, &ground.version, &path, low_power).await
             else {
                 continue;
             };
-            if Ground::from_reply(&ground.version, &ground.path, &dem).is_none() {
+            if buildings["available"] != true
+                || buildings["tiles"].as_array().is_none_or(Vec::is_empty)
+            {
                 continue;
             }
-            for low_power in [false, true] {
-                let path = map_3d::buildings_path(ground.lat, ground.lon, low_power);
-                let Some(buildings) =
-                    terrain_cache::cached_json(&self.base, &ground.version, &path, low_power).await
-                else {
-                    continue;
-                };
-                if buildings["available"] != true
-                    || buildings["tiles"].as_array().is_none_or(Vec::is_empty)
-                {
-                    continue;
-                }
-                let near_path = map_3d::near_heightmap_path(ground.lat, ground.lon, low_power);
-                let near =
-                    terrain_cache::cached_json(&self.base, &ground.version, &near_path, low_power)
-                        .await;
-                return Some(
-                    serde_json::json!({"terrain":dem,"terrain_near":near,"buildings":buildings}),
-                );
+            let near_path = map_3d::near_heightmap_path(ground.lat, ground.lon, low_power);
+            let near =
+                terrain_cache::cached_json(&self.base, &ground.version, &near_path, low_power)
+                    .await;
+            return Some(
+                serde_json::json!({"terrain":dem,"terrain_near":near,"buildings":buildings}),
+            );
+        }
+        None
+    }
+
+    #[cfg(all(test, not(target_arch = "wasm32")))]
+    async fn ground(&self, lat: f64, lon: f64) -> Option<Value> {
+        let mut nearby: Vec<_> = self
+            .coverage()
+            .await
+            .into_iter()
+            .filter_map(|p| Some((p.distance(lat, lon)?, p)))
+            .collect();
+        nearby.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for (_, area) in nearby {
+            if let Some(reply) = self.read_area(&area).await {
+                return Some(reply);
             }
         }
         None

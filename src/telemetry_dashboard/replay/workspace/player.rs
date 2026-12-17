@@ -184,10 +184,7 @@ fn views(data: &Archive) -> Vec<Choice> {
         label: label.into(),
         unavailable: (!ok).then(|| reason.to_owned()),
     };
-    let has_report = data.overlay["thrust"]["points"].is_array()
-        || data.overlay["series"]
-            .as_array()
-            .is_some_and(|v| !v.is_empty());
+    let has_report = observations::has_recorded_graphs(&data.overlay, data.start, data.end);
     let has_diagram = observations::has_drawings(c);
     if !has_track && has_report {
         choices.extend(cameras.iter().cloned());

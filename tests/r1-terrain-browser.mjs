@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {desk} from './fixtures/replay-workspace/peer.mjs';
-import {first,localDocument} from './fixtures/replay-workspace/archive.mjs';
+import {first,second,localDocument} from './fixtures/replay-workspace/archive.mjs';
 import {heights,waitFor} from './fixtures/replay-workspace/screens.mjs';
 import {large} from './lib/phone-width.mjs';
 
@@ -15,7 +15,8 @@ const browser=await chromium.launch({headless:true,executablePath:process.env.CH
     args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
 
 const z=15,x=17500,y=15400,n=2**z;
-const longitude=(x+.5)/n*360-180;
+const tileLongitude = tileX => (tileX+.5)/n*360-180;
+const longitude=tileLongitude(x);
 const latitude=Math.atan(Math.sinh(Math.PI*(1-2*(y+.5)/n)))*180/Math.PI;
 const points=[0,1000,8000,12000].map((offset,i)=>({timestamp_ms:first.start_ms+offset,
     latitude:latitude+i*.0001,longitude,altitude_m:3+i,break_before:i===2,
@@ -38,7 +39,7 @@ const terrain={available:true,format:'gs26.heightmap',version:1,encoding:'u16le-
     lat_deg:latitude,lon_deg:longitude,extent_m:12000,base_m:0,scale_m:.5,
     values:heightsBytes.toString('base64'),attribution:'Invented grid'};
 
-async function raster(page) {
+async function raster(page,tileX=x) {
     const png=await page.evaluate(()=>{
         const c=document.createElement('canvas');c.width=32;c.height=32;
         const g=c.getContext('2d');g.fillStyle='#82a958';g.fillRect(0,0,32,32);
@@ -48,7 +49,7 @@ async function raster(page) {
     const tiles={};
     for(let zoom=0;zoom<=19;zoom++){
         const scale=2**(zoom-z);
-        tiles[[zoom,Math.floor((x+.5)*scale),Math.floor((y+.5)*scale)].join('/')]=png;
+        tiles[[zoom,Math.floor((tileX+.5)*scale),Math.floor((y+.5)*scale)].join('/')]=png;
     }
     return tiles;
 }
@@ -97,17 +98,19 @@ function measureFlatMap(canvas,sideFraction) {
 }
 
 // Runs in the closed station page, using the same stores and readers as the app.
-async function seedStationCache({terrain,buildings,tiles}) {
+async function seedStationCache({areas,tiles}) {
     const owner=location.origin,version='synthetic-shelf';
-    const lat=terrain.lat_deg.toFixed(6),lon=terrain.lon_deg.toFixed(6);
-    const centre='lat='+lat+'&lon='+lon;
-    const path='/api/terrain/heightmap?'+centre+'&extent_m=12000&size=129';
     const cache=window.gs26TerrainReplyCache;
-    const entries=[
-        ['index',owner+'||replay-ground-coverage-v1',[{lat:Number(lat),lon:Number(lon),version,path}]],
-        ['heightmap',owner+'|'+version+'|'+path,terrain],
-        ['buildings',owner+'|'+version+'|/api/buildings?'+centre+'&radius_m=6000&max_buildings=40000&encoding=gs26-bldg-v2',buildings],
-    ];
+    const index=[],entries=[];
+    for(const {terrain,buildings} of areas){
+        const lat=terrain.lat_deg.toFixed(6),lon=terrain.lon_deg.toFixed(6);
+        const centre='lat='+lat+'&lon='+lon;
+        const path='/api/terrain/heightmap?'+centre+'&extent_m=12000&size=129';
+        index.push({lat:Number(lat),lon:Number(lon),version,path});
+        entries.push(['heightmap',owner+'|'+version+'|'+path,terrain],
+            ['buildings',owner+'|'+version+'|/api/buildings?'+centre+'&radius_m=6000&max_buildings=40000&encoding=gs26-bldg-v2',buildings]);
+    }
+    entries.push(['index',owner+'||replay-ground-coverage-v1',index]);
     for(const [label,key,value] of entries){
         const text=JSON.stringify(value);
         if(!await cache.put(key,text) || await cache.get(key)!==text)throw Error('C13 fixture readback failed for '+label);
@@ -128,6 +131,40 @@ async function seedStationCache({terrain,buildings,tiles}) {
         saved.push(zoom);
     }
     return {minZoom,saved,belowMinimum};
+}
+
+async function expectStationGround(map,at,area) {
+    await waitFor(async()=>map.evaluate((el,{at,area})=>{
+        if(el.dataset.recordedFix!==String(at) || el.dataset.mapCursor!==String(at))return false;
+        const credits=el.querySelector('[data-terrain-credits]');
+        if(!area)return el.dataset.sceneryState==='unavailable' && el.dataset.terrainMode==='wireframe' && credits.hidden;
+        return el.dataset.sceneryState==='ready' && ['cached','flat'].includes(el.dataset.terrainMode) &&
+            !credits.hidden && credits.innerText.includes(area);
+    },{at,area}), 'Expected '+(area || 'wireframe without saved scenery')+' at '+at,20000);
+}
+
+// Let the next actual raster read finish after a later seek. Wait for its
+// containing paint to settle before inspecting which map stayed visible.
+function holdNextRaster(root) {
+    const pane=root.r1Terrain, tiles=window.GS26;
+    const read=tiles.cachedTileDataUrls, paint=pane.paintGround;
+    const gate={started:false};
+    const blocked=new Promise(release=>{gate.release=release;});
+    const settled=new Promise(resolve=>{
+        pane.paintGround=async function(...args){
+            pane.paintGround=paint;
+            try{return await paint.apply(this,args);}finally{resolve();}
+        };
+    });
+    tiles.cachedTileDataUrls=async function(...args){
+        tiles.cachedTileDataUrls=read;
+        const result=await read.apply(this,args);
+        gate.started=true;
+        await blocked;
+        return result;
+    };
+    gate.settled=settled;
+    window.fixtureHeldRaster=gate;
 }
 
 async function chooseMap(page,pane=1) {
@@ -328,24 +365,47 @@ try {
     await peer.close();
     peer=await desk(browser,{width,height:heights[width],theme});
     const station=peer.page;
+    const eastX=x+32, eastLon=tileLongitude(eastX), uncoveredLon=tileLongitude(x-32);
+    const eastTerrain={...terrain,lon_deg:eastLon,attribution:'Invented east grid'};
+    const eastBuildings={...buildings,tiles:[{...buildings.tiles[0],x:eastX}],attribution:'Invented east rectangle'};
+    const stationTiles={...tiles,...await raster(station,eastX)};
+    const westToEast=points.map((p,i)=>i===points.length-1?{...p,longitude:eastLon,break_before:true}:p);
+    const startsOutside=westToEast.map((p,i)=>({...p,timestamp_ms:second.start_ms+(p.timestamp_ms-first.start_ms),
+        longitude:i===0?uncoveredLon:p.longitude,break_before:i===1 || p.break_before}));
+    const trajectoryReads=[];
+    for(const [record,savedPoints] of [[first,westToEast],[second,startsOutside]]){
+        await station.route(u=>u.origin===peerOrigin && u.pathname==='/api/recordings/'+record.id+'/replay/trajectory',route=>{
+            if(route.request().method()!=='GET'){
+                peer.state.violations.push('Unexpected saved trajectory request method');
+                return route.abort('blockedbyclient');
+            }
+            trajectoryReads.push(record.id);
+            return route.fulfill({json:{recording:record.id,points:savedPoints,events:[]}});
+        });
+    }
     // Keep cache setup in the test flow. Release the saved context only after its real stores can be read back.
     const replayRoute='/api/recordings/'+first.id+'/replay';
     const held=peer.hold(replayRoute+'/context');
-    await station.route(u=>u.origin===peerOrigin && u.pathname===replayRoute+'/trajectory',route=>{
-        if(route.request().method()!=='GET'){
-            peer.state.violations.push('Unexpected saved trajectory request method');
-            return route.abort('blockedbyclient');
-        }
-        return route.fulfill({json:{recording:first.id,...trajectory}});
-    });
     await peer.open(first.id);
     await station.waitForFunction(()=>window.gs26TerrainReplyCache?.get && window.GS26?.cachedTileDataUrls && typeof effectiveMinZoom==='function');
-    const seeded=await station.evaluate(seedStationCache,{terrain,buildings,tiles});
-    const levels=Object.keys(tiles).map(key=>Number(key.split('/')[0]));
+    const seeded=await station.evaluate(seedStationCache,{
+        areas:[{terrain,buildings},{terrain:eastTerrain,buildings:eastBuildings}],tiles:stationTiles,
+    });
+    const levels=Object.keys(stationTiles).map(key=>Number(key.split('/')[0]));
     assert.deepEqual(seeded.belowMinimum,levels.filter(level=>level<seeded.minZoom));
     assert.deepEqual(seeded.saved,levels.filter(level=>level>=seeded.minZoom));
     assert.ok(seeded.saved.length>0 && seeded.belowMinimum.length>0,'Fixture exercised supported and below-minimum zooms');
-    console.log('C13 cache verified index, heightmap, buildings and '+seeded.saved.length+' raster levels at or above zoom '+seeded.minZoom+'. Levels without a cache key: '+seeded.belowMinimum.length+'.');
+    console.log('C13 cache verified index, heightmap, buildings and '+seeded.saved.length+' raster tiles at or above zoom '+seeded.minZoom+'. Tiles below the minimum: '+seeded.belowMinimum.length+'.');
+    // Track actual C13 reads after the fixture's own readback. The distant DEM
+    // must stay on disk until the cursor goes there.
+    await station.evaluate(()=>{
+        const cache=window.gs26TerrainReplyCache, get=cache.get.bind(cache);
+        window.fixtureDemReads=[];
+        cache.get=key=>{
+            if(key.includes('/api/terrain/heightmap?'))window.fixtureDemReads.push(key);
+            return get(key);
+        };
+    });
     held.release();
     await station.locator('[data-r1-scrubber]').waitFor();
     const ready=await chooseMap(station);
@@ -359,9 +419,50 @@ try {
     assert.equal(await ready.getAttribute('data-map-recording'),first.id);
     await ready.getByText('Altitude 10 ft',{exact:true}).waitFor();
     await ready.getByText('Speed 0 ft/s',{exact:true}).waitFor();
+    await expectStationGround(ready,first.start_ms,terrain.attribution);
+    const demWasRead=lon=>station.evaluate(lon=>window.fixtureDemReads.some(key=>key.includes('lon='+lon.toFixed(6)+'&')),lon);
+    assert.equal(await demWasRead(longitude),true,'The initial area came from the persistent cache');
+    assert.equal(await demWasRead(eastLon),false,'A distant area was not read ahead of the cursor');
+    const stationScrubber=station.locator('[data-r1-scrubber]');
+    const firstReadCount=trajectoryReads.length;
+    await stationScrubber.press('End');
+    await expectStationGround(ready,first.end_ms,eastTerrain.attribution);
+    assert.equal(await demWasRead(eastLon),true,'Seeking to the other area read its own DEM');
+    await stationScrubber.press('Home');
+    await expectStationGround(ready,first.start_ms,terrain.attribution);
+    assert.equal(trajectoryReads.length,firstReadCount,'Crossing areas used the already opened track');
+
+    await station.locator('[data-replay-choose]').click();
+    await station.locator('[data-replay-pick="'+second.id+'"]').click();
+    await station.locator('[data-replay-workspace][data-recording="'+second.id+'"]').waitFor();
+    const later=await chooseMap(station);
+    await expectStationGround(later,second.start_ms,null);
+    const secondReadCount=trajectoryReads.length;
+    const secondPane=station.locator('[data-replay-pane]').filter({has:station.getByRole('button',{name:'Choose view for pane 1',exact:true})});
+    const stationFollow=secondPane.getByRole('button',{name:'Follow',exact:true});
+    await stationFollow.click();
+    assert.equal(await stationFollow.getAttribute('aria-pressed'),'true','Map follows the recorded fix through a cache boundary');
+    await later.evaluate(holdNextRaster);
+    await stationScrubber.press('ArrowRight');
+    await station.waitForFunction(()=>window.fixtureHeldRaster.started,null,{timeout:20000});
+    await stationScrubber.press('End');
+    try{
+        await expectStationGround(later,second.end_ms,eastTerrain.attribution);
+    }finally{
+        await station.evaluate(()=>window.fixtureHeldRaster.release());
+    }
+    await station.waitForFunction(()=>window.fixtureHeldRaster.settled.then(()=>true),null,{timeout:20000});
+    await expectStationGround(later,second.end_ms,eastTerrain.attribution);
+    await stationScrubber.press('Home');
+    await expectStationGround(later,second.start_ms,null);
+    await stationScrubber.press('ArrowRight');
+    await expectStationGround(later,second.start_ms+1000,terrain.attribution);
+    await stationScrubber.press('Home');
+    await expectStationGround(later,second.start_ms,null);
+    assert.equal(trajectoryReads.length,secondReadCount,'Entering cached coverage did not reload the track');
     assert.equal(peer.state.cacheMisses,0,'An offline R1 station replay made no raster GET');
     assert.ok(!peer.state.reads.some(p=>/^\/api\/(?:terrain|buildings)/.test(p)),'Cached terrain never made an API read');
-    console.log('R1 map passed file and station cache reuse, missing imagery/buildings, rotation, gap and rewind at '+width+' px in '+theme+'.');
+    console.log('R1 map passed file and station cache reuse, cross-area seeks, late raster, missing imagery/buildings, rotation, gap and rewind at '+width+' px in '+theme+'.');
 }finally{
     try{await peer?.close();}
     finally{await browser.close();}

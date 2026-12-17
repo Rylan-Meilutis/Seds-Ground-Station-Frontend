@@ -29,6 +29,7 @@ const values='[data-replay-observations="sensors"]', graph='[data-replay-chart="
 const primaryVideo='[data-replay-camera="camera:Bank"] video';
 const button=(scope,name)=>scope.getByRole('button',{name,exact:true});
 const named='Marsh field review';
+const marshMembers=sensors.map(sensor=>sensor.id);
 const layouts={
     'terrain-overview':['3D flight','System overview'],
     'cameras-graphs':['Bank','Marsh','Report graphs'],
@@ -254,17 +255,35 @@ function readingArtwork(svg,expected) {
 
 // Measure the archived rectangle and the fitted text in the rectangle's own SVG units.
 // Glyph bounds are local to their text element; the value and its group can both move.
-function freeFrameGeometry(svg) {
-    const frame=svg.querySelector('rect.pid-frame');
-    const archived=['x','y','width','height'].map(name=>Number(frame.getAttribute(name)));
-    const {x,y,width,height}=frame.getBBox();
+function marshFrameGeometry(svg,members) {
+    const [frame,...adjacent]=svg.querySelectorAll('rect.pid-frame');
+    const bounds=rect=>{
+        const archived=['x','y','width','height'].map(name=>Number(rect.getAttribute(name)));
+        const {x,y,width,height}=rect.getBBox();
+        return {archived,fitted:[x,y,width,height]};
+    };
     const toFrame=frame.getScreenCTM().inverse();
-    const bottoms=[...svg.querySelectorAll('[data-reading] text')].map(text=>{
+    // The separate reference reading in the crowded fixture is outside both frames.
+    const texts=members.flatMap(id=>[...svg.querySelectorAll('[data-reading="'+id+'"] text')]);
+    const bottoms=texts.map(text=>{
         const box=text.getBBox();
         const point=new DOMPoint(box.x,box.y+box.height);
         return point.matrixTransform(text.getScreenCTM()).matrixTransform(toFrame).y;
     });
-    return {archived,fitted:[x,y,width,height],readingBottom:Math.max(...bottoms)};
+    return {...bounds(frame),adjacent:adjacent.map(bounds),readingBottom:Math.max(...bottoms)};
+}
+
+function assertMarshFrame(frame,roomToGrow) {
+    assert.deepEqual(frame.archived,[5,4,550,235],'The archived Marsh rectangle is intact');
+    if(!roomToGrow){
+        assert.deepEqual(frame.fitted,frame.archived,'The enlarged crowded drawing preserves the full frame footprint');
+        return;
+    }
+    assert.deepEqual(frame.fitted.slice(0,3),frame.archived.slice(0,3),'Only the lower border can move');
+    // At regular size, fractional font metrics can need part of the gap even
+    // when the same gap is too small for the doubled readings.
+    const required=Math.max(frame.archived[3],frame.readingBottom+3-frame.archived[1]);
+    assert.ok(Math.abs(frame.fitted[3]-required)<1/64,'Fitted Marsh border follows the last reading '+JSON.stringify(frame));
 }
 
 async function crowdedFrameCheck(page,width) {
@@ -279,33 +298,35 @@ async function crowdedFrameCheck(page,width) {
     await reference.filter({hasText:/^72 cm$/}).waitFor({state:'attached'});
     const expected=sensors.map(s=>({id:s.id,label:s.label,value:atAnchor(s)}));
     expected.push({id:'reference',label:'Reference level',value:atAnchor(sensors[0])});
-    async function inspect(){
+    async function inspect(factor){
         await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
         assert.deepEqual(await svg.evaluate(readingArtwork,expected),[],'Adjoining frames and ungrouped reading');
-        return svg.evaluate(el=>{
-            const heights=[...el.querySelectorAll('rect.pid-frame')].map(r=>r.getBBox().height);
-            const value=el.querySelector('[data-reading="water"] .pid-reading-value');
+        const frame=await svg.evaluate(marshFrameGeometry,marshMembers);
+        assertMarshFrame(frame,factor===1);
+        const fieldBook=[330,250,225,65];
+        assert.deepEqual(frame.adjacent,[{archived:fieldBook,fitted:fieldBook}],'Field book retains its full archived footprint');
+        const heights=[frame.fitted[3],frame.adjacent[0].fitted[3]];
+        const glyph=await svg.locator('[data-reading="water"] .pid-reading-value').evaluate(value=>{
             const range=document.createRange();range.selectNodeContents(value);
-            return {heights,glyphHeight:range.getBoundingClientRect().height,font:parseFloat(getComputedStyle(value).fontSize)};
+            return {glyphHeight:range.getBoundingClientRect().height,font:parseFloat(getComputedStyle(value).fontSize)};
         });
+        return {heights,frame,...glyph};
     }
-    const normal=await inspect();
-    assert.deepEqual(normal.heights,[235,65]);
+    const normal=await inspect(1);
     let enlarged;
     try{
         await large(page,root,true,2);
-        enlarged=await inspect();
-        assert.deepEqual(enlarged.heights,normal.heights,'No free space to extend the Marsh frame');
+        enlarged=await inspect(2);
         assert.ok(Math.abs(enlarged.font/normal.font-2)<.015,'True doubled SVG value type');
         if(width===430)assert.ok(enlarged.glyphHeight>=normal.glyphHeight*1.9,'Crowded phone drawing keeps enlarged glyphs legible');
         await seek(page,9);
         await reference.filter({hasText:/^70 cm$/}).waitFor({state:'attached'});
         await seek(page,notebook.anchor);
         await reference.filter({hasText:/^72 cm$/}).waitFor({state:'attached'});
-        assert.deepEqual((await inspect()).heights,normal.heights,'Seeking does not accumulate frame growth');
+        assert.deepEqual((await inspect(2)).heights,enlarged.heights,'Seeking does not accumulate frame growth at doubled text size');
     }finally{await large(page,root,false);}
-    const restored=await inspect();
-    assert.deepEqual(restored.heights,normal.heights);
+    const restored=await inspect(1);
+    assert.deepEqual(restored.heights,normal.heights,'Restoring normal text restores the fitted frames');
     assert.ok(Math.abs(restored.glyphHeight-normal.glyphHeight)<1,'Restoring normal text restores reading size');
     return {normal,enlarged,restored};
 }
@@ -478,15 +499,11 @@ async function photograph(page,width,layout,label,subject) {
             id:s.id,label:s.label,value:atAnchor(s),
         }))):[];
         assert.deepEqual(artworkIssues,[],'The drawing keeps its labels inside their own shapes');
-        const frame=await svg.count()?await svg.evaluate(freeFrameGeometry):null;
+        const frame=await svg.count()?await svg.evaluate(marshFrameGeometry,marshMembers):null;
         if(frame){
-            assert.deepEqual(frame.archived,[5,4,550,235],'The archived Marsh rectangle is intact');
-            assert.deepEqual(frame.fitted.slice(0,3),frame.archived.slice(0,3),'Only the lower border can move');
+            assertMarshFrame(frame,true);
+            assert.deepEqual(frame.adjacent,[],'The open drawing has one frame');
             const height=frame.fitted[3];
-            // A frame with free space may grow just enough for the three-unit
-            // reading margin, even at regular size with fractional font metrics.
-            const required=Math.max(frame.archived[3],frame.readingBottom+3-frame.archived[1]);
-            assert.ok(Math.abs(height-required)<1/64,'Fitted Marsh border follows the last reading '+JSON.stringify(frame));
             if(factor===1)regularFrameHeight=height;
             else assert.ok(height>regularFrameHeight,'Free space accommodates the enlarged Marsh readings');
         }

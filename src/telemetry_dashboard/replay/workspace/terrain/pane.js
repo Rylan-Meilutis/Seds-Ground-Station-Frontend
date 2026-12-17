@@ -145,6 +145,50 @@
         let loading=source.mayHaveGround===true;
         let ground=null,prepared=null, t=Number(root.dataset.cursorMs), yaw=.72,drag=null;
         const active=()=>!life.signal.aborted && root.isConnected && root.r1Terrain===api;
+        // Snapshot the local C13 coverage index once. There is no cache read on an ordinary
+        // cursor tick. At most two jobs can be outstanding, and the latest cursor wins.
+        let coverage=null, notify=null, endWatch=null, wanted=null, epoch=0, groundArea=null;
+        const jobs=new Map(), failedAreas=new Set(), missedTiles=new Map();
+        let groundZoom=0;
+        function rasterCell(gps,zoom){
+            const size=2**zoom, rad=gps[0]*Math.PI/180;
+            const x=Math.floor((gps[1]+180)/360*size);
+            const y=Math.floor((1-Math.asinh(Math.tan(rad))/Math.PI)/2*size);
+            return x+'/'+y;
+        }
+        function chooseArea() {
+            if(!coverage)return;
+            const {marker}=position(rows,t);
+            const gps=rows[marker]?.gps;
+            let next=null, distance=Infinity;
+            if(gps && ground && ground.covers(gps))next=groundArea;
+            else if(gps){
+                coverage.forEach((centre,i)=>{
+                    if(failedAreas.has(i))return;
+                    const [x,,z]=localPoint(gps,[centre[0],centre[1],gps[2]]);
+                    if(Math.abs(x)>6000 || Math.abs(z)>6000)return;
+                    // In overlapping DEMs, do not alternate two partial rasters endlessly.
+                    // A tile boundary can change coverage; moving within one cannot.
+                    if(i===groundArea){
+                        missedTiles.set(i,{zoom:groundZoom,cell:rasterCell(gps,groundZoom)});
+                        return;
+                    }
+                    const miss=missedTiles.get(i);
+                    if(miss && miss.cell===rasterCell(gps,miss.zoom))return;
+                    const d=x*x+z*z;
+                    if(d<distance){next=i;distance=d;}
+                });
+            }
+            if(next!==wanted){
+                wanted=next;epoch++;
+                for(const job of jobs.values())if(!job.installed)job.abort.abort();
+            }
+            loading=next!==null && next!==groundArea;
+            if(!loading || jobs.has(epoch) || jobs.size>=2)return;
+            jobs.set(epoch,{area:next,marker,gps,abort:new AbortController()});
+            notify([epoch,next,gps[0],gps[1]]);
+        }
+        const valid = ticket => active() && (ticket==null || (ticket===epoch && jobs.has(ticket)));
         function render(){
             if(!active())return;
             const {index,marker}=position(rows,t);
@@ -200,15 +244,16 @@
         const resize=new ResizeObserver(()=>root.isConnected ? render() : api.dispose());
         resize.observe(surface);
 
-        async function prepare(folder,extras) {
-            if(!origin || !active() || !extras?.terrain || !extras.buildings)return [];
+        async function prepare(folder,extras,ticket) {
+            const focus=ticket==null?origin:jobs.get(ticket)?.gps;
+            if(!focus || !valid(ticket) || !extras?.terrain || !extras.buildings)return [];
             try{
                 const modules=await localModules(folder);
-                if(!active()) return [];
+                if(!valid(ticket)) return [];
                 const hm=modules.terrain.decodeHeightmap(extras.terrain);
                 const buildings=modules.buildings.decodeBuildingsDoc(extras.buildings);
                 if(!hm || !buildings?.count || !within(hm.extent_m,1,60000))return [];
-                const [x,,z]=localPoint(origin,[hm.lat,hm.lon,origin[2]]);
+                const [x,,z]=localPoint(focus,[hm.lat,hm.lon,focus[2]]);
                 if(Math.abs(x)>hm.extent_m/2||Math.abs(z)>hm.extent_m/2)return [];
                 const full=modules.terrain.imageryPlan(hm.lat,hm.lon,hm.extent_m,{maxTiles:36});
                 const nearSide=hm.extent_m*Math.max(2,Math.round((hm.size-1)/4))/(hm.size-1);
@@ -223,14 +268,22 @@
                     }
                 }
                 const imageryAttribution=extras.imagery_attribution || modules.terrain.IMAGERY_ATTRIBUTION;
-                prepared={modules,extras,hm,tiles,buildingData:buildings,imageryAttribution};
+                // A station DEM may have raster coverage for just part of its footprint.
+                // Keep the scene usable when the cursor later reaches one of those tiles.
+                const fromCache=ticket!=null;
+                const sceneOrigin=fromCache?[hm.lat,hm.lon,focus[2]]:focus;
+                const data={modules,extras,hm,tiles,buildingData:buildings,imageryAttribution,origin:sceneOrigin,fromCache};
+                if(ticket==null)prepared=data;
+                else jobs.get(ticket).prepared=data;
                 return tiles.map(([z,x,y])=>[z,((x%2**z)+2**z)%2**z,y]);
             }catch{return [];}
         }
 
-        async function paintGround(base,nativeImages) {
-            if(!active()||!prepared)return;
-            const {extras,tiles}=prepared;
+        async function paintGround(base,nativeImages,ticket) {
+            const job=jobs.get(ticket), data=ticket==null?prepared:job?.prepared;
+            if(!valid(ticket)||!data)return;
+            const {extras,tiles}=data;
+            const signal=job?.abort.signal ?? life.signal;
             const imagery=new Map();
             let view=null;
             try{
@@ -247,7 +300,7 @@
                         if(!batch.every((_,i)=>nativeImages?.[offset+i])){
                             cached=await window.GS26?.cachedTileDataUrls?.(batch,provider)||[];
                         }
-                        if(!active())return;
+                        if(!valid(ticket))return;
                         batch.forEach((tile,i)=>{
                             const bytes=rasterBytes(nativeImages?.[offset+i])||rasterBytes(cached[i]);
                             if(bytes && retained+bytes.byteLength<=8*1024*1024){
@@ -267,11 +320,18 @@
                         imagery.set(key,data);
                     }
                 }
-                if(!imagery.size || !active())return;
-                view=await scenery(surface,prepared,imagery,rows,extent,life.signal);
-                if(active() && !view)view=await window.GS26RecordedRaster.create(surface,prepared,imagery,rows,extent,life.signal);
-                if(!active()||!view){view?.dispose();return;}
+                if(!imagery.size || !valid(ticket))return;
+                view=await scenery(surface,data,imagery,rows,extent,signal);
+                if(valid(ticket) && !view)view=await window.GS26RecordedRaster.create(surface,data,imagery,rows,extent,signal);
+                if(!valid(ticket)||!view){view?.dispose();return;}
+                ground?.dispose();
                 ground=view;
+                if(job){
+                    groundArea=job.area;
+                    groundZoom=Math.max(...tiles.map(([z])=>z));
+                    job.installed=true;
+                    if(!view.covers(rows[anchor].gps))anchor=job.marker;
+                }
                 if(credits){
                     showSources(credits.querySelector('[data-terrain-sources]'),view.attribution);
                     credits.hidden=!view.attribution;
@@ -280,15 +340,33 @@
             }catch{view?.dispose();}
         }
         const api={generation:source.generation,prepare,paintGround,
-            complete(){loading=false;render();},
-            seek(value){t=value;render();},
-            dispose(){life.abort();resize.disconnect();ground?.dispose();wire.remove();if(root.r1Terrain===api)delete root.r1Terrain;}};
+            watchCache(centres,send,stop){
+                coverage=centres;notify=send;endWatch=stop;
+                chooseArea();render();
+            },
+            complete(ticket){
+                if(ticket!=null){
+                    const job=jobs.get(ticket);
+                    if(ticket===epoch && job && groundArea!==job.area)failedAreas.add(job.area);
+                    jobs.delete(ticket);
+                    if(active())chooseArea();
+                }else loading=false;
+                render();
+            },
+            seek(value){t=value;chooseArea();render();},
+            dispose(){
+                life.abort();
+                for(const job of jobs.values())job.abort.abort();
+                jobs.clear();coverage=null;endWatch?.();
+                resize.disconnect();ground?.dispose();wire.remove();
+                if(root.r1Terrain===api)delete root.r1Terrain;
+            }};
         root.r1Terrain=api;render();return api;
     }
 
     async function scenery(surface,prepared,imagery,rows,extent,signal){
         const {modules,extras}=prepared,{T,terrain,buildings,track}=modules;
-        const origin=rows[0].gps;
+        const origin=prepared.origin;
         const canvas=canvasFor(surface);
         canvas.style.visibility='hidden';
         let renderer,ground,layer,line,dot;
@@ -316,7 +394,8 @@
                 return Math.abs(x)<=prepared.hm.extent_m/2 && Math.abs(z)<=prepared.hm.extent_m/2 &&
                     ground.imagery.some(slot=>slot.attached && ground.hasImageryAt(slot.plan.z,gps[0],gps[1]));
             };
-            if(signal.aborted||ground.source!=='dem'||!covers(origin)){dispose();return null;}
+            const hasCoverage=prepared.fromCache?ground.imagery.some(slot=>slot.attached):covers(origin);
+            if(signal.aborted||ground.source!=='dem'||!hasCoverage){dispose();return null;}
             scene.add(ground.group);
             layer=new buildings.BuildingsLayer(T,{enabled:true,lowPower:true});
             layer.setData(extras.buildings,(lat,lon)=>track.gpsToLocal([lat,lon,origin[2]],origin),ground.heightAt);

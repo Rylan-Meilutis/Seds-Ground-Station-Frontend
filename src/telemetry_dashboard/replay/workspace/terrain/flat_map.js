@@ -22,7 +22,7 @@
     async function create(surface, prepared, imagery, rows, extent, signal) {
         const {hm, modules, buildingData} = prepared;
         const zoom = 16, world = 256 * 2 ** zoom;
-        const origin = rows[0].gps;
+        const origin = prepared.origin ?? rows[0].gps;
         const [ox, oy] = modules.terrain.worldPixel(origin[0], origin[1], zoom);
         const localX = x => ((x - ox + 1.5 * world) % world) - world / 2;
         const project = ([lat, lon]) => {
@@ -54,7 +54,7 @@
             const coversLocal = ([x, y]) => Math.abs(x - centre[0]) <= halfArea &&
                 Math.abs(y - centre[1]) <= halfArea &&
                 tiles.some(t => x >= t.x && y >= t.y && x < t.x + t.size && y < t.y + t.size);
-            if (signal.aborted || !coversLocal([0, 0])) { dispose(); return null; }
+            if (signal.aborted || !tiles.length || (!prepared.fromCache && !coversLocal([0, 0]))) { dispose(); return null; }
 
             const outlines = [];
             const side = 256 * 2 ** (zoom - buildingData.z);

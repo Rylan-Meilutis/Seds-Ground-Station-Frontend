@@ -47,77 +47,14 @@ pub(crate) fn RecordedTerrainPane(
         document::eval(&format!(
             "{BRIDGE}\nconst root=document.getElementById('{host}');if(root)window.GS26RecordedTerrain.mount(root,{source});"
         ));
-        let origin = track
-            .points
-            .iter()
-            .find(|p| {
-                crate::geo_position::valid_lat_lon(p.latitude, p.longitude)
-                    && (-20_000.0..=10_000_000.0).contains(&p.altitude_m)
-                    && p.latitude.abs() <= 85.05113
-            })
-            .map(|p| (p.latitude, p.longitude));
+        let pane = format!("document.getElementById('{host}')?.r1Terrain");
         spawn(async move {
-            let pane = format!("document.getElementById('{host}')?.r1Terrain");
-            let load = async {
-                let Some((lat, lon)) = origin else { return };
-                let (extras, base) = if let Some(file) = bundle {
-                    (file, None)
-                } else if let Some(cache) = cache {
-                    let Some(cached) = cache.ground(lat, lon).await else {
-                        return;
-                    };
-                    (Rc::new(cached), Some(cache.base().to_owned()))
-                } else {
-                    return;
-                };
-                let local_modules = json!(THREE.to_string());
-                let prepare = format!(
-                    "const p={pane};return p?.generation==={generation}?await p.prepare({local_modules},{extras}):[];"
-                );
-                let Ok(tiles) = document::eval(&prepare).join::<Vec<[u32; 3]>>().await else {
-                    return;
-                };
-                if tiles.is_empty() || tiles.len() > 36 {
-                    return;
-                }
-                #[cfg(not(target_arch = "wasm32"))]
-                let native = if let Some(owner) = base.clone() {
-                    tokio::task::spawn_blocking(move || {
-                        use base64::Engine;
-                        let mut retained = 0;
-                        let images: Vec<_> = tiles
-                            .iter()
-                            .map(|&[z, x, y]| {
-                                if z > 22 || x >= 1 << z || y >= 1 << z {
-                                    return None;
-                                }
-                                let bytes = crate::read_cached_tile(&owner, z, x, y)?;
-                                if bytes.is_empty()
-                                    || bytes.len() > 2 * 1024 * 1024
-                                    || retained + bytes.len() > 8 * 1024 * 1024
-                                {
-                                    return None;
-                                }
-                                retained += bytes.len();
-                                Some(base64::engine::general_purpose::STANDARD.encode(bytes))
-                            })
-                            .collect();
-                        json!(images)
-                    })
-                    .await
-                    .unwrap_or(Value::Null)
-                } else {
-                    Value::Null
-                };
-                #[cfg(target_arch = "wasm32")]
-                let native = Value::Null;
-                let paint = format!(
-                    "const p={pane};if(p?.generation==={generation})await p.paintGround({},{native});return true;",
-                    json!(base)
-                );
-                let _ = document::eval(&paint).join::<bool>().await;
-            };
-            load.await;
+            if let Some(file) = bundle {
+                paint_ground(&pane, generation, None, &file, None).await;
+            } else if let Some(cache) = cache {
+                watch_cache(pane, generation, cache).await;
+                return;
+            }
             document::eval(&format!(
                 "const p={pane};if(p?.generation==={generation})p.complete();"
             ));
@@ -155,4 +92,91 @@ pub(crate) fn RecordedTerrainPane(
             }
         }
     }
+}
+
+/// The mounted pane selects a covering area from this station's bounded C13 index.
+/// It requests a new scene only on a coverage transition, and coalesces rapid seeks.
+async fn watch_cache(pane: String, generation: usize, cache: ReplayTerrainCache) {
+    let coverage = Rc::new(cache.coverage().await);
+    let centres: Vec<_> = coverage.iter().map(cache::Ground::centre).collect();
+    let mut watcher = document::eval(&format!(
+        "const p={pane};if(p?.generation==={generation}){{
+            await new Promise(done=>p.watchCache({},msg=>dioxus.send(msg),done));
+        }}dioxus.send(null);",
+        json!(centres)
+    ));
+    while let Ok(Some((ticket, area, lat, lon))) =
+        watcher.recv::<Option<(usize, usize, f64, f64)>>().await
+    {
+        let cache = cache.clone();
+        let coverage = Rc::clone(&coverage);
+        let pane = pane.clone();
+        spawn(async move {
+            if let Some(area) = coverage.get(area)
+                && area.distance(lat, lon).is_some()
+                && let Some(extras) = cache.read_area(area).await
+            {
+                paint_ground(&pane, generation, Some(ticket), &extras, Some(cache.base())).await;
+            }
+            document::eval(&format!(
+                "const p={pane};if(p?.generation==={generation})p.complete({ticket});"
+            ));
+        });
+    }
+}
+
+async fn paint_ground(
+    pane: &str,
+    generation: usize,
+    ticket: Option<usize>,
+    extras: &Value,
+    base: Option<&str>,
+) {
+    let local_modules = json!(THREE.to_string());
+    let ticket = json!(ticket);
+    let prepare = format!(
+        "const p={pane};return p?.generation==={generation}?await p.prepare({local_modules},{extras},{ticket}):[];"
+    );
+    let Ok(tiles) = document::eval(&prepare).join::<Vec<[u32; 3]>>().await else {
+        return;
+    };
+    if tiles.is_empty() || tiles.len() > 36 {
+        return;
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let native = if let Some(owner) = base.map(str::to_owned) {
+        tokio::task::spawn_blocking(move || {
+            use base64::Engine;
+            let mut retained = 0;
+            let images: Vec<_> = tiles
+                .iter()
+                .map(|&[z, x, y]| {
+                    if z > 22 || x >= 1 << z || y >= 1 << z {
+                        return None;
+                    }
+                    let bytes = crate::read_cached_tile(&owner, z, x, y)?;
+                    if bytes.is_empty()
+                        || bytes.len() > 2 * 1024 * 1024
+                        || retained + bytes.len() > 8 * 1024 * 1024
+                    {
+                        return None;
+                    }
+                    retained += bytes.len();
+                    Some(base64::engine::general_purpose::STANDARD.encode(bytes))
+                })
+                .collect();
+            json!(images)
+        })
+        .await
+        .unwrap_or(Value::Null)
+    } else {
+        Value::Null
+    };
+    #[cfg(target_arch = "wasm32")]
+    let native = Value::Null;
+    let paint = format!(
+        "const p={pane};if(p?.generation==={generation})await p.paintGround({},{native},{ticket});return true;",
+        json!(base)
+    );
+    let _ = document::eval(&paint).join::<bool>().await;
 }

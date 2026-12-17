@@ -7,6 +7,7 @@ use super::super::{
 };
 use crate::telemetry_dashboard::app_shell_theme;
 use dioxus::prelude::*;
+pub(super) use graphs::has_recorded_graphs;
 use serde_json::Value;
 use std::collections::BTreeMap;
 

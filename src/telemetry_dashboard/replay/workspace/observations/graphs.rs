@@ -126,15 +126,23 @@ fn prepare(doc: &Value, thrust: bool, start: i64, end: i64) -> Trace {
     trace
 }
 
+fn series(overlay: &Value) -> impl Iterator<Item = (&Value, bool)> {
+    let thrust = overlay.get("thrust").filter(|t| t.is_object());
+    let others = overlay["series"].as_array().into_iter().flatten();
+    thrust
+        .into_iter()
+        .map(|doc| (doc, true))
+        .chain(others.map(|doc| (doc, false)))
+}
+
+pub(in super::super) fn has_recorded_graphs(overlay: &Value, start: i64, end: i64) -> bool {
+    series(overlay).any(|(doc, _)| points(&doc["points"], start, end).is_ok())
+}
+
 fn recorded(overlay: &Value, start: i64, end: i64) -> Vec<Trace> {
-    let mut traces = Vec::new();
-    if let Some(thrust) = overlay.get("thrust").filter(|t| t.is_object()) {
-        traces.push(prepare(thrust, true, start, end));
-    }
-    if let Some(series) = overlay["series"].as_array() {
-        traces.extend(series.iter().map(|s| prepare(s, false, start, end)));
-    }
-    traces
+    series(overlay)
+        .map(|(doc, thrust)| prepare(doc, thrust, start, end))
+        .collect()
 }
 
 fn value_at(trace: &Trace, at: i64) -> String {
@@ -256,6 +264,28 @@ pub(super) fn RecordedGraphs(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_report_view_requires_a_drawable_sample_in_the_recording_interval() {
+        for (overlay, expected) in [
+            (json!({"thrust":{"points":[]}}), false),
+            (json!({"series":[{"points":[[10,null],[12,null]]}]}), false),
+            (json!({"thrust":{"points":[[9,1],[15,2]]}}), false),
+            (json!({"series":[{"points":[[12,1],[11,2]]}]}), false),
+            (json!({"thrust":{"points":[[11,0]]}}), true),
+            (
+                json!({"thrust":{"points":[]}, "series":[{"points":[[12,0]]}]}),
+                true,
+            ),
+        ] {
+            assert_eq!(has_recorded_graphs(&overlay, 10, 14), expected);
+            let rendered = recorded(&overlay, 10, 14);
+            assert_eq!(
+                rendered.iter().any(|trace| !trace.line.is_empty()),
+                expected
+            );
+        }
+    }
 
     #[test]
     fn shared_cursor_reports_measured_points_and_explicit_gaps() {
