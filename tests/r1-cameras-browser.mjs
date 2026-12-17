@@ -282,9 +282,9 @@ async function failedResponse(browser, target, status, expected, pending = false
     }
 }
 
-// Hold the shared index open so the transient banner cannot escape the check.
-// A visible status alone did not catch the title squeezed into one-letter rows.
-async function openingBanner(page) {
+// Check before scrolling the heading. A control can be reachable by keyboard
+// even when most of its label is initially below the edge of the card.
+async function readableBanner(page, opening) {
     const selector = '[data-replay-workspace]';
     const failures = [];
     const original = page.viewportSize();
@@ -293,7 +293,8 @@ async function openingBanner(page) {
     const name = workspace.locator('[data-replay-banner] strong').first();
     const targets = [
         name, workspace.getByRole('button', {name: 'Choose recording', exact: true}),
-        workspace.getByRole('button', {name: 'Close replay', exact: true}), workspace.getByRole('status'),
+        workspace.getByRole('button', {name: 'Close replay', exact: true}),
+        opening ? workspace.getByRole('status') : workspace.locator('[data-replay-banner] small'),
     ];
     function painted(el) {
         const range = document.createRange();
@@ -317,8 +318,12 @@ async function openingBanner(page) {
                     range.selectNodeContents(el);
                     return range.getClientRects().length;
                 });
-                const label = width + ' at ' + scale + 'x';
+                const label = (opening ? 'Opening ' : 'Paused ') + width + ' at ' + scale + 'x';
                 if (lines > 2) failures.push(label + ' split the short title into ' + lines + ' lines');
+                for (const target of [marker, ...targets]) {
+                    if (!await target.evaluate(painted))
+                        failures.push(label + ' initially clipped ' + await target.innerText());
+                }
                 for (const target of targets) {
                     await target.evaluate(el => el.scrollIntoView({behavior: 'instant', block: 'center'}));
                     if (!await marker.evaluate(painted) || !await target.evaluate(painted))
@@ -330,7 +335,7 @@ async function openingBanner(page) {
         }
     }
     await page.setViewportSize(original);
-    assert.deepEqual(failures, [], 'The opening banner and controls must be readable');
+    return failures;
 }
 
 async function emptyIndex(browser) {
@@ -342,11 +347,13 @@ async function emptyIndex(browser) {
         await peer.open(first.id);
         await waitFor(() => reads.indices === 1, 'Opening the recording requests its shared index');
         await page.locator('[data-replay-workspace]').getByRole('status').filter({hasText: 'Opening recording…'}).waitFor();
-        await openingBanner(page);
+        const clipped = await readableBanner(page, true);
         assert.equal(await page.locator('[data-replay-camera] video').count(), 0);
         assert.deepEqual(reads.assets, []);
         release();
         await seek(page, 1500);
+        clipped.push(...await readableBanner(page, false));
+        assert.deepEqual(clipped, [], 'The replay banner and controls must be readable');
         assert.equal(await page.getByRole('button', {name: /^Cameras \(/}).count(), 0);
         await page.getByRole('button', {name: 'Choose view for pane 1', exact: true}).click();
         const views = page.getByRole('dialog', {name: 'Choose view'}).getByLabel('View', {exact: true});
