@@ -36,7 +36,10 @@ pub(super) fn TimeAxis(
     let right_pct = (1.0 - plot_right / view_width) * 100.0;
     rsx! {
         div {
-            id:"{id}", class: "gs26-time-axis", "data-duration-ms": "{duration_ms}", "data-events": points,
+            // The window length is the only value that changes with each sample. It is one CSS
+            // variable: the tick positions follow it in CSS, and the script redraws ticks, events
+            // and slider values only when they change (no DOM writes per chart frame).
+            id:"{id}", class: "gs26-time-axis", style: "--gs26-time-duration:{duration_ms};", "data-events": points,
             "data-plot-left": "{plot_left}", "data-plot-right": "{plot_right}",
             onmounted: move |_| {
                 let scripts = concat!(include_str!("../../assets/browser/time_axis.js"), "\n", include_str!("../../assets/browser/time_axis_view.js"));
@@ -44,7 +47,7 @@ pub(super) fn TimeAxis(
             },
             div {
                 class: "gs26-time-track", role: "slider", tabindex: "0", aria_label: "Time cursor",
-                aria_valuemin: "{-duration_ms}", aria_valuemax: "0", aria_valuenow: "0",
+                aria_valuemin: "0", aria_valuemax: "0", aria_valuenow: "0",
                 aria_describedby: "{id}-help", style: "margin-inline:{left_pct}% {right_pct}%;",
                 div { "data-time-ticks": "", aria_hidden: "true" }
             }
