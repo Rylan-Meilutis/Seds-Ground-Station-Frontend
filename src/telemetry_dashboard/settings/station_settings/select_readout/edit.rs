@@ -273,6 +273,7 @@ pub(super) fn use_writer(mut result: Signal<Option<Observation>>) -> Callback<Ch
                     };
                     let id = change.field;
                     observed.status = Status::Recording(id.clone());
+                    drop(current);
                     // Once accepted, logging may outlive the visible panel. The
                     // audit uses its own captured station and session. Never
                     // deliver a late response to another mounted observation.
