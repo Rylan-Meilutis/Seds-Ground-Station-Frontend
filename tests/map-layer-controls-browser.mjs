@@ -24,6 +24,13 @@ const proof={before,frames:[],contexts:[],issues:[]};
 
 async function closedPeer(peer,surface){
     const {page}=peer;
+    // A routed socket can disappear with its context without a close frame.
+    // Stop its clock even if Chromium never delivers the socket event.
+    const clocks=new Set();
+    peer.context.once('close',()=>{
+        for(const clock of clocks)clearInterval(clock);
+        clocks.clear();
+    });
     const transport={forcedHttp:0,forcedCommandGet:0,forcedSocket:0,unexpected:[],tiles:0};
     const config={map_title:'Archive map',tracked_asset_label:'Bookmark',default_center_lat:1,default_center_lon:1,
         default_zoom:8,max_native_zoom:12,max_display_zoom:14};
@@ -65,12 +72,14 @@ async function closedPeer(peer,surface){
         const interval=url.pathname==='/ws'?setInterval(()=>socket.send(JSON.stringify({
             ty:'NetworkTime',data:{timestamp_ms:Date.now()}
         })),500):undefined;
-        socket.onClose(()=>clearInterval(interval));
+        if(interval)clocks.add(interval.unref());
+        const stop=()=>{clearInterval(interval);clocks.delete(interval);};
+        socket.onClose(stop);
         socket.onMessage(message=>{
             if(url.pathname==='/ws' && /^(ping|pong)$/i.test(String(message)))return;
             if(url.pathname===probe && message==='deny-fixture-write')transport.forcedSocket++;
             else transport.unexpected.push('Blocked socket write');
-            clearInterval(interval);socket.close({code:1008,reason:'Read-only fixture'});
+            stop();socket.close({code:1008,reason:'Read-only fixture'});
         });
     });
     return transport;
