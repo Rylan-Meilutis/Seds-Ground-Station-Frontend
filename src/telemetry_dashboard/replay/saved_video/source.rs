@@ -73,7 +73,7 @@ impl SegmentSource {
                     })
             }
             Self::File(bytes) if bytes.len() <= limit => Ok(bytes.as_ref().clone()),
-            Self::File(_) => Err("This segment exceeds the 64 MiB playback limit.".into()),
+            Self::File(_) => Err(super::CLIP_LIMIT_NOTICE.into()),
         }
     }
 }

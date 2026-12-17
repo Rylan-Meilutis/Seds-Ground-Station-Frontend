@@ -19,6 +19,29 @@ fn local(stream: &str, file: &str, start: i64, end: i64, timing: &str) -> media:
 const RECORDED: &str = "name_local_time_and_last_write";
 
 #[test]
+fn a_retired_recording_reports_access_loss_without_an_http_error() {
+    use dioxus::prelude::*;
+    use std::cell::Cell;
+
+    crate::auth::hold_station_identity_for_test();
+    let mut dom = VirtualDom::new(|| rsx! { div {} });
+    dom.rebuild_in_place();
+    dom.in_scope(ScopeId::ROOT, || {
+        let active = Rc::new(Cell::new(true));
+        let selected = active.clone();
+        let owner = ExportOwner::capture_selected(move || selected.get()).unwrap();
+        let source = SegmentSource::station(owner);
+        let catalog = CameraIndex::make(0, 100, [], Some(source));
+        active.set(false);
+        assert!(catalog.choices().is_empty());
+        assert_eq!(
+            catalog.unavailable_reason().as_deref(),
+            Some("Access to saved cameras changed.")
+        );
+    });
+}
+
+#[test]
 fn menu_ranges_join_adjacent_clips_and_exclude_gaps_overlaps_and_outside_times() {
     use dioxus::prelude::*;
     let mut dom = VirtualDom::new(|| rsx! { div {} });

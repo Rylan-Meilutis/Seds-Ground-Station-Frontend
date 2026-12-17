@@ -8,7 +8,7 @@ use std::rc::Rc;
 const INDEX_FAILED: &str = "The station could not load the saved video list.";
 const CLIP_FAILED: &str = "The saved video clip could not be loaded.";
 const SIGN_IN: &str = "Sign in to view saved video.";
-const CLIP_DENIED: &str = "The station denied access to this video clip.";
+const CLIP_DENIED: &str = "Saved video stopped. The station denied access to a clip.";
 
 pub(in crate::telemetry_dashboard::replay) fn read_index(
     path: &str,
@@ -49,7 +49,7 @@ pub(super) fn clip_failure(error: SavedBytesError) -> (bool, &'static str) {
         SavedBytesError::Http(404 | 410, _) => {
             (false, "This saved video clip is no longer available.")
         }
-        SavedBytesError::TooLarge => (false, "This segment exceeds the 64 MiB playback limit."),
+        SavedBytesError::TooLarge => (false, super::CLIP_LIMIT_NOTICE),
         _ => (false, CLIP_FAILED),
     }
 }
@@ -100,10 +100,7 @@ mod tests {
                 Read("GET https://example.invalid/notebook".into()),
                 (false, CLIP_FAILED),
             ),
-            (
-                TooLarge,
-                (false, "This segment exceeds the 64 MiB playback limit."),
-            ),
+            (TooLarge, (false, "Clip exceeds the 64 MiB limit.")),
         ] {
             assert_eq!(clip_failure(error), expected);
         }

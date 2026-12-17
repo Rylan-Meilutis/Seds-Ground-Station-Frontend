@@ -14,6 +14,7 @@ pub(super) use refusal::read_index;
 pub(super) use source::SegmentSource;
 
 const MAX_CLIP_BYTES: usize = 64 * 1024 * 1024;
+const CLIP_LIMIT_NOTICE: &str = "Clip exceeds the 64 MiB limit.";
 
 #[component]
 pub(super) fn Segment(
@@ -31,7 +32,7 @@ pub(super) fn Segment(
         let source = source.clone();
         async move {
             if c.bytes > MAX_CLIP_BYTES as u64 {
-                return Err("This segment exceeds the 64 MiB playback limit.".into());
+                return Err(CLIP_LIMIT_NOTICE.into());
             }
             if !source.current() {
                 return Err("Access to saved cameras changed.".into());

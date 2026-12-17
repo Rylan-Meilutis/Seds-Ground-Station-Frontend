@@ -164,7 +164,7 @@ async function exercise(browser, theme, width, height) {
             const refusal = page.waitForResponse(r => new URL(r.url()).pathname === mediaPath + reads.deny && r.status() === 403);
             await layout(page, 'Cameras + graphs');
             await refusal;
-            const note = 'The station denied access to this video clip.';
+            const note = 'Saved video stopped. The station denied access to a clip.';
             for (const number of [1, 2]) {
                 const pane = page.locator('[data-replay-pane="' + number + '"]');
                 await pane.getByText(note, {exact: true}).waitFor();
@@ -201,7 +201,7 @@ async function access(browser, grant) {
         await layout(peer.page, 'Cameras + graphs');
         const pane = peer.page.locator('[data-replay-pane="1"]');
         const note = grant ? 'The station denied access to this recording’s video.'
-            : 'Saved cameras require permission to view data and manage streams.';
+            : 'Saved video needs data and stream access.';
         await pane.getByText(note, {exact: true}).waitFor();
         assert.deepEqual(await pane.getByRole('status').allTextContents(), [note]);
         await peer.page.getByRole('button', {name: 'Choose view for pane 1'}).click();
@@ -222,7 +222,7 @@ async function failedResponse(browser, target, status, expected, pending = false
     try {
         const reads = await cameraReads(page);
         const isIndex = target === 'index';
-        const pathname = isIndex ? indexPath : mediaPath + 'Desk/1.mp4';
+        const pathname = isIndex ? indexPath : mediaPath + 'Desk/2.mp4';
         let requests = 0;
         await page.route(u => u.origin === 'http://127.0.0.1:43219' && u.pathname === pathname, route => {
             assert.equal(route.request().method(), 'GET');
@@ -246,8 +246,14 @@ async function failedResponse(browser, target, status, expected, pending = false
         if (isIndex) {
             await layout(page, 'Cameras + graphs');
         } else {
+            // The preset may open the first clip while the menu is still
+            // mounting. Deny the second after a known, playable first clip.
             await layout(page, 'Single view');
             await choose(page, 'Desk');
+            await seek(page, 1500);
+            await frame(page, 'camera:Desk', 2.5, 'red');
+            assert.deepEqual([...new Set(reads.assets)], ['Desk/1.mp4']);
+            await seek(page, 5250);
         }
         const pane = page.locator('[data-replay-pane="1"]');
         await pane.getByText(expected, {exact: true}).waitFor({timeout: 5000});
@@ -256,13 +262,20 @@ async function failedResponse(browser, target, status, expected, pending = false
         assert.equal(await pane.locator('video').count(), 0);
         assert.equal(requests, 1);
         if (isIndex || status === 401) {
-            assert.deepEqual(reads.assets, []);
+            if (isIndex) assert.deepEqual(reads.assets, []);
+            const previous = [...reads.assets];
             assert.equal(await page.getByRole('button', {name: /^Cameras \(/}).count(), 0);
+            await seek(page, 9500);
+            await pane.getByText(expected, {exact: true}).waitFor();
+            assert.deepEqual(reads.assets, previous, 'Access loss prevents further clip reads');
+            assert.equal(await pane.locator('video').count(), 0);
         } else {
-            await seek(page, 5250);
-            await frame(page, 'camera:Desk', 1.25, 'blue');
+            await seek(page, 9500);
+            await frame(page, 'camera:Desk', .5, 'blue');
+            assert.ok(reads.assets.includes('Desk/3.mp4'));
             assert.equal(reads.indices, 1, 'A missing clip does not revoke the shared index');
         }
+        assert.equal(requests, 1, 'No retry after the status was received');
     } finally {
         await peer.close();
     }
@@ -289,6 +302,44 @@ async function emptyIndex(browser) {
         assert.deepEqual(reads.assets, []);
     } finally {
         release();
+        await peer.close();
+    }
+}
+
+// Use only a descriptor for the oversized clip. The app must reject it
+// before requesting any of its bytes, then still play the next segment.
+async function oversizedSegment(browser) {
+    const peer = await desk(browser, {theme: 'light', width: 320, height: 568, savedCameraAccess: true});
+    const {page} = peer;
+    try {
+        const reads = await cameraReads(page);
+        let requests = 0;
+        await page.route(u => u.origin === 'http://127.0.0.1:43219' && u.pathname === indexPath, route => {
+            assert.equal(route.request().method(), 'GET');
+            assert.equal(new URL(route.request().url()).search, '');
+            requests++;
+            return route.fulfill({json: {
+                recording: first.id, start_ms: first.start_ms, end_ms: first.end_ms,
+                clips: [
+                    {...segment('Desk', 1, -1000, 5000), bytes: 64 * 1024 * 1024 + 1},
+                    segment('Desk', 2, 5000, 7000),
+                ],
+            }});
+        });
+        await peer.open(first.id);
+        await layout(page, 'Single view');
+        await choose(page, 'Desk');
+        const camera = page.locator('[data-replay-camera="camera:Desk"]');
+        const message = 'Clip exceeds the 64 MiB limit.';
+        await camera.getByText(message, {exact: true}).waitFor();
+        assert.deepEqual(await camera.getByRole('status').allTextContents(), [message]);
+        assert.deepEqual(reads.assets, []);
+        assert.equal(await camera.locator('video').count(), 0);
+        await seek(page, 5250);
+        await frame(page, 'camera:Desk', .25, 'blue');
+        assert.equal(requests, 1);
+        assert.deepEqual(reads.assets, ['Desk/2.mp4']);
+    } finally {
         await peer.close();
     }
 }
@@ -442,6 +493,7 @@ try {
         ['missing clip allows later playback', () => failedResponse(browser, 'clip', 404, 'This saved video clip is no longer available.')],
         ['temporary clip failure allows later playback', () => failedResponse(browser, 'clip', 503, 'The saved video clip could not be loaded.')],
         ['pending and empty camera index leaves the replay usable', () => emptyIndex(browser)],
+        ['oversized clip skips the media read and a later clip plays', () => oversizedSegment(browser)],
         ['pending and truncated segment can be followed by a playable segment', () => failedSegment(browser)],
         ['two visible camera clocks survive resize and both decoders retire on disconnect', () => concurrentCameras(browser)],
         ['included file media uses no station reads', () => ownFile(browser)],

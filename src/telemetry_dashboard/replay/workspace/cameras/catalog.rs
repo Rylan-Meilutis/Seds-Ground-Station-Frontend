@@ -37,7 +37,8 @@ impl CameraCatalog {
     ) -> Option<String> {
         match self {
             Self::Unavailable(reason) => Some(reason.clone()),
-            Self::Ready(index) => index.authority.as_ref().and_then(SegmentSource::refusal),
+            Self::Ready(index) if !index.current() => Some(index.access_notice()),
+            Self::Ready(_) => None,
         }
     }
 
@@ -180,6 +181,13 @@ impl CameraIndex {
         self.authority.as_ref().is_none_or(SegmentSource::current)
     }
 
+    pub(super) fn access_notice(&self) -> String {
+        self.authority
+            .as_ref()
+            .and_then(SegmentSource::refusal)
+            .unwrap_or_else(|| "Access to saved cameras changed.".into())
+    }
+
     pub(super) fn default_track(&self, at_ms: i64) -> Option<String> {
         self.tracks
             .iter()
@@ -239,9 +247,7 @@ impl CameraIndex {
 
 pub(crate) async fn load_station_cameras(recording: &str, owner: Rc<ExportOwner>) -> CameraCatalog {
     if !crate::auth::can_view_data() || !crate::auth::can_manage_stream() {
-        return CameraCatalog::Unavailable(
-            "Saved cameras require permission to view data and manage streams.".into(),
-        );
+        return CameraCatalog::Unavailable("Saved video needs data and stream access.".into());
     }
     if recording.is_empty() || !SegmentSource::station_allowed(&owner) {
         return CameraCatalog::Unavailable("The selected recording or its access changed.".into());

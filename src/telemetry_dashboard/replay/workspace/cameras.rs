@@ -56,11 +56,7 @@ fn SelectedCamera(
         }
     });
     if expired() || !index.current() {
-        let reason = index
-            .authority
-            .as_ref()
-            .and_then(|a| a.refusal())
-            .unwrap_or_else(|| "Access to saved cameras changed.".into());
+        let reason = index.access_notice();
         return rsx! {p {class:"gs-empty",role:"status","{reason}"}};
     }
     let Some(id) = track_id.or(fallback) else {
