@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {large,measure} from './lib/phone-width.mjs';
 import {auditText} from './lib/text-audit.mjs';
+import {verifyLegacyFilenameFit} from './lib/legacy-recording-fit.mjs';
 import {archive,both,legacy,material,openDeletion,partialReason,plain,protectedOnly,recording,rolling} from './fixtures/saved-data-desk.mjs';
 
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');
@@ -532,7 +533,10 @@ try{
     if(output)await fs.mkdir(output,{recursive:true});
     for(const theme of ['light','dark']){
         const scenarios=[
-            ['admin-granted',{admin:true,grant:true},d=>permissions(d,{grant:true})],
+            ['admin-granted',{admin:true,grant:true},async d=>{
+                await permissions(d,{grant:true});
+                await verifyLegacyFilenameFit(d.page,[legacy,rolling]);
+            }],
             ['admin-missing-grant',{admin:true,grant:false},d=>permissions(d,{grant:false})],
             ['reader-missing-grant',{admin:false,grant:false},d=>permissions(d,{grant:false})],
             ['viewer-explicit-grant',reader,async d=>{

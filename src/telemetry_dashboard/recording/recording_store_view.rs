@@ -12,6 +12,9 @@ use std::collections::BTreeMap;
 
 // Keep the shared control appearance while allowing captions to occupy two lines.
 const RECORDING_STORE_CSS: &str = "
+.gs26-recording-store [data-section-id='recording.store.legacy'] > ul > li {
+    overflow-wrap: anywhere;
+}
 .gs26-dashboard-shell .gs26-recording-store button:not(.gs26-info-button) {
     max-inline-size:100%; height:auto!important; line-height:1.4!important; white-space:normal;
 }

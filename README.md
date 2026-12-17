@@ -224,6 +224,7 @@ software fallback) and pauses when the view is hidden.
 Use **Delete** next to a saved recording, simulator run or fire archive entry.
 For several items, check **Select** on each and choose **Delete selected**.
 On the Recordings page, older session files are under **Other saved recordings**.
+Long names wrap so you can check the full filename before selecting it.
 Selecting records here leaves the current download and replay unchanged.
 
 The station must grant permission to delete saved data. Review the file names,
