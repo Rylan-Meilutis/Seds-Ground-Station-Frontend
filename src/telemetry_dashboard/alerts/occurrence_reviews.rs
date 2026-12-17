@@ -3,8 +3,13 @@
 //! review, or kept on this device (the client setting "Keep my own dismissals
 //! local", or a station without the route). Only an account with the Actions
 //! permission is offered either; the station refuses anyone else.
-//! A review only changes attention: an acknowledged active or unknown
-//! condition stays listed and counted; only a resolved one can be dismissed.
+//! An acknowledged active or unknown condition stays listed until its cause
+//! clears; only a resolved one can be dismissed. A station-shared review (or
+//! outage note) also takes it out of the status card's counts and "Attention";
+//! a review kept on this device only stops its blinking, and it stays counted.
+//! A review covers the occurrence as it was when reviewed: if its state or
+//! message changes afterwards (`updated_at_ms` later than the review), it needs
+//! attention again.
 //! A review counts only in the station run (snapshot authority) it was made
 //! in: after a station restart a restored row needs a fresh acknowledgement.
 use super::alert_conditions::{ConditionState, Record, Severity};
@@ -114,11 +119,19 @@ fn parse_local(text: &str) -> Vec<(String, i64)> {
 
 fn remember_locally(run: &str, record: &Record, action: Action, at_ms: i64) {
     let id = local_id(run, record, action);
+    // Never before the record's last change, so a device clock behind the
+    // station's still covers what was reviewed.
+    let at_ms = at_ms.max(record.updated_at_ms);
     let mut rows = LOCAL.write();
-    if rows.iter().any(|(known, _)| *known == id) {
-        return;
+    if let Some(row) = rows.iter_mut().find(|(known, _)| *known == id) {
+        // A fresh review of a changed occurrence moves its time forward.
+        if row.1 >= at_ms {
+            return;
+        }
+        row.1 = at_ms;
+    } else {
+        rows.push((id, at_ms));
     }
-    rows.push((id, at_ms));
     let excess = rows.len().saturating_sub(LOCAL_LIMIT);
     rows.drain(..excess);
     let text = rows
@@ -185,10 +198,39 @@ pub(in crate::telemetry_dashboard) fn shown(record: &Record, action: Action) -> 
     )
 }
 
-/// An active or unknown condition acknowledged here or by another viewer:
-/// it stays listed and counted, without attention.
+/// Whether a review still covers `record`: made at or after its last state or
+/// message change. A later change (escalation, new reason) needs attention again.
+pub(in crate::telemetry_dashboard) fn covers(review: &Shown, record: &Record) -> bool {
+    review.at_ms >= record.updated_at_ms
+}
+
+/// The acknowledgement in force for an active or unknown condition, if any.
+pub(in crate::telemetry_dashboard) fn acknowledgement(record: &Record) -> Option<Shown> {
+    if record.state == ConditionState::Resolved {
+        return None;
+    }
+    in_force(shown(record, Action::Acknowledge), record)
+}
+
+/// [`acknowledgement`] from the review found for `record`.
+pub(in crate::telemetry_dashboard) fn in_force(
+    review: Option<Shown>,
+    record: &Record,
+) -> Option<Shown> {
+    review.filter(|review| record.state != ConditionState::Resolved && covers(review, record))
+}
+
+/// An active or unknown condition acknowledged here or by another viewer and
+/// unchanged since: it stays listed, without blinking.
 pub(in crate::telemetry_dashboard) fn acknowledged(record: &Record) -> bool {
-    record.state != ConditionState::Resolved && shown(record, Action::Acknowledge).is_some()
+    acknowledgement(record).is_some()
+}
+
+/// [`acknowledged`] through the station (`by` set): only this also takes the
+/// condition out of the status card's counts and "Attention". A review kept
+/// on this device leaves it counted.
+pub(in crate::telemetry_dashboard) fn acknowledged_for_everyone(record: &Record) -> bool {
+    acknowledgement(record).is_some_and(|review| review.by.is_some())
 }
 
 /// A resolved condition dismissed from the lists. Never an active or unknown one.
@@ -264,10 +306,13 @@ pub(in crate::telemetry_dashboard) struct CardCounts {
     pub warnings: usize,
 }
 
-/// What the status card counts: active or unknown conditions that nobody has
-/// acknowledged. An acknowledged one stays listed (grey) in its tab until its
-/// cause clears, but is no longer counted and no longer holds "Attention"; a
-/// recurrence is a new occurrence and counts again.
+/// What the status card counts: active or unknown conditions without a
+/// station-shared acknowledgement that still covers them (`acknowledged`:
+/// [`acknowledged_for_everyone`] or a station outage note). An acknowledged one
+/// stays listed in its tab until its cause clears, but is no longer counted and
+/// no longer holds "Attention"; a change after the review, or a recurrence (a
+/// new occurrence), counts again. A review kept on this device does not count
+/// here.
 ///
 /// Errors: visible board Abort errors, plus unacknowledged error conditions,
 /// minus those of them that are the same Abort (`matches_board_abort`). A

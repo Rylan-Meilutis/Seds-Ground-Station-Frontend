@@ -88,12 +88,12 @@ pub(super) fn ConditionRows(severity: Severity, theme: ThemeConfig) -> Element {
 /// row stays listed with who acknowledged it and when.
 #[component]
 fn ReviewControl(record: super::alert_conditions::Record) -> Element {
-    use super::occurrence_reviews::{Action, offered, review, shown};
+    use super::occurrence_reviews::{Action, acknowledgement, offered, review};
     let mut pending = use_signal(|| false);
     let mut failure = use_signal(|| None::<String>);
-    let acknowledged = (record.state != super::alert_conditions::ConditionState::Resolved)
-        .then(|| shown(&record, Action::Acknowledge))
-        .flatten();
+    // Only a review that still covers the row (no change since) is shown;
+    // after a change Acknowledge is offered again.
+    let acknowledged = acknowledgement(&record);
     let offer = offered(&record);
     let review_state = if acknowledged.is_some() {
         "acknowledged"

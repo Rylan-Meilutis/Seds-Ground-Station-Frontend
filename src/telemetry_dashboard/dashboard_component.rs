@@ -2175,23 +2175,34 @@ pub(super) fn TelemetryDashboardInner() -> Element {
     let mut pending_error_outages = std::collections::BTreeSet::new();
     let mut noted_error_outages = std::collections::BTreeSet::new();
     // Active or unknown conditions acknowledged (outage note or shared or
-    // local review): still listed (grey), neither counted nor attention.
+    // local review, unchanged since): still listed, without blinking.
     let mut acknowledged_conditions = std::collections::BTreeSet::new();
+    // Of those, the ones acknowledged through the station (shared review or
+    // station outage note): only these leave the card counts and "Attention".
+    let mut shared_acknowledged = std::collections::BTreeSet::new();
     if let Some(snapshot) = condition_view.snapshot() {
         for record in &snapshot.records {
             if record.state != alert_conditions::ConditionState::Resolved
                 && occurrence_reviews::acknowledged(record)
             {
                 acknowledged_conditions.insert(record.occurrence_id.as_str());
+                if occurrence_reviews::acknowledged_for_everyone(record) {
+                    shared_acknowledged.insert(record.occurrence_id.as_str());
+                }
                 if record.severity == alert_conditions::Severity::Warning
                     && !secondary_warnings.contains(record.occurrence_id.as_str())
                 {
                     reviewed_warnings.insert(record.occurrence_id.as_str());
                 }
             }
-            if let Some((id, reviewed)) = outage_report.review_status(&condition_view, record) {
+            if let Some((id, reviewed, shared)) =
+                outage_report.review_status(&condition_view, record)
+            {
                 if reviewed && record.state != alert_conditions::ConditionState::Resolved {
                     acknowledged_conditions.insert(record.occurrence_id.as_str());
+                    if shared {
+                        shared_acknowledged.insert(record.occurrence_id.as_str());
+                    }
                 }
                 match record.severity {
                     alert_conditions::Severity::Error if !reviewed => {
@@ -2286,7 +2297,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
             },
         )
     };
-    let card_counts = counts_with(&acknowledged_conditions);
+    let card_counts = counts_with(&shared_acknowledged);
     // Every listed active or unknown error, acknowledged or not: the Errors
     // icon's accessible description still names them.
     let listed_error_count = counts_with(&std::collections::BTreeSet::new()).errors;

@@ -90,14 +90,20 @@ impl OutageReport {
         }
         matching(report, record).map(|row| project(owner, report, row))
     }
+    /// The outage occurrence behind `record`, whether it is acknowledged, and
+    /// whether that note is the station's (shared) rather than this device's.
     pub(in crate::telemetry_dashboard) fn review_status(
         &self,
         view: &View,
         record: &Record,
-    ) -> Option<(String, bool)> {
+    ) -> Option<(String, bool, bool)> {
         if let Some(status) = view.board_outage_for(record).and_then(|outage| {
             self.with_row(outage, |_, _, row| {
-                (row.id.occurrence_id.clone(), row.acknowledgement.is_some())
+                (
+                    row.id.occurrence_id.clone(),
+                    row.acknowledgement.is_some(),
+                    true,
+                )
             })
         }) {
             return Some(status);
@@ -106,6 +112,7 @@ impl OutageReport {
         Some((
             outage.occurrence_id.clone(),
             locally_acknowledged(outage).is_some(),
+            false,
         ))
     }
 

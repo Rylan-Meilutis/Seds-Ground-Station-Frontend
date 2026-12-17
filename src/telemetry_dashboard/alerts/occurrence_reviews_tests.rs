@@ -281,3 +281,78 @@ fn board_aborts_and_awaited_evidence_keep_their_counts() {
     assert_eq!(count(&acknowledged, &acknowledged, 0).errors, 0);
     assert_eq!(count(&none, &none, 1).warnings, 1, "awaited, no row yet");
 }
+
+/// What the card counts for `row` given the reviews found for it: only a
+/// station review that still covers it leaves the count.
+fn counted_errors(shared: Option<&Shared>, local: &[(String, i64)], row: &Record) -> usize {
+    let review = in_force(
+        reviewed(shared, local, true, "desk", row, Action::Acknowledge),
+        row,
+    );
+    let shared_ack: Vec<&str> = review
+        .filter(|review| review.by.is_some())
+        .map(|_| row.occurrence_id.as_str())
+        .into_iter()
+        .collect();
+    counts(std::slice::from_ref(row), &shared_ack).errors
+}
+
+/// Review msg360 item 1: a review kept on this device stops the blinking but
+/// the item stays counted (Status stays "Attention"); a shared one is not.
+#[test]
+fn a_device_local_review_stays_counted_and_a_shared_one_does_not() {
+    let row = record("1", ConditionState::Active, "tank");
+    let own = vec![(local_id("desk", &row, Action::Acknowledge), 7)];
+    let local = in_force(
+        reviewed(None, &own, true, "desk", &row, Action::Acknowledge),
+        &row,
+    );
+    assert_eq!(
+        local.as_ref().map(|r| r.by.clone()),
+        Some(None),
+        "quiet here"
+    );
+    assert_eq!(counted_errors(None, &own, &row), 1, "still counted");
+    let shared = station(vec![by("Archivist", &row, Action::Acknowledge)]);
+    assert_eq!(counted_errors(Some(&shared), &own, &row), 0);
+}
+
+/// Review msg360 item 2: the reason changes during a fill after the
+/// acknowledgement; the same occurrence counts and is offered again.
+#[test]
+fn a_new_reason_after_the_acknowledgement_counts_again() {
+    let mut row = record("1", ConditionState::Active, "tank");
+    row.updated_at_ms = 40;
+    let shared = station(vec![by("Archivist", &row, Action::Acknowledge)]);
+    assert_eq!(counted_errors(Some(&shared), &[], &row), 0);
+    // An unchanged message keeps its time (the station debounces it).
+    assert_eq!(counted_errors(Some(&shared), &[], &row.clone()), 0);
+    row.message = "Tank pressure reading stale during fill".into();
+    row.updated_at_ms = 60;
+    assert_eq!(counted_errors(Some(&shared), &[], &row), 1);
+    let ack = in_force(
+        reviewed(Some(&shared), &[], true, "desk", &row, Action::Acknowledge),
+        &row,
+    );
+    assert!(ack.is_none());
+    assert_eq!(
+        offer(&row, true, false, ack.is_some(), false),
+        Some(Action::Acknowledge)
+    );
+}
+
+/// Review msg360 item 2: a restored Unknown row acknowledged in this run goes
+/// Active (the station stamps the change): it counts and flashes again.
+#[test]
+fn an_acknowledged_restored_unknown_that_goes_active_counts_again() {
+    let mut row = record("8", ConditionState::Unknown, "tank");
+    row.authority = "earlier".into();
+    row.updated_at_ms = 10;
+    let mut review = by("Archivist", &row, Action::Acknowledge);
+    review.run_authority = "desk".into();
+    let shared = station(vec![review]);
+    assert_eq!(counted_errors(Some(&shared), &[], &row), 0);
+    row.state = ConditionState::Active;
+    row.updated_at_ms = 70;
+    assert_eq!(counted_errors(Some(&shared), &[], &row), 1);
+}
