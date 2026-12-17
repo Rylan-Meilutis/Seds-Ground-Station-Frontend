@@ -29,6 +29,11 @@ pub(super) struct CalibrationPoint {
     pub(super) direction: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) at_ms: Option<i64>,
+    /// The channel's `zero_raw` when the point was captured: the zero its
+    /// `raw` is relative to (point_ref.rs). Kept on a save; missing on points
+    /// from before it (their reference is where the stored fit reads 0).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) zero_raw_ref: Option<f32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
@@ -214,6 +219,8 @@ pub(super) fn apply_manual_linear(
         return Err("Enter a finite, nonzero slope and a finite offset".into());
     }
     let slot = cfg.channels.entry(channel.into()).or_default();
+    // The points keep the zero they were captured against (point_ref.rs).
+    stamp_points(slot);
     slot.linear = ChannelLinear {
         m: Some(slope),
         b: Some(offset),

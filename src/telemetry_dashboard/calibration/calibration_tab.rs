@@ -21,6 +21,8 @@ mod drafts;
 pub(crate) use drafts::*;
 mod points;
 use points::*;
+mod point_ref;
+use point_ref::*;
 mod fit;
 use fit::*;
 mod fit_view;
@@ -38,6 +40,8 @@ mod calibration_sequence_tests;
 mod calibration_eval_tests;
 #[cfg(test)]
 mod fit_view_tests;
+#[cfg(test)]
+mod point_ref_tests;
 
 #[component]
 pub fn CalibrationTab(
@@ -640,14 +644,14 @@ pub fn CalibrationTab(
     let pad_r = 14.0_f32;
     let pad_t = 14.0_f32;
     let pad_b = 28.0_f32;
-    // One reference: the re-zeroed curve the station reads, with each point
-    // drawn where it lies on it (fit_view.rs). The zero reads 0 there.
+    // One reference: the current zero's curve the station reads, with each
+    // point at its reading moved to the current zero (fit_view.rs).
     let plot_xy: Vec<(f32, f32)> = display_points
         .iter()
         .map(
             |(raw, expected, selection)| match (selection, cfg.read().as_ref()) {
                 (SelectedCalibrationPoint::Weighted(_), Some(c)) => {
-                    plotted_point(c, &channel_key, *raw, *expected)
+                    plotted_point(c, &channel_key, *selection, *raw, *expected)
                 }
                 _ => (*raw, *expected),
             },
@@ -712,11 +716,11 @@ pub fn CalibrationTab(
         .collect::<String>();
     // The 0 line, when the range crosses it.
     let zero_line_y = (y_min < 0.0 && y_max > 0.0).then(|| sy(0.0));
-    let rezero_offset_now = cfg
+    let drift_now = cfg
         .read()
         .as_ref()
-        .map(|c| rezero_offset(c, &channel_key))
-        .unwrap_or(0.0);
+        .and_then(|c| points_zero(c, &channel_key))
+        .map_or(0.0, |p| p.drift);
     let rezero_note = cfg.read().as_ref().and_then(|c| {
         rezero_shift_label(
             c,
@@ -728,7 +732,7 @@ pub fn CalibrationTab(
         )
     });
     let recalibration_note = recalibration_suggestion(
-        rezero_offset_now,
+        drift_now,
         selected_sensor.as_ref().and_then(|s| s.recalibrate_offset),
         &expected_unit,
     );

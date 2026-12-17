@@ -1,6 +1,17 @@
 use super::*;
 use std::rc::Rc;
 
+/// The points' known values and where the refit uses them (`mapped_raw`):
+/// a measured zero must not move either.
+fn used_points(cfg: &CalibrationFile) -> Vec<(f32, f32, f32)> {
+    let channel = &cfg.channels["LOADCELL"];
+    channel
+        .points
+        .iter()
+        .map(|p| (p.expected, p.raw, mapped_raw(channel, p)))
+        .collect()
+}
+
 fn populated_calibration() -> CalibrationFile {
     let mut cfg = CalibrationFile::default();
     let channel = cfg.channels.entry("LOADCELL".into()).or_default();
@@ -83,7 +94,7 @@ fn descending_final_zero_keeps_all_weighted_measurements() {
         None,
     )
     .unwrap();
-    let points = cfg.channels["LOADCELL"].points.clone();
+    let points = used_points(&cfg);
     apply_sequence_capture(
         &mut cfg,
         "LOADCELL",
@@ -94,7 +105,7 @@ fn descending_final_zero_keeps_all_weighted_measurements() {
         None,
     )
     .unwrap();
-    assert_eq!(cfg.channels["LOADCELL"].points, points);
+    assert_eq!(used_points(&cfg), points);
     assert_eq!(cfg.channels["LOADCELL"].zero_raw, Some(2.0));
     local_refit_channel(&mut cfg, "LOADCELL", "linear").unwrap();
     assert!((eval_fit_key(&cfg, "LOADCELL", 12.0).unwrap() - 10.0).abs() < 0.001);
@@ -103,7 +114,7 @@ fn descending_final_zero_keeps_all_weighted_measurements() {
 #[test]
 fn final_zero_is_not_a_tare_that_shifts_previous_measurements() {
     let mut cfg = populated_calibration();
-    let points = cfg.channels["LOADCELL"].points.clone();
+    let points = used_points(&cfg);
     apply_sequence_capture(
         &mut cfg,
         "LOADCELL",
@@ -114,7 +125,7 @@ fn final_zero_is_not_a_tare_that_shifts_previous_measurements() {
         None,
     )
     .unwrap();
-    assert_eq!(cfg.channels["LOADCELL"].points, points);
+    assert_eq!(used_points(&cfg), points);
     assert_eq!(cfg.channels["LOADCELL"].zero_raw, Some(2.0));
 }
 

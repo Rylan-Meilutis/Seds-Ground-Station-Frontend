@@ -254,6 +254,10 @@ pub(super) fn local_refit_channel(
     channel: &str,
     mode: &str,
 ) -> Result<(), String> {
+    // The points keep the reference they have under the current fit.
+    if let Some(slot) = cfg.channels.get_mut(channel) {
+        stamp_points(slot);
+    }
     let pts = points_for_channel_key(cfg, channel);
     if pts.len() < 2 {
         return Err("need at least 2 points".to_string());

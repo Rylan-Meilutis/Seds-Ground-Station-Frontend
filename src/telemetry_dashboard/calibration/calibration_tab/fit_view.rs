@@ -1,12 +1,11 @@
-//! The Calibration Fit card's one reference: the re-zeroed one the station
-//! reads in. A channel reads `base(raw) - base(zero_raw)`: a re-zero moves
-//! only `zero_raw`, so the station keeps the points and the fit as captured
-//! and every reading drops by the re-zero offset `base(zero_raw)`. The card
-//! draws that live curve, and draws each point where it lies on it: a linear
-//! fit moves the point along the reading axis by offset / slope (the change in
-//! the cell's empty reading), any other fit moves it down by the offset. A
-//! point then sits on the line by its fit residual, the zero reads 0 and a
-//! further re-zero moves points and line together.
+//! The Calibration Fit card's one reference: the current zero's, which the
+//! station reads in. A channel reads `base(raw) - base(zero_raw)`; re-zeros
+//! and automatic zeros move only `zero_raw`. Each point keeps the zero it was
+//! captured against (point_ref.rs), so the card draws it at
+//! `raw + (zero_raw - reference)` on the live curve, as the refit uses it: it
+//! sits on the line by its fit residual, the zero reads 0, and a further zero
+//! change moves the points with it. Points from before the reference existed
+//! are relative to where the stored fit reads 0.
 use super::*;
 
 /// Smallest re-zero offset (expected units) the card names.
@@ -22,31 +21,31 @@ pub(super) fn rezero_offset(cfg: &CalibrationFile, channel: &str) -> f32 {
         .unwrap_or(0.0)
 }
 
-/// The slope of a linear fit (none for a polynomial or a flat line).
-pub(super) fn linear_slope(cfg: &CalibrationFile, channel: &str) -> Option<f32> {
-    let (linear, fit) = linear_for_channel_key(cfg, channel);
-    let fit_type = fit.and_then(|f| f.fit_type.as_deref()).unwrap_or("linear");
-    if matches!(fit_type, "poly2" | "poly3" | "poly4") {
+/// The stored point a `selection` names (None for the zero).
+fn selected_point<'a>(
+    cfg: &'a CalibrationFile,
+    channel: &str,
+    selection: SelectedCalibrationPoint,
+) -> Option<(&'a GenericCalibrationChannel, &'a CalibrationPoint)> {
+    let SelectedCalibrationPoint::Weighted(idx) = selection else {
         return None;
-    }
-    linear.m.filter(|m| m.is_finite() && m.abs() > f32::EPSILON)
+    };
+    let slot = cfg.channels.get(channel)?;
+    Some((slot, slot.points.get(idx)?))
 }
 
-/// Linear fits: how far the re-zero moved the empty reading (offset / slope).
-pub(super) fn rezero_raw_shift(cfg: &CalibrationFile, channel: &str) -> Option<f32> {
-    linear_slope(cfg, channel).map(|m| rezero_offset(cfg, channel) / m)
-}
-
-/// Where a calibration point (stored `raw`, known `expected`) is drawn.
+/// Where a calibration point (stored `raw`, known `expected`) is drawn: at
+/// its reading moved into the current zero's reference.
 pub(super) fn plotted_point(
     cfg: &CalibrationFile,
     channel: &str,
+    selection: SelectedCalibrationPoint,
     raw: f32,
     expected: f32,
 ) -> (f32, f32) {
-    match rezero_raw_shift(cfg, channel) {
-        Some(shift) => (raw + shift, expected),
-        None => (raw, expected - rezero_offset(cfg, channel)),
+    match selected_point(cfg, channel, selection) {
+        Some((slot, point)) => (mapped(slot, raw, point_reference(slot, point)), expected),
+        None => (raw, expected),
     }
 }
 
@@ -54,17 +53,19 @@ pub(super) fn plotted_point(
 pub(super) fn fit_residual(
     cfg: &CalibrationFile,
     channel: &str,
+    selection: SelectedCalibrationPoint,
     raw: f32,
     expected: f32,
 ) -> Option<f32> {
-    let (linear, fit) = linear_for_channel_key(cfg, channel);
-    eval_fit_parts(linear, fit, raw)
+    let (x, _) = plotted_point(cfg, channel, selection, raw, expected);
+    eval_fit_key(cfg, channel, x)
         .map(|fitted| fitted - expected)
         .filter(|value| value.is_finite())
 }
 
-/// "Points shifted by re-zero (+0.4268 mV = 6.271 kg on …)", when the zero
-/// is off the fit.
+/// "Points moved to the current zero: +0.4268 mV = 6.271 kg since they were
+/// captured …", when the points' zero is not the current one, and what any
+/// point without a reference is drawn against.
 pub(super) fn rezero_shift_label(
     cfg: &CalibrationFile,
     channel: &str,
@@ -73,34 +74,42 @@ pub(super) fn rezero_shift_label(
     expected_unit: &str,
     format_date: fn(i64) -> String,
 ) -> Option<String> {
-    zero_raw_for_channel_key(cfg, channel)?;
-    let offset = rezero_offset(cfg, channel);
-    if offset.abs() < SHOWN_OFFSET {
-        return None;
+    let zero = points_zero(cfg, channel)?;
+    let slot = cfg.channels.get(channel)?;
+    let mut parts = Vec::new();
+    if zero.drift.abs() >= SHOWN_OFFSET {
+        let sign = if zero.moved_raw < 0.0 { "-" } else { "+" };
+        let when = slot
+            .zero_changed_ms
+            .map(|ms| format!(", zero changed on {}", format_date(ms)))
+            .unwrap_or_default();
+        let legacy = slot
+            .points
+            .iter()
+            .any(|p| p.zero_raw_ref.is_none() && point_reference(slot, p).is_some());
+        let source = if legacy {
+            "; points without a stored zero are relative to where the fit reads 0"
+        } else {
+            ""
+        };
+        parts.push(format!(
+            "Points moved to the current zero ({sign}{} = {:.3} {expected_unit} since they were captured{when}{source})",
+            unit.format(zero.moved_raw.abs(), raw_precision),
+            zero.drift
+        ));
     }
-    let when = cfg
-        .channels
-        .get(channel)
-        .and_then(|c| c.zero_changed_ms)
-        .map(|ms| format!(" on {}", format_date(ms)))
-        .unwrap_or_default();
-    Some(match rezero_raw_shift(cfg, channel) {
-        Some(shift) => {
-            let sign = if shift < 0.0 { "-" } else { "+" };
-            format!(
-                "Points shifted by re-zero ({sign}{} = {offset:.3} {expected_unit}{when})",
-                unit.format(shift.abs(), raw_precision)
-            )
-        }
-        None => format!(
-            "Points shifted by re-zero ({:+.3} {expected_unit}{when})",
-            -offset
-        ),
-    })
+    if zero.unreferenced > 0 {
+        parts.push(format!(
+            "{} point(s) drawn as stored, against the current zero: no stored zero and the fit does not cross 0 near them",
+            zero.unreferenced
+        ));
+    }
+    (!parts.is_empty()).then(|| parts.join(". "))
 }
 
-/// The card's suggestion when the zero sits more than `threshold` from the
-/// fit (`sensors[].recalibrate_offset`).
+/// The card's suggestion when the zero has drifted more than `threshold`
+/// from where the points were captured (`points_zero` drift,
+/// `sensors[].recalibrate_offset`).
 pub(super) fn recalibration_suggestion(
     offset: f32,
     threshold: Option<f64>,
@@ -109,7 +118,7 @@ pub(super) fn recalibration_suggestion(
     let threshold = threshold.filter(|t| t.is_finite() && *t > 0.0)?;
     (f64::from(offset.abs()) > threshold).then(|| {
         format!(
-            "The zero is {:.2} {expected_unit} from the calibration fit (more than {threshold} {expected_unit}): consider recalibrating.",
+            "The zero is {:.2} {expected_unit} from where the calibration points were captured (more than {threshold} {expected_unit}): consider recalibrating.",
             offset.abs()
         )
     })
@@ -148,7 +157,7 @@ pub(super) fn point_fit_text(
     if selection == SelectedCalibrationPoint::Zero {
         return format!("{separator}the line reads 0 here");
     }
-    let fit = fit_residual(cfg, channel, raw, expected)
+    let fit = fit_residual(cfg, channel, selection, raw, expected)
         .map(|r| format!("{separator}fit residual {r:+.3} {unit}"))
         .unwrap_or_default();
     let live = point_residual_kg(cfg, channel, raw, expected)

@@ -130,6 +130,12 @@ pub(super) fn drop_temperature_capture(cfg: &mut CalibrationFile, channel: &str,
     }
 }
 
+/// Sets the channel's zero. The points keep the zero they were captured
+/// against (`zero_raw_ref`), so with `preserve_regression` they move with the
+/// zero in the refit and on the card, as a re-zero or tare does. Without it
+/// they stay where they are and only the zero point moves (their references
+/// move by the same amount). Points captured before any zero belong to this
+/// one.
 pub(super) fn set_zero_raw_by_key(
     cfg: &mut CalibrationFile,
     channel: &str,
@@ -137,13 +143,20 @@ pub(super) fn set_zero_raw_by_key(
     preserve_regression: bool,
 ) {
     let channel = cfg.channels.entry(channel.to_string()).or_default();
-    if preserve_regression && let Some(previous_zero_raw) = channel.zero_raw {
-        let shift = raw - previous_zero_raw;
-        if shift.abs() > f32::EPSILON {
+    stamp_points(channel);
+    match channel.zero_raw {
+        Some(previous) if !preserve_regression => {
+            let shift = f64::from(raw) - f64::from(previous);
             for point in &mut channel.points {
-                point.raw += shift;
+                if let Some(reference) = point.zero_raw_ref.as_mut() {
+                    *reference = (f64::from(*reference) + shift) as f32;
+                }
             }
         }
+        _ => {}
+    }
+    for point in &mut channel.points {
+        point.zero_raw_ref.get_or_insert(raw);
     }
     channel.zero_raw = Some(raw);
 }
@@ -160,16 +173,20 @@ pub(super) fn upsert_point_by_key(
         return;
     }
     let channel = cfg.channels.entry(channel.to_string()).or_default();
+    stamp_points(channel);
+    let zero_raw_ref = channel.zero_raw;
     if let Some(p) = channel
         .points
         .iter_mut()
         .find(|p| (p.expected - expected).abs() < 1e-6)
     {
         p.raw = raw;
+        p.zero_raw_ref = zero_raw_ref;
     } else {
         channel.points.push(CalibrationPoint {
             expected,
             raw,
+            zero_raw_ref,
             ..Default::default()
         });
     }
@@ -187,7 +204,10 @@ pub(super) fn add_repeat_point(
     first: CaptureDirection,
     at_ms: i64,
 ) {
-    let points = &mut cfg.channels.entry(channel.to_string()).or_default().points;
+    let slot = cfg.channels.entry(channel.to_string()).or_default();
+    stamp_points(slot);
+    let zero_raw_ref = slot.zero_raw;
+    let points = &mut slot.points;
     let name = |up: bool| Some(if up { "up" } else { "down" }.to_string());
     let direction = match points.last() {
         None => name(first == CaptureDirection::Increasing),
@@ -199,6 +219,7 @@ pub(super) fn add_repeat_point(
         raw,
         direction,
         at_ms: Some(at_ms),
+        zero_raw_ref,
     });
 }
 
@@ -214,14 +235,18 @@ pub(super) fn edit_repeat_point(
     at_ms: i64,
 ) {
     if let Some(SelectedCalibrationPoint::Weighted(idx)) = selected
-        && let Some(point) = cfg
-            .channels
-            .get_mut(channel)
-            .and_then(|c| c.points.get_mut(idx))
-        && (point.expected - expected).abs() < 1e-4
+        && let Some(slot) = cfg.channels.get_mut(channel)
+        && slot
+            .points
+            .get(idx)
+            .is_some_and(|p| (p.expected - expected).abs() < 1e-4)
     {
+        stamp_points(slot);
+        let zero_raw_ref = slot.zero_raw;
+        let point = &mut slot.points[idx];
         point.raw = raw;
         point.at_ms = Some(at_ms);
+        point.zero_raw_ref = zero_raw_ref;
         return;
     }
     add_repeat_point(cfg, channel, expected, raw, first, at_ms);
@@ -325,6 +350,8 @@ pub(super) fn reset_channel_by_key(cfg: &mut CalibrationFile, channel: &str) {
     cfg.temperature_captures.remove(thermal_sensor(channel));
 }
 
+/// The points a refit uses: each in the current zero's reference
+/// (`mapped_raw`), plus the zero as a 0 point.
 pub(super) fn points_for_channel_key(cfg: &CalibrationFile, channel: &str) -> Vec<(f64, f64)> {
     let mut points: Vec<(f64, f64)> = cfg
         .channels
@@ -333,7 +360,7 @@ pub(super) fn points_for_channel_key(cfg: &CalibrationFile, channel: &str) -> Ve
             channel
                 .points
                 .iter()
-                .map(|p| (p.raw as f64, p.expected as f64))
+                .map(|p| (mapped_raw(channel, p) as f64, p.expected as f64))
                 .collect()
         })
         .unwrap_or_default();

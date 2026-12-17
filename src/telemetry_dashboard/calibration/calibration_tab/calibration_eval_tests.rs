@@ -1,6 +1,6 @@
 use super::{
     CalibrationFile, CalibrationPoint, ChannelLinear, GenericCalibrationChannel, eval_fit_key,
-    local_refit_channel, set_zero_raw_by_key,
+    local_refit_channel, mapped_raw, set_zero_raw_by_key,
 };
 use std::collections::BTreeMap;
 
@@ -58,8 +58,11 @@ fn changing_zero_raw_shifts_existing_points_by_same_delta() {
 
     let channel = cfg.channels.get("LOADCELL").expect("channel should exist");
     assert_eq!(channel.zero_raw, Some(13.5));
-    assert_eq!(channel.points[0].raw, 18.5);
-    assert_eq!(channel.points[1].raw, 23.5);
+    // Stored as captured, against the old zero; used moved with the zero.
+    assert_eq!(channel.points[0].raw, 15.0);
+    assert_eq!(channel.points[0].zero_raw_ref, Some(10.0));
+    assert_eq!(mapped_raw(channel, &channel.points[0]), 18.5);
+    assert_eq!(mapped_raw(channel, &channel.points[1]), 23.5);
 }
 
 #[test]
@@ -120,4 +123,5 @@ fn changing_zero_raw_without_preserving_regression_keeps_existing_points() {
     let channel = cfg.channels.get("LOADCELL").expect("channel should exist");
     assert_eq!(channel.zero_raw, Some(13.5));
     assert_eq!(channel.points[0].raw, 15.0);
+    assert_eq!(mapped_raw(channel, &channel.points[0]), 15.0);
 }

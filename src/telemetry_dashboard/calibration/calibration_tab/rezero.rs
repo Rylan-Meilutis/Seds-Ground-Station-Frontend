@@ -283,7 +283,7 @@ pub(super) fn rezero_section(
         .filter(|c| c.sensor_id == sensor.id && undo_available(c, cfg.as_ref(), &sensor.channel));
     let pending = ui.pending.clone().filter(|p| p.sensor_id == sensor.id);
     let title = blocked
-        .unwrap_or("Set a new zero from the live reading; the fit, points and span are kept");
+        .unwrap_or("Set a new zero from the live reading; the fit, points and span are kept, and a refit moves the points to the new zero");
     let measure = {
         let sensor = sensor.clone();
         move |_| {

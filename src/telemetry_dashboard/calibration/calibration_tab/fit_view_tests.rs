@@ -6,8 +6,8 @@ use super::calibration_capture::ReadingUnit;
 use super::{
     CalibrationFile, CalibrationPoint, ChannelLinear, FitMeta, GenericCalibrationChannel,
     SelectedCalibrationPoint, eval_fit_key, fit_details_text_voltage, fit_residual, fit_samples,
-    plotted_point, point_fit_text, recalibration_suggestion, rezero_offset, rezero_shift_label,
-    set_zero_raw_by_key,
+    plotted_point, point_fit_text, points_zero, recalibration_suggestion, rezero_offset,
+    rezero_shift_label,
 };
 use std::collections::BTreeMap;
 
@@ -131,10 +131,11 @@ fn check_one_reference(case: &Case, cfg: &CalibrationFile, zero: f32) {
     let key = case.key;
     // (b) The line reads 0 kg at the zero.
     assert!(eval_fit_key(cfg, key, zero).unwrap().abs() < 2e-3, "{key}");
-    for (raw, expected) in case.points {
+    for (i, (raw, expected)) in case.points.iter().enumerate() {
         // (a) Each drawn point is on the drawn line by its fit residual.
-        let (x, y) = plotted_point(cfg, key, *raw, *expected);
-        let residual = fit_residual(cfg, key, *raw, *expected).unwrap();
+        let at = SelectedCalibrationPoint::Weighted(i);
+        let (x, y) = plotted_point(cfg, key, at, *raw, *expected);
+        let residual = fit_residual(cfg, key, at, *raw, *expected).unwrap();
         assert!(
             residual.abs() < 1.0,
             "{key} {expected}: fit residual {residual}"
@@ -182,11 +183,12 @@ fn points_line_and_zero_share_the_re_zeroed_reference() {
         // points and line move together, slope and residuals kept.
         let mut moved = cfg.clone();
         let zero = case.zero + 0.0001;
-        set_zero_raw_by_key(&mut moved, case.key, zero, false);
+        moved.channels.get_mut(case.key).unwrap().zero_raw = Some(zero);
         check_one_reference(case, &moved, zero);
-        for (raw, expected) in case.points {
-            let before = plotted_point(&cfg, case.key, *raw, *expected);
-            let after = plotted_point(&moved, case.key, *raw, *expected);
+        for (i, (raw, expected)) in case.points.iter().enumerate() {
+            let at = SelectedCalibrationPoint::Weighted(i);
+            let before = plotted_point(&cfg, case.key, at, *raw, *expected);
+            let after = plotted_point(&moved, case.key, at, *raw, *expected);
             assert!((after.0 - before.0 - 0.0001).abs() < 1e-8, "{}", case.key);
             assert_eq!(after.1, before.1);
         }
@@ -209,7 +211,7 @@ fn kg50_card_names_the_offset_and_live_readings() {
     .unwrap();
     assert_eq!(
         label,
-        "Points shifted by re-zero (+0.4268 mV = 6.271 kg on 2026-12-14 21:20)"
+        "Points moved to the current zero (+0.4268 mV = 6.271 kg since they were captured, zero changed on 2026-12-14 21:20; points without a stored zero are relative to where the fit reads 0)"
     );
     // The 2.46 kg point: fit residual -0.217 kg, reads -4.027 kg live now.
     let row = point_fit_text(
@@ -227,9 +229,11 @@ fn kg50_card_names_the_offset_and_live_readings() {
     );
     // 6.27 kg is over the default 2 kg: suggest recalibrating; KG1000's
     // 1.81 kg is not.
-    assert!(recalibration_suggestion(rezero_offset(&cfg, "kg50"), Some(2.0), "kg").is_some());
+    let drift = |c: &CalibrationFile, key: &str| points_zero(c, key).unwrap().drift;
+    assert!((drift(&cfg, "kg50") - 6.2707).abs() < 1e-3);
+    assert!(recalibration_suggestion(drift(&cfg, "kg50"), Some(2.0), "kg").is_some());
     let kg1000 = self::cfg(&KG1000);
-    assert!(recalibration_suggestion(rezero_offset(&kg1000, "ch1"), Some(2.0), "kg").is_none());
+    assert!(recalibration_suggestion(drift(&kg1000, "ch1"), Some(2.0), "kg").is_none());
     assert!(recalibration_suggestion(6.27, None, "kg").is_none());
 }
 
@@ -240,7 +244,8 @@ fn a_zero_on_the_fit_draws_points_where_they_were_captured() {
     let channel = cfg.channels.get_mut("kg50").unwrap();
     channel.zero_raw = Some(28.686523 / 14693.906);
     assert!(rezero_offset(&cfg, "kg50").abs() < 1e-4);
-    let (x, y) = plotted_point(&cfg, "kg50", 0.0029090384, 13.799809);
+    let at = SelectedCalibrationPoint::Weighted(4);
+    let (x, y) = plotted_point(&cfg, "kg50", at, 0.0029090384, 13.799809);
     assert!((x - 0.0029090384).abs() < 1e-8 && y == 13.799809);
     assert!(
         rezero_shift_label(&cfg, "kg50", ReadingUnit::Volts, 6, "kg", |_| String::new()).is_none()
