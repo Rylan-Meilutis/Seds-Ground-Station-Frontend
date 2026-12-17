@@ -427,7 +427,7 @@ pub(super) fn Player(
                 div {class:"gs26-r1-content",
                     if let Some(note)=doc.event_note {small {class:"gs-lead","{note}"}}
                     if let Some(reason)=status {small {role:"status",class:"gs-lead","{reason}"}}
-                    panes::Panes{choices:choices(),render:draw,revision,camera_ranges:doc.cameras.ranges()}
+                    panes::Panes{choices:choices(),render:draw,revision,camera_ranges:doc.cameras.ranges(),camera_reason:doc.cameras.unavailable_reason()}
                     if let Some(media) = doc.file.as_ref().and_then(|file| file.media.as_ref()).filter(|m|recorded_media_view::has_file_voice(m)) {
                         recorded_media_view::FileVoice { media:media.clone(), at_ms:at, playing, speed }
                     }

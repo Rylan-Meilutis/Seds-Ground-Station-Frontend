@@ -164,6 +164,12 @@ async function exercise(browser, theme, width, height) {
             const refusal = page.waitForResponse(r => new URL(r.url()).pathname === mediaPath + reads.deny && r.status() === 403);
             await layout(page, 'Cameras + graphs');
             await refusal;
+            const note = 'The station denied access to this video clip.';
+            for (const number of [1, 2]) {
+                const pane = page.locator('[data-replay-pane="' + number + '"]');
+                await pane.getByText(note, {exact: true}).waitFor();
+                assert.deepEqual(await pane.getByRole('status').allTextContents(), [note]);
+            }
             await page.waitForFunction(() => !document.querySelector('[data-replay-camera] video'));
             await page.waitForFunction(el => el.paused && !el.isConnected && !el.hasAttribute('src'), previous);
             await previous.dispose();
@@ -192,11 +198,71 @@ async function access(browser, grant) {
         const refusal = grant ? peer.page.waitForResponse(r => new URL(r.url()).pathname === indexPath && r.status() === 403)
             : Promise.resolve();
         await Promise.all([refusal, peer.open(first.id)]);
+        await layout(peer.page, 'Cameras + graphs');
+        const pane = peer.page.locator('[data-replay-pane="1"]');
+        const note = grant ? 'The station denied access to this recording’s video.'
+            : 'Saved cameras require permission to view data and manage streams.';
+        await pane.getByText(note, {exact: true}).waitFor();
+        assert.deepEqual(await pane.getByRole('status').allTextContents(), [note]);
         await peer.page.getByRole('button', {name: 'Choose view for pane 1'}).click();
         const views = peer.page.getByRole('dialog', {name: 'Choose view'}).getByLabel('View', {exact: true});
         assert.equal(await views.getByRole('option', {name: 'Desk', exact: true}).count(), 0);
         assert.equal(reads.indices, grant ? 1 : 0);
         assert.deepEqual(reads.assets, []);
+    } finally {
+        await peer.close();
+    }
+}
+
+// A response can have valid headers even when its diagnostic body breaks
+// or stalls. The camera reader has everything it needs in the status.
+async function failedResponse(browser, target, status, expected, pending = false) {
+    const peer = await desk(browser, {theme: 'light', width: 1280, height: 800, savedCameraAccess: true});
+    const {page} = peer;
+    try {
+        const reads = await cameraReads(page);
+        const isIndex = target === 'index';
+        const pathname = isIndex ? indexPath : mediaPath + 'Desk/1.mp4';
+        let requests = 0;
+        await page.route(u => u.origin === 'http://127.0.0.1:43219' && u.pathname === pathname, route => {
+            assert.equal(route.request().method(), 'GET');
+            assert.equal(new URL(route.request().url()).search, '');
+            requests++;
+            return route.fulfill({status, body: 'Notebook diagnostic. HTTP 403: fixture marker.'});
+        });
+        await page.addInitScript(({pathname, pending}) => {
+            const text = Response.prototype.text;
+            window.unneededBodyReads = 0;
+            Response.prototype.text = function () {
+                if (this.url && new URL(this.url).pathname === pathname && !this.ok) {
+                    window.unneededBodyReads++;
+                    if (pending) return new Promise(() => {});
+                    return Promise.reject(new TypeError('Synthetic body interrupted after headers'));
+                }
+                return text.call(this);
+            };
+        }, {pathname, pending});
+        await peer.open(first.id);
+        if (isIndex) {
+            await layout(page, 'Cameras + graphs');
+        } else {
+            await layout(page, 'Single view');
+            await choose(page, 'Desk');
+        }
+        const pane = page.locator('[data-replay-pane="1"]');
+        await pane.getByText(expected, {exact: true}).waitFor({timeout: 5000});
+        assert.deepEqual(await pane.getByRole('status').allTextContents(), [expected]);
+        assert.equal(await page.evaluate(() => window.unneededBodyReads), 0);
+        assert.equal(await pane.locator('video').count(), 0);
+        assert.equal(requests, 1);
+        if (isIndex || status === 401) {
+            assert.deepEqual(reads.assets, []);
+            assert.equal(await page.getByRole('button', {name: /^Cameras \(/}).count(), 0);
+        } else {
+            await seek(page, 5250);
+            await frame(page, 'camera:Desk', 1.25, 'blue');
+            assert.equal(reads.indices, 1, 'A missing clip does not revoke the shared index');
+        }
     } finally {
         await peer.close();
     }
@@ -371,6 +437,10 @@ try {
         ['desktop transport, gap and revoked second source', () => exercise(browser, 'dark', 1280, 800)],
         ['absent grant skips archive reads', () => access(browser, false)],
         ['station refuses archive index', () => access(browser, true)],
+        ['expired index with an interrupted error body', () => failedResponse(browser, 'index', 401, 'Sign in to view saved video.')],
+        ['expired clip with a stalled error body', () => failedResponse(browser, 'clip', 401, 'Sign in to view saved video.', true)],
+        ['missing clip allows later playback', () => failedResponse(browser, 'clip', 404, 'This saved video clip is no longer available.')],
+        ['temporary clip failure allows later playback', () => failedResponse(browser, 'clip', 503, 'The saved video clip could not be loaded.')],
         ['pending and empty camera index leaves the replay usable', () => emptyIndex(browser)],
         ['pending and truncated segment can be followed by a playable segment', () => failedSegment(browser)],
         ['two visible camera clocks survive resize and both decoders retire on disconnect', () => concurrentCameras(browser)],

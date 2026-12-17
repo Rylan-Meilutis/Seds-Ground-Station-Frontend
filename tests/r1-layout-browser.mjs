@@ -374,7 +374,7 @@ try{
     check((await read(other))===null,'First use makes no preference write');
     await button(otherDialog,'Cancel').click();
     await choose(other,'Cameras + graphs');
-    await other.getByText('This saved video source is unavailable.',{exact:true}).waitFor();
+    await other.getByText('Saved cameras require permission to view data and manage streams.',{exact:true}).waitFor();
     check(await button(other,'Choose view for pane 1').isVisible(),'Unavailable saved camera retains a replacement picker');
 
     check(await other.getByRole('button',{name:/^Cameras \(\d+\)$/}).count()===0,'A recording with no available camera has no camera menu');

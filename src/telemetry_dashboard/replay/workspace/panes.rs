@@ -63,6 +63,7 @@ enum Gesture {
 pub(super) fn Panes(
     choices: Vec<Choice>,
     camera_ranges: BTreeMap<String, String>,
+    camera_reason: Option<String>,
     render: Callback<(u64, View), Element>,
     revision: u64,
 ) -> Element {
@@ -188,9 +189,11 @@ pub(super) fn Panes(
         let label = model::caption(view, &choices);
         let reason = match choices.iter().find(|choice| choice.view == *view) {
             Some(choice) => choice.unavailable.clone(),
-            None if matches!(view, View::Camera(_)) => {
-                Some("This saved video source is unavailable.".into())
-            }
+            None if matches!(view, View::Camera(_)) => Some(
+                camera_reason
+                    .clone()
+                    .unwrap_or_else(|| "This saved video source is unavailable.".into()),
+            ),
             None => Some("This view is unavailable in this recording.".into()),
         };
         visible.push(rsx! {

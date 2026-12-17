@@ -1258,3 +1258,5 @@ table and original desktop guidelines.
 In [Replay](docs/replay-workspace.md), **Cameras** shows the saved feeds and
 their playback intervals. Add a camera or a recorded program alongside another
 view. Each uses the same timeline. A gap clears the previous frame.
+If access ends, every open camera in that recording stops and explains why.
+A missing clip leaves other saved clips playable. See [Saved cameras](docs/replay-cameras.md).

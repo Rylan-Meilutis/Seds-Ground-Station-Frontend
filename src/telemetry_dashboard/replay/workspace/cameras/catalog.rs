@@ -1,10 +1,10 @@
 use super::super::timeline::clock_label;
 use crate::telemetry_dashboard::{
     local_station::media::{Kind, Media},
-    recording_download::{ExportOwner, ReadFailureText, saved_json_classified},
+    recording_download::ExportOwner,
     replay::{
         saved_replay::encoded,
-        saved_video::{Clip, Index, SegmentSource},
+        saved_video::{Clip, SegmentSource, read_index},
     },
 };
 use std::{
@@ -32,6 +32,15 @@ impl PartialEq for CameraCatalog {
 }
 
 impl CameraCatalog {
+    pub(in crate::telemetry_dashboard::replay::workspace) fn unavailable_reason(
+        &self,
+    ) -> Option<String> {
+        match self {
+            Self::Unavailable(reason) => Some(reason.clone()),
+            Self::Ready(index) => index.authority.as_ref().and_then(SegmentSource::refusal),
+        }
+    }
+
     pub(crate) fn choices(&self) -> Vec<(String, String)> {
         match self {
             Self::Ready(index) if index.current() => index
@@ -238,13 +247,8 @@ pub(crate) async fn load_station_cameras(recording: &str, owner: Rc<ExportOwner>
         return CameraCatalog::Unavailable("The selected recording or its access changed.".into());
     }
     let path = format!("/api/recordings/{}/replay/video", encoded(recording));
-    let error_text = ReadFailureText {
-        http: crate::telemetry_dashboard::replay::saved_video::refusal,
-        invalid_json: Some("The saved video index could not be read."),
-    };
-    let response = saved_json_classified::<Index>(&path, owner.clone(), Some(error_text)).await;
-    let result = response
-        .map_err(|e| e.message)
+    let result = read_index(&path, owner.clone())
+        .await
         .and_then(|i| i.checked(recording));
     match result {
         Ok(index) if SegmentSource::station_allowed(&owner) => {

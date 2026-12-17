@@ -136,6 +136,15 @@ pub(in crate::telemetry_dashboard) fn saved_response_captured(
     owner: std::rc::Rc<ExportOwner>,
     context: Result<Option<super::super::incoming_epoch::ReadContext>, String>,
 ) -> impl std::future::Future<Output = Result<StationReply, SavedJsonError>> + use<> {
+    saved_response_with_body(path, owner, context, ErrorBody::Include)
+}
+
+pub(in crate::telemetry_dashboard) fn saved_response_with_body(
+    path: &str,
+    owner: std::rc::Rc<ExportOwner>,
+    context: Result<Option<super::super::incoming_epoch::ReadContext>, String>,
+    error_body: ErrorBody,
+) -> impl std::future::Future<Output = Result<StationReply, SavedJsonError>> + use<> {
     let path = path.to_owned();
     async move {
         let context = context?;
@@ -146,9 +155,17 @@ pub(in crate::telemetry_dashboard) fn saved_response_captured(
         let url = export_url(&owner, &path)?;
         // A local station (demo, replay file) answers here; nothing is fetched.
         let local = super::super::station_link::request("GET", &path, None);
+        let local_text = local.as_ref().map(|reply| {
+            let text = if error_body.read(reply.status) {
+                reply.text()
+            } else {
+                String::new()
+            };
+            (reply.status, text)
+        });
         #[cfg(not(target_arch = "wasm32"))]
-        let (status, text) = if let Some(reply) = &local {
-            (reply.status, reply.text())
+        let (status, text) = if let Some(reply) = local_text {
+            reply
         } else {
             let (connect, timeout) = super::super::native_http_timeouts(&path);
             let client = auth::build_native_http_client(owner.skip_tls(), connect, timeout)?;
@@ -180,17 +197,21 @@ pub(in crate::telemetry_dashboard) fn saved_response_captured(
                 context.validate_native_headers(response.headers())?;
             }
             let body = super::super::BodyRead::new(&path, timeout, response.content_length());
-            let text = read_wait(&owner, context.as_ref(), response.text())
-                .await?
-                .map_err(|e| SavedJsonError {
-                    message: body.failure(&e),
-                    transient: (200..300).contains(&status) || temporary_http_status(status),
-                })?;
+            let text = if error_body.read(status) {
+                read_wait(&owner, context.as_ref(), response.text())
+                    .await?
+                    .map_err(|e| SavedJsonError {
+                        message: body.failure(&e),
+                        transient: (200..300).contains(&status) || temporary_http_status(status),
+                    })?
+            } else {
+                String::new()
+            };
             (status, text)
         };
         #[cfg(target_arch = "wasm32")]
-        let (status, text) = if let Some(reply) = &local {
-            (reply.status, reply.text())
+        let (status, text) = if let Some(reply) = local_text {
+            reply
         } else {
             let controller = web_sys::AbortController::new()
                 .map_err(|_| "Export cancellation is unavailable")?;
@@ -225,12 +246,16 @@ pub(in crate::telemetry_dashboard) fn saved_response_captured(
                     .get(super::super::station_policy_context::HTTP_EPOCH_HEADER);
                 context.validate_mode_headers(scope.as_deref(), epoch.as_deref())?;
             }
-            let text = read_wait(&owner, context.as_ref(), response.text())
-                .await?
-                .map_err(|e| SavedJsonError {
-                    message: e.to_string(),
-                    transient: (200..300).contains(&status) || temporary_http_status(status),
-                })?;
+            let text = if error_body.read(status) {
+                read_wait(&owner, context.as_ref(), response.text())
+                    .await?
+                    .map_err(|e| SavedJsonError {
+                        message: e.to_string(),
+                        transient: (200..300).contains(&status) || temporary_http_status(status),
+                    })?
+            } else {
+                String::new()
+            };
             (status, text)
         };
         owner.check()?;

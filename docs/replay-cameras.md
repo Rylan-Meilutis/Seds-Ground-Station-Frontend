@@ -2,7 +2,9 @@
 
 Open a saved recording, then use a pane’s **Choose view** button to select an archived camera or main stream. The name comes from the saved source. A main stream appears only when the archive identifies a recorded program segment. The workspace shares one camera index across its panes. Each visible video uses the same recording time, play state and speed as the timeline.
 
-The station index is a read-only request to `GET /api/recordings/{id}/replay/video`. It requires permission to view data and manage streams. The index supplies the recording ID, its time bounds and descriptors for archived MP4 segments. The selected pane reads its segment through the existing authorized media reader. Switching panes, seeking and changing speed reuse the index. Losing access retires the video and its object URL.
+The station index is a read-only request to `GET /api/recordings/{id}/replay/video`. It requires permission to view data and manage streams. The index supplies the recording ID, its time bounds and descriptors for archived MP4 segments. The selected pane reads its segment through the existing authorized media reader. Switching panes, seeking and changing speed reuse the index.
+
+If the station asks you to sign in or denies access, playback stops in every camera pane for that recording. Each pane explains why and still offers **Choose view**. The player releases each video and its temporary address as soon as it receives the refusal status. It skips the diagnostic body. A missing or unreadable clip leaves the rest of the timeline available. Seek to another clip to keep watching.
 
 An included file video uses the selected bundle’s media index and MP4 bytes. Opening a plain replay document or a bundle without video leaves the camera view unavailable. Camera preferences keep a role and source ID. Video bytes and addresses stay out of preferences.
 

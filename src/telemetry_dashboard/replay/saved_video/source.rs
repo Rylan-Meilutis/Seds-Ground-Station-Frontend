@@ -1,4 +1,5 @@
-use super::{Clip, ExportOwner, saved_bytes};
+use super::{Clip, ExportOwner};
+use crate::telemetry_dashboard::recording_download::{ErrorBody, saved_bytes_with_body};
 use dioxus::prelude::*;
 use std::{rc::Rc, sync::Arc};
 
@@ -60,42 +61,19 @@ impl SegmentSource {
                 if let Some(reason) = self.refusal() {
                     return Err(reason);
                 }
-                let result = saved_bytes(&clip.asset(), read.owner.clone(), limit).await;
-                if let Err(error) = &result {
-                    // The shared binary reader reports non-success responses as HTTP <status>: <body>.
-                    if let Some(body) = error
-                        .strip_prefix("HTTP 401: ")
-                        .or_else(|| error.strip_prefix("HTTP 403: "))
-                    {
-                        let reason = refusal(403, body);
-                        let mut refused = read.refused;
-                        refused.set(Some(reason.clone()));
-                        return Err(reason);
-                    }
-                }
-                result
+                saved_bytes_with_body(&clip.asset(), read.owner.clone(), limit, ErrorBody::Skip)
+                    .await
+                    .map_err(|error| {
+                        let (retire, message) = super::refusal::clip_failure(error);
+                        if retire && read.refused.peek().is_none() {
+                            let mut refused = read.refused;
+                            refused.set(Some(message.to_owned()));
+                        }
+                        message.to_owned()
+                    })
             }
             Self::File(bytes) if bytes.len() <= limit => Ok(bytes.as_ref().clone()),
             Self::File(_) => Err("This segment exceeds the 64 MiB playback limit.".into()),
         }
-    }
-}
-
-pub(in crate::telemetry_dashboard::replay) fn refusal(status: u16, body: &str) -> String {
-    let detail = serde_json::from_str::<serde_json::Value>(body)
-        .ok()
-        .and_then(|v| {
-            v.get("reason")
-                .or_else(|| v.get("error"))?
-                .as_str()
-                .map(str::to_owned)
-        });
-    if let Some(detail) = detail.filter(|s| !s.trim().is_empty()) {
-        return detail;
-    }
-    match status {
-        401 | 403 => "Access to saved cameras was refused.".into(),
-        404 => "No video index is available for this recording.".into(),
-        _ => "The station could not open the saved video index.".into(),
     }
 }

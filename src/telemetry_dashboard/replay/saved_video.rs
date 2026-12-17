@@ -1,5 +1,5 @@
 //! One authenticated or file-backed archive segment, driven by the shared replay clock.
-use super::recording_download::{ExportOwner, saved_bytes};
+use super::recording_download::ExportOwner;
 use dioxus::prelude::*;
 use std::{
     rc::Rc,
@@ -7,9 +7,11 @@ use std::{
 };
 mod blob;
 mod clip;
+mod refusal;
 mod source;
 pub(super) use clip::{Clip, Index};
-pub(super) use source::{SegmentSource, refusal};
+pub(super) use refusal::read_index;
+pub(super) use source::SegmentSource;
 
 const MAX_CLIP_BYTES: usize = 64 * 1024 * 1024;
 
@@ -54,7 +56,7 @@ pub(super) fn Segment(
     }
     match url.read().as_ref() {
         None => rsx! {p{role:"status","Loading segment…"}},
-        Some(Err(e)) => rsx! {p{role:"status","Video unavailable. {e}"}},
+        Some(Err(e)) => rsx! {p{role:"status","{e}"}},
         Some(Ok(url)) => rsx! {BoundVideo { src:url.0.clone(), label:clip.stream.clone(),
         offset_s, playing, speed, duration, failed }},
     }
