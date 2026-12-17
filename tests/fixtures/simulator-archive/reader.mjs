@@ -15,6 +15,7 @@ export const rows = [
 export async function reader(browser,bundle,theme) {
     const context=await browser.newContext({viewport:{width:1280,height:800},colorScheme:theme,locale:'en-US',serviceWorkers:'block'});
     const errors=[],mutations=[],foreign=[],unhandled=[];
+    const clockTimers=new Set();
     let scenario='denied', release, active=true, reads=0;
     await context.addInitScript(({origin,session,theme})=>{
         // The synthetic station is reachable inside the network-isolated browser.
@@ -36,7 +37,8 @@ export async function reader(browser,bundle,theme) {
             mutations.push('Blocked WebSocket frame: '+type);
         });
         const timer=setInterval(()=>{if(active)ws.send(JSON.stringify({ty:'NetworkTime',data:{timestamp_ms:Date.now()}}));},500);
-        ws.onClose(()=>clearInterval(timer));
+        clockTimers.add(timer);
+        ws.onClose(()=>{clearInterval(timer);clockTimers.delete(timer);});
     });
     const held=()=>new Promise(resolve=>{release=resolve;});
     await context.route('**/*',async route=>{
@@ -88,6 +90,15 @@ export async function reader(browser,bundle,theme) {
             if(name==='alternate'){await page.getByRole('link',{name:'FlightForge',exact:true}).waitFor();return;}
             await page.getByRole('link',{name:'Simulator',exact:true}).click();
         },
-        async close(){active=false;release?.();await context.close();}
+        async close(){
+            active=false;
+            release?.();
+            // A browser context can disappear without a synthetic socket close event.
+            try{await context.close();}
+            finally{
+                for(const timer of clockTimers)clearInterval(timer);
+                clockTimers.clear();
+            }
+        }
     };
 }
