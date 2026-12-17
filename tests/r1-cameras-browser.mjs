@@ -6,6 +6,7 @@ import path from 'node:path';
 import {desk} from './fixtures/replay-workspace/peer.mjs';
 import {first, localDocument} from './fixtures/replay-workspace/archive.mjs';
 import {capture, heights, waitFor} from './fixtures/replay-workspace/screens.mjs';
+import {large} from './lib/phone-width.mjs';
 import {cameraReads, clip, indexPath, mediaPath, segment} from './fixtures/saved-video/peer.mjs';
 
 const {chromium} = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
@@ -281,6 +282,57 @@ async function failedResponse(browser, target, status, expected, pending = false
     }
 }
 
+// Hold the shared index open so the transient banner cannot escape the check.
+// A visible status alone did not catch the title squeezed into one-letter rows.
+async function openingBanner(page) {
+    const selector = '[data-replay-workspace]';
+    const failures = [];
+    const original = page.viewportSize();
+    const workspace = page.locator(selector);
+    const marker = workspace.getByText(/^replay\s*·\s*read only$/i);
+    const name = workspace.locator('[data-replay-banner] strong').first();
+    const targets = [
+        name, workspace.getByRole('button', {name: 'Choose recording', exact: true}),
+        workspace.getByRole('button', {name: 'Close replay', exact: true}), workspace.getByRole('status'),
+    ];
+    function painted(el) {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const lines = [...range.getClientRects()].filter(r => r.width && r.height);
+        const card = el.closest('[data-replay-banner]')?.getBoundingClientRect();
+        return lines.length > 0 && lines.every(r =>
+            (!card || (r.top >= card.top - 1 && r.bottom <= card.bottom + 1 &&
+                r.left >= card.left - 1 && r.right <= card.right + 1)) &&
+            [.05, .5, .95].every(f => el.contains(document.elementFromPoint(
+                r.left + f * r.width, r.top + r.height / 2))));
+    }
+    for (const [width, height] of Object.entries(heights)) {
+        await page.setViewportSize({width: Number(width), height});
+        for (const scale of [1, 2]) {
+            if (scale === 2) await large(page, selector, true, scale);
+            try {
+                await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+                const lines = await name.evaluate(el => {
+                    const range = document.createRange();
+                    range.selectNodeContents(el);
+                    return range.getClientRects().length;
+                });
+                const label = width + ' at ' + scale + 'x';
+                if (lines > 2) failures.push(label + ' split the short title into ' + lines + ' lines');
+                for (const target of targets) {
+                    await target.evaluate(el => el.scrollIntoView({behavior: 'instant', block: 'center'}));
+                    if (!await marker.evaluate(painted) || !await target.evaluate(painted))
+                        failures.push(label + ' clipped the marker or ' + await target.innerText());
+                }
+            } finally {
+                if (scale === 2) await large(page, selector, false);
+            }
+        }
+    }
+    await page.setViewportSize(original);
+    assert.deepEqual(failures, [], 'The opening banner and controls must be readable');
+}
+
 async function emptyIndex(browser) {
     const peer = await desk(browser, {theme: 'light', width: 430, height: 932, savedCameraAccess: true});
     const {page} = peer;
@@ -290,6 +342,7 @@ async function emptyIndex(browser) {
         await peer.open(first.id);
         await waitFor(() => reads.indices === 1, 'Opening the recording requests its shared index');
         await page.locator('[data-replay-workspace]').getByRole('status').filter({hasText: 'Opening recording…'}).waitFor();
+        await openingBanner(page);
         assert.equal(await page.locator('[data-replay-camera] video').count(), 0);
         assert.deepEqual(reads.assets, []);
         release();

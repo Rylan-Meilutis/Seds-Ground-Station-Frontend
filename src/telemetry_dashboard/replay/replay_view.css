@@ -30,10 +30,12 @@
 }
 /* A keyboard seek can scroll an overflow-hidden ancestor. While Replay is
    open, let only its panes and controls scroll, keeping the header in view. */
-.gs26-dashboard-shell:has(.gs26-r1-workspace[data-at-ms]) {
+.gs26-dashboard-shell:has(.gs26-r1-workspace) {
     overflow: clip !important;
 }
-.gs26-r1-workspace[data-at-ms] {
+/* Give the banner the same height reference before the first sample arrives.
+   Half of an auto-sized grid row used to crop the title and controls. */
+.gs26-r1-workspace {
     container: replay-player / size;
     display: flex;
     flex-direction: column;
@@ -51,6 +53,8 @@
     overflow: auto;
 }
 .gs26-r1-playback > * { flex: none; min-width: 0; }
+.gs26-r1-playback > p[role="status"] { margin: 0; }
+.gs26-r1-playback > button { align-self: flex-start; }
 .gs26-r1-playback > .gs26-r1-content {
     flex: 1 1 0;
     box-sizing: border-box;

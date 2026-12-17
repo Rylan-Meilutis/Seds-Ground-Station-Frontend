@@ -108,9 +108,11 @@ pub(super) fn StationPage(
     rsx! {
         section {class:"gs26-r1-workspace", "data-replay-workspace":"", "data-recording":"{id}","data-playing":"false",
             Banner {title:heading,on_choose,on_close}
-            p {role:"status",class:"gs-card","{message}"}
-            if failed && valid {
-                button {r#type:"button",class:"gs-btn",onclick:move |_|revision.with_mut(|n|*n+=1),"Try again"}
+            div {class:"gs26-r1-playback",
+                p {role:"status",class:"gs-card","{message}"}
+                if failed && valid {
+                    button {r#type:"button",class:"gs-btn",onclick:move |_|revision.with_mut(|n|*n+=1),"Try again"}
+                }
             }
         }
     }

@@ -612,7 +612,9 @@ Layout-sensitive behavior is backend-driven. Board ids, data tab labels, graph e
 the first saved instant. Open a file from connection setup, a connection-failure
 card or another app, or drop it on the connection screen. The file supplies its
 own data, even on a device that has never connected to the station.
-The **Replay · Read only** label stays in view while you move the timeline.
+The **Replay · Read only** label stays in view while a recording opens and
+while you move the timeline. If opening fails, use **Try again** when
+available or **Close replay**.
 At large text sizes, scroll the recording title to reach **Choose recording**
 or **Close replay**. On desktop, drag a divider or focus it and use the arrow
 keys to resize the panes. Each pane keeps enough space for its controls.
