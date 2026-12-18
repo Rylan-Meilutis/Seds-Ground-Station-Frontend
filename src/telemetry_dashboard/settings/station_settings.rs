@@ -385,11 +385,7 @@ const STATION_SETTINGS_CSS: &str = r#"
 .gs26-settings [data-station-file-details]{min-width:0;scroll-margin:var(--gs-space-3);overflow-wrap:anywhere}
 .gs26-settings .gs26-file-algorithm,.gs26-settings .gs26-file-build{display:inline-block;inline-size:max-content;max-inline-size:100%;vertical-align:baseline}
 .gs26-settings .gs26-file-build{font-size:var(--gs-text-sm)}
-.gs26-settings .gs26-file-refusal{display:flex;align-items:center;gap:var(--gs-space-2);flex-wrap:wrap;margin-block:var(--gs-space-2);overflow-wrap:break-word}
-.gs26-settings .gs26-file-refusal>.gs-lead{flex:1 1 25em;min-width:0;color:var(--gs-text)}
-.gs26-settings .gs26-file-refusal>.gs-btn{flex:none;min-height:44px}
-.gs26-settings [data-station-select-id][tabindex]{scroll-margin:var(--gs-space-3)}
-.gs26-settings [data-station-select-id][tabindex]:focus{outline:2px solid var(--gs-accent);outline-offset:2px;border-radius:var(--gs-radius-sm)}
+.gs26-settings .gs26-file-refusal{margin-block:var(--gs-space-2);overflow-wrap:break-word;color:var(--gs-text)}
 .gs26-settings .gs26-file-version{display:flex;flex-wrap:wrap;align-items:center;gap:var(--gs-space-2);margin-block-start:var(--gs-space-1)}
 .gs26-settings .gs26-file-version>p{flex-basis:100%;min-width:0;margin:0}
 .gs26-settings [data-station-file-details] dl{display:grid;margin:0;gap:var(--gs-space-1) var(--gs-space-3);grid-template-columns:fit-content(40%) minmax(0,1fr)}

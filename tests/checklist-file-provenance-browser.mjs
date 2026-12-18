@@ -123,7 +123,7 @@ try {
             };
             const refusalStatus = panel.locator('[data-file-refusal][role="status"]');
             const settingsLink = panel.locator('[data-file-settings-link]');
-            const verifyRefusal = async (message,hasSetting)=>{
+            const verifyRefusal = async message=>{
                 await refusalStatus.waitFor({state:'visible'});
                 const reason=panel.getByText(message,{exact:true});
                 assert.ok(await reason.isVisible(),'the station reason is visible without opening anything');
@@ -132,8 +132,8 @@ try {
                     .every(term=>Boolean(node.compareDocumentPosition(term)&Node.DOCUMENT_POSITION_FOLLOWING))),
                     'the refusal precedes all file details');
                 assert.equal(await panel.getByRole('button',{name:'About Station note',exact:true}).count(),0);
-                assert.equal(await settingsLink.count(),hasSetting?1:0);
-                if(hasSetting)assert.ok(await settingsLink.and(panel.getByRole('button',{name:'Motor prediction',exact:true})).isVisible());
+                assert.equal(await settingsLink.count(),0);
+                assert.ok(await panel.evaluate(el=>el===el.parentElement.lastElementChild));
             };
             await panel.getByText('Sample entry',{exact:true}).waitFor();
             await field('Grain','Sample entry');await field('Grain source','Station setting');
@@ -221,14 +221,14 @@ try {
             });
             const refusal='The sample entry has no recorded source.';
             await refresh({json:{version:1,settings:[],setup:{grain:null,refusal,motor:{name:'notes.txt',sha256:null}}}},async()=>{
-                await verifyRefusal(refusal,false);await field('Motor file','notes.txt');
+                await verifyRefusal(refusal);await field('Motor file','notes.txt');
                 await missingFields('Motor model','Grain','Grain source','File version (SHA-256)');
             });
             // Preserve the original capture name for comparison with the former popover.
-            await capture(page,region,'station-note',theme,panel,undefined,()=>verifyRefusal(refusal,false));
+            await capture(page,region,'station-note',theme,panel,undefined,()=>verifyRefusal(refusal));
             const longReason='This sample was archived before the catalogue supplied an entry for this page.';
             await refresh({json:{...example,setup:{grain:'Retained entry',grain_source:'future_source',refusal:longReason}}},async()=>{
-                await verifyRefusal(longReason,true);
+                await verifyRefusal(longReason);
                 await field('Grain','Retained entry');await field('Grain source','Source not identified');
                 await missingFields('Motor file','File version (SHA-256)');
                 assert.ok(!(await panel.innerText()).includes('future_source'));
@@ -236,7 +236,7 @@ try {
             const unrelated={...example.settings[0],id:'document_format',section:'mission',group:'Notebook appearance'};
             const formatRow=page.locator('[data-station-select-id="document_format"]');
             await refresh({json:{settings:[unrelated],setup:{refusal}}},async()=>{
-                await verifyRefusal(refusal,false);
+                await verifyRefusal(refusal);
                 assert.equal(await formatRow.count(),0);
                 await page.getByRole('button',{name:'Back to all Ground Station settings'}).click();
                 await page.locator('[data-station-section="mission"]').click();

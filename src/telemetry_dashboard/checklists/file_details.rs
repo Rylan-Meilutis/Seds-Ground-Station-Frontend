@@ -364,10 +364,7 @@ fn ChecklistFileSummary() -> Element {
 }
 
 #[component]
-pub(in crate::telemetry_dashboard) fn FileDetailsSection(
-    metadata: FileMetadata,
-    on_setting: Option<EventHandler<()>>,
-) -> Element {
+pub(in crate::telemetry_dashboard) fn FileDetailsSection(metadata: FileMetadata) -> Element {
     rsx! {
         section {id:"station-file-details", "aria-label":"File details", "data-station-file-details":"", tabindex:"-1",
             onmounted:move |event| async move {
@@ -383,13 +380,7 @@ pub(in crate::telemetry_dashboard) fn FileDetailsSection(
                 FileMetadata::Unavailable(reason) => rsx! { p { role:"status", "{reason}" } },
                 FileMetadata::Provided(details) => rsx! {
                     if let Some(reason) = &details.refusal {
-                        div { class:"gs26-file-refusal",
-                            p { class:"gs-lead", "data-file-refusal":"", role:"status", "{reason}" }
-                            if let Some(open) = on_setting {
-                                button { r#type:"button", class:"gs-btn gs-btn--ghost",
-                                    "data-file-settings-link":"", onclick:move |_|open.call(()), "Motor prediction" }
-                            }
-                        }
+                        p { class:"gs-lead gs26-file-refusal", "data-file-refusal":"", role:"status", "{reason}" }
                     }
                     if details.has_rows() {
                         dl {

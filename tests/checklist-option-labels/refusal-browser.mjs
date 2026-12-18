@@ -90,7 +90,7 @@ function measure(root) {
     return {words, pageFits, problems:[...problems], font:parseFloat(getComputedStyle(root).fontSize)};
 }
 
-async function pictures(page, selector, state, report, focus, beforeFrame) {
+async function pictures(page, selector, state, report) {
     const root = page.locator(selector);
     await root.waitFor();
     const dimensions = quick ? (report.theme === 'light' ? [[430,932]] : [[320,800]]) : sizes;
@@ -100,8 +100,7 @@ async function pictures(page, selector, state, report, focus, beforeFrame) {
         const normalFont = await root.evaluate(el => parseFloat(getComputedStyle(el).fontSize));
         for (const scale of (quick ? [report.theme === 'light' ? 1 : 2] : [1,2])) {
             await root.evaluate(scaleText,scale);
-            if (beforeFrame) await beforeFrame();
-            else await (focus ?? root).evaluate(el => el.scrollIntoView({block:'start', inline:'nearest'}));
+            await root.evaluate(el => el.scrollIntoView({block:'start', inline:'nearest'}));
             await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
             const geometry = await root.evaluate(measure);
             const text = await page.evaluate(auditText,{root:selector});
@@ -156,7 +155,7 @@ async function rowsAndNotice(panel, kind, report) {
     const notice = panel.locator(reasonHook), action = panel.locator(linkHook);
     if (refused) {
         check(report,'station refusal visible verbatim', await notice.isVisible() && (await notice.innerText()).trim()===refusal);
-        check(report,'visible setting destination',await action.isVisible() && (await action.innerText()).trim()==='Motor prediction');
+        check(report,'no Motor self-link',await action.count()===0);
         check(report,'reason precedes data rows',await panel.evaluate((el,hook) => {
             const reason=el.querySelector(hook), first=el.querySelector('dt');
             return reason && (!first || (reason.compareDocumentPosition(first)&Node.DOCUMENT_POSITION_FOLLOWING)!==0);
@@ -183,7 +182,7 @@ async function rowsAndNotice(panel, kind, report) {
 }
 
 async function destination(page, kind, report) {
-    const field = page.locator(choice), button = page.locator(settingsPanel).locator(linkHook);
+    const field = page.locator(choice);
     const originalURL = page.url(), settingsLocation = new URL(originalURL);
     if (before) await openSettings(page);
     await field.waitFor();
@@ -193,28 +192,14 @@ async function destination(page, kind, report) {
         await choices.count()===2 && (await choices.allInnerTexts()).join('|')===optionLabels.join('|') &&
             await choices.evaluateAll(nodes=>nodes.every(n=>!n.disabled && n.getAttribute('aria-pressed')==='false')) :
         await choices.count()===0 && (await field.innerText()).includes('No selection'));
-    const navigateToField = before ? undefined : async () => {
-        // Re-focus through the actual control at every size; screenshot scrolling cannot satisfy this check.
-        if (enabled) await button.click();
-        else {
-            await button.focus();
-            await button.press('Enter');
-        }
-        await page.waitForFunction(selector => {
-            const field = document.querySelector(selector), active = document.activeElement;
-            if (!field || !field.contains(active)) return false;
-            const r=active.getBoundingClientRect();
-            const x=Math.min(innerWidth-1,Math.max(0,r.left+r.width/2));
-            const y=(Math.max(0,r.top)+Math.min(innerHeight,r.bottom))/2;
-            const hit=document.elementFromPoint(x,y);
-            return r.right>0 && r.left<innerWidth && r.bottom>0 && r.top<innerHeight && field.contains(hit);
-        },choice);
-        assert.equal(page.url(),originalURL);
-        assert.equal(page.context().pages().length,1);
-    };
+    if (!before) {
+        check(report,'choices precede file details',await field.evaluate((el,selector)=>
+            Boolean(el.compareDocumentPosition(document.querySelector(selector))&Node.DOCUMENT_POSITION_FOLLOWING),settingsPanel));
+    }
     check(report,'same dashboard origin',new URL(page.url()).origin===settingsLocation.origin);
-    await pictures(page,choice,kind+'-destination',report,field,navigateToField);
-    check(report,'in-page setting focus',!before && await field.evaluate(el=>el.contains(document.activeElement)));
+    await pictures(page,choice,kind+'-destination',report);
+    assert.equal(page.url(),originalURL);
+    assert.equal(page.context().pages().length,1);
 }
 
 async function scenario(theme,kind) {
@@ -236,6 +221,8 @@ async function scenario(theme,kind) {
                 check(report,'checklist has summary only',await page.locator(main).locator(oldPanel+','+settingsPanel).count()===0);
                 if (!quick) await pictures(page,'[data-checklist-file-summary]','refused-reader-checklist',report);
                 await link.click();
+                await page.waitForFunction(selector=>document.activeElement?.matches(selector),settingsPanel);
+                check(report,'Checklists opens and focuses File details',await page.locator(settingsPanel).isVisible());
             }
         } else await openSettings(page);
 

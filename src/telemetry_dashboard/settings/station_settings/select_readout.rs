@@ -380,7 +380,6 @@ pub(super) fn Cards(
     result: Signal<Option<Observation>>,
     mut retired: Signal<u64>,
 ) -> Element {
-    let target = use_signal(|| None::<std::rc::Rc<MountedData>>);
     let rows: Vec<_> = catalog
         .fields
         .iter()
@@ -401,33 +400,19 @@ pub(super) fn Cards(
     let metadata = catalog.shows_file(&section);
     let program = crate::telemetry_dashboard::flight::simulator_provider::current_program();
     let file = catalog.metadata.clone().for_display(program.as_ref());
-    // These are navigation destinations, never new options or editing grants.
-    let destination = rows
+    let file_field = rows
         .iter()
         .copied()
         .find(|f| f.id == "flightforge_motor")
         .or_else(|| rows.iter().copied().find(|f| f.id == "motor_grain"));
-    let file_group = destination
+    let file_group = file_field
         .or_else(|| rows.first().copied())
         .map(|row| row.group.as_str());
     let notices = motor::read_only_notices(&rows, catalog.revision);
-    let open_setting = destination.map(|_| {
-        Callback::new(move |_: ()| {
-            if let Some(element) = target.peek().clone() {
-                spawn(async move {
-                    let _ = element.set_focus(true).await;
-                    let _ = element.scroll_to(ScrollBehavior::Instant).await;
-                });
-            }
-        })
-    });
     rsx! {
         for (group_key, group) in list_keys::keyed(groups, |row|row.id.clone()) {
             section { key:"{group_key}", class:"gs-card gs26-station-card gs-fit", "data-station-select-group":"true",
                 h3 { "{group.group}" }
-                if metadata && file.refused() && file_group == Some(group.group.as_str()) {
-                    FileDetailsSection {metadata:file.clone(), on_setting:open_setting}
-                }
                 if file_group == Some(group.group.as_str()) {
                     for (notice_key, notice) in list_keys::keyed(notices.iter(), |s|s.to_string()) {
                         p {key:"{notice_key}",class:"gs-lead", "{notice}"}
@@ -435,11 +420,11 @@ pub(super) fn Cards(
                 }
                 for (field_key, field) in list_keys::keyed(rows.iter().copied().filter(|f|f.group==group.group), |f|f.id.clone()) {
                     Row { key:"{field_key}", field:field.clone(), revision:catalog.revision, writer, status:status.clone(),
-                        location:destination.filter(|d|d.id==field.id).map(|_|target),
+                        is_file_field:file_field.is_some_and(|f|f.id==field.id),
                         reload:move |_| retired.set(retired().saturating_add(1)) }
                 }
-                if metadata && !file.refused() && file_group == Some(group.group.as_str()) {
-                    FileDetailsSection {metadata:file.clone(), on_setting:open_setting}
+                if metadata && file_group == Some(group.group.as_str()) {
+                    FileDetailsSection {metadata:file.clone()}
                 }
             }
         }
@@ -454,7 +439,7 @@ pub(super) fn Cards(
 #[component]
 fn Row(
     field: Field,
-    location: Option<Signal<Option<std::rc::Rc<MountedData>>>>,
+    is_file_field: bool,
     revision: Option<u64>,
     writer: Option<Callback<edit::Change>>,
     status: edit::Status,
@@ -482,14 +467,8 @@ fn Row(
     };
     rsx! {
         div {class:"gs-form-row", "data-station-select-id":"{field.id}",
-            tabindex:location.map(|_|"-1"),
-            role:location.map(|_|"group"),
-            aria_label:location.map(|_|field.label.clone()),
-            onmounted:move |event| {
-                if let Some(mut destination) = location {
-                    destination.set(Some(event.data()));
-                }
-            },
+            role:is_file_field.then_some("group"),
+            aria_label:is_file_field.then(||field.label.clone()),
             div {class:"gs26-info-heading",
                 span {class:"gs-form-label", "{field.label}"}
                 if !notes.is_empty() {

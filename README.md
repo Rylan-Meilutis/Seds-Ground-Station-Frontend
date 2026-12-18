@@ -150,7 +150,7 @@ controls; selecting a label never changes hardware policy.
 
 **Settings → Ground Station → Motor** shows the file and grain the station reports in use, including when it uses a default. The station supplies the option names and marks its defaults. For each choice the signed-in station response determines whether editing is available. Readers see the current value and the reason for read-only access. A change opens a confirmation showing the current and proposed choices and what the change affects. Cancel has initial focus. The app records the confirmation after the station accepts the change.
 
-**File details** lists the supplied source and provider build, including a release and short commit when available. It shows the first 12 characters of the file’s SHA-256. **Copy full hash** copies the full digest and **Details** reveals it. This device remembers the disclosure state. If the station declines a prediction, its reason appears above the available details. **Motor prediction** takes you to the corresponding setting when present.
+Below the Motor settings, **File details** lists the supplied source and provider build, including a release and short commit when available. It shows the first 12 characters of the file’s SHA-256. **Copy full hash** copies the full digest and **Details** reveals it. This device remembers the disclosure state. If the station declines a prediction, its reason appears above the available details.
 
 ## Checklists
 
