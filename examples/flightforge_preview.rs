@@ -62,6 +62,11 @@ mod telemetry_dashboard {
         pub(super) use crate::place_services::sim_charts;
     }
     mod map {
+        // This isolated example has no device location service.
+        pub(super) async fn foreground_map_location() -> Result<((f64, f64), u64), String> {
+            Err("Device location is unavailable in this example.".into())
+        }
+
         pub(super) mod place_preview {
             mod editor;
             mod model;

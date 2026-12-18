@@ -1,6 +1,7 @@
 //! Map tab (2D/3D), overlays, station markers, replay terrain and antenna aiming.
 
 // Files here name dashboard-level items through `super::`.
+use super::station_positions_admin::foreground_map_location;
 use super::*;
 
 pub(super) mod antenna_aiming;

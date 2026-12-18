@@ -15,6 +15,74 @@ const bundle =
 const out = process.env.GS_UI_ARTIFACTS;
 const viewports = [[320, 800], [375, 812], [430, 932], [1280, 800]];
 
+async function checkPrediction(preview) {
+    const surface = preview.getByRole('img', {name: /^Map preview/});
+    for (const part of ['path', 'area', 'spot']) {
+        const feature = surface.locator('[data-preview-' + part + ']');
+        assert.equal(await feature.count(), 1, 'Missing prediction ' + part);
+        assert(await feature.evaluate(el => {
+            const r = el.getBoundingClientRect(), map = el.ownerSVGElement.getBoundingClientRect();
+            return r.width > 2 && r.height > 2 && r.left >= map.left && r.right <= map.right &&
+                   r.top >= map.top && r.bottom <= map.bottom && getComputedStyle(el).visibility === 'visible';
+        }), 'The ' + part + ' must be drawn within the map');
+    }
+    const distances = preview.locator('[data-preview-distances]');
+    assert.deepEqual(await distances.locator('dt,dd').allInnerTexts(),
+                     ['Minimum', '450 m', 'Predicted', '700 m', 'Maximum', '950 m']);
+}
+
+async function checkControls(section, desktop) {
+    const controls = section.getByRole('group', {name: 'Map controls', exact: true});
+    assert.equal(await controls.count(), 1, 'Preview and picker need the same Map control column');
+    const boxes = [];
+    for (const name of ['Zoom in', 'Zoom out', 'Locate me']) {
+        const button = controls.getByRole('button', {name, exact: true});
+        const r = await button.boundingBox();
+        assert(r && r.width >= 44 && r.height >= 44 && r.width < 60, name);
+        if (boxes.length) {
+            const last = boxes.at(-1);
+            assert.equal(last.x, r.x);
+            assert(last.y + last.height <= r.y + 1);
+        }
+        boxes.push(r);
+    }
+    if (desktop) {
+        const tooWide = await section.evaluate(root => [...root.querySelectorAll('button')].filter(b =>
+            b.getBoundingClientRect().width > 0.9 * root.clientWidth).map(b => b.textContent));
+        assert.deepEqual(tooWide, [], 'Desktop map buttons should fit their labels');
+        if (await section.locator('[data-place-grid]').count()) {
+            const box = label => section.getByRole('button', {name: label, exact: true}).boundingBox();
+            const gps = await box('Use station GPS'), pad = await box('Use current pad');
+            assert.equal(gps.y, pad.y, 'Station shortcuts must share one row');
+            assert(gps.x + gps.width < pad.x);
+        }
+    }
+}
+
+async function useControls(page, section) {
+    const picture = section.getByRole('img').first();
+    const controls = section.getByRole('group', {name: 'Map controls', exact: true});
+    const press = name => controls.getByRole('button', {name, exact: true}).click();
+    const zoom = Number(await picture.getAttribute('data-place-zoom'));
+    const inputs = section.locator('input[type=text]');
+    const values = () => inputs.evaluateAll(els => els.map(el => el.value));
+    const initial = await values();
+    await press('Zoom in');
+    await section.locator('[data-place-zoom="' + (zoom + 1) + '"]').waitFor();
+    await press('Zoom out');
+    await section.locator('[data-place-zoom="' + zoom + '"]').waitFor();
+    // A synthetic recent device fix keeps this offline, with no permission prompt.
+    await page.evaluate(() => {
+        window.__gs26_device_fix = {latitude: 1.001, longitude: 1.001, at: Date.now()};
+    });
+    await press('Locate me');
+    await section.locator('[data-device-position]').waitFor({timeout: 4000});
+    await press('Return to previous view');
+    await section.locator('[data-device-position]').waitFor({state: 'detached'});
+    assert.equal(Number(await picture.getAttribute('data-place-zoom')), zoom);
+    assert.deepEqual(await values(), initial, 'Using the camera must leave the form unchanged');
+}
+
 async function examine(browser, phase, provider, theme, subset) {
     let fixture;
     const cases = [];
@@ -103,6 +171,19 @@ async function examine(browser, phase, provider, theme, subset) {
                             new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
                     const fontScale = await renderedScale(sample, scale);
                     const file = nameFor(state, width, scale) + '.png';
+                    if (state === 'map-open') {
+                        await checkPrediction(page.locator(selector));
+                        const clipped = await page.locator(selector + ' [data-preview-distances] :is(dt,dd)')
+                            .evaluateAll(nodes => nodes.filter(el => {
+                                const r = el.getBoundingClientRect();
+                                const middle = r.x + r.width / 2;
+                                return !el.contains(document.elementFromPoint(middle, r.top + 1)) ||
+                                       !el.contains(document.elementFromPoint(middle, r.bottom - 1));
+                            }).map(el => el.textContent));
+                        assert.deepEqual(clipped, [], file + ': distance labels and values must fit the viewport');
+                    }
+                    if (state === 'map-open' || state === 'place-picker')
+                        await checkControls(page.locator(selector), width === 1280);
                     if (out)
                         await page.screenshot({path: path.join(out, file), animations: 'disabled'});
                     const box = await measure(page, selector),
@@ -197,7 +278,9 @@ async function examine(browser, phase, provider, theme, subset) {
                 assert(await section.isVisible());
                 const picture = preview.getByRole('img', {name: /^Map preview/});
                 await picture.waitFor();
+                await checkPrediction(preview);
                 await capture('[data-sim-map-preview]', preview, 'map-open');
+                await stable(() => useControls(page, preview));
                 const layers = preview.locator('[data-preview-layers]');
                 await layers.waitFor();
                 const toggleSelector =
@@ -212,6 +295,18 @@ async function examine(browser, phase, provider, theme, subset) {
                 }
                 await showLayers();
                 await capture('[data-sim-map-preview]', layers, 'layers');
+                const parts = {predicted_path: 'path', landing_area: 'area', landing_spot: 'spot',
+                               preview_distances: 'distances'};
+                for (const [id, part] of Object.entries(parts)) {
+                    const input = preview.locator('[data-preview-layer="' + id + '"]');
+                    await input.uncheck();
+                    await preview.locator('[data-preview-' + part + ']').waitFor({state: 'detached'});
+                    for (const other of Object.values(parts))
+                        assert.equal(await preview.locator('[data-preview-' + other + ']').count(),
+                                     Number(part !== other), 'Only the chosen layer is hidden');
+                    await input.check();
+                    await preview.locator('[data-preview-' + part + ']').waitFor();
+                }
                 async function checked() {
                     return control.evaluate(
                         el => el.matches('input') ? el.checked :
@@ -313,6 +408,7 @@ async function examine(browser, phase, provider, theme, subset) {
                 assert(await picker.getByRole('button', {name, exact: true}).isVisible(), name);
             assert(await picker.locator('[data-place-grid]').isVisible());
             await capture('[data-place-picker]', picker, 'place-picker');
+            await stable(() => useControls(page, picker));
             await capture(
                 '[data-place-picker]', picker.getByRole('button', {name: 'Save place', exact: true}),
                 'place-actions');

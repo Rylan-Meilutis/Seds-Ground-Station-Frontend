@@ -26,19 +26,25 @@ const layout = {
     state_tab: {states: []},
     data_tab: {tabs: []}
 };
-// A single fictional bookmark exercises the rendering container. It has no trajectory or area.
-const blank = {
-    label: 'Reading room',
-    tracks: [],
-    areas: [],
-    markers: []
+// Invented display geometry. A one-point track cannot paint a path.
+const landing = {kind: 'landing', lat_deg: 1.001, lon_deg: 1.002};
+const polygon = Array.from({length: 32}, (_, i) => {
+    const angle = i * Math.PI / 16;
+    return [landing.lat_deg + 0.0012 * Math.sin(angle), landing.lon_deg + 0.0016 * Math.cos(angle)];
+});
+const points = [[0.9977, 0.9966], [0.9986, 0.9969], [0.9996, 0.9975], [1.0004, 0.9984],
+                [1.0009, 0.9995], [1.0011, 1.0007], [landing.lat_deg, landing.lon_deg]];
+// The station distinguishes an empty overlay from a missing map capability.
+const emptyMap = {tracks: [], areas: [], markers: []};
+const archiveStatus = empty => empty ?
+    {overlays: {predicted_path: emptyMap, landing_area: emptyMap}, history: []} : {
+    overlays: {
+        predicted_path: {tracks: [{points}]},
+        landing_area: {areas: [{polygon}], markers: [landing]}
+    },
+    landing_area: {estimate: {min_distance_m: 450, distance_m: 700, max_distance_m: 950}},
+    history: []
 };
-const bookmark = {
-    ...blank,
-    tracks: [{points: [[1, 1]]}]
-};
-const archiveStatus = empty =>
-    ({overlays: {predicted_path: empty ? blank : bookmark, landing_area: blank}, history: []});
 const settings = {
     revision: 1,
     settings: [],

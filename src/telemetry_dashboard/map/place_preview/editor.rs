@@ -184,19 +184,18 @@ fn Editor(owner: String, on_choose: Option<EventHandler<Place>>) -> Element {
             if on_choose.is_none() {
                 p {class:"gs-lead","Saved places stay on this device."}
             }
-            Surface { camera:camera(), selected:point,
+            Surface { camera:camera(), selected:point, on_camera:move |next|camera.set(next),
                 on_point:move |p:Point|{
                     let name=draft.peek().name.clone();
                     draft.write().select(p,Source::Map,&name);
+                    if camera.peek().showing_device {
+                        camera.set(Camera::at(Some(p),camera().zoom));
+                    }
                     notice.set(None);
                 }
             }
             if point.is_some_and(|p|!p.on_map()){
                 p { class:"gs-disabled-reason", "This latitude is outside the map tiles." }
-            }
-            div { class:"gs-btn-row",
-                button {class:"gs-btn gs-btn--ghost",r#type:"button",onclick:move |_|camera.set(camera().zoomed_at(point, false)), "Zoom out"}
-                button {class:"gs-btn gs-btn--ghost",r#type:"button",onclick:move |_|camera.set(camera().zoomed_at(point, true)), "Zoom in"}
             }
             div {class:"gs-btn-row",
                 button {class:"gs-btn",r#type:"button",disabled:waiting(),onclick:move |_|read_gps(true),"Use station GPS"}

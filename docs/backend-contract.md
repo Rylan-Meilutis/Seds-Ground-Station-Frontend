@@ -831,7 +831,10 @@ the same station fix as the Map page. Cached imagery, saved places and layer
 choices stay local. If the station supplies nonnegative distances in metres
 in `landing_area.estimate`, the preview reads `min_distance_m`, `distance_m`
 and `max_distance_m` individually. The preview never infers missing limits
-from the shape on the map. It sends no station write.
+from the shape on the map. It sends no station write. The preview and picker
+share local zoom and locate controls. Locate requests a single device position
+on demand. The position stays in the map view and never fills in a location or
+updates the station.
 
 
 See [recorded-vehicle-replay.md](recorded-vehicle-replay.md) and GroundStation26

@@ -207,17 +207,22 @@ fn PreviewLayers() -> Element {
 
 #[component]
 fn Picture(data: Preview) -> Element {
+    let mut view = use_signal(|| None::<(Camera, Camera)>);
     let geo = data.geometry();
     if geo.bounds.is_empty() {
         return rsx! {p {class:"gs-empty",role:"status","No map positions available."}};
     }
-    let camera = Camera::fit(&geo.bounds);
+    let home = Camera::fit(&geo.bounds);
+    let camera = match view() {
+        Some((fit, current)) if fit == home => current,
+        _ => home,
+    };
     let drawing = geo.draw(camera, map_layers::shown);
     let visible = map_layers::shown(PREVIEW_DISTANCES);
     let has_distances = data.distances.iter().any(Option::is_some);
     rsx! {
         PreviewLayers {}
-        Surface {camera,drawing,selected:data.site}
+        Surface {camera,drawing,selected:data.site, on_camera:move |next|view.set(Some((home,next)))}
         for (caption_key, (layer,label)) in list_keys::keyed(&geo.labels, |row| format!("{}-{}",row.0,row.1)) {
             if map_layers::shown(layer) {
                 p {key:"{caption_key}",class:"gs-lead","{label}"}

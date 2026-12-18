@@ -30,8 +30,86 @@ async fn select_at(
 }
 
 #[component]
+fn CameraButtons(
+    camera: Camera,
+    selected: Option<Point>,
+    on_camera: EventHandler<Camera>,
+) -> Element {
+    let mut previous = use_signal(|| camera);
+    let mut waiting = use_signal(|| false);
+    let mut failure = use_signal(|| None::<String>);
+    let mut request = use_signal(|| 0_u64);
+    // A late permission answer must not undo a zoom, a station fix or a new selection.
+    use_effect(use_reactive!(|(camera, selected)| {
+        let _ = (camera, selected);
+        request += 1;
+        waiting.set(false);
+        failure.set(None);
+    }));
+    let locate = move |_| {
+        if camera.showing_device {
+            on_camera.call(previous());
+            return;
+        }
+        if *waiting.peek() {
+            return;
+        }
+        failure.set(None);
+        waiting.set(true);
+        let id = *request.peek();
+        spawn(async move {
+            let fix = super::super::foreground_map_location().await;
+            if id != *request.peek() {
+                return;
+            }
+            waiting.set(false);
+            match fix {
+                Ok(((lat, lon), age)) if age < 30_000 => {
+                    if let Some(p) = Point::new(lat, lon).filter(|p| p.on_map()) {
+                        previous.set(camera);
+                        on_camera.call(camera.locate(p));
+                    } else {
+                        failure.set(Some("Device location is outside the map.".into()));
+                    }
+                }
+                Ok(_) => failure.set(Some("Device location is out of date.".into())),
+                Err(message) => failure.set(Some(message)),
+            }
+        });
+    };
+    let label = if camera.showing_device {
+        "Return to previous view"
+    } else {
+        "Locate me"
+    };
+    rsx! {
+        div { class:"gs26-map-zoom-controls",role:"group",aria_label:"Map controls",
+            button {class:"gs-btn",r#type:"button",aria_label:"Zoom in",title:"Zoom in",
+                onclick:move |_|on_camera.call(camera.zoomed_at(selected,true)), "+"}
+            button {class:"gs-btn",r#type:"button",aria_label:"Zoom out",title:"Zoom out",
+                onclick:move |_|on_camera.call(camera.zoomed_at(selected,false)), "−"}
+            button {class:"gs-btn gs26-map-center-control",r#type:"button",aria_label:label,title:label,
+                disabled:waiting(),onclick:locate,
+                // Main Map's location icon in its normal and active states.
+                svg {view_box:"0 0 24 24",width:"22",height:"22","aria-hidden":"true",
+                    path {d:"M20.5 3.5L3.5 10.6L10.7 13.3L13.4 20.5Z",
+                        fill:if camera.showing_device {"currentColor"}else{"none"},
+                        stroke:"currentColor",stroke_width:"2.2",stroke_linejoin:"round"}
+                }
+            }
+        }
+        if waiting() {
+            p {class:"gs-disabled-reason",role:"status","Waiting for this device…"}
+        } else if let Some(message)=failure() {
+            p {class:"gs-notice gs-notice--warn",role:"status","{message}"}
+        }
+    }
+}
+
+#[component]
 pub(super) fn Surface(
     camera: Camera,
+    #[props(default)] on_camera: Option<EventHandler<Camera>>,
     #[props(default)] selected: Option<Point>,
     #[props(default)] on_point: Option<EventHandler<Point>>,
     #[props(default)] drawing: Drawing,
@@ -75,8 +153,8 @@ pub(super) fn Surface(
         Some(point) => format!("{description} Selected location {}", point.text()),
         None => description.to_owned(),
     };
-    rsx! {
-        div { class:"gs26-place-surface", "data-place-grid":editable.then_some(""),
+    let image = rsx! {
+        div { class:"gs26-place-surface", "data-place-grid":editable.then_some(""),"data-place-zoom":"{camera.zoom}",
             role:"img", aria_label:description,
             onmounted:move |e|node.set(Some(e.data())),
             onpointerdown:move |e|{
@@ -120,6 +198,17 @@ pub(super) fn Surface(
                     circle {cx:"{x}",cy:"{y}",r:"11",stroke:"var(--gs-surface)",stroke_width:"4",fill:"var(--gs-accent)","data-place-marker":""}
                     circle {cx:"{x}",cy:"{y}",r:"4",fill:"var(--gs-surface)"}
                 }
+                if camera.showing_device {
+                    circle {cx:"256",cy:"160",r:"8",fill:"var(--gs-surface)",stroke:"var(--gs-accent)",stroke_width:"4","data-device-position":""}
+                }
+            }
+        }
+    };
+    rsx! {
+        div {class:"gs26-place-frame",
+            {image}
+            if let Some(update)=on_camera {
+                CameraButtons {camera,selected,on_camera:update}
             }
         }
         if blank{

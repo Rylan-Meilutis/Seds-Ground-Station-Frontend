@@ -3,7 +3,7 @@
     min-width: 0;
     grid-template-columns: minmax(0, 1fr);
     gap: var(--gs-space-2);
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
 }
 .gs26-place :is(.gs-btn, .gs-form-row input) {
     min-width: 0;
@@ -12,14 +12,23 @@
     box-sizing: border-box;
     font: inherit;
     white-space: normal;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
 }
 /* Leave room for the font's full ascent and descent on every wrapped line. */
 .gs26-place .gs-btn {
     height: auto !important;
     line-height: 1.4 !important;
 }
-.gs26-place > button, .gs26-place-editor > button { justify-self: start; }
+.gs26-place > button, .gs26-place-editor > button, .gs26-place-list > button {
+    justify-self: start;
+    width: fit-content;
+}
+.gs26-place-editor > .gs-btn-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--gs-space-2);
+}
+.gs26-place-editor > .gs-btn-row > .gs-btn { width: auto; }
 .gs26-place-editor .gs-form-row input {
     width: 100%;
     color: var(--gs-text);
@@ -37,6 +46,36 @@
     cursor: pointer;
 }
 .gs26-place-editor .gs26-map-layer-row input { flex: none; }
+/* Keep the main Map's control column beside the image. Even the smallest
+   viewport can show the entire fitted prediction without covering a marker. */
+.gs26-place-frame {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    column-gap: var(--gs-space-2);
+    /* Leave space below the map for all three distances at double text size. */
+    max-width: clamp(18rem, 85vh, 48rem);
+    min-width: 0;
+}
+.gs26-place-frame > p { grid-column: 1 / -1; }
+.gs26-place-frame .gs26-map-zoom-controls {
+    display: grid;
+    border: 1px solid var(--gs-line);
+    border-radius: var(--gs-radius);
+    overflow: hidden;
+}
+.gs26-place-frame .gs26-map-zoom-controls .gs-btn {
+    width: 44px;
+    min-width: 44px;
+    font-size: var(--gs-text-lg) !important;
+    padding: 0 !important;
+    border: 0;
+    border-radius: 0 !important;
+    outline-offset: calc(-1 * var(--gs-space-1));
+}
+.gs26-place-frame .gs26-map-zoom-controls .gs-btn + .gs-btn {
+    border-top: 1px solid var(--gs-line);
+}
 .gs26-place-surface {
     width: 100%;
     max-width: 48rem;

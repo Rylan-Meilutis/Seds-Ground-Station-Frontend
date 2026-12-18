@@ -54,6 +54,7 @@ pub(super) struct Camera {
     x: f64,
     y: f64,
     pub zoom: u32,
+    pub showing_device: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -74,6 +75,7 @@ impl Camera {
             x,
             y,
             zoom: zoom.clamp(1, LIMIT),
+            showing_device: false,
         }
     }
 
@@ -95,6 +97,7 @@ impl Camera {
             x: ((left + right) / 2.).rem_euclid(1.),
             y: (top + bottom) / 2.,
             zoom: 16,
+            showing_device: false,
         };
         while camera.zoom > 1
             && ((right - left) * camera.scale() > W - 64.
@@ -130,13 +133,20 @@ impl Camera {
         Point::new(lat, lon).filter(|p| p.on_map())
     }
 
+    pub fn locate(self, point: Point) -> Self {
+        Self {
+            showing_device: true,
+            ..Self::at(Some(point), self.zoom.max(14))
+        }
+    }
+
     pub fn zoomed_at(self, selection: Option<Point>, increase: bool) -> Self {
         let zoom = if increase {
             (self.zoom + 1).min(LIMIT)
         } else {
             (self.zoom - 1).max(1)
         };
-        match selection.filter(|p| p.on_map()) {
+        match selection.filter(|p| !self.showing_device && p.on_map()) {
             Some(point) => Self::at(Some(point), zoom),
             None => Self { zoom, ..self },
         }
@@ -264,6 +274,19 @@ mod tests {
         assert_eq!(detail.zoom, 3);
         assert_eq!(detail.xy(point), (W / 2., H / 2.));
         assert_eq!(view.zoomed_at(None, false), Camera::at(None, 1));
+    }
+
+    #[test]
+    fn locating_the_viewer_never_zooms_back_to_the_selected_place() {
+        let place = Point::new(2., 4.).unwrap();
+        let viewer = Point::new(1., 1.).unwrap();
+        let fitted = Camera::fit(&[place, viewer]);
+        let located = fitted.locate(viewer);
+        let detail = located.zoomed_at(Some(place), true);
+        assert!(detail.showing_device);
+        assert_eq!(detail.xy(viewer), (W / 2., H / 2.));
+        assert!(!fitted.showing_device);
+        assert_ne!(detail.xy(place), detail.xy(viewer));
     }
 
     #[test]
