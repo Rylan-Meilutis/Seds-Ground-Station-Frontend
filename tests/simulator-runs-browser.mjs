@@ -60,8 +60,20 @@ fixture+=String.raw`try {
  const out=process.env.GS_UI_ARTIFACTS;
  async function contextFor(viewport){
    const context=await browser.newContext({viewport});
+   // A loopback-only browser reports the host as offline even while the fixture responds.
+   await context.addInitScript(()=>Object.defineProperty(navigator,'onLine',{get:()=>true}));
    await context.addInitScript(({session,origin})=>{if(!URL.parse)URL.parse=(a,b)=>{try{return new URL(a,b)}catch{return null}};localStorage.setItem('navigation-style','sidebar');localStorage.setItem('gs_map_distance_units','metric');localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'ui-token',session,remember_me:true}}]}));},{session,origin});
-   const commands=[];await context.routeWebSocket(url=>url.pathname==='/_dioxus',()=>{});await context.routeWebSocket(url=>url.pathname==='/ws',s=>s.onMessage(m=>commands.push(m)));
+   const commands=[];
+   await context.routeWebSocket(url=>url.pathname==='/_dioxus',()=>{});
+   await context.routeWebSocket(url=>url.pathname==='/ws',socket=>{
+     socket.onMessage(m=>commands.push(m));
+     // Keep the dashboard connected while it waits for the next saved-list poll.
+     const timer=setInterval(()=>{
+       socket.send(JSON.stringify({ty:'NetworkTime',data:{timestamp_ms:Date.now()}}));
+     },500);
+     timer.unref();
+     socket.onClose(()=>clearInterval(timer));
+   });
    const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));page.setDefaultTimeout(20000);
    await page.goto(origin+'/dashboard');await page.locator('.gs26-dashboard-shell').waitFor();
    return {context,page,commands};
@@ -165,7 +177,13 @@ fixture+=String.raw`try {
      const priorRow=await row(groundRun.id).elementHandle(),priorBox=await survivor.elementHandle();
      assert(await survivor.evaluate(box=>document.activeElement===box && box.checked));
      // The normal poll removes a preceding row while the keyboard is on the survivor.
+     const refreshed=page.waitForResponse(async response=>{
+       if(response.request().method()!=='GET'||new URL(response.url()).pathname!=='/api/sim/runs'||response.status()!==200)return false;
+       const {runs}=await response.json();
+       return runs.some(row=>row.id===groundRun.id)&&!runs.some(row=>row.id===flightRun.id);
+     });
      sim.runs.runs=sim.runs.runs.filter(row=>row.id!==flightRun.id);
+     await refreshed;
      await select(flightRun.id).waitFor({state:'detached'});
      assert.deepEqual(await order(),priorOrder.filter(id=>id!==flightRun.id));
      assert(await row(groundRun.id).evaluate((node,prior)=>node===prior,priorRow),'The surviving row remounted');
