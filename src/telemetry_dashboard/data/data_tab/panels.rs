@@ -110,6 +110,7 @@ pub(super) fn DataLivePanel(
                 inner_h_full: inner_h_full,
                 is_fullscreen: is_fullscreen,
                 show_chart: show_chart,
+                channel_formatters: channel_formatters.cloned(),
             }
         }
     }
@@ -345,6 +346,9 @@ pub(super) fn DataGraphPanel(
     inner_h_full: f64,
     is_fullscreen: Signal<bool>,
     show_chart: Signal<bool>,
+    /// The tab's channel formatters: the graph readout's units when no summary item gives one.
+    #[props(default)]
+    channel_formatters: Option<Vec<ValueFormatter>>,
 ) -> Element {
     let charts_enabled = *show_chart.read();
     let fullscreen = *is_fullscreen.read();
@@ -398,6 +402,7 @@ pub(super) fn DataGraphPanel(
                                 &chart_key,
                                 &labels,
                                 &summary_items,
+                                channel_formatters.as_deref().unwrap_or_default(),
                                 state_chart_labels_vertical,
                                 view_w,
                                 view_h,
@@ -443,6 +448,7 @@ pub(super) fn DataGraphPanel(
                                     &chart_key,
                                     &labels,
                                     &summary_items,
+                                    channel_formatters.as_deref().unwrap_or_default(),
                                     state_chart_labels_vertical,
                                     view_w,
                                     view_h_full,

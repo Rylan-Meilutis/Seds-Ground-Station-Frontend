@@ -7,6 +7,7 @@ pub(super) fn render_chart_group(
     fallback_chart_key: &str,
     fallback_labels: &[String],
     summary_items: &[DataSummaryItem],
+    channel_formatters: &[ValueFormatter],
     state_chart_labels_vertical: bool,
     view_w: f64,
     view_h: f64,
@@ -175,7 +176,7 @@ pub(super) fn render_chart_group(
         group,
         &chart_key,
         multi_series.as_deref(),
-        summary_items,
+        (summary_items, fallback_chart_key, channel_formatters),
         &legend_labels,
         if use_per_series_scale {
             Some(per_series_scales.as_slice())
@@ -287,7 +288,11 @@ fn live_readout_source(
     group: &DataChartGroup,
     chart_key: &str,
     multi_series: Option<&[ChartSeriesSpec]>,
-    summary_items: &[DataSummaryItem],
+    (summary_items, tab_data_type, channel_formatters): (
+        &[DataSummaryItem],
+        &str,
+        &[ValueFormatter],
+    ),
     legend_labels: &[String],
     per_series_scales: Option<&[Option<(f32, f32)>]>,
     shared_scale: (f32, f32),
@@ -339,7 +344,13 @@ fn live_readout_source(
                         && item.index == channel
                         && (sender.is_none() || item.sender_id.as_deref() == sender)
                 })
-                .and_then(|item| item.formatter.as_ref());
+                .and_then(|item| item.formatter.as_ref())
+                // Otherwise the tab's own channel formatter, as its value cards use.
+                .or_else(|| {
+                    (data_type == tab_data_type)
+                        .then(|| channel_formatters.get(channel))
+                        .flatten()
+                });
             Some(LiveReadoutSeries {
                 chart_key: key,
                 channel,
@@ -764,4 +775,24 @@ pub(super) fn normalized_scale_connector_overlay(
             }
         }
     }
+}
+
+/// The live readout a chart group builds, with a shared scale (tests).
+#[cfg(test)]
+pub(super) fn live_readout_source_for_tests(
+    group: &DataChartGroup,
+    tab_data_type: &str,
+    channel_formatters: &[ValueFormatter],
+    legend_labels: &[String],
+) -> crate::telemetry_dashboard::graph_readout::ReadoutSource {
+    live_readout_source(
+        group,
+        group.data_type.as_deref().unwrap_or(tab_data_type),
+        None,
+        (&[], tab_data_type, channel_formatters),
+        legend_labels,
+        None,
+        (0.0, 100.0),
+        (100.0, 4.0, 4.0),
+    )
 }

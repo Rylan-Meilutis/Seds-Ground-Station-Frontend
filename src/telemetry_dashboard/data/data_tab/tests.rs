@@ -236,3 +236,41 @@ fn settings_arranges_the_same_chart_panels_the_data_tab_draws() {
         "a view with charts off has nothing to arrange"
     );
 }
+
+#[test]
+fn graph_readout_units_come_from_the_tabs_channel_formatters() {
+    let group: DataChartGroup = serde_json::from_value(serde_json::json!({
+        "title": "Ox tank and fill line", "data_type": "FILL_PRESSURE", "channels": [0, 1]
+    }))
+    .expect("chart group");
+    let psi = |suffix: &str| ValueFormatter {
+        kind: None,
+        precision: Some(1),
+        prefix: None,
+        suffix: Some(suffix.to_string()),
+    };
+    let formatters = [psi(" psi"), psi(" psig")];
+    let labels = ["Ox tank".to_string(), "Fill line".to_string()];
+    let source = super::chart_group::live_readout_source_for_tests(
+        &group,
+        "FILL_PRESSURE",
+        &formatters,
+        &labels,
+    );
+    let crate::telemetry_dashboard::graph_readout::ReadoutSource::Live(live) = source else {
+        panic!("a live chart reads the chart cache");
+    };
+    let units: Vec<&str> = live.series.iter().map(|s| s.suffix.as_str()).collect();
+    assert_eq!(units, [" psi", " psig"]);
+    // Another data type's chart does not borrow this tab's units.
+    let source = super::chart_group::live_readout_source_for_tests(
+        &group,
+        "OTHER_TAB",
+        &formatters,
+        &labels,
+    );
+    let crate::telemetry_dashboard::graph_readout::ReadoutSource::Live(live) = source else {
+        panic!("a live chart reads the chart cache");
+    };
+    assert!(live.series.iter().all(|s| s.suffix.is_empty()));
+}
