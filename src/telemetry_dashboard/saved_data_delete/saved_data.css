@@ -95,6 +95,9 @@
 /* The pointer used for Continue now lands on Cancel or the gutter. */
 .gs26-delete-dialog [data-delete-protected] { order: -1; margin-inline-end: auto; }
 .gs26-delete-dialog footer { justify-content: flex-end; }
+/* .gs-btn-row stretches its buttons across the row; the dialog's keep their
+   own width and sit at its right edge (Delete permanently stays on the left). */
+.gs26-delete-overlay .gs26-delete-dialog footer .gs-btn { width: auto; }
 .gs26-delete-overlay .gs26-delete-dialog footer .gs-btn,
 .gs26-delete-item.gs-btn-row .gs-btn, .gs26-delete-selection.gs-btn-row .gs-btn {
   box-sizing: border-box;

@@ -93,6 +93,23 @@ async function matrix(d,region,state,readPermission=false){
                 });
                 if(inset&&!(inset.gutter>0&&Math.min(inset.left,inset.right)>=inset.gutter-0.5))
                     layout.out.push('Review outside its phone gutter: '+JSON.stringify(inset));
+                // UI-STYLE §9: no full-width buttons on desktop. The footer's buttons keep their
+                // own width and sit at the dialog's right edge.
+                if(width>=768){
+                    const footer=await region.evaluate(el=>{
+                        const row=el.querySelector('[role="dialog"] footer');
+                        if(!row)return null;
+                        const box=row.getBoundingClientRect(),pad=parseFloat(getComputedStyle(row).paddingRight)||0;
+                        const buttons=[...row.querySelectorAll(':scope > button')].filter(b=>b.getClientRects().length&&!b.matches('[data-delete-protected]'));
+                        return {footer:box.width,right:box.right-pad,buttons:buttons.map(b=>{const r=b.getBoundingClientRect();return {text:b.innerText.trim(),width:r.width,right:r.right,top:r.top};})};
+                    });
+                    if(footer?.buttons.length){
+                        const wide=footer.buttons.filter(b=>b.width>footer.footer/2);
+                        if(wide.length)layout.out.push('Full-width dialog buttons on desktop: '+JSON.stringify(wide));
+                        const last=footer.buttons.reduce((a,b)=>b.right>a.right?b:a);
+                        if(Math.abs(last.right-footer.right)>1)layout.out.push('Dialog buttons not right-aligned: '+JSON.stringify(footer));
+                    }
+                }
                 if(state==='accepted-preview'||state==='accepted-extra-confirmation'){
                     const info=await region.evaluate(el=>{
                         const box=el.querySelector('[data-delete-accepted]');
