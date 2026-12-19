@@ -155,7 +155,8 @@ pub(crate) fn sheet_rows(present: &[(String, String)], stored: &[String]) -> Vec
     let mut extra: Vec<Row> = Vec::new();
     for (id, label) in wanted {
         let Some(id) = clean_id(&id) else { continue };
-        if id == VIEW_3D || CATALOGUE.iter().any(|d| d.id == id) || extra.iter().any(|r| r.id == id) {
+        if id == VIEW_3D || CATALOGUE.iter().any(|d| d.id == id) || extra.iter().any(|r| r.id == id)
+        {
             continue;
         }
         let row = if let Some(role) = id.strip_prefix("station.") {
