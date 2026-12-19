@@ -45,7 +45,7 @@
         const live = root.dataset.readoutLive === 'true';
         const listeners = new AbortController();
         const on = (target, type, fn, opts = {}) => target.addEventListener(type, fn, {...opts, signal: listeners.signal});
-        let shown = false, byTouch = false, wanted = null, busy = false, again = false, shownAt = null, down = null;
+        let shown = false, byTouch = false, wanted = null, busy = false, again = false, shownAt = null, tappedAt = null, down = null;
         const plot = () => host.querySelector('[data-readout-plot]');
         let refresh = 0;
         function keepFresh() {
@@ -67,7 +67,7 @@
             return low + clamp(f, 0, 1) * (high - low);
         }
         function hide() {
-            shown = false; byTouch = false; shownAt = null; wanted = null;
+            shown = false; byTouch = false; shownAt = null; tappedAt = null; wanted = null;
             line.hidden = true; pop.hidden = true; dots.replaceChildren();
             root.removeAttribute('data-readout-shown');
         }
@@ -148,9 +148,12 @@
             const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y) > 10;
             down = null;
             if (moved) return;
-            // A second tap on the shown point hides it; a tap elsewhere on the graph moves it.
-            if (shown && byTouch && shownAt !== null && Math.abs(e.clientX - shownAt) < 24) { hide(); return; }
+            // A second tap on the shown point, or where the last tap was (the snapped sample can be
+            // away from it where samples are sparse), hides it; a tap elsewhere on the graph moves it.
+            const near = x => x !== null && Math.abs(e.clientX - x) < 24;
+            if (shown && byTouch && (near(shownAt) || near(tappedAt))) { hide(); return; }
             show(e.clientX, true);
+            if (shown) tappedAt = e.clientX;
         });
         on(document, 'pointerdown', e => { if (shown && byTouch && !host.contains(e.target)) hide(); }, {capture: true});
         on(document, 'keydown', e => { if (e.key === 'Escape' && shown) hide(); });
