@@ -90,6 +90,13 @@ pub(crate) const COVERED: &[&str] = &[
     // rendered by flight/prediction_accuracy_view_tests.rs.
     "flight-review/prediction-accuracy",
     "flight-review/prediction-accuracy-test-fire",
+    // The load-cell oscillation review (viewer, preview, refused and saved
+    // save, the save request): flight/oscillation_view/tests.rs.
+    "flight-review/oscillation",
+    "flight-review/oscillation-preview",
+    "flight-review/oscillation-save-refused",
+    "flight-review/oscillation-saved",
+    "flight-review/oscillation-settings.request",
     "network-diagnostics/fc-health-card",
     // backend_contract_tests.rs `link_health_decodes_and_covers_the_diagram_bindings`.
     "network-topology/link-health",

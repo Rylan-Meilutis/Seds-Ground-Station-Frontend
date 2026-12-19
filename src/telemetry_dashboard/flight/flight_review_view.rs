@@ -742,6 +742,10 @@ pub(crate) fn RecordingReviewView(
     theme: ThemeConfig,
     review: Option<Result<RecordingReview, String>>,
     on_close: Option<EventHandler<()>>,
+    /// Show the load-cell oscillation review (station-backed reviews only:
+    /// the station computes it).
+    #[props(default)]
+    oscillation: bool,
 ) -> Element {
     rsx! {
         section { "data-recording-review": "", style: "display:grid;gap:8px;border:1px solid {theme.border};border-radius:10px;padding:10px;min-width:0;",
@@ -767,6 +771,9 @@ pub(crate) fn RecordingReviewView(
                             p { role: "status", "No motor or flight data in this recording." }
                         }
                         ReviewSections { theme: theme.clone(), show_motor: r.motor.is_some(), show_flight: r.flight.is_some(), igt: r.integrated_ground_test, motor_simulated: r.motor_simulated, flight_simulated: r.flight_simulated, motor: r.motor.clone(), flight: r.flight.clone() }
+                        if oscillation && details::has_burn(&r) {
+                            super::oscillation_view::OscillationSection { theme: theme.clone(), recording: r.id.clone() }
+                        }
                         if let Some(a) = r.prediction_accuracy.clone().filter(|a| {
                             a.kind != "motor" || !r.motor.as_ref().and_then(|m| m.report.as_ref()).is_some_and(|m| m.summary.burn_detected == Some(false))
                         }) {
@@ -798,7 +805,7 @@ pub(crate) fn RecordingReviewPanel(
         let request = factory.get::<RecordingReview>(&recording_path(&id));
         spawn(async move { review.set(Some(request.await)) });
     }));
-    rsx! { RecordingReviewView { theme, review: review(), on_close } }
+    rsx! { RecordingReviewView { theme, review: review(), on_close, oscillation: true } }
 }
 
 #[component]

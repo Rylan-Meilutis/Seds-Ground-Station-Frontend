@@ -17,6 +17,7 @@ pub(super) mod launch_site;
 pub(super) mod los_prediction;
 pub(crate) mod mission_phase;
 pub(crate) mod motor_prediction_view;
+pub(super) mod oscillation_view;
 pub(super) mod prediction_accuracy_view;
 pub(super) mod sim_charts;
 pub(super) mod sim_run_form;

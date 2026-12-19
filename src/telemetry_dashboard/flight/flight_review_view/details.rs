@@ -14,6 +14,16 @@ pub(super) fn empty_motor(m: &MotorView) -> bool {
         && m.report_origin.trim().is_empty()
 }
 
+/// A burn with recorded load-cell samples: what the oscillation review needs.
+pub(super) fn has_burn(r: &RecordingReview) -> bool {
+    r.motor.as_ref().is_some_and(|m| {
+        m.report
+            .as_ref()
+            .is_some_and(|rep| rep.summary.burn_detected != Some(false))
+            && (!m.series.kg1000_kg.is_empty() || !m.series.kg50_kg.is_empty())
+    })
+}
+
 pub(super) fn empty_flight(f: &FlightSummary) -> bool {
     f == &FlightSummary {
         simulated: f.simulated,

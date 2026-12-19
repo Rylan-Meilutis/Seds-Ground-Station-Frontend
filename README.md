@@ -941,6 +941,19 @@ derived from DAQ channels (load-cell weight and fill percent, chamber pressure,
 - The saved recording player has one replay banner. If the station refuses a recording, the player shows its reason. Its System overview follows the recording cursor and shows available historical observations.
 - On Motor & flight, **Choose run** opens the recording picker. Choosing a recording replaces the live summary with its read-only player. Choose another recording to switch, or use **Close replay** to return.
 - Motor & flight groups saved report cards by UTC date. The cards display the station’s recorded peak values in their supplied units and a small recorded curve when the index includes its samples. “No burn detected” cards omit performance values. Select a card to open the full report. When no measurements were saved, the selection still shows its name, status and simulation marker when supplied. A populated report title includes the mode when the station supplies one. On narrow displays or with larger text, readings appear below their labels. Source rows appear for the saved readings. Choose **All reports** to return to the list.
+- A recording's Motor & flight summary (from Recordings, the fire archive or
+  the newest capture) has a **Load-cell oscillation** section when the burn has
+  load-cell samples. The station shows each load cell's spectrum (amplitude on a
+  log scale) over the chosen window, with its peaks numbered and listed. Peaks
+  the station thinks are the stand ringing are marked **Likely stand**, with its
+  reason. Choose the window; tick peaks to notch them, or enter a low-pass; then
+  choose **Apply** to see the filtered thrust and load cells over the raw ones
+  and how much peak thrust, impulse, burn time and average thrust change. A
+  warning appears when the impulse changes by more than the station's limit.
+  Without a saved filter the station's suggested peaks are ticked but not
+  applied. Apply never saves. **Save filter** is shown only to accounts the
+  station lets save; it asks before saving. **Download CSV** gets the review
+  with the saved filter. The recorded samples are never changed.
 - Burn reports and the Motor & flight tab show the total impulse as a lower bound
   ("≥ …") when a thrust load cell was over range above full scale, and an
   "ADC over range" row with the unbridged over-range time.
