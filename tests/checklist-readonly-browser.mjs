@@ -223,8 +223,9 @@ async function run(browser, width, height, findings) {
         const choices = main.getByRole('group', {name: 'Checklist', exact: true});
         const duplicates = choices.getByRole('button', {name: /Sample list/});
         assert.equal(await duplicates.count(), 2);
-        assert.match(await duplicates.nth(0).innerText(), new RegExp(first.id));
-        assert.match(await duplicates.nth(1).innerText(), new RegExp(second.id));
+        // Lists sharing a title are numbered in the station's order, never shown by id.
+        assert.equal((await duplicates.nth(0).innerText()).trim(), 'Sample list');
+        assert.equal((await duplicates.nth(1).innerText()).trim(), 'Sample list (2)');
         await duplicates.nth(1).click();
         await rows.getByText('Verify the label').waitFor();
         assert.equal(await duplicates.nth(1).getAttribute('aria-pressed'), 'true');

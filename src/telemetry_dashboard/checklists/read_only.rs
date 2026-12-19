@@ -37,14 +37,18 @@ impl ReadStatus {
     }
 }
 
+/// Lists that share a title are told apart by their place among them, as
+/// "Title", "Title (2)", "Title (3)" in the station's order; never by id.
 fn list_label(list: &Checklist, lists: &[Checklist]) -> String {
-    if lists
+    let place = lists
         .iter()
-        .any(|other| other.id != list.id && other.title == list.title)
-    {
-        format!("{} ({})", list.title, list.id)
-    } else {
+        .filter(|other| other.title == list.title)
+        .position(|other| other.id == list.id)
+        .unwrap_or(0);
+    if place == 0 {
         list.title.clone()
+    } else {
+        format!("{} ({})", list.title, place + 1)
     }
 }
 
@@ -202,9 +206,17 @@ mod tests {
             list("second", "Review"),
             list("third", "Notes"),
         ];
-        assert_eq!(list_label(&lists[0], &lists), "Review (first)");
+        assert_eq!(list_label(&lists[0], &lists), "Review");
+        assert_eq!(list_label(&lists[1], &lists), "Review (2)");
+        assert_eq!(list_label(&lists[2], &lists), "Notes");
         lists.reverse();
-        assert_eq!(list_label(&lists[2], &lists), "Review (first)");
         assert_eq!(list_label(&lists[0], &lists), "Notes");
+        assert_eq!(list_label(&lists[1], &lists), "Review");
+        assert_eq!(list_label(&lists[2], &lists), "Review (2)");
+        lists.push(list("fourth", "Review"));
+        assert_eq!(list_label(&lists[3], &lists), "Review (3)");
+        for list in &lists {
+            assert!(!list_label(list, &lists).contains(&list.id));
+        }
     }
 }
