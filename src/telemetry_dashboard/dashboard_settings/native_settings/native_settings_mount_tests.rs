@@ -5,11 +5,21 @@ fn isolated(name: &str) -> bool {
         std::fs::write(std::env::var("GS_SETTINGS_MOUNT_PROOF").unwrap(), name).unwrap();
         return false;
     }
+    // Each test gets its own store. The tests start together on parallel
+    // threads, and macOS clocks tick in microseconds, so a timestamp alone
+    // gave two tests the same folder: one child then read the other's
+    // settings and the first to finish deleted the folder under the other.
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let unique = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let root = std::env::temp_dir().join(format!("gs-settings-{}-{unique}", std::process::id()));
+    let turn = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let root = std::env::temp_dir().join(format!(
+        "gs-settings-{}-{turn}-{unique}-{name}",
+        std::process::id()
+    ));
+    assert!(!root.exists(), "isolated Settings folder already in use");
     std::fs::create_dir_all(&root).unwrap();
     let test_module = module_path!().split_once("::").unwrap().1;
     let proof = root.join("reached");
