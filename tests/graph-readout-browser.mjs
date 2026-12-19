@@ -5,6 +5,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {openDesk} from './fixtures/time-axis/station.mjs';
+import {desk as archiveDesk} from './fixtures/replay-workspace/peer.mjs';
+import {first} from './fixtures/replay-workspace/archive.mjs';
+import {heights} from './fixtures/replay-workspace/screens.mjs';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 if(!process.env.GS_UI_BUNDLE){console.log('SKIP: set GS_UI_BUNDLE');process.exit(77);}
 const bundle=path.resolve(process.env.GS_UI_BUNDLE), output=process.env.GS_UI_ARTIFACTS;
@@ -36,10 +39,14 @@ async function tap(page,x,y){
         await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
     }finally{await cdp.detach();}
 }
-async function exercise(page,host,name,valueUnit){
+async function exercise(page,host,name,valueUnit,touch=true){
     const plot=await host.locator('[data-readout-plot]').first().boundingBox();
     assert.ok(plot&&plot.width>0,name+' has a plot box');
     const y=plot.y+plot.height/2;
+    // Outside the graph: a caption that does nothing when pointed at or tapped.
+    const caption=await (name==='replay'?host.locator('xpath=ancestor::figure[1]').locator('figcaption strong'):
+        host.locator('xpath=ancestor::*[@data-time-plot][1]').locator('.gs26-time-tools output')).first().boundingBox();
+    const away=[caption.x+4,caption.y+caption.height/2];
     // Mouse: the pop-up follows the pointer, beside the marked samples and inside the graph.
     for(const f of [0.15,0.5,0.92]){
         await page.mouse.move(plot.x+plot.width*f,y);
@@ -54,8 +61,9 @@ async function exercise(page,host,name,valueUnit){
         const value=Number(r.text.split('\n').pop().replace('−','-').match(/-?[\d.]+/)[0]);
         assert.ok(sent.has(value),'snapped to a sent sample, not an interpolation: '+r.text);
     }
-    await page.mouse.move(plot.x+plot.width/2,plot.y+plot.height+400);
+    await page.mouse.move(...away);
     await waitShown(host,false);
+    if(!touch)return;
     // Touch: a tap shows it, a second tap on the same point hides it, a tap outside hides it.
     const x=plot.x+plot.width*0.4;
     await tap(page,x,y);await waitShown(host);
@@ -64,9 +72,7 @@ async function exercise(page,host,name,valueUnit){
     assert.ok((await readout(host)).shown,'a tapped readout stays until dismissed');
     await tap(page,x,y);await waitShown(host,false);
     await tap(page,x,y);await waitShown(host);
-    // Outside the graph: the time axis's caption, which does nothing when tapped.
-    const caption=await host.locator('xpath=ancestor::*[@data-time-plot][1]').locator('.gs26-time-tools output').first().boundingBox();
-    await tap(page,caption.x+4,caption.y+caption.height/2);await waitShown(host,false);
+    await tap(page,...away);await waitShown(host,false);
 }
 async function shoot(page,host,name,theme){
     if(!shots)return;
@@ -111,5 +117,28 @@ try{
             assert.deepEqual(desk.writes,[],'the readout sends nothing');
             console.log('PASS',theme,before?'before shots':'data chart and connection history: hover, tap, snap, placement, read-only');
         }finally{await desk.close();}
+    }
+    // A Replay recorded graph: the readout reads the archive's samples in UTC network time and
+    // never a gap. The archive peer rejects any command or write and checks that on close.
+    if(!before&&!shots)for(const width of [430,1280]){
+        const peer=await archiveDesk(browser,{width,height:heights[width],theme:'dark'});
+        try{
+            await peer.open(first.id);const page=peer.page;
+            await page.locator('[data-r1-scrubber]').waitFor();
+            await page.getByRole('button',{name:'Choose view for pane 1',exact:true}).click();
+            const picker=page.getByRole('dialog',{name:'Choose view'});
+            await picker.getByLabel('View',{exact:true}).selectOption({label:'Report graphs'});
+            await picker.getByRole('button',{name:'Use view',exact:true}).click();
+            const host=page.locator('[data-replay-chart="Shelf depth"] .gs26-readout-host');
+            await host.waitFor();await host.scrollIntoViewIfNeeded();
+            await exercise(page,host,'replay',/Recorded network time[\s\S]*Shelf depth\s+(17|2\d) cm/,width<=768);
+            const plot=await host.locator('[data-readout-plot]').boundingBox();
+            await page.mouse.move(plot.x+plot.width*0.999,plot.y+plot.height/2);await waitShown(host);
+            assert.match((await readout(host)).text,/Shelf depth\s+27 cm/,'the last recorded sample, at the right edge');
+            await page.mouse.move(plot.x+1,plot.y+plot.height/2);await waitShown(host);
+            assert.match((await readout(host)).text,/Shelf depth\s+17 cm/,'the first recorded sample, at the left edge');
+            await page.mouse.move(1,1);
+            console.log('PASS replay graph at',width,'px: hover,'+(width<=768?' tap,':'')+' snap to recorded samples, read-only');
+        }finally{await peer.close();}
     }
 }finally{await browser.close();}

@@ -92,8 +92,9 @@ pub(super) fn trend_geometry(samples: &[Sample], window: Option<(i64, i64)>) -> 
     let padding = ((high - low) * 0.05)
         .max(high.abs().max(low.abs()) * f64::from(f32::EPSILON) * 4.0)
         .max(f64::MIN_POSITIVE);
-    let mut points = Vec::new();
-    let mut result_samples = Vec::new();
+    // Sized once: the readout's samples must not add per-sample growth.
+    let mut points = Vec::with_capacity(samples.len());
+    let mut result_samples = Vec::with_capacity(samples.len());
     let mut previous: Option<Sample> = None;
     for sample in samples.iter().copied() {
         if !sample.value.is_finite() || !(start..=end).contains(&sample.time) {

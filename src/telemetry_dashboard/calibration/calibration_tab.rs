@@ -731,7 +731,7 @@ pub fn CalibrationTab(
         ),
         &|x, y| (f64::from(sx(x)), f64::from(sy(y))),
         reading_unit,
-        (&expected_unit, &fit_color, &theme.warning_text),
+        (&expected_unit, fit_color, &theme.warning_text),
     );
     let drift_now = cfg
         .read()
