@@ -548,8 +548,12 @@ pub(super) fn RunChoice(
 
 /// Opens what a finished simulation made (the progress card's "Open result").
 fn open_result((kind, id): (String, String)) {
-    if kind == "sim_run" {
-        *super::sim_run_view::OPEN_RUN.write() = Some(id);
+    use super::sim_pages::{PAGE, Page, open_run};
+    match kind.as_str() {
+        "sim_run" => open_run(id),
+        "refine" => *PAGE.write() = Page::Refine,
+        "flight_setup" => *PAGE.write() = Page::FlightSetup,
+        _ => {}
     }
 }
 
@@ -570,13 +574,19 @@ pub(in crate::telemetry_dashboard) fn SimulatorTab(theme: ThemeConfig) -> Elemen
     let unavailable = use_signal(|| None::<String>);
     let failure = unavailable();
     let status = STATUS.read().clone().filter(|_| failure.is_none());
+    // The planner's flight plans and the station predictor belong to Runs.
+    let runs_only = if *super::sim_pages::PAGE.read() == super::sim_pages::Page::Runs {
+        "display:contents"
+    } else {
+        "display:none"
+    };
     let Some(s) = status else {
-        return rsx! { LivePredictionRuntime {unavailable: Some(unavailable)} style {{SIMULATOR_CSS}}
+        return rsx! { LivePredictionRuntime {unavailable: Some(unavailable)} style {{SIMULATOR_CSS}} style {{super::sim_pages::CSS}}
         div {class:"gs26-simulator-page gs-fit","data-simulator-page":"",style:"display:grid;gap:var(--gs-space-3);padding:var(--gs-space-3);max-width:1100px;margin:0 auto;min-width:0;box-sizing:border-box;color:{theme.text_primary};",
             {page_header()}
             super::sim_progress::ProgressPanel { on_open: open_result }
-            super::sim_run_view::SimRuns { theme: theme.clone() }
-            section { class: "gs-card", "data-flight-plans": "", style: "min-width:0;", super::flight_plans_view::FlightSimPanel { theme: theme.clone() } }
+            super::sim_pages::SimulatorPages { theme: theme.clone() }
+            div { style: runs_only, section { class: "gs-card", "data-flight-plans": "", style: "min-width:0;", super::flight_plans_view::FlightSimPanel { theme: theme.clone() } } }
             if let Some(reason) = failure { super::simulator_read_status::ReadNotice {reason} } else { p {role:"status","Reading the station's predictor…"} } } };
     };
     let targets = &s["targets"];
@@ -627,11 +637,12 @@ pub(in crate::telemetry_dashboard) fn SimulatorTab(theme: ThemeConfig) -> Elemen
         .to_string();
     rsx! {
         LivePredictionRuntime {unavailable: Some(unavailable)}
-        style {{SIMULATOR_CSS}}
+        style {{SIMULATOR_CSS}} style {{super::sim_pages::CSS}}
         div {class:"gs26-simulator-page gs-fit","data-simulator-page":"",style:"display:grid;gap:var(--gs-space-3);padding:var(--gs-space-3);max-width:1100px;margin:0 auto;min-width:0;box-sizing:border-box;color:{theme.text_primary};overflow-wrap:anywhere;",
             {page_header()}
             super::sim_progress::ProgressPanel { on_open: open_result }
-            super::sim_run_view::SimRuns { theme: theme.clone() }
+            super::sim_pages::SimulatorPages { theme: theme.clone() }
+            div { style: runs_only,
             section { class: "gs-card", "data-flight-plans": "", style: "min-width:0;", super::flight_plans_view::FlightSimPanel { theme: theme.clone() } }
             header {"data-sim-predictor":"",style:"display:grid;gap:4px;",
                 h2 {style:"margin:0;font-size:20px;","Station predictor (live)"}
@@ -735,6 +746,7 @@ pub(in crate::telemetry_dashboard) fn SimulatorTab(theme: ThemeConfig) -> Elemen
             }
             if admin {
                 p {style:"margin:0;font-size:12px;color:var(--gs-text-muted);","Simulated-firmware and HITL sessions are a station mode: Settings › Ground Station › Mode."}
+            }
             }
         }
     }

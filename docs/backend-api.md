@@ -43,6 +43,18 @@ recordings, refined values, targets and Flight setup result: pages read a
 list again when its count moves. A station that does not push it shows no
 progress, and the runs list keeps its old timer there.
 
+## Simulator pages
+
+The Simulator's tab row: Runs, Motors and Flight (`GET /api/sim/runs` rows
+as cards with their `preview` chart), Flight setup (`/api/sim/flight_setup`),
+Targets (`/api/sim/targets`; the station's operational fill targets are shown
+read only and never written), Compare (`GET /api/sim/compare`) and Refine
+(`/api/flightforge/worker`, `/api/flightforge/refines`, `/api/flightforge/refined`).
+Each page reads its list again when `/api/sim/progress` `revisions` moves.
+Run, refine, keep and save controls are shown only to accounts with command
+permission; deleting a refine only to administrators. The catalog's
+`defaults.fill_kg` (the planning targets) starts the run form at that fill.
+
 ## Recording downloads (all modes)
 
 The Data tab uses GET /api/recordings for a descending session list of

@@ -75,7 +75,21 @@ impl Form {
             samples: text(&d["dispersion_samples"], 0),
             ..Self::default()
         }
+        .with_planning_fill(d)
         .normalized()
+    }
+
+    /// The station's planning targets (Simulator › Targets), when set, start
+    /// each run at their fill instead of a target apogee.
+    fn with_planning_fill(mut self, defaults: &Value) -> Self {
+        if defaults["fill_kg"]
+            .as_f64()
+            .is_some_and(|f| f.is_finite() && f > 0.0)
+        {
+            self.fill_by = "fill".into();
+            self.fill_kg = text(&defaults["fill_kg"], 2);
+        }
+        self
     }
 
     fn normalized(mut self) -> Self {
@@ -332,6 +346,21 @@ mod tests {
         let listed = json!({"radio_loss_pct": [0.0, 10.0, 50.0]});
         assert_eq!(loss_choices(&listed, "30"), vec![0.0, 10.0, 30.0, 50.0]);
         assert_eq!(loss_choices(&listed, "10"), vec![0.0, 10.0, 50.0]);
+    }
+
+    #[test]
+    fn planning_targets_start_a_run_at_their_fill() {
+        let mut c = catalog();
+        c["defaults"]["fill_kg"] = serde_json::json!(7.4);
+        c["defaults"]["supercharge_psi"] = serde_json::json!(640.0);
+        let f = Form::from_catalog(&c);
+        assert_eq!(f.fill_by, "fill");
+        assert_eq!(f.fill_kg, "7.4");
+        assert_eq!(f.supercharge_psi, "640");
+        let r = build(&f, &c).unwrap();
+        assert_eq!(r["fill_kg"].as_f64(), Some(7.4));
+        // Without them, the target apogee as before.
+        assert_eq!(Form::from_catalog(&catalog()).fill_by, "target");
     }
 
     #[test]

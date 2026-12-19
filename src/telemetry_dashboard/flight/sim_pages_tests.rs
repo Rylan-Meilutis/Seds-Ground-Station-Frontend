@@ -1,0 +1,161 @@
+//! The Simulator pages' text and requests, with invented values.
+use super::*;
+use crate::telemetry_dashboard::flight::{
+    sim_compare_view as cmp, sim_planning_view as plan, sim_refine_view as refine,
+};
+use serde_json::json;
+
+const METRIC: Units = Units { metric: true };
+const IMPERIAL: Units = Units { metric: false };
+
+#[test]
+fn the_pages_have_short_distinct_names() {
+    let labels: Vec<&str> = Page::ALL.iter().map(|p| p.label()).collect();
+    assert_eq!(
+        labels,
+        [
+            "Runs",
+            "Motors",
+            "Flight",
+            "Flight setup",
+            "Targets",
+            "Compare",
+            "Refine"
+        ]
+    );
+    let keys: std::collections::BTreeSet<&str> = Page::ALL.iter().map(|p| p.key()).collect();
+    assert_eq!(keys.len(), Page::ALL.len());
+}
+
+#[test]
+fn cards_show_a_fires_and_a_flights_key_numbers_in_the_users_units() {
+    let fire = json!({"kind": "ground_test", "headline": {"impulse_ns": 9100.0, "peak_thrust_n": 2100.0, "burn_s": 5.4}});
+    assert_eq!(
+        card_figures(&fire, METRIC),
+        vec![
+            ("Impulse", "9100 N·s".to_owned()),
+            ("Peak thrust", "2100 N".to_owned()),
+            ("Burn", "5.4 s".to_owned())
+        ]
+    );
+    let flight = json!({"kind": "flight", "headline": {"apogee_m": 3048.0, "max_speed_mps": 300.0, "drift_m": null}});
+    let f = card_figures(&flight, IMPERIAL);
+    assert_eq!(f[0], ("Apogee", "10000 ft".to_owned()));
+    assert_eq!(f.len(), 2, "no row for a missing figure");
+}
+
+#[test]
+fn a_card_chart_needs_two_points() {
+    assert!(spark_points(&json!({"x_s": [0], "y": [1], "kind": "thrust_n"})).is_none());
+    assert_eq!(
+        spark_points(&json!({"kind": "thrust_n", "x_s": [0, 1, 2], "y": [0, 900, 0]}))
+            .unwrap()
+            .len(),
+        3
+    );
+    assert!(spark_points(&Value::Null).is_none());
+}
+
+#[test]
+fn the_compare_request_names_only_what_was_chosen() {
+    assert_eq!(cmp::compare_path("flight", &[], &[], &[]), None);
+    let runs = vec!["sim-1".to_owned()];
+    let recs = vec!["capture-2026-12-01".to_owned()];
+    let fires = vec!["fire-1".to_owned()];
+    assert_eq!(
+        cmp::compare_path("flight", &runs, &recs, &fires).unwrap(),
+        "/api/sim/compare?kind=flight&runs=sim-1&recordings=capture-2026-12-01"
+    );
+    assert_eq!(
+        cmp::compare_path("fire", &runs, &recs, &fires).unwrap(),
+        "/api/sim/compare?kind=fire&runs=sim-1&fires=fire-1"
+    );
+    assert_eq!(cmp::id_text("a/../b&c=d"), "a..bcd");
+}
+
+#[test]
+fn the_compare_table_gives_value_delta_and_percent() {
+    let row = json!({"key": "apogee_m", "quantity": "altitude"});
+    let run = json!({"series": "sim-1", "value": 3150.0, "delta": 150.0, "pct": 5.0});
+    assert_eq!(
+        cmp::cell(&row, &run, "rec", METRIC),
+        "3150 m (+150 m, +5.0 %)"
+    );
+    let rec = json!({"series": "rec", "value": 3000.0, "delta": 0.0, "pct": 0.0});
+    assert_eq!(
+        cmp::cell(&row, &rec, "rec", METRIC),
+        "3000 m",
+        "the reference has no delta"
+    );
+    let time = json!({"key": "burn_s", "quantity": "time"});
+    let short = json!({"series": "sim-1", "value": 4.6, "delta": -0.4, "pct": -8.0});
+    assert_eq!(
+        cmp::cell(&time, &short, "rec", METRIC),
+        "4.6 s (−0.4 s, −8.0 %)"
+    );
+    assert_eq!(
+        cmp::cell(&row, &json!({"series": "x", "value": null}), "rec", METRIC),
+        "No value"
+    );
+}
+
+#[test]
+fn typed_values_are_read_in_the_users_units() {
+    assert_eq!(plan::metres_of("10000", IMPERIAL), Some(3048.0));
+    assert_eq!(plan::metres_of("3000", METRIC), Some(3000.0));
+    assert_eq!(plan::metres_of("ten", METRIC), None);
+    assert!((plan::kg_of("22.046", IMPERIAL).unwrap() - 10.0).abs() < 1e-3);
+    assert_eq!(plan::mass_unit(IMPERIAL), "lb");
+}
+
+#[test]
+fn a_flight_setup_reads_as_planning_figures() {
+    let s = json!({"status": "unreachable_high", "fill_mass_kg": 8.4, "supercharge_psi": 700.0, "apogee_m": 2900.0,
+                   "apogee_band_m": [2800.0, 3000.0], "max_achievable_apogee_m": 2950.0, "time_to_apogee_s": 26.0,
+                   "rail_exit_mps": 31.0, "max_mach": 0.82, "drift_m": 900.0});
+    let tiles = plan::solution_tiles(&s, METRIC);
+    assert_eq!(tiles[0], ("Fill mass", "8.40 kg".to_owned(), "fill"));
+    assert_eq!(tiles[1].1, "700 psig");
+    assert_eq!(tiles[2].1, "2900 m (2800 m to 3000 m)");
+    assert!(tiles.iter().any(|t| t.1 == "26 s"));
+    assert!(plan::status_note("unreachable_high").is_some());
+    assert!(plan::status_note("ok").is_none());
+}
+
+#[test]
+fn refine_shows_the_stations_reason_when_the_worker_cannot() {
+    let worker = json!({"features": [
+        {"id": "refine", "available": false, "reason": "Needs FlightForge's worker API 1.8 or newer; this FlightForge has 1.6."},
+        {"id": "manual_refine", "available": true, "reason": null}]});
+    assert!(
+        refine::feature_reason(&worker, "refine")
+            .unwrap()
+            .contains("1.8")
+    );
+    assert_eq!(refine::feature_reason(&worker, "manual_refine"), None);
+    let fit = json!({"value": 1.12, "sigma": 0.03, "start": 1.0, "at_limit": false});
+    assert_eq!(
+        refine::fitted_text(&fit, "cd_scale", METRIC).unwrap(),
+        "1.120 ± 0.030"
+    );
+    let mass = json!({"value": 21.4, "sigma": null, "at_limit": true});
+    assert_eq!(
+        refine::fitted_text(&mass, "dry_mass_kg", METRIC).unwrap(),
+        "21.40 kg (at its limit: not a measurement)"
+    );
+    assert_eq!(refine::state_badge("interrupted").1, "Interrupted");
+}
+
+#[test]
+fn refine_curves_become_lines_without_gaps_after_the_simulation_ends() {
+    let curves = json!({"time_s": [0.0, 10.0, 20.0, 30.0], "measured_m": [0.0, 600.0, 1800.0, 1700.0],
+                        "before_m": [0.0, 640.0, 1900.0, null], "after_m": [0.0, 605.0, 1810.0, null]});
+    let lines = refine::curve_lines(&curves, METRIC);
+    let names: Vec<&str> = lines.iter().map(|l| l.label.as_str()).collect();
+    assert_eq!(names, ["Recorded", "Before", "Refined"]);
+    assert_eq!(
+        lines[1].points.len(),
+        3,
+        "null where the simulation ended is left out"
+    );
+}
