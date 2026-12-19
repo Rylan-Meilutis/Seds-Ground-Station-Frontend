@@ -362,6 +362,35 @@ pub(in crate::telemetry_dashboard) fn OpenFile(on_open: EventHandler<FileData>) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn forgetting_deleted_recordings_retires_only_the_matching_replay_and_sd_views() {
+        let dom = VirtualDom::new(|| rsx! {});
+        dom.in_scope(ScopeId::ROOT, || {
+            for id in ["sample", "merge-sd.sample", "sd-only.sample"] {
+                let nav = Navigation {
+                    active: Signal::new(MainTab::DataExport),
+                    customization: Signal::new(DashboardCustomization::default()),
+                    previous: Signal::new(Some(MainTab::DataExport)),
+                    selected: Signal::new(Some(Selection::Saved {
+                        id: id.into(),
+                        title: "Example".into(),
+                        binding: Binding(None),
+                    })),
+                    generation: Signal::new(1),
+                };
+                nav.forget_deleted(&["other".into()]);
+                assert!(nav.selected.peek().is_some());
+                assert_eq!(*nav.generation.peek(), 1);
+                nav.forget_deleted(&["other".into(), "sample".into()]);
+                assert!(nav.selected.peek().is_none());
+                assert!(nav.previous.peek().is_none());
+                assert_eq!(*nav.generation.peek(), 2);
+                assert!(*nav.active.peek() == MainTab::DataExport);
+            }
+        });
+    }
+
     #[test]
     fn links_carry_only_a_single_recording_key() {
         assert!(valid_link_id("clip:20261110-A"));
