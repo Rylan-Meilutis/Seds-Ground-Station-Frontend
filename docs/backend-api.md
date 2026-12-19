@@ -49,7 +49,11 @@ The Simulator's tab row: Runs, Motors and Flight (`GET /api/sim/runs` rows
 as cards with their `preview` chart), Flight setup (`/api/sim/flight_setup`),
 Targets (`/api/sim/targets`; the station's operational fill targets are shown
 read only and never written), Compare (`GET /api/sim/compare`) and Refine
-(`/api/flightforge/worker`, `/api/flightforge/refines`, `/api/flightforge/refined`).
+(`/api/flightforge/worker`, `/api/flightforge/refines`, `/api/flightforge/refined`,
+`/api/flightforge/motor_refines` for Motor by hand). Flight cards also read
+`/api/flightforge/flights`: the newest FlightForge flight of each run, with the
+impulse in flight and at the pad and whether the passes converged; with an
+older FlightForge the card says the run's pad thrust curve was flown, and why.
 Each page reads its list again when `/api/sim/progress` `revisions` moves.
 Run, refine, keep and save controls are shown only to accounts with command
 permission; deleting a refine only to administrators. The catalog's

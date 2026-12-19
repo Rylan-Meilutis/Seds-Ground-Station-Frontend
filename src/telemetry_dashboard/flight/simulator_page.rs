@@ -553,6 +553,11 @@ fn open_result((kind, id): (String, String)) {
         "sim_run" => open_run(id),
         "refine" => *PAGE.write() = Page::Refine,
         "flight_setup" => *PAGE.write() = Page::FlightSetup,
+        "ff_flight" => {
+            *PAGE.write() = Page::Flight;
+            *super::sim_ff_flight_view::OPEN_FF_FLIGHT.write() = Some(id);
+        }
+        "motor_refine" => *PAGE.write() = Page::Refine,
         _ => {}
     }
 }

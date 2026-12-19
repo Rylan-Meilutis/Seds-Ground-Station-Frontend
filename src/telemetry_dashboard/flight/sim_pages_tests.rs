@@ -1,7 +1,8 @@
 //! The Simulator pages' text and requests, with invented values.
 use super::*;
 use crate::telemetry_dashboard::flight::{
-    sim_compare_view as cmp, sim_planning_view as plan, sim_refine_view as refine,
+    sim_compare_view as cmp, sim_ff_flight_view as ff, sim_planning_view as plan,
+    sim_refine_view as refine,
 };
 use serde_json::json;
 
@@ -157,5 +158,73 @@ fn refine_curves_become_lines_without_gaps_after_the_simulation_ends() {
         lines[1].points.len(),
         3,
         "null where the simulation ended is left out"
+    );
+}
+
+#[test]
+fn a_coupled_flight_shows_both_impulses_and_whether_it_settled() {
+    let rec = json!({"run_id": "r1", "state": "finished", "result": {
+        "basis": "coupled", "apogee_m": 1500.0, "impulse_ns": 5040.0, "pad_impulse_ns": 5000.0,
+        "impulse_gain_ns": 40.0, "impulse_gain_percent": 0.8,
+        "coupled": {"passes": 3, "converged": true, "last_change_m": 0.2}}});
+    let figures = ff::flight_figures(&rec, METRIC);
+    assert!(
+        figures.contains(&("Impulse in flight", "5040 N·s".to_owned())),
+        "{figures:?}"
+    );
+    assert!(figures.contains(&("Impulse at the pad", "5000 N·s".to_owned())));
+    assert!(figures.contains(&("Gain in flight", "+40 N·s (+0.8 %)".to_owned())));
+    assert!(figures.contains(&("Converged", "Yes, 3 passes".to_owned())));
+    assert_eq!(ff::basis_note(&rec), None);
+
+    let mut unsettled = rec.clone();
+    unsettled["result"]["coupled"] =
+        json!({"passes": 5, "converged": false, "last_change_m": -1.2});
+    let c = ff::converged_text(&unsettled["result"]["coupled"], METRIC).unwrap();
+    assert!(
+        c.starts_with("No: the apogee still moved") && c.ends_with("after 5 passes"),
+        "{c}"
+    );
+    assert!(
+        ff::basis_note(&unsettled)
+            .unwrap()
+            .contains("did not settle")
+    );
+
+    // An older worker: the pad curve, the station's reason, no coupled figures.
+    let pad = json!({"run_id": "r1", "state": "finished", "result": {"basis": "pad_curve",
+        "basis_reason": "Flown with the run's pad thrust curve: needs API 1.10.", "apogee_m": 1400.0,
+        "impulse_ns": null, "pad_impulse_ns": null, "coupled": null}});
+    assert_eq!(
+        ff::basis_note(&pad).unwrap(),
+        "Flown with the run's pad thrust curve: needs API 1.10."
+    );
+    assert_eq!(ff::flight_figures(&pad, METRIC).len(), 1);
+    let flights = vec![
+        json!({"id": "b", "run_id": "r2"}),
+        pad.clone(),
+        json!({"id": "old", "run_id": "r1"}),
+    ];
+    assert_eq!(ff::latest_for(&flights, "r1"), Some(pad));
+    assert_eq!(ff::latest_for(&flights, "r9"), None);
+}
+
+#[test]
+fn motor_factors_by_hand_send_only_typed_positive_numbers() {
+    let typed = vec![
+        ("cstar_efficiency".to_owned(), " 0.9 ".to_owned()),
+        ("injector_cd".to_owned(), String::new()),
+    ];
+    assert_eq!(
+        ff::typed_values(&typed).unwrap(),
+        json!({"cstar_efficiency": 0.9})
+    );
+    assert!(ff::typed_values(&[("injector_cd".to_owned(), "0".to_owned())]).is_err());
+    assert!(ff::typed_values(&[("injector_cd".to_owned(), "x".to_owned())]).is_err());
+    assert!(ff::typed_values(&[]).is_err());
+    let r = json!({"comparison": {"measured": {"impulse_ns": 5000.0}, "before": {"impulse_ns": 5300.0}, "after": {"impulse_ns": 5050.0}}});
+    assert_eq!(
+        ff::comparison_text(&r, METRIC).unwrap(),
+        "Impulse 5300 N·s → 5050 N·s (fire 5000 N·s)"
     );
 }

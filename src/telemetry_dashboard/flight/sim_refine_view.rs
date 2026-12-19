@@ -259,6 +259,8 @@ pub(crate) fn Refine(theme: ThemeConfig) -> Element {
                                         }
                                         if let Some(text) = fitted_text(&r["result"]["fitted"]["cd_scale"], "cd_scale", units) { span { "Drag scale {text}" } }
                                         if let Some(text) = rms { span { style: "font-size:var(--gs-text-sm);", "{text}" } }
+                                        if r["basis"] == "coupled" { span { style: "font-size:var(--gs-text-sm);", "data-sim-refine-basis": "coupled", "Motor burnt in flight" } }
+                                        if let Some(why) = r["basis_reason"].as_str() { span { style: "font-size:var(--gs-text-sm);", "data-sim-refine-basis": "pad_curve", "{why}" } }
                                         if let Some(e) = r["error"].as_str() { span { style: "font-size:var(--gs-text-sm);", "{e}" } }
                                         div { class: "gs-btn-row", style: "justify-content:flex-start;",
                                             button { r#type: "button", class: "gs-btn", "aria-pressed": if on { "true" } else { "false" },
@@ -275,6 +277,7 @@ pub(crate) fn Refine(theme: ThemeConfig) -> Element {
                     }
                 },
             }
+            super::sim_ff_flight_view::MotorByHand { units }
         }
     }
 }

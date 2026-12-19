@@ -24,6 +24,7 @@ pub(super) mod oscillation_view;
 pub(super) mod prediction_accuracy_view;
 pub(super) mod sim_charts;
 pub(super) mod sim_compare_view;
+pub(super) mod sim_ff_flight_view;
 pub(super) mod sim_pages;
 pub(super) mod sim_planning_view;
 pub(super) mod sim_progress;

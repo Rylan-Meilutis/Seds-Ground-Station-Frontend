@@ -222,6 +222,12 @@ pub(crate) fn date_text(ms: i64) -> String {
 fn RunGrid(theme: ThemeConfig, kind: &'static str) -> Element {
     let runs = use_runs();
     let units = Units::of_user();
+    let (ff_flights, ff_worker) = super::sim_ff_flight_view::use_ff_flights();
+    let flights: Vec<Value> = super::sim_ff_flight_view::ok_doc(&ff_flights)
+        .and_then(|d| d["flights"].as_array().cloned())
+        .unwrap_or_default();
+    let worker = super::sim_ff_flight_view::ok_doc(&ff_worker);
+    let open_ff = super::sim_ff_flight_view::OPEN_FF_FLIGHT.read().clone();
     let (title, empty) = if kind == "ground_test" {
         (
             "Simulated fires",
@@ -247,7 +253,13 @@ fn RunGrid(theme: ThemeConfig, kind: &'static str) -> Element {
                 rsx! {
                     div { class: "gs26-sim-card-grid", "data-sim-grid": "{kind}",
                         for (row_key, row) in crate::telemetry_dashboard::list_keys::keyed(rows, |r: &Value| r["id"].as_str().unwrap_or_default().to_owned()) {
-                            RunCard { key: "{row_key}", row, units, theme: theme.clone() }
+                            {
+                                let ff = (kind == "flight").then(|| {
+                                    let id = row["id"].as_str().unwrap_or_default();
+                                    (super::sim_ff_flight_view::latest_for(&flights, id), worker.clone())
+                                });
+                                rsx! { RunCard { key: "{row_key}", row, units, theme: theme.clone(), ff } }
+                            }
                         }
                     }
                 }
@@ -258,12 +270,22 @@ fn RunGrid(theme: ThemeConfig, kind: &'static str) -> Element {
         section { class: "gs-card", role: "tabpanel", "data-sim-panel": if kind == "ground_test" { "motors" } else { "flight" }, style: "display:grid;gap:var(--gs-space-2);min-width:0;",
             h3 { style: "margin:0;", "{title}" }
             {body}
+            if kind == "flight" {
+                for (detail_key, id) in crate::telemetry_dashboard::list_keys::keyed(open_ff, |id: &String| id.clone()) {
+                    super::sim_ff_flight_view::FfFlightDetail { key: "{detail_key}", theme: theme.clone(), id, units }
+                }
+            }
         }
     }
 }
 
 #[component]
-fn RunCard(row: Value, units: Units, theme: ThemeConfig) -> Element {
+fn RunCard(
+    row: Value,
+    units: Units,
+    theme: ThemeConfig,
+    ff: Option<(Option<Value>, Option<Value>)>,
+) -> Element {
     let id = row["id"].as_str().unwrap_or_default().to_owned();
     let name = row["name"].as_str().unwrap_or("Run").to_owned();
     let date = row["created_ms"]
@@ -294,6 +316,9 @@ fn RunCard(row: Value, units: Units, theme: ThemeConfig) -> Element {
             }
             div { class: "gs-btn-row", style: "justify-content:flex-start;",
                 button { r#type: "button", class: "gs-btn", "data-sim-card-open": "{id}", onclick: move |_| open_run(id.clone()), "Open" }
+            }
+            if let Some((record, worker)) = ff {
+                super::sim_ff_flight_view::FfFlightPart { run_id: row["id"].as_str().unwrap_or_default().to_owned(), record, worker, units }
             }
         }
     }
