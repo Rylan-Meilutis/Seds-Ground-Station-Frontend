@@ -123,6 +123,7 @@ pub(super) fn PreviewBox(
     chirp_stop: Option<f64>,
 ) -> Element {
     let mut audio_message = audio_message;
+    let zoom = crate::telemetry_dashboard::graph_zoom::use_zoom_view();
     let range = connector_range.unwrap_or([0.1, 2.0]);
     let Some(preview) = preview else {
         return rsx! { span { style: "font-size:12px; color:{theme.text_muted};", "Preview loading…" } };
@@ -136,6 +137,8 @@ pub(super) fn PreviewBox(
         }
     };
     let plot = preview_plot(&preview.connector_v, range, PLOT_W, 120.0, 6.0);
+    let plot_box =
+        crate::telemetry_dashboard::graph_readout::PlotBox::new(6.0, 6.0, PLOT_W - 12.0, 108.0);
     let readout = achieved_text(&preview);
     let upload = match preview.upload_needed {
         Some(true) => Some(format!(
@@ -155,12 +158,16 @@ pub(super) fn PreviewBox(
                 div { class: "gs26-readout-host",
                 svg { view_box: "0 0 {PLOT_W} 120", width: "100%", style: "display:block; max-width:100%; background:{theme.panel_background}; border-radius:6px;",
                     role: "img", "aria-label": "Preview of two periods at the P10 connector",
-                    {crate::telemetry_dashboard::graph_readout::plot_rect(crate::telemetry_dashboard::graph_readout::PlotBox::new(6.0, 6.0, PLOT_W - 12.0, 108.0))}
+                    {crate::telemetry_dashboard::graph_readout::plot_rect(plot_box)}
+                    {zoom.clip(plot_box)}
                     line { x1: "0", x2: "{PLOT_W}", y1: "{plot.lo_y}", y2: "{plot.lo_y}", stroke: "{theme.border}", "stroke-dasharray": "4 4" }
                     line { x1: "0", x2: "{PLOT_W}", y1: "{plot.hi_y}", y2: "{plot.hi_y}", stroke: "{theme.border}", "stroke-dasharray": "4 4" }
-                    path { d: "{plot.path}", fill: "none", stroke: "{stroke}", "stroke-width": "1.5" }
+                    g { clip_path: "{zoom.clip_url()}",
+                        path { d: "{plot.path}", fill: "none", stroke: "{stroke}", "stroke-width": "1.5", transform: "{zoom.stretch(plot_box)}", vector_effect: "non-scaling-stroke" }
+                    }
                 }
-                crate::telemetry_dashboard::graph_readout::GraphReadout { source: preview_readout(&preview.connector_v, (plot.y_min, plot.y_max), stroke) }
+                crate::telemetry_dashboard::graph_readout::GraphReadout { source: preview_readout(&preview.connector_v, (plot.y_min, plot.y_max), stroke).within(zoom.fractions()) }
+                crate::telemetry_dashboard::graph_zoom::GraphZoom { link: "", label: "Preview at the P10 connector", view: zoom, domain: (0.0, 1.0) }
                 }
                 span { style: "font-size:11px; color:{theme.text_muted};",
                     "Two periods at P10, {plot.y_min:.2} to {plot.y_max:.2} V; dashed lines: reachable {range[0]:.1} to {range[1]:.1} V."

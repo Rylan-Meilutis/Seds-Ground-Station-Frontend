@@ -618,8 +618,19 @@ pub(crate) struct Series {
 }
 
 /// SVG polyline points of series on one shared scale, plus the axis ranges.
+#[cfg(test)]
 pub(crate) fn scaled_paths(
     series: &[Series],
+    w: f64,
+    h: f64,
+) -> (Vec<String>, (f64, f64), (f64, f64)) {
+    scaled_paths_in(series, None, w, h)
+}
+
+/// `scaled_paths` with `visible` (a zoomed part of the time range) across the plot.
+pub(crate) fn scaled_paths_in(
+    series: &[Series],
+    visible: Option<&dyn Fn((f64, f64)) -> (f64, f64)>,
     w: f64,
     h: f64,
 ) -> (Vec<String>, (f64, f64), (f64, f64)) {
@@ -635,7 +646,8 @@ pub(crate) fn scaled_paths(
     if !t0.is_finite() {
         return (vec![String::new(); series.len()], (0.0, 1.0), (0.0, 1.0));
     }
-    let (ts, vs) = ((t1 - t0).max(1e-6), (v1 - v0).max(1e-6));
+    let (vt0, vt1) = visible.map_or((t0, t1), |shown| shown((t0, t1)));
+    let (ts, vs) = ((vt1 - vt0).max(1e-6), (v1 - v0).max(1e-6));
     let paths = series
         .iter()
         .map(|s| {
@@ -644,7 +656,7 @@ pub(crate) fn scaled_paths(
                 .map(|p| {
                     format!(
                         "{:.1},{:.1}",
-                        (p[0] - t0) / ts * w,
+                        (p[0] - vt0) / ts * w,
                         h - (p[1] - v0) / vs * h
                     )
                 })
@@ -663,7 +675,15 @@ pub(crate) fn CurvePlot(
     theme: ThemeConfig,
 ) -> Element {
     let (w, h) = (600.0, 200.0);
-    let (paths, (t0, t1), (v0, v1)) = scaled_paths(&series, w, h);
+    let zoom = crate::telemetry_dashboard::graph_zoom::use_zoom_view();
+    let (paths, (d0, d1), (v0, v1)) =
+        scaled_paths_in(&series, Some(&|domain| zoom.visible(domain)), w, h);
+    let (t0, t1) = zoom.visible((d0, d1));
+    let tick = |v: f64| {
+        crate::telemetry_dashboard::graph_zoom::x_label_text(v, (t0, t1), (d0, d1), |v| {
+            format!("{v:.0}")
+        })
+    };
     let readout = ReadoutSource::of(StaticReadout {
         x_label: "Time".to_string(),
         x_format: XFormat::Seconds,
@@ -690,17 +710,20 @@ pub(crate) fn CurvePlot(
             svg { view_box: "-56 -10 {w + 66.0} {h + 34.0}", width: "100%", role: "img", style: "display:block;background:{theme.panel_background};",
                 "aria-label": "{title}: {v0:.0} to {v1:.0} {unit} over {t0:.0}–{t1:.0} s",
                 {plot_rect(PlotBox::new(0.0, 0.0, w, h))}
+                {zoom.clip(PlotBox::new(0.0, 0.0, w, h))}
                 line { x1: "0", y1: "{h}", x2: "{w}", y2: "{h}", stroke: "{theme.text_muted}", stroke_width: "1" }
                 line { x1: "0", y1: "0", x2: "0", y2: "{h}", stroke: "{theme.text_muted}", stroke_width: "1" }
                 for (s, points) in lines {
-                    polyline { points: "{points}", fill: "none", stroke: "{s.color}", stroke_width: "2", stroke_dasharray: if s.dashed { "8 5" } else { "none" } }
+                    polyline { points: "{points}", fill: "none", stroke: "{s.color}", stroke_width: "2", stroke_dasharray: if s.dashed { "8 5" } else { "none" }, clip_path: "{zoom.clip_url()}" }
                 }
-                text { x: "0", y: "{h + 18.0}", fill: "{theme.text_muted}", font_size: "12", "{t0:.0} s" }
-                text { x: "{w}", y: "{h + 18.0}", fill: "{theme.text_muted}", font_size: "12", text_anchor: "end", "{t1:.0} s" }
+                text { x: "0", y: "{h + 18.0}", fill: "{theme.text_muted}", font_size: "12", "{tick(t0)} s" }
+                text { x: "{w}", y: "{h + 18.0}", fill: "{theme.text_muted}", font_size: "12", text_anchor: "end", "{tick(t1)} s" }
                 text { x: "-6", y: "10", fill: "{theme.text_muted}", font_size: "12", text_anchor: "end", "{v1:.0} {unit}" }
                 text { x: "-6", y: "{h}", fill: "{theme.text_muted}", font_size: "12", text_anchor: "end", "{v0:.0}" }
             }
             GraphReadout { source: readout }
+            // A plan's curves share its time axis: they zoom and pan together.
+            crate::telemetry_dashboard::graph_zoom::GraphZoom { link: "plan:time", label: title.clone(), view: zoom, domain: (d0, d1) }
             }
         }
     }

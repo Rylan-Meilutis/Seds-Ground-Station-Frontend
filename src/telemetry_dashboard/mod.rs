@@ -15,6 +15,7 @@ mod flight;
 #[allow(dead_code)]
 mod flightforge;
 pub(crate) mod graph_readout;
+pub(crate) mod graph_zoom;
 mod location;
 mod map;
 mod media;

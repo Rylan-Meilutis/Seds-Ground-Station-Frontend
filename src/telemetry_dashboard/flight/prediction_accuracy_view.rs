@@ -380,7 +380,19 @@ pub(crate) fn apogee_geometry(chart: &ApogeeChart, w: f64, h: f64) -> ApogeeGeom
 #[component]
 fn ApogeeChartView(chart: ApogeeChart, theme: ThemeConfig) -> Element {
     let (w, h) = (600.0, 200.0);
-    let g = apogee_geometry(&chart, w, h);
+    let mut g = apogee_geometry(&chart, w, h);
+    // The axis is split (minutes before launch, seconds after), so the zoom works on the plot's
+    // own width: its view is a part of 0..w, drawn across the whole plot.
+    let zoom = crate::telemetry_dashboard::graph_zoom::use_zoom_view();
+    let (a, b) = zoom.visible((0.0, w));
+    let zx = |x: f64| (x - a) / (b - a) * w;
+    for point in g.points.iter_mut() {
+        point.0 = zx(point.0);
+    }
+    for panel in g.panels.iter_mut() {
+        panel.0 = zx(panel.0);
+        panel.1 = zx(panel.1);
+    }
     let line: String = g
         .points
         .iter()
@@ -425,8 +437,9 @@ fn ApogeeChartView(chart: ApogeeChart, theme: ThemeConfig) -> Element {
                     "aria-label": "{chart.title}, {chart.points.len()} predictions",
                     style: "display:block;width:100%;min-width:0;background:{theme.panel_background};",
                     {plot_rect(PlotBox::new(0.0, 0.0, w, h))}
+                    {zoom.clip(PlotBox::new(0.0, 0.0, w, h))}
                     for (i, (x0, x1, a, b)) in g.panels.iter().enumerate() {
-                        g { key: "p{i}",
+                        g { key: "p{i}", clip_path: "{zoom.clip_url()}",
                             line { x1: "{x0:.1}", y1: "{h}", x2: "{x1:.1}", y2: "{h}", stroke: "{theme.text_muted}", stroke_width: "1" }
                             line { x1: "{x0:.1}", y1: "0", x2: "{x0:.1}", y2: "{h}", stroke: "{theme.text_muted}", stroke_width: "1" }
                             text { x: "{x0:.1}", y: "{h + 16.0}", fill: "{theme.text_muted}", font_size: "11", "{a}" }
@@ -437,9 +450,9 @@ fn ApogeeChartView(chart: ApogeeChart, theme: ThemeConfig) -> Element {
                         line { "data-apogee-actual": "", x1: "0", y1: "{y:.1}", x2: "{w}", y2: "{y:.1}", stroke: "{theme.text_primary}", stroke_width: "1.5", stroke_dasharray: "6 4" }
                     }
                     if !line.is_empty() {
-                        polyline { points: "{line}", fill: "none", stroke: "{theme.success_text}", stroke_width: "1.5" }
+                        polyline { points: "{line}", fill: "none", stroke: "{theme.success_text}", stroke_width: "1.5", clip_path: "{zoom.clip_url()}" }
                     }
-                    for (i, (x, y, p)) in g.points.iter().enumerate() {
+                    for (i, (x, y, p)) in g.points.iter().enumerate().filter(|(_, p)| (0.0..=w).contains(&p.0)) {
                         circle { key: "c{i}", "data-apogee-point": "{p.stage}", cx: "{x:.1}", cy: "{y:.1}", r: "4", fill: "{stage_color(&theme, &p.stage)}",
                             title { "{p.label}: {p.value:.0} {chart.unit} at {p.t_s:+.1} s" }
                         }
@@ -449,6 +462,7 @@ fn ApogeeChartView(chart: ApogeeChart, theme: ThemeConfig) -> Element {
                     text { x: "-6", y: "{h}", fill: "{theme.text_muted}", font_size: "11", text_anchor: "end", "{g.y.0:.0}" }
                 }
                 GraphReadout { source: readout }
+                crate::telemetry_dashboard::graph_zoom::GraphZoom { link: "", label: chart.title.clone(), view: zoom, domain: (0.0, w) }
                 }
                 ul { style: "display:flex;flex-wrap:wrap;gap:4px 12px;margin:0;padding:0;list-style:none;font-size:12px;",
                     for (stage, label) in legend {

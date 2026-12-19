@@ -46,7 +46,8 @@ async function exercise(page,root){
     await axis.press('ArrowRight');assert.ok(Number(await axis.getAttribute('aria-valuenow'))>original);
     await axis.press('+');assert.ok(Number(await axis.getAttribute('aria-valuemax'))-Number(await min())< -original);
     await root.getByRole('button',{name:'Reset zoom'}).click();
-    await axis.hover();await page.mouse.wheel(0,-250);
+    // A plain wheel over the axis scrolls the page; ctrl (a trackpad pinch) and the wheel zooms.
+    await axis.hover();await page.keyboard.down('Control');await page.mouse.wheel(0,-250);await page.keyboard.up('Control');
     await page.waitForFunction(([id,initial])=>document.getElementById(id)?.querySelector('[role=slider]').getAttribute('aria-valuemin')!==String(initial),
         [await root.locator('.gs26-time-axis').getAttribute('id'),original]);
     await root.getByRole('button',{name:'Reset zoom'}).click();await axis.scrollIntoViewIfNeeded();

@@ -149,7 +149,13 @@ fn graphs_draw_separate_samples_and_move_the_cursor_on_the_recorded_axis() {
         )
     };
     let early = graph(1000);
-    assert!(early.contains("SIMULATED") && early.contains("0 lx") && !early.contains("<button"));
+    assert!(early.contains("SIMULATED") && early.contains("0 lx"));
+    // The only button is each graph's Reset zoom, hidden until the graph is zoomed.
+    assert_eq!(
+        early.matches("<button").count(),
+        early.matches("gs26-zoom-reset").count()
+    );
+    assert!(early.contains("gs26-zoom-reset") && early.contains("hidden"));
     assert!(early.contains("data-replay-chart-cursor=\"1000\""));
     let gap = graph(2000);
     assert!(

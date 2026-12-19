@@ -65,6 +65,7 @@ pub fn CalibrationTab(
     });
     // Immutable scope token: a late old GET/callback cannot retire a new editor.
     let original_view_owner = use_hook(|| view_owner);
+    let fit_zoom = crate::telemetry_dashboard::graph_zoom::use_zoom_view();
     use_future(move || async move {
         let Some(original) = original_view_owner else {
             return;
@@ -703,6 +704,19 @@ pub fn CalibrationTab(
     let y_pad = (y_max - y_min) * 0.08;
     y_min -= y_pad;
     y_max += y_pad;
+    // Zoomed, the plot shows part of the readings (the value range stays) and the line is
+    // sampled again across that part.
+    let (domain_min, domain_max) = (x_min, x_max);
+    let (shown_min, shown_max) = fit_zoom.visible((f64::from(x_min), f64::from(x_max)));
+    let (x_min, x_max) = (shown_min as f32, shown_max as f32);
+    let fit_xy = if (x_min, x_max) == (domain_min, domain_max) {
+        fit_xy
+    } else {
+        cfg.read()
+            .as_ref()
+            .map(|c| fit_samples(c, &channel_key, x_min, x_max, 80))
+            .unwrap_or_default()
+    };
     let sx = |x: f32| pad_l + ((x - x_min) / (x_max - x_min)) * (plot_w - pad_l - pad_r);
     let sy = |y: f32| pad_t + (1.0 - ((y - y_min) / (y_max - y_min))) * (plot_h - pad_t - pad_b);
     let scatter_xy: Vec<(f32, f32)> = plot_xy.iter().map(|(x, y)| (sx(*x), sy(*y))).collect();
@@ -943,6 +957,8 @@ pub fn CalibrationTab(
         .copied()
         .zip(display_points.iter().map(|(_, _, selection)| *selection))
         .map(|((cx, cy), selection)| (cx, cy, selection))
+        // A zoomed plot leaves out the points beside it.
+        .filter(|(cx, _, _)| (pad_l - 0.5..=plot_w - pad_r + 0.5).contains(cx))
         .collect();
 
     // Re-zero of the selected sensor, when the station offers it.
@@ -1841,8 +1857,9 @@ pub fn CalibrationTab(
                         line { class: "gs26-cal-zero-line", x1:"{pad_l}", y1:"{y0}", x2:"{plot_w - pad_r}", y2:"{y0}", stroke:"{theme.border_strong}", "stroke-width":"1", "stroke-dasharray":"4 4" }
                         text { class: "gs26-cal-plot-axis", x:"{pad_l + 4.0}", y:"{y0 - 4.0}", fill:"{theme.text_muted}", "font-size":"11", "0 {expected_unit}" }
                     }
+                    {fit_zoom.clip(PlotBox::new(f64::from(pad_l), f64::from(pad_t), f64::from(plot_w - pad_l - pad_r), f64::from(plot_h - pad_t - pad_b)))}
                     if !fit_path.is_empty() {
-                        path { class: "gs26-cal-fit-line", d: "{fit_path}", fill:"none", stroke:"{fit_color}", "stroke-width":"2.5" }
+                        path { class: "gs26-cal-fit-line", d: "{fit_path}", fill:"none", stroke:"{fit_color}", "stroke-width":"2.5", clip_path: "{fit_zoom.clip_url()}" }
                     }
                     for (cx, cy, selection) in plotted_points.clone().into_iter() {
                         circle {
@@ -1908,6 +1925,7 @@ pub fn CalibrationTab(
                     {plot_rect(PlotBox::new(f64::from(pad_l), f64::from(pad_t), f64::from(plot_w - pad_l - pad_r), f64::from(plot_h - pad_t - pad_b)))}
                 }
                 GraphReadout { source: readout_source }
+                crate::telemetry_dashboard::graph_zoom::GraphZoom { link: "", label: "Calibration fit", view: fit_zoom, domain: (f64::from(domain_min), f64::from(domain_max)) }
                 if let (Some((raw, expected)), Some(panel_horizontal_style), Some(panel_top)) = (active_plot_point, point_overlay_horizontal_style.clone(), point_overlay_top.clone()) {
                     div {
                         class: "gs26-calibration-plot-overlay-desktop",

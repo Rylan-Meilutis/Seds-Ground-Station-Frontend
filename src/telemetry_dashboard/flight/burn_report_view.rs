@@ -335,19 +335,30 @@ pub(crate) fn severity_class(severity: &str) -> &'static str {
 pub(crate) fn polyline(curve: &[[f64; 2]], w: f64, h: f64) -> (String, f64, f64) {
     let t_max = curve.iter().map(|p| p[0]).fold(0.0_f64, f64::max).max(1e-6);
     let f_max = curve.iter().map(|p| p[1]).fold(0.0_f64, f64::max).max(1e-6);
-    let points = curve
+    (polyline_in(curve, (0.0, t_max), f_max, w, h), t_max, f_max)
+}
+
+/// The curve's points with `t0..t1` across the plot (the zoomed part, when zoomed).
+pub(crate) fn polyline_in(
+    curve: &[[f64; 2]],
+    (t0, t1): (f64, f64),
+    f_max: f64,
+    w: f64,
+    h: f64,
+) -> String {
+    let span = (t1 - t0).max(1e-9);
+    curve
         .iter()
         .filter(|p| p[0].is_finite() && p[1].is_finite())
         .map(|p| {
             format!(
                 "{:.1},{:.1}",
-                p[0] / t_max * w,
+                (p[0] - t0) / span * w,
                 h - p[1].max(0.0) / f_max * h
             )
         })
         .collect::<Vec<_>>()
-        .join(" ");
-    (points, t_max, f_max)
+        .join(" ")
 }
 
 /// The station's PT source codes (`tank_pressure_source` /
@@ -477,8 +488,20 @@ pub(super) fn ThrustPlot(
     #[props(default)] markers: Vec<(f64, String)>,
 ) -> Element {
     let (w, h) = (600.0, 220.0);
-    let (points, t_max, f_max) = polyline(&curve, w, h);
-    let marks = review_details::markers::layout(markers, 0.0, t_max, w);
+    let (_, t_max, f_max) = polyline(&curve, w, h);
+    let zoom = crate::telemetry_dashboard::graph_zoom::use_zoom_view();
+    let (t0, t1) = zoom.visible((0.0, t_max));
+    let points = polyline_in(&curve, (t0, t1), f_max, w, h);
+    let tick = |v: f64| {
+        crate::telemetry_dashboard::graph_zoom::x_label_text(v, (t0, t1), (0.0, t_max), |v| {
+            if v == 0.0 {
+                "0".to_string()
+            } else {
+                format!("{v:.1}")
+            }
+        })
+    };
+    let marks = review_details::markers::layout(markers, t0, t1, w);
     let readout = ReadoutSource::of(StaticReadout {
         x_label: "Time".to_string(),
         x_format: XFormat::Seconds,
@@ -488,7 +511,7 @@ pub(super) fn ThrustPlot(
                     .iter()
                     .filter(|p| p[0].is_finite() && p[1].is_finite())
                     .map(|p| (p[0], p[1])),
-                (0.0, t_max, 0.0, f_max),
+                (t0, t1, 0.0, f_max),
             ),
         ],
     });
@@ -500,6 +523,7 @@ pub(super) fn ThrustPlot(
                 "aria-label": "Thrust curve, peak {f_max:.0} N over {t_max:.1} s",
                 style: "display:block;width:100%;height:auto;background:{theme.panel_background};",
                 {plot_rect(PlotBox::new(0.0, 0.0, w, h))}
+                {zoom.clip(PlotBox::new(0.0, 0.0, w, h))}
                 line { x1: "0", y1: "{h}", x2: "{w}", y2: "{h}", stroke: "{theme.text_muted}", stroke_width: "1" }
                 line { x1: "0", y1: "0", x2: "0", y2: "{h}", stroke: "{theme.text_muted}", stroke_width: "1" }
                 for (marker_key, mark) in crate::telemetry_dashboard::list_keys::keyed(&marks, |m| m.number.to_string()) {
@@ -510,12 +534,13 @@ pub(super) fn ThrustPlot(
                         }
                     }
                 }
-                polyline { points: "{points}", fill: "none", stroke: "{theme.info_accent}", stroke_width: "2" }
-                text { x: "0", y: "{h + 18.0}", fill: "{theme.text_muted}", font_size: "12", "0 s" }
-                text { x: "{w}", y: "{h + 18.0}", fill: "{theme.text_muted}", font_size: "12", text_anchor: "end", "{t_max:.1} s" }
+                polyline { points: "{points}", fill: "none", stroke: "{theme.info_accent}", stroke_width: "2", clip_path: "{zoom.clip_url()}" }
+                text { x: "0", y: "{h + 18.0}", fill: "{theme.text_muted}", font_size: "12", "{tick(t0)} s" }
+                text { x: "{w}", y: "{h + 18.0}", fill: "{theme.text_muted}", font_size: "12", text_anchor: "end", "{tick(t1)} s" }
                 text { x: "-6", y: "10", fill: "{theme.text_muted}", font_size: "12", text_anchor: "end", "{f_max:.0} N" }
             }
             GraphReadout { source: readout }
+            crate::telemetry_dashboard::graph_zoom::GraphZoom { link: "", label: "Thrust over time", view: zoom, domain: (0.0, t_max) }
             }
             div { style: "text-align:center;", "Time (s)" }
             {review_details::markers::captions(&marks)}

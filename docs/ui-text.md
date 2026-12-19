@@ -105,6 +105,9 @@ have no sample; the Data page shows the chart's empty state without a second
 - The Dashboard is one grid for every section and card kind: three columns,
   two on tablets and phones, one only below 340 px of width.
 - Durations read as time ("1 min 26 s", "1.6 s"), never raw milliseconds.
+- A zoomed graph shows one **Reset zoom** ghost button in its upper-right
+  corner, normal width; it is hidden while the graph shows its default view
+  (`graph_zoom.rs`).
 
 ## Details and summaries
 

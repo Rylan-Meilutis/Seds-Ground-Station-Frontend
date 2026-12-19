@@ -292,6 +292,55 @@ fn trace(channel: &Channel, start: i64, end: i64) -> Option<ChannelTrace> {
     Some(ChannelTrace { lines, dots })
 }
 
+/// One channel's recorded trace, zoomable. The preview's traces share the recording's clock:
+/// they zoom and pan together. `window` is the export window, marked over the trace.
+#[component]
+fn PreviewTrace(
+    channel: Channel,
+    start_ms: i64,
+    end_ms: i64,
+    window: Option<(i64, i64)>,
+) -> Element {
+    let zoom = crate::telemetry_dashboard::graph_zoom::use_zoom_view();
+    let domain = (start_ms as f64, end_ms.max(start_ms + 1) as f64);
+    let (a, b) = zoom.visible(domain);
+    let (start, end) = (
+        a.round() as i64,
+        (b.round() as i64).max(a.round() as i64 + 1),
+    );
+    let Some(plot) = trace(&channel, start, end) else {
+        return rsx! { p { class: "gs-empty", "No numeric samples to plot." } };
+    };
+    let x = |t: i64| t.saturating_sub(start) as f64 / end.saturating_sub(start) as f64 * 1000.;
+    let plot_box = crate::telemetry_dashboard::graph_readout::PlotBox::new(0.0, 0.0, 1000.0, 100.0);
+    let label = if channel.label.trim().is_empty() {
+        "Recorded channel".to_string()
+    } else {
+        channel.label.clone()
+    };
+    rsx! {
+        div {class:"gs26-readout-host",
+        svg {view_box:"0 0 1000 100",class: "gs26-preview-trace",role:"img","aria-label":format!("Recorded channel {}",channel.key),
+            {crate::telemetry_dashboard::graph_readout::plot_rect(plot_box)}
+            {zoom.clip(plot_box)}
+            g { clip_path: "{zoom.clip_url()}",
+                if !plot.lines.is_empty() {
+                    path { d:"{plot.lines}", stroke_width:"1", vector_effect:"non-scaling-stroke" }
+                }
+                if !plot.dots.is_empty() {
+                    path { d:"{plot.dots}", stroke_width:"3", stroke_linecap:"round", vector_effect:"non-scaling-stroke" }
+                }
+            }
+            if let Some((from, to)) = window {
+                rect {x:"{x(from)}",y:"0",width:"{x(to) - x(from)}",height:"100", clip_path: "{zoom.clip_url()}"}
+            }
+        }
+        crate::telemetry_dashboard::graph_readout::GraphReadout { source: trace_readout(&channel,start,end) }
+        crate::telemetry_dashboard::graph_zoom::GraphZoom { link: "recording.preview", label, view: zoom, domain }
+        }
+    }
+}
+
 #[component]
 pub(super) fn ReportStudio(
     recording: String,
@@ -467,27 +516,8 @@ pub(super) fn ReportStudio(
                     }
                     {review_details::section("Channel details", channel_rows(channel), vec![])}
                     if selected.read().contains(&channel.key) {
-                        if let Some(plot) = trace(channel, data.start_ms, data.end_ms) {
-                            div {class:"gs26-readout-host",
-                            svg {view_box:"0 0 1000 100",class: "gs26-preview-trace",role:"img","aria-label":format!("Recorded channel {}",channel.key),
-                                {crate::telemetry_dashboard::graph_readout::plot_rect(crate::telemetry_dashboard::graph_readout::PlotBox::new(0.0, 0.0, 1000.0, 100.0))}
-                                g {
-                                    if !plot.lines.is_empty() {
-                                        path { d:"{plot.lines}", stroke_width:"1", vector_effect:"non-scaling-stroke" }
-                                    }
-                                    if !plot.dots.is_empty() {
-                                        path { d:"{plot.dots}", stroke_width:"3", stroke_linecap:"round", vector_effect:"non-scaling-stroke" }
-                                    }
-                                }
-                                if !all_time() {
-                                    rect {x:"{(start()-data.start_ms) as f64/(data.end_ms-data.start_ms) as f64*1000.}",y:"0",width:"{(end()-start()) as f64/(data.end_ms-data.start_ms) as f64*1000.}",height:"100"}
-                                }
-                            }
-                            crate::telemetry_dashboard::graph_readout::GraphReadout { source: trace_readout(channel,data.start_ms,data.end_ms) }
-                            }
-                        } else {
-                            p { class: "gs-empty", "No numeric samples to plot." }
-                        }
+                        PreviewTrace { channel: channel.clone(), start_ms: data.start_ms, end_ms: data.end_ms,
+                            window: (!all_time()).then(|| (start(), end())) }
                         crate::telemetry_dashboard::RememberedDetails { section_id: "report_studio.provenance.{channel.key}", summary: rsx! {"Regression / calibration provenance"}, pre {style:"white-space:pre-wrap;", "{channel.regression}"}}
                     }
                 }

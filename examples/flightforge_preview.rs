@@ -56,6 +56,7 @@ mod telemetry_dashboard {
     #[path = "flightforge/mod.rs"]
     pub(crate) mod flightforge;
     pub(crate) mod graph_readout;
+    pub(crate) mod graph_zoom;
     /// The preview has no live data charts; the readout's live source is never built here.
     pub(crate) mod data {
         pub(crate) mod data_chart {

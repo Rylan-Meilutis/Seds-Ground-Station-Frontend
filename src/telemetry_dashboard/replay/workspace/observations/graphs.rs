@@ -237,6 +237,7 @@ pub(super) fn RecordedGraphs(
     end_ms: Option<i64>,
     at_ms: i64,
 ) -> Element {
+    let zoom = crate::telemetry_dashboard::graph_zoom::use_zoom_view();
     let traces = use_memo(use_reactive(
         (&overlay, &start_ms, &end_ms),
         |(doc, start, end)| match (start, end) {
@@ -252,7 +253,21 @@ pub(super) fn RecordedGraphs(
     }
     let data = traces.read();
     let cursor = position(at_ms, start, end);
-    let (first_tick, last_tick) = tick_labels(start, end);
+    // The recorded graphs share the recording's clock: they zoom and pan together. The drawing
+    // is stretched to the visible part (its lines keep their width), so playback frames never
+    // rebuild the traces.
+    let domain = (start as f64, end.max(start + 1) as f64);
+    let (shown_start, shown_end) = zoom.visible(domain);
+    let span = domain.1 - domain.0;
+    let (low, high) = (
+        (shown_start - domain.0) / span,
+        (shown_end - domain.0) / span,
+    );
+    let stretch = crate::telemetry_dashboard::graph_zoom::stretch(
+        (low, high),
+        PlotBox::new(0.0, 0.0, 1000.0, 100.0),
+    );
+    let (first_tick, last_tick) = tick_labels(shown_start.round() as i64, shown_end.round() as i64);
     rsx! {
         if data.is_empty(){p{class:"gs-empty",role:"status","No saved graph series for this recording."}}
         for (chart_key, trace) in crate::telemetry_dashboard::list_keys::keyed(data.iter(), |v|v.label.clone()){
@@ -277,14 +292,17 @@ pub(super) fn RecordedGraphs(
                             "aria-label":"{trace.label} against recorded network time",
                             {plot_rect(PlotBox::new(0.0, 0.0, 1000.0, 100.0))}
                             path{d:"M0 99H1000 M0 95V100 M500 95V100 M1000 95V100",fill:"none",stroke:"currentColor",vector_effect:"non-scaling-stroke"}
+                            g { transform: "{stretch}",
                             path{d:"{trace.line}",fill:"none",stroke:"var(--gs-accent)",stroke_width:"2",
                                 stroke_linecap:"round",stroke_linejoin:"round",vector_effect:"non-scaling-stroke"}
                             if (start..=end).contains(&at_ms) {
                                 line{"data-replay-chart-cursor":"{at_ms}",x1:"{cursor}",x2:"{cursor}",y1:"0",y2:"100",
                                     stroke:"currentColor",stroke_dasharray:"4 3",vector_effect:"non-scaling-stroke"}
                             }
+                            }
                         }
-                        GraphReadout { source: trace.readout.clone() }
+                        GraphReadout { source: trace.readout.within((low, high)) }
+                        crate::telemetry_dashboard::graph_zoom::GraphZoom { link: "replay.recorded", label: trace.label.clone(), view: zoom, domain }
                         }
                         div{class:"gs26-replay-plot-ticks",aria_label:"Recorded network time ticks",
                             span{"{first_tick}"}

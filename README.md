@@ -851,9 +851,45 @@ Theme notes:
 
 ## Reading a chart
 
-Data charts and connection interval history show elapsed time relative to the right edge of the sample window. The axis selects regular ticks in milliseconds, seconds or minutes to fit the available space. Select a point on the axis to read its time. Drag across an interval, pinch or scroll over the axis to zoom. With the axis focused, use the arrow keys to move the cursor, plus or minus to zoom, and 0 to reset. The legend names each series beside its line sample and follows the selected theme. Full screen expands one chart. In Connection diagnostics and Network Topology, the **Full screen** button grows when its label wraps. Connection history lists the time of each return after a recorded gap under Events.
+Data charts and connection interval history show elapsed time relative to the right edge of the sample window. The axis selects regular ticks in milliseconds, seconds or minutes to fit the available space. Select a point on the axis to read its time. Drag across an interval, pinch, or hold Ctrl (Command on a Mac) and scroll over the axis to zoom. With the axis focused, use the arrow keys to move the cursor, Shift and an arrow to pan, plus or minus to zoom, and 0 to reset. The legend names each series beside its line sample and follows the selected theme. Full screen expands one chart. In Connection diagnostics and Network Topology, the **Full screen** button grows when its label wraps. Connection history lists the time of each return after a recorded gap under Events.
 
 **Graph readout.** Every graph in the app (live data charts, connection history, dashboard trend cards, simulation results, burn and fire reports, Motor & flight review, prediction accuracy, flight plans, FlightForge results, the calibration fit, DAQ validation and preview, the recording preview and the Replay graphs) shows the exact values under the pointer. With a mouse, hover the graph: a pop-up follows the pointer. On a touch screen, tap the graph; tap the same point again or anywhere outside the graph to close it, or tap elsewhere on the graph to move it. Escape also closes it. The readout snaps to the nearest recorded sample (never an interpolated value) and marks it, so a local maximum or minimum is easy to land on. It shows the sample's time in the graph's own time base and units (for example "−3.24 s" before the window end on live charts, seconds from ignition on reports, the UTC clock on the recording preview, the network clock to the millisecond on Replay graphs; a graph whose x axis is not time shows its own unit) and each series' value with its unit and colour. A series whose nearest sample is far from the snapped one is left out; one whose sample is at a slightly different time shows that time beside its name. Live charts update the readout while it is open, and a zoomed time axis is followed. The pop-up sits beside the marked samples, never over them, and stays inside the graph; a graph too short and narrow for it on any side gets it just above the graph, or, where nothing above the graph is visible, inside it at the larger margin. It only reads the graph: it sends nothing to the station. Implementation: `src/telemetry_dashboard/graph_readout.rs` (one shared component), `assets/browser/graph_readout.js`; tests `graph_readout_tests.rs`, `data_chart/readout.rs`, `tests/graph-readout.test.cjs`, `tests/graph-readout-browser.mjs`.
+
+**Zoom and pan.** Every graph listed above, except the dashboard trend cards, zooms and pans the same way. These are the standard gestures, shared with FlightForge on the Mac:
+
+- Zoom with a pinch on a trackpad or touch screen, or hold Ctrl (Command on a Mac) and scroll with a mouse.
+- Pan a zoomed graph by dragging it, or with a sideways scroll or Shift and scroll.
+- With a graph focused (Tab), plus and minus zoom, the left and right arrows pan, and 0 resets. A time plot's axis takes the same keys, with Shift and an arrow to pan.
+
+The zoom is on the time (x) axis: the value axis keeps its range. While a graph is zoomed or panned, a **Reset zoom** button shows in its upper-right corner and returns it to its default view. Zooming all the way out does the same.
+
+Scrolling the page still works over every graph:
+
+- A plain vertical scroll wheel over a graph scrolls the page, zoomed or not. Only Ctrl or Command and the wheel, or a pinch (which browsers report as Ctrl and the wheel), zooms.
+- On a touch screen, a one-finger vertical drag scrolls the page. A one-finger sideways drag pans a zoomed graph, and two fingers pinch.
+- A graph that is not zoomed ignores drags and sideways scrolls, so a horizontally scrolling row still scrolls.
+
+Graphs on one time axis zoom and pan together:
+
+- all live data charts;
+- all boards' connection interval charts;
+- a simulation run's time charts;
+- the review charts with the same reference (for example "s from ignition");
+- a flight plan's curves;
+- a FlightForge run's graphs;
+- the recording preview traces;
+- the Replay graphs.
+
+The thrust plot, the prediction-accuracy chart (its split axis zooms on its own), the calibration fit and the DAQ preview and validation graphs zoom alone.
+
+Live data charts and connection intervals keep a zoomed view on the same network times while samples arrive. When those times leave the kept window, the view stays at its oldest part. The DAQ validation graph has no network time, so while zoomed it keeps the samples it had when the zoom began. Reset makes a live graph follow the newest samples again.
+
+Excluded on purpose:
+
+- the dashboard trend cards and the saved-report cards' small thrust previews: glance-size pictures inside cards that you tap or drag in the layout editor; the same data has full, zoomable graphs on the Data page and in the report;
+- the exported review SVG, a file, not a screen.
+
+Zooming only changes the view: it sends nothing to the station. Implementation: `src/telemetry_dashboard/graph_zoom.rs` (one shared layer), `assets/browser/graph_zoom.js` (gestures, linked views, reset button), `assets/browser/time_axis_view.js` (draws a time plot's view); tests `graph_zoom_tests.rs`, `tests/graph-zoom.test.cjs`, `tests/graph-zoom-browser.mjs`.
 
 ## Telemetry Reseed Behavior
 

@@ -114,7 +114,28 @@ pub(crate) fn charts_cache_readout(series: &[(String, usize)], fx: f64) -> Vec<O
     })
 }
 
+/// Network time (ms) at the right edge of the newest of these charts' windows: where a chart
+/// group's time axis reads 0, so a zoomed view (graph_zoom.rs) keeps its times as samples
+/// arrive. `None` before any chart holds a sample.
+pub(crate) fn charts_cache_window_end_ms<'a>(
+    keys: impl IntoIterator<Item = &'a str>,
+) -> Option<i64> {
+    CHARTS_CACHE.with(|cache| {
+        let cache = cache.try_borrow().ok()?;
+        keys.into_iter()
+            .filter_map(|key| cache.charts.get(&ChartSeriesKey::from_query(key)))
+            .filter(|chart| !chart.buckets.is_empty())
+            .map(|chart| chart.newest_bucket_id.saturating_mul(BUCKET_MS))
+            .max()
+    })
+}
+
 impl LiveReadout {
+    /// Network time (ms) at the right edge of this group's window.
+    pub(crate) fn window_end_ms(&self) -> Option<i64> {
+        charts_cache_window_end_ms(self.series.iter().map(|s| s.chart_key.as_str()))
+    }
+
     pub(crate) fn hit(&self, fx: f64) -> Option<ReadoutHit> {
         let keys: Vec<(String, usize)> = self
             .series

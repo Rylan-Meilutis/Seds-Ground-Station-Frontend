@@ -1,4 +1,7 @@
 // One controller per mounted chart. Data stays in the existing SVG or canvas renderer.
+// The zoomed part of the window belongs to the graph's zoom (graph_zoom.js, shared by every
+// graph and linked across charts): this axis forwards its gestures there and draws the view it
+// is given, in network time when the chart says where its window ends (data-end-ms).
 (() => {
     if (window.gs26MountTimeAxis) return;
     const {ticks, zoom, selection, visibleEvents, label, units, clamp} = window.gs26TimeAxis;
@@ -12,12 +15,11 @@
         const labels = root.querySelector('[data-time-ticks]');
         const cursor = chart.querySelector('[data-time-cursor]');
         const output = root.querySelector('output');
-        const reset = root.querySelector('[data-time-reset]');
         const full = root.querySelector('[data-time-fullscreen]');
         const eventList = root.querySelector('[data-time-events]');
         const eventSummary = root.querySelector('[data-time-event-count]');
         const eventDetails = root.querySelector('[data-time-event-group]');
-        let windowRange = [0, 1], cursorAt = null, duration = 0, points = [], eventKey = '';
+        let windowRange = [0, 1], cursorAt = null, duration = 0, points = [], eventKey = '', zoomView = null;
         let tickKey = '', rangeKey = '', dragOrigin = null, pinch = null, dragged = false;
         // Track width and label font, measured when they change (ResizeObserver), never per frame.
         let width = 0, font = 14, ariaTimer = 0;
@@ -27,6 +29,19 @@
         const fraction = x => clamp((x-track.getBoundingClientRect().left)/Math.max(1,track.getBoundingClientRect().width),0,1);
         const position = f => windowRange[0] + f * (windowRange[1] - windowRange[0]);
         const stamp = f => Math.round((f-1) * duration);
+        // The graph's zoom controls, once its zoom layer is mounted (graph_zoom.js).
+        const zoomer = () => chart.gs26Zoom;
+        const windowEnd = () => {const end = Number(root.dataset.endMs); return root.dataset.endMs && Number.isFinite(end) ? end : 0;};
+        root.gs26TimeDomain = () => duration > 0 ? [windowEnd()-duration, windowEnd()] : null;
+        function syncWindow() {
+            const math = window.gs26GraphZoomMath;
+            const next = zoomView && math ? math.fractions(zoomView, root.gs26TimeDomain()) : [0, 1];
+            if (next[0]!==windowRange[0] || next[1]!==windowRange[1]) {
+                windowRange = next;
+                if (cursorAt!==null) cursorAt = clamp(cursorAt, ...next);
+            }
+        }
+        root.gs26SetZoom = view => {zoomView = view; syncWindow(); redraw();};
         // A live chart changes its window length with every sample. Each write below happens only
         // when its value changed, so a frame where nothing visible moved writes no DOM.
         const put = (el, name, value) => {if (el.getAttribute(name) !== value) el.setAttribute(name, value);};
@@ -85,8 +100,6 @@
                 const left = cursorAt===null ? '' : 100*(cursorAt-low)/(high-low)+'%';
                 if (cursorAt!==null && cursor.style.left!==left) cursor.style.left=left;
             }
-            const idle = low===0 && high===1 && cursorAt===null;
-            if (reset.disabled!==idle) reset.disabled=idle;
             const shown = visibleEvents(points,start,end);
             const key=JSON.stringify(shown);
             if (key!==eventKey) {
@@ -102,10 +115,17 @@
                 }));
             }
         }
+        // A chart without a zoom layer keeps its own window.
         function range(next) {
             windowRange=next;
             if(cursorAt!==null) cursorAt=clamp(cursorAt,...next);
             redraw();
+        }
+        function zoomAround(anchor, factor) {
+            const z=zoomer(); if(z) z.zoomAt(anchor,factor); else range(zoom(windowRange,anchor,factor,duration));
+        }
+        function zoomTo(from, to) {
+            const z=zoomer(); if(z) z.select(from,to); else range(selection(windowRange,from,to));
         }
         let eventsText = null;
         function update(fromData = false) {
@@ -115,10 +135,10 @@
                 eventsText = text;
                 try {points=JSON.parse(text);} catch {points=[];}
             }
+            syncWindow();
             redraw(fromData);
         }
-        function resetView() {cursorAt=null; range([0,1]);}
-        on(reset,'click',resetView);
+        function resetView() {cursorAt=null; const z=zoomer(); if(z) {z.reset(); redraw();} else range([0,1]);}
         on(eventList,'click',e=>{
             const button=e.target.closest('button[data-offset-ms]');
             if(button && duration>0) {cursorAt=clamp(1+Number(button.dataset.offsetMs)/duration,...windowRange);redraw();}
@@ -128,9 +148,14 @@
             const steps=ticks(stamp(windowRange[0]),stamp(windowRange[1]),track.clientWidth,parseFloat(getComputedStyle(labels).fontSize));
             const increment=steps.length>=2 ? (steps[1].ms-steps[0].ms)/duration : (windowRange[1]-windowRange[0])/10;
             const f=cursorAt===null ? .5 : (cursorAt-windowRange[0])/(windowRange[1]-windowRange[0]);
+            if(e.shiftKey && (e.key==='ArrowLeft'||e.key==='ArrowRight')) {
+                // Shift and an arrow pans a zoomed chart; the arrows alone move the cursor.
+                const z=zoomer(); if(!z||!z.zoomed()) return;
+                z.panBy(e.key==='ArrowLeft'?-.1:.1); e.preventDefault(); return;
+            }
             switch(e.key) {
-                case '+': case '=': range(zoom(windowRange,f,.5,duration));break;
-                case '-': range(zoom(windowRange,f,2,duration));break;
+                case '+': case '=': zoomAround(f,.5);break;
+                case '-': zoomAround(f,2);break;
                 case '0': resetView();break;
                 case 'Home': cursorAt=windowRange[0];redraw();break;
                 case 'End': cursorAt=windowRange[1];redraw();break;
@@ -141,11 +166,14 @@
             }
             e.preventDefault();
         });
+        // Ctrl or cmd and the wheel (a trackpad pinch) zooms, as over the graph; a plain wheel
+        // scrolls the page.
         on(track,'wheel',e=>{
-            if(!e.deltaY)return;
+            if(!(e.ctrlKey||e.metaKey)||!e.deltaY)return;
             e.preventDefault();
-            const delta=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?track.clientWidth:1);
-            range(zoom(windowRange,fraction(e.clientX),Math.exp(clamp(delta,-500,500)*.003),duration));
+            const math=window.gs26GraphZoomMath;
+            const factor=math?math.wheelFactor(e.deltaY,e.deltaMode,track.clientWidth):Math.exp(clamp(e.deltaY,-500,500)*.003);
+            zoomAround(fraction(e.clientX),factor);
         },{passive:false});
         on(track,'pointerdown',e=>{
             if(e.button!==0)return;
@@ -154,7 +182,7 @@
             if(pointers.size===1) {dragOrigin=fraction(e.clientX);dragged=false;}
             if(pointers.size===2) {
                 const [a,b]=pointers.values();
-                pinch={start:windowRange.slice(),anchor:fraction((a+b)/2),distance:Math.max(1,Math.abs(a-b))};dragged=true;
+                pinch={anchor:fraction((a+b)/2),distance:Math.max(1,Math.abs(a-b))};dragged=true;
             }
         });
         on(track,'pointermove',e=>{
@@ -162,7 +190,8 @@
             pointers.set(e.pointerId,e.clientX);
             if(pinch && pointers.size===2) {
                 const [a,b]=pointers.values();
-                range(zoom(pinch.start,pinch.anchor,pinch.distance/Math.max(1,Math.abs(a-b)),duration));
+                const distance=Math.max(1,Math.abs(a-b));
+                zoomAround(pinch.anchor,pinch.distance/distance);pinch.distance=distance;
             }else if(!dragged && dragOrigin!==null) {cursorAt=position(fraction(e.clientX));redraw();}
         });
         on(track,'pointerup',e=>{
@@ -170,7 +199,7 @@
             if(!dragged && dragOrigin!==null){
                 const f=fraction(e.clientX);
                 if(Math.abs(f-dragOrigin)*track.clientWidth>=8 && Math.abs(f-dragOrigin)*(windowRange[1]-windowRange[0])*duration>=1)
-                    range(selection(windowRange,dragOrigin,f));
+                    zoomTo(dragOrigin,f);
                 else {cursorAt=position(f);redraw();}
             }
             pointers.delete(e.pointerId);dragOrigin=null;pinch=null;
@@ -195,13 +224,15 @@
         const sizes=new ResizeObserver(()=>{measure();redraw();}); sizes.observe(track); sizes.observe(labels);
         const attrs=new MutationObserver(()=>{
             const plot=root.dataset.plotLeft+' '+root.dataset.plotRight;
+            // A live window moves with every sample: a zoomed view keeps its network times.
             if(plot!==plotKey){plotKey=plot;rangeKey='';}
             update(true);
         });
         let plotKey=root.dataset.plotLeft+' '+root.dataset.plotRight;
-        attrs.observe(root,{attributes:true,attributeFilter:['style','data-events','data-plot-left','data-plot-right']});
+        attrs.observe(root,{attributes:true,attributeFilter:['style','data-events','data-plot-left','data-plot-right','data-end-ms']});
         mounts.set(id,()=>{listeners.abort();sizes.disconnect();attrs.disconnect();clearTimeout(ariaTimer);});
         measure();
+        zoomView = zoomer()?.view?.() ?? null;
         update();
     };
 })();

@@ -8,6 +8,7 @@ use super::sim_runs::{self as sr, Units, f};
 use crate::telemetry_dashboard::graph_readout::{
     GraphReadout, PlotBox, ReadoutSeries, ReadoutSource, StaticReadout, XFormat, plot_rect,
 };
+use crate::telemetry_dashboard::graph_zoom::{GraphZoom, use_zoom_view};
 use dioxus::prelude::*;
 use serde_json::Value;
 
@@ -37,18 +38,26 @@ fn y_range(lines: &[SimLine], extra: &[f64]) -> (f64, f64) {
     (y0, y1 + (y1 - y0) * 0.04)
 }
 
-/// The SVG path of points in the chart box (x in `[x0, x1]`).
+/// The SVG path of points in the chart box (x in `[x0, x1]`). Only the points inside that
+/// range and their neighbours are drawn, so a zoomed chart keeps its detail.
 pub(crate) fn polyline(
     points: &[[f64; 2]],
     (x0, x1, y0, y1): (f64, f64, f64, f64),
     w: f64,
     h: f64,
 ) -> String {
+    let inside = |i: usize| points.get(i).is_some_and(|p| p[0] >= x0 && p[0] <= x1);
+    let shown: Vec<&[f64; 2]> = points
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| inside(*i) || inside(i + 1) || (*i > 0 && inside(i - 1)))
+        .map(|(_, p)| p)
+        .collect();
     let mut out = String::new();
     // At most ~2 points per horizontal pixel: a thousand-point series stays light.
-    let step = (points.len() / 1200).max(1);
-    for (i, p) in points.iter().enumerate() {
-        if i % step != 0 && i + 1 != points.len() {
+    let step = (shown.len() / 1200).max(1);
+    for (i, p) in shown.iter().enumerate() {
+        if i % step != 0 && i + 1 != shown.len() {
             continue;
         }
         let x = (p[0] - x0) / (x1 - x0) * w;
@@ -84,7 +93,14 @@ pub(crate) fn SimChart(
     theme: ThemeConfig,
 ) -> Element {
     let (w, h) = (600.0, 190.0);
-    let (x0, x1) = (x_range.0, x_range.1.max(x_range.0 + 1e-6));
+    let domain = (x_range.0, x_range.1.max(x_range.0 + 1e-6));
+    let zoom = use_zoom_view();
+    let (x0, x1) = zoom.visible(domain);
+    let tick = |v: f64| {
+        crate::telemetry_dashboard::graph_zoom::x_label_text(v, (x0, x1), domain, |v| {
+            axis(v, domain.1 - domain.0)
+        })
+    };
     let extra: Vec<f64> = h_line
         .iter()
         .map(|l| l.0)
@@ -148,6 +164,7 @@ pub(crate) fn SimChart(
                     "aria-label": "{title}: {axis(y0, y1 - y0)} to {axis(y1, y1 - y0)} {unit} over {axis(x0, x1 - x0)} to {axis(x1, x1 - x0)} {x_unit}",
                     style: "display:block;background:{theme.panel_background};border-radius:8px;",
                     {plot_rect(PlotBox::new(0.0, 0.0, w, h))}
+                    {zoom.clip(PlotBox::new(0.0, 0.0, w, h))}
                     for (i, (x, bw, color, phase)) in band_rects.iter().enumerate() {
                         rect { key: "b{i}", "data-sim-band": "{phase}", x: "{x:.1}", y: "0", width: "{bw:.1}", height: "{h}", fill: "{color}", fill_opacity: "0.12" }
                     }
@@ -163,23 +180,27 @@ pub(crate) fn SimChart(
                             text { x: "{x + 3.0:.1}", y: "{10.0 + (i % 5) as f64 * 11.0}", fill: "{theme.text_secondary}", font_size: "10", "{label}" }
                         }
                     }
+                    g { clip_path: "{zoom.clip_url()}",
                     for (i, (line, points)) in lines.iter().zip(paths.iter()).enumerate() {
                         polyline { key: "l{i}", "data-sim-line": "{line.label}", points: "{points}", fill: "none", stroke: "{line.color}", stroke_width: "2",
                             stroke_linejoin: "round", stroke_dasharray: if line.dashed { "6 4" } else { "none" } }
                     }
-                    for (i, (x, y, label, kind)) in point_marks.iter().enumerate() {
+                    }
+                    for (i, (x, y, label, kind)) in point_marks.iter().enumerate().filter(|(_, p)| p.0 >= x0 && p.0 <= x1) {
                         g { key: "p{i}", "data-sim-point": "{kind}",
                             circle { cx: "{bx(*x):.1}", cy: "{by(*y):.1}", r: "4", fill: "{sr::phase_color(kind_phase(kind))}", stroke: "{sr::LANDING_CASING}", stroke_width: "1.5" }
                             text { x: "{bx(*x) + 6.0:.1}", y: "{by(*y) - 6.0:.1}", fill: "{theme.text_secondary}", font_size: "10", "{label}" }
                         }
                     }
-                    text { x: "0", y: "{h + 16.0}", fill: "{theme.text_muted}", font_size: "11", "{axis(x0, x1 - x0)} {x_unit}" }
-                    text { x: "{w}", y: "{h + 16.0}", fill: "{theme.text_muted}", font_size: "11", text_anchor: "end", "{axis(x1, x1 - x0)} {x_unit}" }
+                    text { x: "0", y: "{h + 16.0}", fill: "{theme.text_muted}", font_size: "11", "{tick(x0)} {x_unit}" }
+                    text { x: "{w}", y: "{h + 16.0}", fill: "{theme.text_muted}", font_size: "11", text_anchor: "end", "{tick(x1)} {x_unit}" }
                     text { x: "{w / 2.0}", y: "{h + 30.0}", fill: "{theme.text_muted}", font_size: "11", text_anchor: "middle", "{x_label}" }
                     text { x: "-6", y: "10", fill: "{theme.text_muted}", font_size: "11", text_anchor: "end", "{axis(y1, y1 - y0)} {unit}" }
                     text { x: "-6", y: "{h}", fill: "{theme.text_muted}", font_size: "11", text_anchor: "end", "{axis(y0, y1 - y0)}" }
                 }
                 GraphReadout { source: readout }
+                // Charts on the same axis (one run's time charts) zoom and pan together.
+                GraphZoom { link: "sim:{x_label}:{x_unit}", label: title.clone(), view: zoom, domain: domain }
                 }
                 ul { class: "gs26-sim-legend", style: "display:flex;flex-wrap:wrap;gap:4px 12px;margin:0;padding:0;list-style:none;font-size:12px;",
                     for (i, (label, swatch)) in legend.iter().enumerate() {

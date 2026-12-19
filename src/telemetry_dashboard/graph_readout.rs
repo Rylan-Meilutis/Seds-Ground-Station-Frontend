@@ -264,6 +264,22 @@ impl ReadoutSource {
         }
     }
 
+    /// The readout of a graph whose drawing is stretched to show only `low..high` of its plot
+    /// width (a zoomed graph, graph_zoom.rs): the samples' places follow the stretch.
+    pub(crate) fn within(&self, (low, high): (f64, f64)) -> Self {
+        match self {
+            Self::Static(readout) if low > 0.0 || high < 1.0 => {
+                let width = (high - low).max(1e-12);
+                let mut readout = (**readout).clone();
+                for point in readout.series.iter_mut().flat_map(|s| s.points.iter_mut()) {
+                    point.fx = (point.fx - low) / width;
+                }
+                Self::Static(Rc::new(readout))
+            }
+            other => other.clone(),
+        }
+    }
+
     fn is_live(&self) -> bool {
         matches!(self, Self::Live(_))
     }

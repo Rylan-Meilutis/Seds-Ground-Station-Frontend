@@ -186,6 +186,17 @@ pub(super) fn render_chart_group(
         (y_min, y_max),
         (view_h, pad_top, pad_bottom),
     );
+    let window_end_ms = match &readout_source {
+        crate::telemetry_dashboard::graph_readout::ReadoutSource::Live(live) => {
+            live.window_end_ms()
+        }
+        _ => None,
+    };
+    let zoom_label = group
+        .title
+        .as_ref()
+        .map(|title| translate_text(title))
+        .unwrap_or_else(|| legend_labels.join(", "));
     let per_series_chip_style = |i: usize| {
         format!(
             "box-sizing:border-box; min-width:{scale_chip_width}px; max-width:{scale_chip_width}px; padding:0 4px; line-height:1.1; font-size:clamp(8px, 1.8vw, 10px); text-align:center; font-variant-numeric:tabular-nums; border-radius:999px; border:1px solid {border}; background:{bg}; color:{fg}; \
@@ -245,6 +256,8 @@ pub(super) fn render_chart_group(
                         }
                         {crate::telemetry_dashboard::time_axis::cursor_line(chart_left, chart_right, view_w)}
                         crate::telemetry_dashboard::graph_readout::GraphReadout { source: readout_source }
+                        // All live data charts share network time: they zoom and pan together.
+                        crate::telemetry_dashboard::graph_zoom::GraphZoom { link: "data.live", label: zoom_label }
                         if use_per_series_scale && state_chart_labels_vertical {
                             {normalized_scale_connector_overlay(
                                 &scale_label_placements,
@@ -262,6 +275,7 @@ pub(super) fn render_chart_group(
                         crate::telemetry_dashboard::time_axis::TimeAxis {
                             source_id: format!("data.{chart_key}"),
                             duration_ms: (f64::from(span_min) * 60_000.0).round() as i64,
+                            end_ms: window_end_ms,
                             plot_left: chart_left, plot_right: chart_right, view_width: view_w
                         }
                     }

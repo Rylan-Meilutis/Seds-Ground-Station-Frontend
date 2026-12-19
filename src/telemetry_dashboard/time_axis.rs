@@ -19,6 +19,10 @@ pub(super) fn TimeAxis(
     plot_right: f64,
     view_width: f64,
     #[props(default)] events: Vec<TimeEvent>,
+    /// Network time (ms) at the window's right edge: a zoomed view (graph_zoom.rs) stays on the
+    /// same times while samples arrive. Without it a zoomed view follows the window.
+    #[props(default)]
+    end_ms: Option<i64>,
 ) -> Element {
     let id = use_hook(|| {
         format!(
@@ -34,13 +38,14 @@ pub(super) fn TimeAxis(
     let points = serde_json::to_string(&events).unwrap_or_default();
     let left_pct = plot_left / view_width * 100.0;
     let right_pct = (1.0 - plot_right / view_width) * 100.0;
+    let end_ms = end_ms.map(|ms| ms.to_string());
     rsx! {
         div {
             // The window length is the only value that changes with each sample. It is one CSS
             // variable: the tick positions follow it in CSS, and the script redraws ticks, events
             // and slider values only when they change (no DOM writes per chart frame).
             id:"{id}", class: "gs26-time-axis", style: "--gs26-time-duration:{duration_ms};", "data-events": points,
-            "data-plot-left": "{plot_left}", "data-plot-right": "{plot_right}",
+            "data-plot-left": "{plot_left}", "data-plot-right": "{plot_right}", "data-end-ms": end_ms,
             onmounted: move |_| {
                 let scripts = concat!(include_str!("../../assets/browser/time_axis.js"), "\n", include_str!("../../assets/browser/time_axis_view.js"));
                 super::js_eval(&format!("{scripts}\nwindow.gs26MountTimeAxis('{mount}');"));
@@ -53,7 +58,6 @@ pub(super) fn TimeAxis(
             }
             div { class: "gs26-time-tools",
                 output { "Time from window end" }
-                button { class:"gs-btn gs-btn--ghost", r#type:"button", "data-time-reset":"", disabled:true, "Reset zoom" }
                 button { class:"gs-btn gs-btn--ghost", r#type:"button", "data-time-fullscreen":"", "Full screen" }
             }
             div { hidden:true, "data-time-event-group":"",
@@ -63,7 +67,7 @@ pub(super) fn TimeAxis(
                 }
             }
             span { id:"{id}-help", class:"gs26-time-help",
-                "Use left and right arrows to move the cursor, plus and minus to zoom, or 0 to reset. Drag a time range, pinch, or scroll on the axis to zoom."
+                "Use left and right arrows to move the cursor, shift and an arrow to pan, plus and minus to zoom, or 0 to reset. Drag a time range, pinch, or hold Ctrl or Command and scroll to zoom."
             }
         }
     }

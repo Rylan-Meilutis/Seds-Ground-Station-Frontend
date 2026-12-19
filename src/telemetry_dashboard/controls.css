@@ -224,6 +224,17 @@
 /* The calibration plot's own Selected Point panel replaces the readout while it is open. */
 .gs26-cal-plot:has(.gs26-calibration-plot-overlay-desktop) .gs26-readout {display:none}
 .gs26-readout-swatch {flex:none;align-self:center;width:.75em;height:.75em;border-radius:2px}
+/* Graph zoom (graph_zoom.rs): one-finger vertical drags still scroll the page; the reset button sits in the graph's upper-right corner. */
+.gs26-zoom-host {touch-action:pan-y}
+.gs26-zoom-host[data-zoomed] {cursor:grab}
+.gs26-zoom-host[data-zoom-dragging] {cursor:grabbing;user-select:none}
+.gs26-zoom-host:focus-visible {outline:2px solid var(--gs-accent);outline-offset:2px}
+.gs26-zoom {position:absolute;inset:0;pointer-events:none;z-index:3}
+.gs26-zoom-reset {position:absolute;top:var(--gs-space-1);right:var(--gs-space-1);width:auto;max-width:calc(100% - 2 * var(--gs-space-1));pointer-events:auto;white-space:nowrap}
+/* Over the plot lines the ghost button keeps the panel behind its label. */
+.gs-btn--ghost.gs26-zoom-reset {background:var(--gs-surface)}
+.gs26-zoom-reset[hidden] {display:none}
+.gs26-zoom-help {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .gs26-time-tools {display:flex;align-items:center;gap:var(--gs-space-2);flex-wrap:wrap}
 .gs26-data-graph-tools > button,
 .gs26-dashboard-shell button.gs26-network-fullscreen,

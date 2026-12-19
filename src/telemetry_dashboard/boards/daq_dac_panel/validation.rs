@@ -239,7 +239,26 @@ pub(super) fn ValidationSection(
 
 #[component]
 pub(super) fn ValidationView(theme: ThemeConfig, validation: Validation, unit: String) -> Element {
-    let geometry = plot_geometry(&validation.series, PLOT_W, PLOT_H, PLOT_PAD);
+    // A zoomed graph stays put: it keeps the samples it had when the zoom began (this graph has
+    // no network time to hold on to) until the zoom is reset.
+    let zoom = crate::telemetry_dashboard::graph_zoom::use_zoom_view();
+    let held = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None)));
+    let window = zoom.fractions();
+    let series = if window == (0.0, 1.0) {
+        held.replace(None);
+        validation.series.clone()
+    } else {
+        held.borrow_mut()
+            .get_or_insert_with(|| validation.series.clone())
+            .clone()
+    };
+    let plot_box = crate::telemetry_dashboard::graph_readout::PlotBox::new(
+        PLOT_PAD,
+        PLOT_PAD,
+        PLOT_W - 2.0 * PLOT_PAD,
+        PLOT_H - 2.0 * PLOT_PAD,
+    );
+    let geometry = plot_geometry(&series, PLOT_W, PLOT_H, PLOT_PAD);
     let measured_color = series_color(0);
     let expected_color = series_color(1);
     let analysis = validation.analysis.clone().unwrap_or_default();
@@ -254,14 +273,20 @@ pub(super) fn ValidationView(theme: ThemeConfig, validation: Validation, unit: S
                 svg { view_box: "0 0 {PLOT_W} {PLOT_H}", role: "img",
                     "aria-label": "Expected against measured for the validation target",
                     style: "width:100%; height:220px; display:block; background:{theme.panel_background_alt}; border:1px solid {theme.border_soft}; border-radius:8px;",
-                    {crate::telemetry_dashboard::graph_readout::plot_rect(crate::telemetry_dashboard::graph_readout::PlotBox::new(PLOT_PAD, PLOT_PAD, PLOT_W - 2.0 * PLOT_PAD, PLOT_H - 2.0 * PLOT_PAD))}
-                    path { d: "{g.expected}", fill: "none", stroke: "{expected_color}", "stroke-width": "2", "stroke-dasharray": "6 4" }
-                    path { d: "{g.measured}", fill: "none", stroke: "{measured_color}", "stroke-width": "2" }
+                    {crate::telemetry_dashboard::graph_readout::plot_rect(plot_box)}
+                    {zoom.clip(plot_box)}
+                    g { clip_path: "{zoom.clip_url()}",
+                        g { transform: "{zoom.stretch(plot_box)}",
+                            path { d: "{g.expected}", fill: "none", stroke: "{expected_color}", "stroke-width": "2", "stroke-dasharray": "6 4", vector_effect: "non-scaling-stroke" }
+                            path { d: "{g.measured}", fill: "none", stroke: "{measured_color}", "stroke-width": "2", vector_effect: "non-scaling-stroke" }
+                        }
+                    }
                     text { x: "6", y: "14", fill: "{theme.text_muted}", "font-size": "11", {format!("{:.4} {unit}", g.y_max)} }
                     text { x: "6", y: "{PLOT_H - 4.0}", fill: "{theme.text_muted}", "font-size": "11", {format!("{:.4} {unit}", g.y_min)} }
                     text { x: "{PLOT_W - 90.0}", y: "{PLOT_H - 4.0}", fill: "{theme.text_muted}", "font-size": "11", {format!("last {:.0} s", g.span_s)} }
                 }
-                crate::telemetry_dashboard::graph_readout::GraphReadout { source: validation_readout(&validation.series, (g.y_min, g.y_max), &unit) }
+                crate::telemetry_dashboard::graph_readout::GraphReadout { source: validation_readout(&series, (g.y_min, g.y_max), &unit).within(window) }
+                crate::telemetry_dashboard::graph_zoom::GraphZoom { link: "", label: "Expected against measured", view: zoom, domain: (0.0, 1.0) }
                 }
             } else {
                 span { style: "font-size:12px; color:{theme.text_muted};", "Waiting for samples…" }

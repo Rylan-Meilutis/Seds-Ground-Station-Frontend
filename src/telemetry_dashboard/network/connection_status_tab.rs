@@ -372,6 +372,8 @@ fn render_latency_chart(
     }
 
     let y_mid = (y_min + y_max) * 0.5;
+    // The window ends at the newest sample (build_latency_polylines).
+    let window_end_ms = points.iter().map(|point| point.timestamp_ms).max();
     let x_pct = |x: f64, total: f64| format!("{:.4}%", (x / total) * 100.0);
     let y_pct = |y: f64, total: f64| format!("{:.4}%", (y / total) * 100.0);
     rsx! {
@@ -428,6 +430,8 @@ fn render_latency_chart(
                                     "stroke-width": "2",
                                     "stroke-linejoin": "round",
                                     "stroke-linecap": "round",
+                                    // The zoom stretches the trace sideways; its line keeps its width.
+                                    "vector-effect": "non-scaling-stroke",
                                 }
                             }
                         }
@@ -441,6 +445,8 @@ fn render_latency_chart(
                                     stroke_dasharray: "4 4",
                                     "stroke-linejoin": "round",
                                     "stroke-linecap": "round",
+                                    // The zoom stretches the trace sideways; its line keeps its width.
+                                    "vector-effect": "non-scaling-stroke",
                                 }
                             }
                         }
@@ -453,6 +459,8 @@ fn render_latency_chart(
                     x_format: XFormat::Milliseconds,
                     series: vec![ReadoutSeries { points: readout_points, ..ReadoutSeries::new("Smoothed interval", "ms", "#22d3ee") }],
                 }) }
+                // Every board's interval history is on network time: they zoom and pan together.
+                crate::telemetry_dashboard::graph_zoom::GraphZoom { link: "network.intervals", label: format!("{sender} message interval") }
                 div { style: "position:absolute; inset:0; pointer-events:none; font-size:clamp(8px, 1.8vw, 10px); color:{theme.text_muted};",
                     span { style: "position:absolute; left:8px; top:{y_pct(pad_top + 6.0, height)}; width:{x_pct(left - 16.0, width)}; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:right;", {format!("{:.2}", y_max)} }
                     span { style: "position:absolute; left:8px; top:{y_pct(pad_top + inner_h / 2.0 + 4.0, height)}; transform:translateY(-50%); width:{x_pct(left - 16.0, width)}; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:right;", {format!("{:.2}", y_mid)} }
@@ -462,7 +470,7 @@ fn render_latency_chart(
             if duration_ms > 0 {
                 crate::telemetry_dashboard::time_axis::TimeAxis {
                     source_id:format!("network.{sender}"),
-                    duration_ms, plot_left:left, plot_right:right, view_width:width, events
+                    duration_ms, plot_left:left, plot_right:right, view_width:width, events, end_ms: window_end_ms
                 }
             }
             div { style: "margin-top:8px; display:flex; gap:12px; align-items:center; font-size:12px; color:{theme.text_secondary};",

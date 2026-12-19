@@ -20,6 +20,7 @@ use super::layout::ThemeConfig;
 use crate::telemetry_dashboard::graph_readout::{
     GraphReadout, PlotBox, ReadoutSeries, ReadoutSource, StaticReadout, XFormat, plot_rect,
 };
+use crate::telemetry_dashboard::graph_zoom::{GraphZoom, use_zoom_view};
 use crate::telemetry_dashboard::{list_keys, review_details};
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -219,12 +220,8 @@ pub(crate) struct ChartLine {
     pub dashed: bool,
 }
 
-/// The chart's axis maxima and the SVG points of each line.
-pub(crate) fn chart_geometry(
-    lines: &[ChartLine],
-    w: f64,
-    h: f64,
-) -> ((f64, f64, f64, f64), Vec<String>) {
+/// The chart's axis ranges: the lines' x extent, and 0 or below up to their highest value.
+pub(crate) fn chart_bounds(lines: &[ChartLine]) -> (f64, f64, f64, f64) {
     let pts = lines
         .iter()
         .flat_map(|l| l.points.iter())
@@ -246,7 +243,17 @@ pub(crate) fn chart_geometry(
     if y1 - y0 < 1e-9 {
         y1 = y0 + 1.0;
     }
-    let paths = lines
+    (x0, x1, y0, y1)
+}
+
+/// The SVG points of each line, with `x0..x1` across the chart (the zoomed part, when zoomed).
+pub(crate) fn chart_paths(
+    lines: &[ChartLine],
+    (x0, x1, y0, y1): (f64, f64, f64, f64),
+    w: f64,
+    h: f64,
+) -> Vec<String> {
+    lines
         .iter()
         .map(|l| {
             l.points
@@ -262,8 +269,7 @@ pub(crate) fn chart_geometry(
                 .collect::<Vec<_>>()
                 .join(" ")
         })
-        .collect();
-    ((x0, x1, y0, y1), paths)
+        .collect()
 }
 
 /// An axis value with the digits its span needs (an O/F of 5 or a flow of
@@ -304,7 +310,15 @@ pub(crate) fn ReviewChart(
     theme: ThemeConfig,
 ) -> Element {
     let (w, h) = (600.0, 200.0);
-    let ((x0, x1, y0, y1), paths) = chart_geometry(&lines, w, h);
+    let (d0, d1, y0, y1) = chart_bounds(&lines);
+    let zoom = use_zoom_view();
+    let (x0, x1) = zoom.visible((d0, d1));
+    let paths = chart_paths(&lines, (x0, x1, y0, y1), w, h);
+    let tick = |v: f64| {
+        crate::telemetry_dashboard::graph_zoom::x_label_text(v, (x0, x1), (d0, d1), |v| {
+            format!("{v:.1}")
+        })
+    };
     let has_data = lines.iter().any(|l| !l.points.is_empty());
     let legend: Vec<(String, String)> = lines
         .iter()
@@ -315,6 +329,7 @@ pub(crate) fn ReviewChart(
         })
         .collect();
     let marks = review_details::markers::layout(markers, x0, x1, w);
+    let zoom_link = format!("review:{x_label}");
     let horizontal_axis = match x_label.strip_prefix("s from ") {
         Some(reference) => format!("Time from {reference} (s)"),
         None => "Time (s)".into(),
@@ -344,6 +359,7 @@ pub(crate) fn ReviewChart(
                     "aria-label": "{title}: {y0:.0} to {y1:.0} {unit} over {x0:.1} to {x1:.1} s",
                     style: "display:block;width:100%;min-width:0;background:{theme.panel_background};",
                     {plot_rect(PlotBox::new(0.0, 0.0, w, h))}
+                    {zoom.clip(PlotBox::new(0.0, 0.0, w, h))}
                     line { x1: "0", y1: "{h}", x2: "{w}", y2: "{h}", stroke: "{theme.text_muted}", stroke_width: "1" }
                     line { x1: "0", y1: "0", x2: "0", y2: "{h}", stroke: "{theme.text_muted}", stroke_width: "1" }
                     for (marker_key, mark) in crate::telemetry_dashboard::list_keys::keyed(&marks, |m| m.number.to_string()) {
@@ -354,16 +370,20 @@ pub(crate) fn ReviewChart(
                             }
                         }
                     }
+                    g { clip_path: "{zoom.clip_url()}",
                     for (i, (line, points)) in lines.iter().zip(paths.iter()).enumerate() {
                         polyline { key: "l{i}", points: "{points}", fill: "none", stroke: "{line.color}", stroke_width: "2",
                             stroke_dasharray: if line.dashed { "6 4" } else { "none" } }
                     }
-                    text { x: "0", y: "{h + 16.0}", fill: "{theme.text_muted}", font_size: "11", "{x0:.1} s" }
-                    text { x: "{w}", y: "{h + 16.0}", fill: "{theme.text_muted}", font_size: "11", text_anchor: "end", "{x1:.1} s" }
+                    }
+                    text { x: "0", y: "{h + 16.0}", fill: "{theme.text_muted}", font_size: "11", "{tick(x0)} s" }
+                    text { x: "{w}", y: "{h + 16.0}", fill: "{theme.text_muted}", font_size: "11", text_anchor: "end", "{tick(x1)} s" }
                     text { x: "-6", y: "10", fill: "{theme.text_muted}", font_size: "11", text_anchor: "end", "{axis_text(y1, y1 - y0)}" }
                     text { x: "-6", y: "{h}", fill: "{theme.text_muted}", font_size: "11", text_anchor: "end", "{axis_text(y0, y1 - y0)}" }
                 }
                 GraphReadout { source: readout }
+                // The review's charts share the time from their reference: they zoom together.
+                GraphZoom { link: zoom_link, label: vertical_axis.clone(), view: zoom, domain: (d0, d1) }
                 }
                 div { style: "text-align:center;", "{horizontal_axis}" }
                 {review_details::markers::captions(&marks)}

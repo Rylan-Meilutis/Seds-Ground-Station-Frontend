@@ -139,6 +139,7 @@ pub(super) fn comparison_graphs(
     }
 }
 
+#[derive(Clone, PartialEq)]
 struct Curve {
     id: String,
     label: String,
@@ -214,14 +215,18 @@ fn series_chart(graph: &Graph, datasets: &[(&str, &GraphSeries)], metric: bool) 
         for (unit_key, (unit, curves)) in list_keys::keyed(by_unit, |(unit, _)| unit.clone()) {
             div { key: "{unit_key}",
                 if unit == "psia" { p { class: "gs-disabled-reason", "{NO_GAUGE}" } }
-                {plot(&graph.label, &unit, &curves)}
+                CurvesPlot { label: graph.label.clone(), unit: unit.clone(), curves: curves.clone() }
                 if unit == "psig" { small { "{NO_ABSOLUTE}" } }
             }
         }
     }
 }
 
-fn plot(label: &str, unit: &str, curves: &[Curve]) -> Element {
+/// One graph's curves in one display unit. All of a run's graphs share its simulation time:
+/// they zoom and pan together.
+#[component]
+fn CurvesPlot(label: String, unit: String, curves: Vec<Curve>) -> Element {
+    let (label, unit, curves) = (label.as_str(), unit.as_str(), curves.as_slice());
     let points = curves
         .iter()
         .flat_map(|curve| curve.points.iter().flatten());
@@ -234,7 +239,14 @@ fn plot(label: &str, unit: &str, curves: &[Curve]) -> Element {
         ),
         |(x0, x1, y0, y1), &(x, y)| (x0.min(x), x1.max(x), y0.min(y), y1.max(y)),
     );
-    let (x0, x1, y0, y1) = bounds;
+    let (d0, d1, y0, y1) = bounds;
+    let zoom = crate::telemetry_dashboard::graph_zoom::use_zoom_view();
+    let (x0, x1) = if d0 < d1 {
+        zoom.visible((d0, d1))
+    } else {
+        (d0, d1)
+    };
+    let bounds = (x0, x1, y0, y1);
     let start = DisplayUnit::new("s", true).value_text(x0, None);
     let end = DisplayUnit::new("s", true).value_text(x1, None);
     let extent = format!("{} to {} {unit}", compact(y0), compact(y1));
@@ -264,15 +276,19 @@ fn plot(label: &str, unit: &str, curves: &[Curve]) -> Element {
         svg { view_box: "0 0 300 100", width: "100%", role: "img", style: "display:block;",
             "aria-label": "{label}, {extent}, {start} to {end}",
             {plot_rect(READOUT_PLOT)}
+            {zoom.clip(READOUT_PLOT)}
             path { d: "M1 1V99H299", fill: "none", stroke: "var(--gs-line)" }
             for (curve_key, (index, curve)) in list_keys::keyed(curves.iter().enumerate(), |(_, curve)| curve.id.clone()) {
-                path { key: "{curve_key}", d: curve_path(&curve.points, bounds), fill: "none",
+                path { key: "{curve_key}", d: curve_path(&curve.points, bounds), fill: "none", clip_path: "{zoom.clip_url()}",
                     stroke: STROKES[index % STROKES.len()], stroke_dasharray: DASHES[index % DASHES.len()],
                     stroke_linecap: "round",
                 }
             }
         }
         GraphReadout { source: readout }
+        if d0 < d1 {
+            crate::telemetry_dashboard::graph_zoom::GraphZoom { link: "flightforge:time", label: label.to_string(), view: zoom, domain: (d0, d1) }
+        }
         }
         if unit == "psia" { small { "{extent} · {start} to {end}" } }
         else { p { class: "gs-lead", "{extent} · {start} to {end}" } }
@@ -365,7 +381,7 @@ mod tests {
             }];
             rsx! {
                 {figures(&description, &results, true)}
-                {plot("Sample", "psia", &curves)}
+                CurvesPlot { label: "Sample".to_string(), unit: "psia".to_string(), curves: curves.to_vec() }
             }
         }
         let mut dom = VirtualDom::new(fixture);
