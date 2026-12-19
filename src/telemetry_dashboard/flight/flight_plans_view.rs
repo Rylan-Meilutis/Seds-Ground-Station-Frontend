@@ -3,12 +3,12 @@
 //! play it in the offline replay workspace. Running is read-only computation
 //! (any station mode); the station decides who may run or delete and its
 //! refusal text is shown as is.
-use crate::telemetry_dashboard::graph_readout::{
-    GraphReadout, PlotBox, ReadoutSeries, ReadoutSource, StaticReadout, XFormat, plot_rect,
-};
 use super::flight_plans::{self, Form, PlanDoc, PlanList, PlanSummary};
 use super::layout::ThemeConfig;
 use super::map_overlays;
+use crate::telemetry_dashboard::graph_readout::{
+    GraphReadout, PlotBox, ReadoutSeries, ReadoutSource, StaticReadout, XFormat, plot_rect,
+};
 use crate::telemetry_dashboard::map::place_preview::{OverlayPreview, PlaceEditor, Preview};
 use crate::telemetry_dashboard::sleep_ms;
 use dioxus::prelude::*;
@@ -670,8 +670,10 @@ pub(crate) fn CurvePlot(
         series: series
             .iter()
             .map(|s| {
-                ReadoutSeries::new(s.label.clone(), &unit, &s.color)
-                    .with_linear(s.points.iter().map(|p| (p[0], p[1])), (t0, t0 + (t1 - t0).max(1e-6), v0, v0 + (v1 - v0).max(1e-6)))
+                ReadoutSeries::new(s.label.clone(), &unit, &s.color).with_linear(
+                    s.points.iter().map(|p| (p[0], p[1])),
+                    (t0, t0 + (t1 - t0).max(1e-6), v0, v0 + (v1 - v0).max(1e-6)),
+                )
             })
             .collect(),
     });
@@ -686,8 +688,8 @@ pub(crate) fn CurvePlot(
             }
             div { class: "gs26-readout-host", style: "max-width:720px;",
             svg { view_box: "-56 -10 {w + 66.0} {h + 34.0}", width: "100%", role: "img", style: "display:block;background:{theme.panel_background};",
-                {plot_rect(PlotBox::new(0.0, 0.0, w, h))}
                 "aria-label": "{title}: {v0:.0} to {v1:.0} {unit} over {t0:.0}–{t1:.0} s",
+                {plot_rect(PlotBox::new(0.0, 0.0, w, h))}
                 line { x1: "0", y1: "{h}", x2: "{w}", y2: "{h}", stroke: "{theme.text_muted}", stroke_width: "1" }
                 line { x1: "0", y1: "0", x2: "0", y2: "{h}", stroke: "{theme.text_muted}", stroke_width: "1" }
                 for (s, points) in lines {

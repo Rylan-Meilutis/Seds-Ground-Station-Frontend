@@ -347,12 +347,8 @@ fn live_readout_source(
                     .get(i)
                     .map(|label| translate_text(label))
                     .unwrap_or_default(),
-                prefix: formatter
-                    .and_then(|f| f.prefix.clone())
-                    .unwrap_or_default(),
-                suffix: formatter
-                    .and_then(|f| f.suffix.clone())
-                    .unwrap_or_default(),
+                prefix: formatter.and_then(|f| f.prefix.clone()).unwrap_or_default(),
+                suffix: formatter.and_then(|f| f.suffix.clone()).unwrap_or_default(),
                 color: series_color(i).to_string(),
                 scale,
             })

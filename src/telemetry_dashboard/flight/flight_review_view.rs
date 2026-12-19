@@ -15,11 +15,11 @@
 //! from a mode id (HITL on hardware is real data; a simulated source or the
 //! integrated ground test's replayed flight is not). In an integrated ground
 //! test the stand's real motor and the FC's replayed flight are shown in individually labelled sections.
+use super::burn_report_view::{Flag, Report, encode_segment, severity_class};
+use super::layout::ThemeConfig;
 use crate::telemetry_dashboard::graph_readout::{
     GraphReadout, PlotBox, ReadoutSeries, ReadoutSource, StaticReadout, XFormat, plot_rect,
 };
-use super::burn_report_view::{Flag, Report, encode_segment, severity_class};
-use super::layout::ThemeConfig;
 use crate::telemetry_dashboard::{list_keys, review_details};
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};

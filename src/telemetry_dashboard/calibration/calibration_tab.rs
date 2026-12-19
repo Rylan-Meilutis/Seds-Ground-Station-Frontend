@@ -1,13 +1,13 @@
 #![allow(clippy::redundant_locals)]
 
-use crate::telemetry_dashboard::graph_readout::{
-    GraphReadout, PlotBox, ReadoutPoint, ReadoutSeries, ReadoutSource, StaticReadout, XFormat,
-    plot_rect,
-};
 use super::{
     TELEMETRY_RENDER_EPOCH, UrlConfig,
     layout::{ThemeConfig, ValueFormatter},
     persist, translate_text,
+};
+use crate::telemetry_dashboard::graph_readout::{
+    GraphReadout, PlotBox, ReadoutPoint, ReadoutSeries, ReadoutSource, StaticReadout, XFormat,
+    plot_rect,
 };
 use crate::telemetry_dashboard::sleep_ms;
 use dioxus::prelude::*;

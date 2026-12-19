@@ -116,12 +116,13 @@ impl ReadoutSeries {
     ) -> Self {
         let x_span = if x1 == x0 { 1.0 } else { x1 - x0 };
         let y_span = if y1 == y0 { 1.0 } else { y1 - y0 };
-        self.points.extend(points.into_iter().map(|(x, y)| ReadoutPoint {
-            fx: (x - x0) / x_span,
-            fy: 1.0 - (y - y0) / y_span,
-            x,
-            y,
-        }));
+        self.points
+            .extend(points.into_iter().map(|(x, y)| ReadoutPoint {
+                fx: (x - x0) / x_span,
+                fy: 1.0 - (y - y0) / y_span,
+                x,
+                y,
+            }));
         self
     }
 }

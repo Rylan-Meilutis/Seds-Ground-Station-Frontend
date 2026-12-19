@@ -55,6 +55,22 @@ mod telemetry_dashboard {
 
     #[path = "flightforge/mod.rs"]
     pub(crate) mod flightforge;
+    pub(crate) mod graph_readout;
+    /// The preview has no live data charts; the readout's live source is never built here.
+    pub(crate) mod data {
+        pub(crate) mod data_chart {
+            #[derive(Debug, PartialEq)]
+            pub(crate) struct LiveReadout;
+            impl LiveReadout {
+                pub(crate) fn hit(
+                    &self,
+                    _fx: f64,
+                ) -> Option<super::super::graph_readout::ReadoutHit> {
+                    None
+                }
+            }
+        }
+    }
     #[path = "settings/info_modal.rs"]
     pub(crate) mod info_modal;
     pub(crate) mod list_keys;

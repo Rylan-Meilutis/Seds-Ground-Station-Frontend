@@ -433,7 +433,7 @@ pub(super) fn SweepReportView(theme: ThemeConfig, report: SweepReport, unit: Str
 /// The graph readout of the validation plot: measured and expected samples,
 /// timed from the last one (the plot's "last N s").
 fn validation_readout(
-    series: &ValidationSeries,
+    series: &crate::telemetry_dashboard::boards::daq_dac_model::ValidationSeries,
     (y_min, y_max): (f64, f64),
     unit: &str,
 ) -> crate::telemetry_dashboard::graph_readout::ReadoutSource {
@@ -448,14 +448,15 @@ fn validation_readout(
         });
     };
     let span_s = ((t1 - t0) / 1000.0).max(0.001);
-    let line = |label: &str, values: &[Option<f64>], color: &str| {
-        ReadoutSeries::new(label, unit, color).with_linear(
-            series.t_ms.iter().zip(values).filter_map(|(t, v)| {
-                v.filter(|v| v.is_finite()).map(|v| ((t - t1) / 1000.0, v))
-            }),
-            (-span_s, 0.0, y_min, y_max),
-        )
-    };
+    let line =
+        |label: &str, values: &[Option<f64>], color: &str| {
+            ReadoutSeries::new(label, unit, color).with_linear(
+                series.t_ms.iter().zip(values).filter_map(|(t, v)| {
+                    v.filter(|v| v.is_finite()).map(|v| ((t - t1) / 1000.0, v))
+                }),
+                (-span_s, 0.0, y_min, y_max),
+            )
+        };
     ReadoutSource::of(StaticReadout {
         x_label: "Time from last sample".to_string(),
         x_format: XFormat::Seconds,

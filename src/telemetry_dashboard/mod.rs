@@ -14,6 +14,7 @@ mod flight;
 #[cfg(test)]
 #[allow(dead_code)]
 mod flightforge;
+pub(crate) mod graph_readout;
 mod location;
 mod map;
 mod media;
@@ -27,7 +28,6 @@ mod review_details;
 mod safety;
 mod sequence;
 mod settings;
-pub(crate) mod graph_readout;
 mod time_axis;
 mod transport;
 use actions::{

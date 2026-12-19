@@ -308,7 +308,10 @@ fn curve_point((x, y): (f64, f64), (x0, x1, y0, y1): (f64, f64, f64, f64)) -> (f
             (value - low) / (high - low)
         }
     };
-    (1.0 + 298.0 * fraction(x, x0, x1), 99.0 - 98.0 * fraction(y, y0, y1))
+    (
+        1.0 + 298.0 * fraction(x, x0, x1),
+        99.0 - 98.0 * fraction(y, y0, y1),
+    )
 }
 
 fn curve_path(points: &[Option<(f64, f64)>], bounds: (f64, f64, f64, f64)) -> String {

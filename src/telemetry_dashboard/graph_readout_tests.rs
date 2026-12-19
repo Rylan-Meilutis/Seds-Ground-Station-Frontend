@@ -11,7 +11,12 @@ fn point(fx: f64, y: f64) -> ReadoutPoint {
 
 #[test]
 fn the_nearest_sample_is_picked_by_horizontal_distance() {
-    let points = [point(0.1, 1.0), point(0.4, 2.0), point(0.45, 9.0), point(0.9, 3.0)];
+    let points = [
+        point(0.1, 1.0),
+        point(0.4, 2.0),
+        point(0.45, 9.0),
+        point(0.9, 3.0),
+    ];
     assert_eq!(nearest_sample(&points, 0.0), Some(0));
     assert_eq!(nearest_sample(&points, 0.41), Some(1));
     assert_eq!(nearest_sample(&points, 0.44), Some(2));
@@ -37,7 +42,13 @@ fn samples_outside_the_plot_or_without_a_value_are_never_picked() {
 fn snapping_lands_on_a_local_peak_not_an_interpolation() {
     // A sharp peak between two coarse samples: the readout shows the peak's own value.
     let series = ReadoutSeries::new("Thrust", "N", "#fff").with_linear(
-        [(0.0, 10.0), (1.0, 900.0), (1.02, 1234.5), (1.04, 880.0), (4.0, 0.0)],
+        [
+            (0.0, 10.0),
+            (1.0, 900.0),
+            (1.02, 1234.5),
+            (1.04, 880.0),
+            (4.0, 0.0),
+        ],
         (0.0, 4.0, 0.0, 1300.0),
     );
     let readout = StaticReadout {
@@ -55,14 +66,12 @@ fn snapping_lands_on_a_local_peak_not_an_interpolation() {
 
 #[test]
 fn each_series_shows_its_own_nearest_sample_and_far_series_are_left_out() {
-    let near = ReadoutSeries::new("Tank", "psi", "red").with_linear(
-        [(0.0, 1.0), (5.0, 2.0), (10.0, 3.0)],
-        (0.0, 10.0, 0.0, 4.0),
-    );
+    let near = ReadoutSeries::new("Tank", "psi", "red")
+        .with_linear([(0.0, 1.0), (5.0, 2.0), (10.0, 3.0)], (0.0, 10.0, 0.0, 4.0));
     let offset = ReadoutSeries::new("Chamber", "psi", "blue")
         .with_linear([(5.2, 7.0)], (0.0, 10.0, 0.0, 8.0));
-    let far = ReadoutSeries::new("Late", "kg", "green")
-        .with_linear([(9.5, 1.0)], (0.0, 10.0, 0.0, 2.0));
+    let far =
+        ReadoutSeries::new("Late", "kg", "green").with_linear([(9.5, 1.0)], (0.0, 10.0, 0.0, 2.0));
     let readout = StaticReadout {
         x_label: "Time".into(),
         x_format: XFormat::Seconds,
@@ -77,10 +86,7 @@ fn each_series_shows_its_own_nearest_sample_and_far_series_are_left_out() {
         .collect();
     assert_eq!(
         rows,
-        vec![
-            ("Tank", "2 psi", None),
-            ("Chamber", "7 psi", Some("5.2 s")),
-        ]
+        vec![("Tank", "2 psi", None), ("Chamber", "7 psi", Some("5.2 s")),]
     );
 }
 
@@ -141,9 +147,18 @@ fn plot_boxes_give_fractions_of_their_own_area() {
 fn the_bridge_and_controller_stay_display_only() {
     // The page side only listens: it never prevents a default action (page scroll), never
     // calls the station and only reads the time axis.
-    for forbidden in ["preventDefault", "fetch(", "XMLHttpRequest", "WebSocket", "/api/"] {
+    for forbidden in [
+        "preventDefault",
+        "fetch(",
+        "XMLHttpRequest",
+        "WebSocket",
+        "/api/",
+    ] {
         assert!(!SCRIPT.contains(forbidden), "{forbidden}");
-        assert!(!bridge_script("gs26-readout-1").contains(forbidden), "{forbidden}");
+        assert!(
+            !bridge_script("gs26-readout-1").contains(forbidden),
+            "{forbidden}"
+        );
     }
     assert!(bridge_script("gs26-readout-1").contains("gs26MountGraphReadout('gs26-readout-1'"));
 }

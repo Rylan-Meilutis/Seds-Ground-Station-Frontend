@@ -2,7 +2,9 @@
 //! in a chart's window, read from the buckets the chart is drawn from.
 //! Read only: a lookup never builds, refits or marks a chart.
 use super::*;
-use crate::telemetry_dashboard::graph_readout::{ReadoutHit, ReadoutRow, duration_text, number_text};
+use crate::telemetry_dashboard::graph_readout::{
+    ReadoutHit, ReadoutRow, duration_text, number_text,
+};
 
 /// One line of a live chart, as the chart group draws it.
 #[derive(Clone, Debug, PartialEq)]
@@ -143,7 +145,11 @@ impl LiveReadout {
                     return None;
                 }
                 let (low, high) = series.scale;
-                let span = if high > low { f64::from(high - low) } else { 1.0 };
+                let span = if high > low {
+                    f64::from(high - low)
+                } else {
+                    1.0
+                };
                 let level = ((f64::from(sample.value) - f64::from(low)) / span).clamp(0.0, 1.0);
                 let at = duration_text(sample.offset_ms as f64 / 1000.0);
                 Some(ReadoutRow {
@@ -181,7 +187,12 @@ mod tests {
         for i in 0..50_i64 {
             let sparse = (i % 10 == 0).then_some(100.0 + i as f32);
             let over_range = if i == 25 { 1 } else { 0 };
-            chart.ingest_values(100_000 + i * BUCKET_MS, &[Some(i as f32), sparse], over_range, 0);
+            chart.ingest_values(
+                100_000 + i * BUCKET_MS,
+                &[Some(i as f32), sparse],
+                over_range,
+                0,
+            );
         }
         chart.prev_span_ms = 50 * BUCKET_MS;
         chart
@@ -244,8 +255,16 @@ mod tests {
             pad_bottom: 80.0,
         };
         let samples = [
-            Some(LiveSample { offset_ms: -1240, value: 50.0, fx: 0.5 }),
-            Some(LiveSample { offset_ms: -40, value: 1.0, fx: 0.98 }),
+            Some(LiveSample {
+                offset_ms: -1240,
+                value: 50.0,
+                fx: 0.5,
+            }),
+            Some(LiveSample {
+                offset_ms: -40,
+                value: 1.0,
+                fx: 0.98,
+            }),
         ];
         let hit = readout.hit_from(&samples, 0.51).expect("a sample");
         assert_eq!(hit.x, "−1.24 s");

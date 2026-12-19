@@ -235,7 +235,11 @@ fn trace_readout(
         x_format: XFormat::UtcMs,
         series: vec![ReadoutSeries {
             points,
-            ..ReadoutSeries::new(label, channel.unit.as_deref().unwrap_or(""), "var(--gs-accent)")
+            ..ReadoutSeries::new(
+                label,
+                channel.unit.as_deref().unwrap_or(""),
+                "var(--gs-accent)",
+            )
         }],
     })
 }

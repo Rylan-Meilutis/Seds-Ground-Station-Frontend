@@ -7,11 +7,11 @@
 //! value; this view renders `RecordingReview.prediction_accuracy` as sent. Missing values are omitted;
 //! the report displays supplied explanatory notes separately.
 use super::layout::ThemeConfig;
+use super::motor_prediction_view::{ComparisonRow, ComparisonTable, value_text};
 use crate::telemetry_dashboard::graph_readout::{
     GraphReadout, PlotBox, ReadoutPoint, ReadoutSeries, ReadoutSource, StaticReadout, XFormat,
     plot_rect,
 };
-use super::motor_prediction_view::{ComparisonRow, ComparisonTable, value_text};
 use crate::telemetry_dashboard::{list_keys, review_details};
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};

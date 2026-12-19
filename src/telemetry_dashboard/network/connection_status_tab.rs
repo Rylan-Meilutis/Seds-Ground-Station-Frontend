@@ -2,13 +2,13 @@ use dioxus::prelude::*;
 use dioxus_signals::Signal;
 use std::collections::HashMap;
 
-use crate::telemetry_dashboard::graph_readout::{
-    GraphReadout, ReadoutPoint, ReadoutSeries, ReadoutSource, StaticReadout, XFormat,
-};
 use super::layout::{ConnectionSectionKind, ConnectionTabLayout, ThemeConfig};
 use super::types::{BoardStatusEntry, NetworkTopologyMsg};
 use super::{
     current_wallclock_ms, js_eval, reseed_note_banner, reseed_status_note, translate_text,
+};
+use crate::telemetry_dashboard::graph_readout::{
+    GraphReadout, ReadoutPoint, ReadoutSeries, ReadoutSource, StaticReadout, XFormat,
 };
 
 const LATENCY_WINDOW_MS: i64 = 20 * 60_000;
