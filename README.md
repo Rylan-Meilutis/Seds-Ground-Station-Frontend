@@ -912,7 +912,9 @@ derived from DAQ channels (load-cell weight and fill percent, chamber pressure,
   still list an accepted record, an import or incomplete measurements. Each
   card keeps the station’s explanation and the readings it supplied. Older
   stations use the burn flag to hide records without a burn.
-  Details opens the full readings, chart and replay. Stations with a review
+  Details opens the full readings in titled groups, the thrust chart and
+  replay; under Review, "Recording ended" says how the burn report's
+  recording ended (for example "Launch clock reset"). Stations with a review
   route grant review access through `fire_review`. Older stations use command
   permission. The archive checks review access on entry. Opening Settings
   first is unnecessary. If access cannot be read, the records remain visible
