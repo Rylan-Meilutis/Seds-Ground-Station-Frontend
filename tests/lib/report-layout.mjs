@@ -95,7 +95,7 @@ export function reportLayout(root) {
         const r=graph.getBoundingClientRect(),panel=graph.parentElement,min=room(panel)-3;
         if(r.width<min)add('plot-narrow',panel,{actualPx:number(r.width),availablePx:number(min)});
         const captions=graph.closest('figure')||graph;
-        const axisNames=[...captions.querySelectorAll('text,div,span,p')].filter(el=>{
+        const axisNames=[...captions.querySelectorAll('text,div,span,p,figcaption')].filter(el=>{
             const value=(el.textContent||'').trim();
             return el.childElementCount===0 && /[a-z]{2,}\s*\([^()]+\)/i.test(value) && el.getClientRects().length;
         }).map(el=>(el.textContent||'').trim());
