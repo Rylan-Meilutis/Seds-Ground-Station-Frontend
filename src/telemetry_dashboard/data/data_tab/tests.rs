@@ -251,24 +251,26 @@ fn graph_readout_units_come_from_the_tabs_channel_formatters() {
     };
     let formatters = [psi(" psi"), psi(" psig")];
     let labels = ["Ox tank".to_string(), "Fill line".to_string()];
-    let source = super::chart_group::live_readout_source_for_tests(
-        &group,
-        "FILL_PRESSURE",
-        &formatters,
-        &labels,
-    );
+    // Labels are translated through the language signal.
+    use dioxus::prelude::*;
+    let dom = VirtualDom::new(|| rsx! {});
+    let source = dom.in_runtime(|| {
+        super::chart_group::live_readout_source_for_tests(
+            &group,
+            "FILL_PRESSURE",
+            &formatters,
+            &labels,
+        )
+    });
     let crate::telemetry_dashboard::graph_readout::ReadoutSource::Live(live) = source else {
         panic!("a live chart reads the chart cache");
     };
     let units: Vec<&str> = live.series.iter().map(|s| s.suffix.as_str()).collect();
     assert_eq!(units, [" psi", " psig"]);
     // Another data type's chart does not borrow this tab's units.
-    let source = super::chart_group::live_readout_source_for_tests(
-        &group,
-        "OTHER_TAB",
-        &formatters,
-        &labels,
-    );
+    let source = dom.in_runtime(|| {
+        super::chart_group::live_readout_source_for_tests(&group, "OTHER_TAB", &formatters, &labels)
+    });
     let crate::telemetry_dashboard::graph_readout::ReadoutSource::Live(live) = source else {
         panic!("a live chart reads the chart cache");
     };
