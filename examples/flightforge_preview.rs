@@ -6,8 +6,15 @@ use std::{future::Future, pin::Pin};
 use dioxus::prelude::*;
 use serde_json::Value;
 
+#[path = "../src/geo_position.rs"]
+mod geo_position;
+#[path = "preview_support/place_services.rs"]
+mod place_services;
+use place_services::auth;
+
 #[path = "../src/telemetry_dashboard"]
 mod telemetry_dashboard {
+    use crate::place_services::{dashboard_connection, station_settings_request};
     use serde::{Deserialize, Serialize};
     use std::{collections::HashMap, sync::LazyLock};
 
@@ -51,6 +58,26 @@ mod telemetry_dashboard {
     #[path = "settings/info_modal.rs"]
     pub(crate) mod info_modal;
     pub(crate) mod list_keys;
+    mod flight {
+        pub(super) use crate::place_services::sim_charts;
+    }
+    mod map {
+        // This isolated example has no device location service.
+        pub(super) async fn foreground_map_location() -> Result<((f64, f64), u64), String> {
+            Err("Device location is unavailable in this example.".into())
+        }
+
+        pub(super) mod place_preview {
+            mod editor;
+            mod model;
+            mod saved_site;
+            mod surface;
+            pub(in crate::telemetry_dashboard) use editor::PlaceEditor;
+            use saved_site::STYLE;
+            pub(in crate::telemetry_dashboard) use saved_site::{SavedSite, now_rfc3339};
+        }
+        pub(super) mod station_fix;
+    }
     #[path = "../../examples/preview_support/persist.rs"]
     pub(crate) mod persist;
     pub(crate) mod remembered_details;

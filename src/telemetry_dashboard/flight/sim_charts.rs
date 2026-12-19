@@ -204,7 +204,9 @@ fn dark(theme: &ThemeConfig) -> bool {
 
 /// The tiles' data URLs from the app's tile cache (never the network): the
 /// map runtime's `GS26.cachedTileDataUrls` (static/ground_map/18_cached_tiles.js).
-async fn cached_tiles(tiles: Vec<(u32, u32, u32)>) -> Vec<Option<String>> {
+pub(in crate::telemetry_dashboard) async fn cached_tiles(
+    tiles: Vec<(u32, u32, u32)>,
+) -> Vec<Option<String>> {
     let list = serde_json::to_string(&tiles.iter().map(|t| [t.0, t.1, t.2]).collect::<Vec<_>>())
         .unwrap_or_default();
     let script = format!(

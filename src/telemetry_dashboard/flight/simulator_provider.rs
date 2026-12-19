@@ -1,6 +1,7 @@
 //! Select the station's simulator from its public package metadata.
 use super::layout::ThemeConfig;
 use super::*;
+use crate::telemetry_dashboard::map::place_preview::OverlayPreview;
 use dioxus::prelude::*;
 
 const PROVIDER_PATH: &str = "/api/station/simulator";
@@ -175,6 +176,7 @@ pub(in crate::telemetry_dashboard) fn SimulatorPage(
         ProviderContent { title: "Simulator", selection,
             flight_plans: Some(rsx! {
                 section { class: "gs-card", "data-flight-plans": "", style: "min-width:0;",
+                    OverlayPreview {}
                     super::flight_plans_view::FlightSimPanel { theme: theme.clone() }
                 }
             }),

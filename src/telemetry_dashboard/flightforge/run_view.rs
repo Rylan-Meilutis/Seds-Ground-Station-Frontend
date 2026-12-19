@@ -7,6 +7,7 @@ use serde_json::Value;
 
 use super::run_results;
 use super::run_units::{DisplayUnit, NO_ABSOLUTE, NO_GAUGE, compact};
+use crate::telemetry_dashboard::map::place_preview::{PlaceEditor, SavedSite};
 use crate::telemetry_dashboard::{
     info_modal::InfoButton, list_keys, remembered_details, settings::number_field::NumberWithUnit,
 };
@@ -191,8 +192,17 @@ fn new_run(
                 }
             }
         }
-        if state.site_pressure().is_some() {
-            p { class: "gs-disabled-reason", "Station location and weather are unavailable." }
+        if state.supports_places() {
+            PlaceEditor {on_choose:move |place|{
+                page.write().select_place(place);
+                on_change.call(());
+            }}
+            if let Some(place)=state.conditions.place.as_ref() {
+                SavedSite { place:place.clone() }
+            }
+        } else {
+            PlaceEditor {}
+            p {class:"gs-disabled-reason","This station cannot save locations with runs."}
         }
         {problems(state.other_problems())}
         if !state.missing().is_empty() {
@@ -338,20 +348,7 @@ fn field(
 }
 
 // This timestamp describes the user's own input. Station progress and freshness use the host.
-fn edit_time() -> String {
-    #[cfg(target_arch = "wasm32")]
-    let now = time::OffsetDateTime::from_unix_timestamp((js_sys::Date::now() / 1000.0) as i64);
-    #[cfg(not(target_arch = "wasm32"))]
-    let now = Ok::<_, time::error::ComponentRange>(time::OffsetDateTime::now_utc());
-    now.ok()
-        .and_then(|time| {
-            time.format(time::macros::format_description!(
-                "[year]-[month]-[day]T[hour]:[minute]:[second]Z"
-            ))
-            .ok()
-        })
-        .unwrap_or_default()
-}
+use crate::telemetry_dashboard::map::place_preview::now_rfc3339 as edit_time;
 
 fn problems<'a>(list: impl IntoIterator<Item = &'a Problem>) -> Element {
     rsx! {
@@ -420,6 +417,9 @@ fn result_view(
             if !run.model_current { p { class: "gs-notice gs-notice--warn", "This result uses an earlier model." } }
             if !run.tables_here { p { class: "gs-notice gs-notice--warn", "The original tables are unavailable." } }
             {problems(run.error.iter().chain(&run.messages))}
+            if let Some(place)=run.conditions.as_ref().and_then(|c|c.place.as_ref()) {
+                SavedSite {place:place.clone()}
+            }
             {run_results::figures(&state.about, &run.results, metric)}
             {run_results::graphs(&state.about, &run.kind, &state.series, metric)}
         }

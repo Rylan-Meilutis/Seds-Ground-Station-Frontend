@@ -3,7 +3,10 @@ use super::*;
 use dioxus::prelude::*;
 use serde_json::Value;
 
-pub(super) async fn read_object(path: &str, name: &str) -> Result<Value, String> {
+pub(in crate::telemetry_dashboard) async fn read_object(
+    path: &str,
+    name: &str,
+) -> Result<Value, String> {
     let owner = recording_download::ExportOwner::capture_observer_selected(|| true)
         .map_err(|_| "The station connection changed.".to_owned())?;
     let context = incoming_epoch::context_for_path(path, false);

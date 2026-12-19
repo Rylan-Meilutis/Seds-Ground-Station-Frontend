@@ -1,0 +1,98 @@
+.gs26-place, .gs26-place-editor, .gs26-place-list, .gs26-preview-layers {
+    display: grid;
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--gs-space-2);
+    overflow-wrap: break-word;
+}
+.gs26-place :is(.gs-btn, .gs-form-row input) {
+    min-width: 0;
+    min-height: 44px;
+    max-width: 100%;
+    box-sizing: border-box;
+    font: inherit;
+    white-space: normal;
+    overflow-wrap: break-word;
+}
+/* Leave room for the font's full ascent and descent on every wrapped line. */
+.gs26-place .gs-btn {
+    height: auto !important;
+    line-height: 1.4 !important;
+}
+.gs26-place > button, .gs26-place-editor > button, .gs26-place-list > button {
+    justify-self: start;
+    width: fit-content;
+}
+.gs26-place-editor > .gs-btn-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--gs-space-2);
+}
+.gs26-place-editor > .gs-btn-row > .gs-btn { width: auto; }
+.gs26-place-editor .gs-form-row input {
+    width: 100%;
+    color: var(--gs-text);
+    background: var(--gs-surface);
+    border: 1px solid var(--gs-line);
+    border-radius: var(--gs-radius);
+    padding: var(--gs-space-2);
+}
+.gs26-place-editor .gs26-map-layer-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--gs-space-2);
+    min-height: 44px;
+    cursor: pointer;
+}
+.gs26-place-editor .gs26-map-layer-row input { flex: none; }
+/* Keep the main Map's control column beside the image. Even the smallest
+   viewport can show the entire fitted prediction without covering a marker. */
+.gs26-place-frame {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    column-gap: var(--gs-space-2);
+    /* Leave space below the map for all three distances at double text size. */
+    max-width: clamp(18rem, 85vh, 48rem);
+    min-width: 0;
+}
+.gs26-place-frame > p { grid-column: 1 / -1; }
+.gs26-place-frame .gs26-map-zoom-controls {
+    display: grid;
+    border: 1px solid var(--gs-line);
+    border-radius: var(--gs-radius);
+    overflow: hidden;
+}
+.gs26-place-frame .gs26-map-zoom-controls .gs-btn {
+    width: 44px;
+    min-width: 44px;
+    font-size: var(--gs-text-lg) !important;
+    padding: 0 !important;
+    border: 0;
+    border-radius: 0 !important;
+    outline-offset: calc(-1 * var(--gs-space-1));
+}
+.gs26-place-frame .gs26-map-zoom-controls .gs-btn + .gs-btn {
+    border-top: 1px solid var(--gs-line);
+}
+.gs26-place-surface {
+    width: 100%;
+    max-width: 48rem;
+    aspect-ratio: 8 / 5;
+    overflow: hidden;
+    border-radius: var(--gs-radius);
+    background: var(--gs-surface-2);
+    outline: 1px solid var(--gs-line);
+}
+.gs26-place-surface[data-place-grid] { touch-action: none; cursor: crosshair; user-select: none; }
+.gs26-place-surface svg { pointer-events: none; display: block; }
+.gs26-preview-distances {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--gs-space-3);
+    margin: 0;
+}
+.gs26-preview-distances dd { margin: 0; font-weight: 600; }
+.gs26-preview-distances dt { color: var(--gs-text-muted); }
+.gs26-place-list { max-height: 18rem; overflow-y: auto; }

@@ -512,7 +512,7 @@ function renderRasterFallbackMap() {
         layers.markers.push(overlay.lastChild);
     };
 
-    const overlaySvg = rasterFallbackOverlaySvg(project, width, height);
+    const overlaySvg = rasterFallbackOverlaySvg(project, width, height, container);
     if (overlaySvg) {
         overlay.appendChild(overlaySvg);
         layers.markers.push(overlaySvg);

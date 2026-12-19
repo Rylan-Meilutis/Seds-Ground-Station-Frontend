@@ -316,6 +316,20 @@ function mapOverlayLabelCandidates(kind, w, h) {
     return out;
 }
 
+function labelCandidatesInViewport(item, viewport) {
+    const offsets = mapOverlayLabelCandidates(item.kind, item.w, item.h);
+    if (!viewport || !(viewport.width > 0 && viewport.height > 0) ||
+        item.x < 0 || item.x > viewport.width || item.y < 0 || item.y > viewport.height) return offsets;
+    const lastX = Math.max(0, viewport.width - item.w);
+    const lastY = Math.max(0, viewport.height - item.h);
+    const fits = ([dx, dy]) => item.x + dx >= 0 && item.x + dx <= lastX && item.y + dy >= 0 && item.y + dy <= lastY;
+    const clamped = offsets.filter(offset => !fits(offset)).map(([dx, dy]) => [
+        Math.max(0, Math.min(item.x + dx, lastX)) - item.x,
+        Math.max(0, Math.min(item.y + dy, lastY)) - item.y,
+    ]);
+    return offsets.filter(fits).concat(clamped);
+}
+
 function mapOverlayBoxOverlap(a, b, pad) {
     const dx = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) + pad;
     const dy = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) + pad;
@@ -327,15 +341,34 @@ function mapOverlayBoxOverlap(a, b, pad) {
 /// Returns, in input order, {dx, dy, visible, crowded}: the label's top-left
 /// offset from its point, whether it is shown, and whether a pinned label had
 /// to overlap something because no spot was free.
-function layoutMapOverlayLabels(items, obstacles) {
+function layoutMapOverlayLabels(items, obstacles, viewport) {
     const list = Array.isArray(items) ? items : [];
-    const placed = (Array.isArray(obstacles) ? obstacles : []).filter(Boolean).map(b => ({x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1}));
+    const controls = viewport?.controls || [];
+    const placed = [...(Array.isArray(obstacles) ? obstacles : []), ...controls].filter(Boolean);
     const order = list.map((_, i) => i).sort((a, b) => (list[a].priority - list[b].priority) || (a - b));
     const out = new Array(list.length);
     for (const i of order) {
         const item = list[i];
-        const candidates = mapOverlayLabelCandidates(item.kind, item.w, item.h);
+        const candidates = labelCandidatesInViewport(item, viewport);
         const boxAt = ([dx, dy]) => ({x0: item.x + dx, y0: item.y + dy, x1: item.x + dx + item.w, y1: item.y + dy + item.h});
+        // At the edges a control can cover every ordinary caption position. Also try
+        // the nearest positions just outside it, keeping the marker at its true point.
+        if (controls.length && item.x >= 0 && item.x <= viewport.width && item.y >= 0 && item.y <= viewport.height) {
+            const gap = MAP_OVERLAY_LABEL_PAD_PX + 1;
+            for (const [dx, dy] of candidates.slice()) {
+                const original = boxAt([dx,dy]);
+                for (const control of controls) {
+                    if (!mapOverlayBoxOverlap(original, control, MAP_OVERLAY_LABEL_PAD_PX)) continue;
+                    for (const offset of [
+                        [control.x0 - gap - item.w - item.x, dy], [control.x1 + gap - item.x, dy],
+                        [dx, control.y0 - gap - item.h - item.y], [dx, control.y1 + gap - item.y],
+                    ]) {
+                        const box = boxAt(offset);
+                        if (box.x0 >= 0 && box.y0 >= 0 && box.x1 <= viewport.width && box.y1 <= viewport.height) candidates.push(offset);
+                    }
+                }
+            }
+        }
         let chosen = null;
         let least = null;
         for (const candidate of candidates) {
@@ -380,6 +413,33 @@ function estimateMapOverlayLabelSize(text) {
     return [Math.ceil(String(text || "").length * 6.4 + 14), 18];
 }
 
+function staticPlaceLabelLines(text, availableWidth, measure = line => estimateMapOverlayLabelSize(line)[0]) {
+    const lines = [];
+    let line = "";
+    for (const word of text.split(/\s+/)) {
+        const joined = line ? `${line} ${word}` : word;
+        if (measure(joined) <= availableWidth) { line = joined; continue; }
+        if (line) lines.push(line);
+        line = "";
+        for (const letter of word) {
+            if (line && measure(line + letter) > availableWidth) {
+                lines.push(line);
+                line = "";
+            }
+            line += letter;
+        }
+    }
+    if (line || !lines.length) lines.push(line);
+    return lines;
+}
+
+function staticPlaceLabelMeasure() {
+    const context = document.createElement?.("canvas")?.getContext?.("2d");
+    if (!context) return line => estimateMapOverlayLabelSize(line)[0];
+    context.font = "700 11px system-ui,sans-serif";
+    return line => Math.ceil(context.measureText(line).width) + 14;
+}
+
 function createMapOverlayLabelElement(label) {
     const el = document.createElement("div");
     el.className = "gs26-map-overlay-label";
@@ -388,7 +448,7 @@ function createMapOverlayLabelElement(label) {
     if (label.role) el.dataset.role = label.role;
     el.dataset.priority = String(mapOverlayLabelPriority(label));
     el.textContent = label.text;
-    el.style.cssText = "pointer-events:none;white-space:nowrap;font:700 11px/1.2 system-ui,sans-serif;"
+    el.style.cssText = "pointer-events:none;white-space:normal;overflow-wrap:anywhere;width:max-content;box-sizing:border-box;font:700 11px/1.2 system-ui,sans-serif;"
         + "padding:2px 6px;border-radius:6px;background:rgba(15,23,42,0.82);color:#f8fafc;"
         + `border:1px solid ${label.color};`;
     return el;
@@ -429,17 +489,46 @@ function applyMapOverlayLabelState(entry) {
     if (el.dataset) el.dataset.declutter = entry.hidden ? (revealed ? "revealed" : "hidden") : (entry.crowded ? "crowded" : "placed");
 }
 
+// Floating controls share the Map stage, including the Rust-rendered view buttons outside
+// the map container. Measure them in the same CSS pixels as the projected captions.
+function mapOverlayControlBoxes(container) {
+    const stage = container?.closest?.(".gs26-map-stage");
+    if (!stage) return [];
+    const origin = container.getBoundingClientRect();
+    const boxes = [];
+    for (const element of stage.querySelectorAll(".gs26-map-view-buttons, .maplibregl-ctrl, .gs26-map-zoom-controls")) {
+        const rect = element.getBoundingClientRect();
+        if (rect.width && rect.height) boxes.push({
+            x0: rect.left - origin.left, y0: rect.top - origin.top,
+            x1: rect.right - origin.left, y1: rect.bottom - origin.top,
+        });
+    }
+    return boxes;
+}
+
 function layoutMapOverlayLabelsNow() {
     mapOverlayLabelLayoutFrame = null;
     if (!groundMap || typeof groundMap.project !== "function" || mapOverlayLabelEntries.length === 0) return;
     const project = groundMapProjector();
+    const container = groundMap.getContainer?.();
+    const viewport = container && {width: container.clientWidth, height: container.clientHeight,
+        controls: mapOverlayControlBoxes(container)};
+    if (viewport && viewport.width > 0) {
+        for (const entry of mapOverlayLabelEntries) {
+            if (entry.wrapWidth !== viewport.width) {
+                entry.el.style.maxWidth = `${viewport.width}px`;
+                entry.wrapWidth = viewport.width;
+                entry.size = null;
+            }
+        }
+    }
     const items = mapOverlayLabelEntries.map(entry => {
         const [x, y] = project(entry.label.latLng[0], entry.label.latLng[1]);
         const [w, h] = mapOverlayLabelSize(entry);
         entry.point = [x, y];
-        return {x, y, w, h, priority: entry.priority, kind: entry.label.kind};
+        return {x, y, w, h, priority: entry.priority, kind: entry.label.kind, role: entry.label.role};
     });
-    const layout = layoutMapOverlayLabels(items, mapOverlayLabelObstacles(project, mapOverlayLabelEntries.map(e => e.label)));
+    const layout = layoutMapOverlayLabels(items, mapOverlayLabelObstacles(project, mapOverlayLabelEntries.map(e => e.label)), viewport);
     layout.forEach((place, i) => {
         const entry = mapOverlayLabelEntries[i];
         entry.hidden = !place.visible;
@@ -473,8 +562,8 @@ function revealMapOverlayLabelsNear(point, radius) {
 function installMapOverlayLabelHooks() {
     if (!groundMap || mapOverlayLabelHooksMap === groundMap || typeof groundMap.on !== "function") return;
     mapOverlayLabelHooksMap = groundMap;
-    // Panning keeps screen distances; zoom, rotation, pitch and size change them.
-    for (const name of ["zoom", "rotate", "pitch", "resize"]) {
+    // Recompute place-name edge placement after a pan as well as when scales change.
+    for (const name of ["moveend", "zoom", "rotate", "pitch", "resize"]) {
         groundMap.on(name, safeMapCallback(`overlay labels ${name}`, scheduleMapOverlayLabelLayout));
     }
     groundMap.on("mousemove", safeMapCallback("overlay labels hover", (event) => {
@@ -556,7 +645,7 @@ function setGroundMapOverlays(providerId, overlays) {
 }
 
 /// SVG for the raster fallback map. `project(lat, lon)` gives container pixels.
-function rasterFallbackOverlaySvg(project, width, height) {
+function rasterFallbackOverlaySvg(project, width, height, container) {
     const overlays = mergedMapOverlays();
     if (overlays.length === 0) return null;
     const ns = "http://www.w3.org/2000/svg";
@@ -605,20 +694,24 @@ function rasterFallbackOverlaySvg(project, width, height) {
         if (p.dashed) el.setAttribute("stroke-dasharray", "8 6");
         svg.appendChild(el);
     }
+    const measure = labels.length ? staticPlaceLabelMeasure() : null;
     const items = labels.map(label => {
         const [x, y] = project(label.latLng[0], label.latLng[1]);
-        const [w, h] = estimateMapOverlayLabelSize(label.text);
-        return {x, y, w, h, priority: mapOverlayLabelPriority(label), kind: label.kind};
+        const lines = staticPlaceLabelLines(label.text, width, measure);
+        const w = Math.max(...lines.map(measure));
+        const h = 18 + 14 * (lines.length - 1);
+        return {x, y, w, h, lines, priority: mapOverlayLabelPriority(label), kind: label.kind, role: label.role};
     });
     // The static fallback has no hover: hidden labels are left out.
-    const layout = layoutMapOverlayLabels(items, mapOverlayLabelObstacles(project, labels));
+    const viewport = {width, height, controls: mapOverlayControlBoxes(container)};
+    const layout = layoutMapOverlayLabels(items, mapOverlayLabelObstacles(project, labels), viewport);
     labels.forEach((label, i) => {
         const place = layout[i];
         if (!place.visible) return;
         const item = items[i];
         const text = document.createElementNS(ns, "text");
         text.setAttribute("x", (item.x + place.dx + 6).toFixed(1));
-        text.setAttribute("y", (item.y + place.dy + item.h - 5).toFixed(1));
+        text.setAttribute("y", (item.y + place.dy + 13).toFixed(1));
         text.setAttribute("text-anchor", "start");
         text.setAttribute("fill", "#f8fafc");
         text.setAttribute("stroke", "#0f172a");
@@ -626,8 +719,19 @@ function rasterFallbackOverlaySvg(project, width, height) {
         text.setAttribute("paint-order", "stroke");
         text.setAttribute("font-size", "11");
         text.setAttribute("font-weight", "700");
+        text.setAttribute("font-family", "system-ui,sans-serif");
         text.setAttribute("data-priority", String(item.priority));
-        text.textContent = label.text;
+        if (item.lines.length === 1) {
+            text.textContent = label.text;
+        } else {
+            item.lines.forEach((line, index) => {
+                const span = document.createElementNS(ns, "tspan");
+                span.setAttribute("x", text.getAttribute("x"));
+                span.setAttribute("dy", index ? "14" : "0");
+                span.textContent = line;
+                text.appendChild(span);
+            });
+        }
         svg.appendChild(text);
     });
     return svg;
