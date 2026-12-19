@@ -701,10 +701,7 @@ pub(in crate::telemetry_dashboard) fn SimRuns(theme: ThemeConfig) -> Element {
     let models: Vec<Value> = cat["motor_models"].as_array().cloned().unwrap_or_default();
     let presets: Vec<Value> = cat["presets"].as_array().cloned().unwrap_or_default();
     let (preset_id, preset_choices) = super::simulator_page::preset_choices(&presets, &fm.preset);
-    let losses: Vec<f64> = cat["radio_loss_pct"]
-        .as_array()
-        .map(|a| a.iter().filter_map(f).collect())
-        .unwrap_or_default();
+    let losses = form::loss_choices(&cat, &fm.radio_loss_pct);
     let model = models
         .iter()
         .find(|m| m["id"] == fm.motor_model.as_str())
@@ -1083,27 +1080,29 @@ pub(in crate::telemetry_dashboard) fn SimRuns(theme: ThemeConfig) -> Element {
                     } },
                 }
             }
-            fieldset { "data-sim-engines": "", style: "display:grid;gap:6px;border:1px solid {theme.border_soft};border-radius:10px;padding:8px;min-width:0;margin:0;",
-                legend { style: "font-size:13px;font-weight:700;", "What to run" }
-                div { style: "display:flex;gap:6px;flex-wrap:wrap;",
-                    for e in engines.iter() {
-                        button { key: "{e[\"id\"].as_str().unwrap_or(\"\")}", r#type: "button", class: "gs-btn",
-                            "data-sim-engine": "{e[\"id\"].as_str().unwrap_or(\"\")}",
-                            "aria-pressed": if fm.kind == e["id"].as_str().unwrap_or("") { "true" } else { "false" },
-                            disabled: e["available"] != true,
-                            title: "{e[\"reason\"].as_str().unwrap_or(\"\")}",
-                            style: if fm.kind == e["id"].as_str().unwrap_or("") { format!("border-color:{};font-weight:700;", theme.info_accent) } else { String::new() },
-                            onclick: { let id = e["id"].as_str().unwrap_or("").to_string(); move |_| { let id = id.clone(); set(&move |f: &mut Form| f.kind = id.clone()); } },
-                            "{e[\"label\"].as_str().unwrap_or(\"\")}"
+            if !engines.is_empty() {
+                fieldset { "data-sim-engines": "", style: "display:grid;gap:6px;border:1px solid {theme.border_soft};border-radius:10px;padding:8px;min-width:0;margin:0;",
+                    legend { style: "font-size:13px;font-weight:700;", "What to run" }
+                    div { style: "display:flex;gap:6px;flex-wrap:wrap;",
+                        for e in engines.iter() {
+                            button { key: "{e[\"id\"].as_str().unwrap_or(\"\")}", r#type: "button", class: "gs-btn",
+                                "data-sim-engine": "{e[\"id\"].as_str().unwrap_or(\"\")}",
+                                "aria-pressed": if fm.kind == e["id"].as_str().unwrap_or("") { "true" } else { "false" },
+                                disabled: e["available"] != true,
+                                title: "{e[\"reason\"].as_str().unwrap_or(\"\")}",
+                                style: if fm.kind == e["id"].as_str().unwrap_or("") { format!("border-color:{};font-weight:700;", theme.info_accent) } else { String::new() },
+                                onclick: { let id = e["id"].as_str().unwrap_or("").to_string(); move |_| { let id = id.clone(); set(&move |f: &mut Form| f.kind = id.clone()); } },
+                                "{e[\"label\"].as_str().unwrap_or(\"\")}"
+                            }
                         }
                     }
-                }
-                for e in engines.iter().filter(|e| fm.kind == e["id"].as_str().unwrap_or("")) {
-                    p { key: "{e[\"id\"].as_str().unwrap_or(\"\")}", style: "margin:0;font-size:12px;color:{theme.text_muted};", "{e[\"description\"].as_str().unwrap_or(\"\")}" }
-                }
-                for e in engines.iter().filter(|e| e["available"] != true) {
-                    p { key: "r{e[\"id\"].as_str().unwrap_or(\"\")}", "data-sim-engine-reason": "{e[\"id\"].as_str().unwrap_or(\"\")}", style: "margin:0;font-size:12px;color:{theme.text_muted};",
-                        strong { "{e[\"label\"].as_str().unwrap_or(\"\")}: " } "{e[\"reason\"].as_str().unwrap_or(\"\")}" }
+                    for e in engines.iter().filter(|e| fm.kind == e["id"].as_str().unwrap_or("")) {
+                        p { key: "{e[\"id\"].as_str().unwrap_or(\"\")}", style: "margin:0;font-size:12px;color:{theme.text_muted};", "{e[\"description\"].as_str().unwrap_or(\"\")}" }
+                    }
+                    for e in engines.iter().filter(|e| e["available"] != true) {
+                        p { key: "r{e[\"id\"].as_str().unwrap_or(\"\")}", "data-sim-engine-reason": "{e[\"id\"].as_str().unwrap_or(\"\")}", style: "margin:0;font-size:12px;color:{theme.text_muted};",
+                            strong { "{e[\"label\"].as_str().unwrap_or(\"\")}: " } "{e[\"reason\"].as_str().unwrap_or(\"\")}" }
+                    }
                 }
             }
             div { class: "gs26-sim-form-grid gs26-sim-model-row",

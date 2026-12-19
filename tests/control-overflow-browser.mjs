@@ -202,7 +202,19 @@ async function destination(page,id) {
     await page.locator(scope).waitFor({state:embedded[id]?'attached':'visible'});
     assert.equal(await page.locator(main).count(),1,'Exactly one primary workspace identity');
     assert.equal(await link.getAttribute('aria-current'),'page','Selected navigation link for '+id);
-    if(id==='simulator')await page.locator(scope+' [data-flight-sim]').waitFor();
+    if(id==='simulator'){
+        await page.locator(scope+' [data-flight-sim]').waitFor();
+        // A catalogue without engines or radio loss choices: no empty "What to run"
+        // box, and the radio loss select shows the default.
+        const form=page.locator(scope+' [data-sim-run-form]');
+        await form.waitFor({timeout:5000}).catch(()=>{});
+        if(await form.count()){
+            assert.equal(await form.locator('[data-sim-engines]').count(),0,'Empty "What to run" box shown');
+            const loss=form.locator('[data-sim-field="radio_loss_pct"]');
+            assert.deepEqual(await loss.locator('option').evaluateAll(o=>o.map(x=>x.textContent.trim())),['0 %']);
+            assert.equal(await loss.inputValue(),'0');
+        }
+    }
     if(id==='flightforge')await page.locator(scope).getByRole('heading',{name:'FlightForge',exact:true}).waitFor();
     if(id==='data-export')await page.locator(scope).getByRole('heading',{name:'Data Export',exact:true}).waitFor();
     if(embedded[id]) {

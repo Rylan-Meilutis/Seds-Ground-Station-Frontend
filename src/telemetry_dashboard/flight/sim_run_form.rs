@@ -268,6 +268,24 @@ pub(crate) fn build(f: &Form, catalog: &Value) -> Result<Value, String> {
     Ok(Value::Object(r))
 }
 
+/// The radio loss choices: the station's list, plus the form's own value
+/// (the station's default, else 0 %) when the list lacks it or is missing,
+/// so the select always shows the chosen value.
+pub(crate) fn loss_choices(catalog: &Value, current: &str) -> Vec<f64> {
+    let mut choices: Vec<f64> = catalog["radio_loss_pct"]
+        .as_array()
+        .map(|a| a.iter().filter_map(Value::as_f64).filter(|v| v.is_finite()).collect())
+        .unwrap_or_default();
+    if let Ok(value) = current.trim().parse::<f64>()
+        && value.is_finite()
+        && !choices.contains(&value)
+    {
+        choices.push(value);
+        choices.sort_by(f64::total_cmp);
+    }
+    choices
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -293,6 +311,22 @@ mod tests {
         assert_eq!(r["kind"], "flight");
         assert!(r.get("wind").is_none(), "the planner's weather unless set");
         assert!(r["target_apogee_m"].as_f64().unwrap() > 0.0);
+    }
+
+    #[test]
+    fn the_radio_loss_select_always_holds_the_chosen_value() {
+        let c = catalog();
+        let f = Form::from_catalog(&c);
+        let station = loss_choices(&c, &f.radio_loss_pct);
+        assert!(station.contains(&0.0));
+        // No list from the station: the default alone, not an empty select.
+        let bare = json!({"motor_models": [{"id": "only", "default": true}]});
+        let f = Form::from_catalog(&bare);
+        assert_eq!(loss_choices(&bare, &f.radio_loss_pct), vec![0.0]);
+        // A preset's value outside the list is added in order.
+        let listed = json!({"radio_loss_pct": [0.0, 10.0, 50.0]});
+        assert_eq!(loss_choices(&listed, "30"), vec![0.0, 10.0, 30.0, 50.0]);
+        assert_eq!(loss_choices(&listed, "10"), vec![0.0, 10.0, 50.0]);
     }
 
     #[test]
