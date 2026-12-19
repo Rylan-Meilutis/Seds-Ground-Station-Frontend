@@ -63,6 +63,22 @@ An observed event pops in; a predicted one is ghosted ("Predicted main
 parachute") until the real one replaces it. A vehicle with several stages gets
 one track per stage after its separation, named by the station in the legend.
 
+**Live predicted apogee.** While the station is in flight (`stage_now`
+`in_flight` in `GET /api/live_prediction`), Mission Live (under the programme,
+for an operator), the Map tab and the Dashboard show a "Predicted apogee" card:
+the station's live apogee from the newest rocket data in the altitude unit it
+serves, with its 90 % band ("X (lo–hi, 90 %)", the band's inputs behind the
+(i)), what it rests on ("Motor burning", "Coasting: apogee in N s", "Climb
+over: the highest altitude measured"), and its age ("Updated N s ago"). It is
+always badged "Prediction". With no new prediction for the station's
+`stale_after_s` (3 s) it gets a "Stale" badge, the number dims and the line
+says "No new prediction for N s". The FC's measured apogee shows below it once
+the station has it. The path ahead is the station's predicted path (the dashed
+line here and the map's `predicted_path` layer). After the flight, the flight
+review's Prediction accuracy draws how this number converged on the actual
+apogee (the band, the prediction and the actual, with the error at the
+milestones).
+
 **When it shows (the layout rule).** The programme's classic layouts (hero,
 grid, tiles, interview) switch when the station's flight state says the rocket
 is flying (InFlight), has landed (Landed, Recovery), or says Launch with the

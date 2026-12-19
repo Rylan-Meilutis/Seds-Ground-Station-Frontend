@@ -4343,6 +4343,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                                 },
                                             }
                                         }
+                                        live_apogee_view::LiveApogeeCard { theme: theme.clone(), place: "dashboard".to_string(), runtime: true }
                                         custom_dashboard::CustomDashboard {theme:theme.clone(),data_layout:layout.data_tab.clone(),battery:layout.battery.clone(),valve_labels:custom_dashboard::layout_valve_labels(&layout.state_tab),test_fire_mode:igt::shows_stand_panels(layout.test_fire_mode)}
                                         if *ground_station_view.read() && auth::can_view_actions() && !workspace.contains(MainTab::Actions) && flight_state.read().as_str() == "Aborted" {
                                             for policy_view_key in [station_mode_observer::connection_view_key()] { gse_panel::ClearGseAbort { key: "{policy_view_key}",} }
@@ -4401,6 +4402,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                 MainTab::Map => rsx! {
                                     // The live predictor's map layers (landing_area, predicted_path).
                                     simulator_page::LivePredictionRuntime {}
+                                    live_apogee_view::LiveApogeeCard { theme: theme.clone(), place: "map".to_string() }
                                     MapTab {
                                         rocket_gps: rocket_gps,
                                         user_gps: user_gps,

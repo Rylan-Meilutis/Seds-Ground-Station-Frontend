@@ -352,6 +352,8 @@ pub(crate) fn LiveStreamTab(
             // against the live channels, a flight's burn and impulse).
             if system_overview.is_some() && !manager_mode {
                 super::motor_prediction_view::MissionMotorPanel { theme: theme.clone() }
+                // In flight: the live predicted apogee with its band and age.
+                super::live_apogee_view::LiveApogeeCard { theme: theme.clone(), place: "mission".to_string() }
             }
             // Broadcast settings, audio, rundown, instant replay and roles.
             if manager_mode && cfg.can_manage_stream && *edit_mode.read() && !program_only {
