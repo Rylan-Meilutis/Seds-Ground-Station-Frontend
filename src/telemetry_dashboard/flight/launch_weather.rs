@@ -52,7 +52,7 @@ pub(in crate::telemetry_dashboard) fn LaunchWeatherCard(
     }
     // The planner's own fieldsets ("Target and weather").
     let fieldset_style = format!(
-        "display:grid;gap:8px;border:1px solid {};border-radius:10px;padding:10px;min-width:0;",
+        "display:grid;grid-template-columns:minmax(0,1fr);gap:8px;border:1px solid {};border-radius:10px;padding:10px;min-width:0;",
         theme.border_soft
     );
     let Some(v) = loaded else {
@@ -81,6 +81,8 @@ pub(in crate::telemetry_dashboard) fn LaunchWeatherCard(
         .offset(device_offset_minutes, device_time_zone())
         .map(|(offset, zone)| match zone {
             Some(z) => format!("Time zone: {z}, {}.", offset_text(offset)),
+            // A loaded plan without a zone name keeps its own offset.
+            None if d.kept_offset.is_some() => format!("Time zone: {}.", offset_text(offset)),
             None => format!("Time zone: {} (this device).", offset_text(offset)),
         });
     let options: Vec<crate::telemetry_dashboard::settings::form_controls::SelectOption> =
@@ -440,7 +442,7 @@ fn WeatherResult(
     let label_style = "flex:0 0 11rem;max-width:100%;font-weight:700;";
     let cell = "text-align:left;white-space:nowrap;padding:2px 16px 2px 0;";
     rsx! {
-        div { "data-launch-weather-result-status": "{w.status}", style: "display:grid;gap:6px;min-width:0;",
+        div { "data-launch-weather-result-status": "{w.status}", style: "display:grid;grid-template-columns:minmax(0,1fr);gap:6px;min-width:0;",
             p { style: "margin:0;display:flex;flex-wrap:wrap;gap:6px;align-items:center;",
                 span { class: "{status_class}", style: "{badge_style}", "data-launch-weather-status": "", "{status}" }
                 if let Some(l) = label { span { style: "overflow-wrap:anywhere;", "{l}" } }
