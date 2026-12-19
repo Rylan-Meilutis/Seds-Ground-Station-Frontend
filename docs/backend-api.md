@@ -1772,6 +1772,19 @@ plans against are the station parameters; changing one makes the plan stale and
 the station refuses to apply it until it is computed again. Shapes: [backend-contract.md](backend-contract.md) section 5.8.1; the
 station's documentation: GroundStation26 `docs/apogee-planner.md`.
 
+## Launch weather (Settings → Flight → Apogee planner)
+
+`GET /api/launch_weather` serves the station's one launch plan (date and time
+with its offset, a saved place or typed coordinates, typed values) and the
+weather it pulled for that hour: the status, the service and endpoint
+(forecast ahead, archive for old days), the hour, the fetch time, every
+surface value with its source and the wind profile. The card shows it as sent
+and reads it when shown and after a save. Editors (`can_edit`) save with
+`PUT /api/launch_weather {expected_revision, plan}` (`plan` null clears it);
+the station's `error` is shown on a refusal (400 invalid plan, 403, 409 stale
+revision). Viewers see the same card without inputs. Advisory: predictions
+only. Shapes: [backend-contract.md](backend-contract.md#launch-weather).
+
 ## Configured station preferences
 
 The ordinary station parameter catalog may add numeric or whole-number controls under `site.*`. A row can declare a finite set of labeled numeric choices, including a 0/1 switch. Use its stable `id`, the original value revision and the opaque `schema_revision` in a `PUT /api/station/parameters` following an explicit user save. The matching request member is `expected_schema_revision`. Only the server's `editable` rows can be written. After success, read `GET /api/station/parameters` again. Display a returned refusal, schema problem or saved-value explanation as supplied. An app talking to an older station keeps its existing parameter forms. [Wire example](backend-contract.md#configured-station-preferences)

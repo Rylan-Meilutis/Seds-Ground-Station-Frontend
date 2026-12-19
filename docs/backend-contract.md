@@ -502,6 +502,8 @@ schema. Where the path is built at run time, the variable segment is shown as
 | GET | `/api/simulator/settings` | → `{version, revision, section:"weather", settings:[{id, label, section, group, type:"bool"\|"integer"\|"select", unit, min?, max?, step?, options?:[{value, label, disabled_reason?}], default, value, configured, help, edit_permission, editable, updated_at_ms?, updated_by?}], manual:{entered_ms, entered_by, surface:{wind_mps, wind_from_deg, gust_mps, temp_c, pressure_hpa?, relative_humidity_pct?}, levels:[{h_agl_m, speed_mps, from_deg, temp_c?}]}\|null, manual_limits, provider:{enabled, name, observation_age_s?, aloft_model_run_ms?, last_error?, …}, ground_baro:{configured, latest?\|note}, precedence:[string], can_edit}` (GroundStation26 `docs/live-prediction.md`; fixtures `simulator/settings-viewer`, `simulator/settings-operator`; the list includes the Simulator's `run_kind` select `auto`/`flight`/`test_fire`, display only) | Settings › Ground Station › Weather, the Simulator Motor section's run kind select (disabled with the reason without `simulator_settings`) (the generic list rendered by type: toggle, whole number, select with disabled options showing why; one card per `group`), and the Simulator page's "Edit weather inputs" sheet | view_data; the section is listed when `settings/access` marks `simulator_weather_sources`/`simulator_manual_weather` editable | K (no Weather section) |
 | PUT | `/api/simulator/settings` | `{expected_revision, values:{id: value\|null}}` → the list; 400 bad value (nothing saved), 401/403 without `simulator_settings`/`send_commands`, 409 stale revision (`{error, current}`) | same: Save settings | simulator_settings | M |
 | PUT | `/api/simulator/manual_weather` | `{expected_revision, manual:{surface, levels}\|null}` → the list (the station stamps `entered_ms`, `entered_by`); 400 out of range | same: Save manual weather / Clear entry | simulator_settings | M |
+| GET | `/api/launch_weather` | → `{plan, revision, updated_at_ms, updated_by, weather, label, age_s, places, saved_sites, provider_enabled, rules, limits, advisory, can_edit, edit_permission, now_ms}` ([Launch weather](#launch-weather)) | Settings › Ground Station › Flight › Apogee planner: Launch weather card | view_data | K (no card on 404; other failures say so in the card) |
+| PUT | `/api/launch_weather` | `{expected_revision, plan\|null}` → the view; 400 `{error}` invalid plan, 403 without `simulator_settings`, 409 `{error, current}` stale revision | same: Save, Clear plan | simulator_settings | M (the station's `error` shown, the view read again) |
 | GET | `/api/station/parameters/audit` | → `{entries:[{at_ms, by, id, label, from, to, reset}]}` | not shown yet | view_data | — |
 
 GroundStation26 detail: `docs/backend/station-positions.md`,
@@ -2933,6 +2935,8 @@ A lost response must never trigger an automatic repeat.
 - `GET /api/fire_archive`
 - `PATCH /api/fire_archive/{id}`
 - `GET /api/fire_archive/{id}/thrust`
+- `GET /api/launch_weather`
+- `PUT /api/launch_weather`
 - `GET /api/apogee_planner`
 - `PUT /api/apogee_planner/settings`
 - `POST /api/apogee_planner/compute`
@@ -3170,3 +3174,45 @@ about, or a served row, has no declared level.
 Stream Manager reads `GET /api/studio/main-stream`. A supported station supplies the current `live` value, its process `instance_id`, the latest numeric `revision`, and the last recorded change with the operator and station time. The manager confirms Start or Stop before the app posts the intended state and both original stamps. Opening the manager or its audience link only reads the station.
 
 The audience page stays at the same programme address. While stopped it displays “Stream coming soon” and the station’s optional programme logo. It stops its video, data-scene and audio presentation. A station refusing or losing the session shows an unavailable state. An older station can continue to supply its existing programme. The receiving application never starts an external broadcast on its own.
+
+## Launch weather
+
+The apogee planner's Launch weather card (Settings › Ground Station › Flight)
+reads `GET /api/launch_weather` when it is shown and after each save; it has
+no timer. GroundStation26 `docs/launch-weather.md` describes the station side.
+Advisory only: the plan feeds predictions (the planner, Simulator runs), never
+Launch, ABORT, valves or commands.
+
+- `plan`: null or `{time, time_zone?, site, overrides}`. `time` is RFC 3339 with
+  its offset; the app builds it from the date and time typed and the device's
+  offset for that date (a loaded plan keeps its own offset until its date or
+  time is changed) and sends the device's IANA zone name when it knows it.
+  `site` is `{saved}` (one of `saved_sites`) or `{latitude, longitude,
+  altitude_m}`. `overrides` `{temperature_c, pressure_psia, wind_m_s,
+  wind_from_deg, relative_humidity_pct}`, each null or a typed value.
+- `places` (`launch_site`, `pad`, `ground_station`, `rocket`, each null or
+  `{label, latitude, longitude, altitude_m, …}`) fill the place select with
+  the station's labels; a null place or one without `altitude_m` is a disabled
+  option that says why ("not saved", "no position", "no altitude").
+- `weather`: null without a plan, else `{plan, hour_utc, place, altitude_m,
+  endpoint, service, model, valid_time, fetched_ms, status, note, conditions,
+  wind_profile, wind_profile_note, …}`. The card shows `status` as a badge and
+  `label` as sent, `note` as a warning while `status` is `offline`, `failed`,
+  `disabled`, `out_of_range`, `stale_cache` or `pending`, each value of
+  `conditions` with its `source` (`typed`, `weather_service`,
+  `standard_atmosphere`, …) and the `wind_profile` rows (`height_agl_m`,
+  `speed_m_s`, `from_deg`) with `wind_profile_note`.
+- `limits` (`[min, max]` per typed value and `altitude_m`, metric) check the
+  typed fields before saving; the station checks again.
+- `rules` (`service`, `forecast_days_ahead`, `archive_after_days`, `sent`) and
+  `advisory` are shown as sent (the rules behind the card's (i)).
+- `can_edit` false: no inputs or buttons; the card says the change needs
+  `edit_permission` (in words).
+- `PUT /api/launch_weather` `{expected_revision, plan}` (`plan` null clears):
+  the answer is the view. A refusal (400, 403, 409) shows the station's
+  `error` and the card reads the view again.
+- `GET /api/launch_weather/places` is not read by the app (the view carries
+  the same `places`); FlightForge's station client reads it.
+
+Contract fixtures: `launch-weather/view-empty`, `view-archive-typed`,
+`view-out-of-range`, `places`.

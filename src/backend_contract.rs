@@ -64,6 +64,11 @@ pub(crate) const COVERED: &[&str] = &[
     "fire-archive/list",
     // live_activity/tests.rs: the lock-screen readings the station names.
     "layout/live-summary",
+    // launch_weather/tests.rs `decodes_the_backend_fixtures`.
+    "launch-weather/places",
+    "launch-weather/view-archive-typed",
+    "launch-weather/view-empty",
+    "launch-weather/view-out-of-range",
     "live-prediction/record",
     "live-prediction/status",
     "flight-state/get-fill",

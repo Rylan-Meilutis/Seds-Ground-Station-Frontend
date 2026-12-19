@@ -717,6 +717,7 @@ pub(super) fn ApogeePlannerView(
                 }
             }
             }
+            super::launch_weather::LaunchWeatherCard { theme: theme.clone() }
             div { style: "display:flex;flex-wrap:wrap;gap:8px;align-items:center;",
                 if show_fetch {
                     button { r#type: "button", class: "gs-btn", disabled: !can_send || busy(), onclick: fetch, "Fetch forecast" }

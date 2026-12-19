@@ -36,6 +36,8 @@ STATION_SETTINGS = [
     "src/telemetry_dashboard/settings/station_settings/select_readout.rs",
     "src/telemetry_dashboard/settings/paired_settings.rs",
     "src/telemetry_dashboard/actions/actions_tab/mission_settings.rs",
+    # The apogee planner's launch weather card (Settings > Ground Station > Flight).
+    "src/telemetry_dashboard/flight/launch_weather.rs",
 ]
 FLIGHTFORGE_SOURCES = [
     "src/telemetry_dashboard/flightforge/mod.rs",
