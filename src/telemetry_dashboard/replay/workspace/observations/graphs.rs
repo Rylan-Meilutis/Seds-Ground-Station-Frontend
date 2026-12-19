@@ -3,6 +3,10 @@
 use crate::telemetry_dashboard::dashboard_messages::{
     format_timestamp_ms_clock, format_timestamp_ms_local_datetime,
 };
+use crate::telemetry_dashboard::graph_readout::{
+    GraphReadout, PlotBox, ReadoutPoint, ReadoutSeries, ReadoutSource, StaticReadout, XFormat,
+    plot_rect,
+};
 use dioxus::prelude::*;
 use serde_json::Value;
 use std::fmt::Write;
@@ -17,6 +21,10 @@ struct Trace {
     low: f64,
     high: f64,
     points: Vec<(i64, Option<f64>)>,
+    /// The drawn samples, for the graph readout (plot fractions and values).
+    marks: Vec<ReadoutPoint>,
+    /// Built once with the trace, so playback frames never rebuild it.
+    readout: ReadoutSource,
     issue: Option<&'static str>,
 }
 
@@ -84,6 +92,12 @@ fn prepare(doc: &Value, thrust: bool, start: i64, end: i64) -> Trace {
         low: 0.0,
         high: 0.0,
         points: vec![],
+        marks: vec![],
+        readout: ReadoutSource::of(StaticReadout {
+            x_label: String::new(),
+            x_format: XFormat::UtcMs,
+            series: vec![],
+        }),
         issue: None,
     };
     if trace.label.is_empty() {
@@ -119,10 +133,17 @@ fn prepare(doc: &Value, thrust: bool, start: i64, end: i64) -> Trace {
                     let _ = write!(trace.line, "L{x:.3} {y:.3} ");
                 }
                 gap = false;
+                trace.marks.push(ReadoutPoint {
+                    fx: x / 1000.0,
+                    fy: y / 100.0,
+                    x: *t as f64,
+                    y: *v,
+                });
             }
             trace.points = rows;
         }
     }
+    trace.readout = readout(&trace);
     trace
 }
 
@@ -143,6 +164,18 @@ fn recorded(overlay: &Value, start: i64, end: i64) -> Vec<Trace> {
     series(overlay)
         .map(|(doc, thrust)| prepare(doc, thrust, start, end))
         .collect()
+}
+
+/// The readout for one recorded graph: its own drawn samples, read in UTC network time.
+fn readout(trace: &Trace) -> ReadoutSource {
+    ReadoutSource::of(StaticReadout {
+        x_label: "Recorded network time".to_string(),
+        x_format: XFormat::UtcMs,
+        series: vec![ReadoutSeries {
+            points: trace.marks.clone(),
+            ..ReadoutSeries::new(trace.label.clone(), &trace.unit, "var(--gs-accent)")
+        }],
+    })
 }
 
 fn value_at(trace: &Trace, at: i64) -> String {
@@ -238,8 +271,10 @@ pub(super) fn RecordedGraphs(
                             span {{axis_number(trace.high)}}
                             if trace.low!=trace.high {span {{axis_number(trace.low)}}}
                         }
+                        div {class:"gs26-readout-host",
                         svg {view_box:"0 0 1000 100",preserve_aspect_ratio:"none",role:"img",
                             "aria-label":"{trace.label} against recorded network time",
+                            {plot_rect(PlotBox::new(0.0, 0.0, 1000.0, 100.0))}
                             path{d:"M0 99H1000 M0 95V100 M500 95V100 M1000 95V100",fill:"none",stroke:"currentColor",vector_effect:"non-scaling-stroke"}
                             path{d:"{trace.line}",fill:"none",stroke:"var(--gs-accent)",stroke_width:"2",
                                 stroke_linecap:"round",stroke_linejoin:"round",vector_effect:"non-scaling-stroke"}
@@ -247,6 +282,8 @@ pub(super) fn RecordedGraphs(
                                 line{"data-replay-chart-cursor":"{at_ms}",x1:"{cursor}",x2:"{cursor}",y1:"0",y2:"100",
                                     stroke:"currentColor",stroke_dasharray:"4 3",vector_effect:"non-scaling-stroke"}
                             }
+                        }
+                        GraphReadout { source: trace.readout.clone() }
                         }
                         div{class:"gs26-replay-plot-ticks",aria_label:"Recorded network time ticks",
                             span{"{first_tick}"}
@@ -306,6 +343,24 @@ mod tests {
         }
         assert_eq!(value_at(&t, 6), "Between recorded samples");
         assert_eq!(value_at(&t, 5), "7 lx");
+    }
+
+    #[test]
+    fn graph_readout_snaps_to_recorded_samples_and_skips_gaps() {
+        let t = prepare(
+            &json!({"label":"Ox tank","unit":"psi","points":[[1700000000000_i64,612.5],[1700000001000_i64,null],[1700000004000_i64,640.25]]}),
+            false,
+            1_700_000_000_000,
+            1_700_000_004_000,
+        );
+        // The gap is not a sample: near it, the readout snaps to a recorded value.
+        let hit = t.readout.hit(0.3).expect("a sample");
+        assert_eq!(hit.rows[0].value, "612.5 psi");
+        assert_eq!(hit.x, "22:13:20.000 UTC");
+        let hit = t.readout.hit(0.9).expect("a sample");
+        assert_eq!(hit.rows[0].value, "640.25 psi");
+        assert_eq!(hit.x_label, "Recorded network time");
+        assert!((hit.rows[0].fx - 1.0).abs() < 1e-9);
     }
 
     #[test]
