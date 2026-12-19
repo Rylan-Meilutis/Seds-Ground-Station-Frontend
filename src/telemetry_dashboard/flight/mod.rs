@@ -4,6 +4,7 @@
 use super::*;
 
 pub(super) mod apogee_band_view;
+pub(super) mod apogee_convergence_view;
 pub(super) mod apogee_planner;
 pub(super) mod burn_report_view;
 pub(super) mod fc_estimator_notice;

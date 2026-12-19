@@ -140,6 +140,8 @@ pub(crate) struct PredictionAccuracy {
     pub stages: Vec<StageRow>,
     pub refinements: Vec<StageRow>,
     pub apogee_chart: ApogeeChart,
+    /// The live apogee per in-flight update against the actual apogee.
+    pub apogee_convergence: super::apogee_convergence_view::ApogeeConvergence,
     pub landing_plot: LandingPlot,
     pub motor: Option<MotorAccuracy>,
     pub notes: Vec<String>,
@@ -558,6 +560,9 @@ pub(crate) fn PredictionAccuracySection(
                     div { style: "display:grid;grid-template-columns:minmax(0,1fr);gap:var(--gs-space-3);",
                         if !a.apogee_chart.points.is_empty() {
                             ApogeeChartView { chart: a.apogee_chart.clone(), theme: theme.clone() }
+                        }
+                        if !a.apogee_convergence.points.is_empty() {
+                            super::apogee_convergence_view::ApogeeConvergenceView { convergence: a.apogee_convergence.clone(), theme: theme.clone() }
                         }
                         if !a.landing_plot.reference.is_empty() {
                             LandingPlotView { plot: a.landing_plot.clone(), theme: theme.clone() }

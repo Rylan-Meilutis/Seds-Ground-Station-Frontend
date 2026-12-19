@@ -841,7 +841,13 @@ stage, label, seq, created_ms, t_s, detail, metrics: [{id, label, unit, predicte
 actual, error, error_pct, note}], landing: {predicted_lat_deg, predicted_lon_deg,
 distance_m, bearing_deg, note}}`; `error` = actual − predicted; `note` is the station's
 reason where there is no error), `apogee_chart` `{title, unit, x_label, points: [{t_s,
-value, stage, label, before_launch}], actual, actual_label}`, `landing_plot` `{title,
+value, stage, label, before_launch}], actual, actual_label}`, `apogee_convergence`
+`{title, unit, x_label, confidence, points: [{seq, t_s, apogee_m, low_m, high_m, basis,
+error_m, error_pct, band_held}], actual, actual_label, marks: [{id, label, t_s, apogee_m,
+low_m, high_m, error_m, error_pct}], within_5pct_from_s, within_1pct_from_s,
+band_held_share, updates}` (every live apogee update; drawn as the band, the prediction
+line and the dashed actual, with the milestones, the within-5 %/1 % times and the band's
+hit share as rows; absent or empty on an older station: not shown), `landing_plot` `{title,
 reference, actual, pad, predicted: [{label, stage, lat_deg, lon_deg, east_m, north_m}]}`,
 `motor` `{prediction_label, measured_label, rows}` (the `ComparisonRow` list) and
 `notes`. The UI computes no error and fills in no actual: it renders the per-stage and
