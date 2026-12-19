@@ -478,8 +478,7 @@ pub(super) fn ThrustPlot(
     let marks = review_details::markers::layout(markers, 0.0, t_max, w);
     rsx! {
         figure { style: "margin:0;min-width:0;width:100%;",
-            figcaption { "Thrust over time" }
-            div { "Thrust (N)" }
+            figcaption { "Thrust (N)" }
             svg { "data-thrust-plot": "", view_box: "-50 -10 {w + 60.0} {h + 40.0}", width: "100%", role: "img",
                 "aria-label": "Thrust curve, peak {f_max:.0} N over {t_max:.1} s",
                 style: "display:block;width:100%;height:auto;background:{theme.panel_background};",
@@ -1088,6 +1087,9 @@ mod tests {
         assert!(tile < section && section < chart);
         assert!(page.contains("kgf") && page.contains("Specific impulse (Isp)"));
         assert!(page.contains("Thrust (N)") && page.contains("Time (s)"));
+        // One title: the y axis caption, not a second "Thrust over time".
+        assert_eq!(page.matches("Thrust (N)").count(), 1);
+        assert!(!page.contains("Thrust over time"));
         assert!(
             !page.contains("max-width:720px")
                 && !page.contains("grid-template-columns:max-content")
