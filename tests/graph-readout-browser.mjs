@@ -23,7 +23,8 @@ async function readout(host){
         const pop=root.querySelector('[data-readout-pop]');
         const box=root.parentElement.getBoundingClientRect(), p=pop.getBoundingClientRect();
         const dots=[...root.querySelectorAll('.gs26-readout-dot')].map(d=>{const r=d.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2,w:r.width};});
-        return {shown:!pop.hidden,text:pop.innerText,inside:p.left>=box.left-0.5&&p.right<=box.right+0.5&&p.top>=box.top-0.5&&p.bottom<=box.bottom+0.5,
+        // A graph too small for the pop-up on any side inside it gets it just above (side "outside").
+        return {shown:!pop.hidden,text:pop.innerText,side:pop.dataset.side,inside:pop.dataset.side==='outside'?p.bottom<=box.top+0.5&&p.left>=box.left-0.5&&p.right<=box.right+0.5:p.left>=box.left-0.5&&p.right<=box.right+0.5&&p.top>=box.top-0.5&&p.bottom<=box.bottom+0.5,
             covers:dots.some(d=>d.x>=p.left&&d.x<=p.right&&d.y>=p.top&&d.y<=p.bottom),dots:dots.length,line:!root.querySelector('[data-readout-line]').hidden,
             background:getComputedStyle(pop).backgroundColor,color:getComputedStyle(pop).color};
     });
@@ -131,7 +132,7 @@ try{
             await picker.getByRole('button',{name:'Use view',exact:true}).click();
             const host=page.locator('[data-replay-chart="Shelf depth"] .gs26-readout-host');
             await host.waitFor();await host.scrollIntoViewIfNeeded();
-            await exercise(page,host,'replay',/Recorded network time[\s\S]*Shelf depth\s+(17|2\d) cm/,width<=768);
+            await exercise(page,host,'replay',/Network time\s+\d{2}:\d{2}:\d{2}\.\d{3}( [AP]M)?\s+Shelf depth\s+(17|2\d) cm/,width<=768);
             const plot=await host.locator('[data-readout-plot]').boundingBox();
             await page.mouse.move(plot.x+plot.width*0.999,plot.y+plot.height/2);await waitShown(host);
             assert.match((await readout(host)).text,/Shelf depth\s+27 cm/,'the last recorded sample, at the right edge');

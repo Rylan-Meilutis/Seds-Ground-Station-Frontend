@@ -57,6 +57,9 @@ pub(crate) enum XFormat {
     UtcMs,
     /// Another quantity with its unit ("m", "ft", "V").
     Unit(String),
+    /// Unix time in milliseconds, read with the graph's own clock formatter (the same one its
+    /// axis uses), so the readout and the axis share one time base.
+    Clock(fn(i64) -> String),
 }
 
 impl XFormat {
@@ -75,6 +78,8 @@ impl XFormat {
             Self::Milliseconds => duration_text(x / 1000.0),
             Self::UtcMs => utc_text(x),
             Self::Unit(unit) => with_unit(&number_text(x), unit),
+            Self::Clock(format) if x.is_finite() => format(x.round() as i64),
+            Self::Clock(_) => "no time".to_string(),
         }
     }
 }

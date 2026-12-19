@@ -95,7 +95,7 @@ fn prepare(doc: &Value, thrust: bool, start: i64, end: i64) -> Trace {
         marks: vec![],
         readout: ReadoutSource::of(StaticReadout {
             x_label: String::new(),
-            x_format: XFormat::UtcMs,
+            x_format: XFormat::Clock(super::super::timeline::clock_label),
             series: vec![],
         }),
         issue: None,
@@ -166,11 +166,12 @@ fn recorded(overlay: &Value, start: i64, end: i64) -> Vec<Trace> {
         .collect()
 }
 
-/// The readout for one recorded graph: its own drawn samples, read in UTC network time.
+/// The readout for one recorded graph: its own drawn samples, read on the Replay clock
+/// (network time to the millisecond, like the workspace's cursor).
 fn readout(trace: &Trace) -> ReadoutSource {
     ReadoutSource::of(StaticReadout {
-        x_label: "Recorded network time".to_string(),
-        x_format: XFormat::UtcMs,
+        x_label: "Network time".to_string(),
+        x_format: XFormat::Clock(super::super::timeline::clock_label),
         series: vec![ReadoutSeries {
             points: trace.marks.clone(),
             ..ReadoutSeries::new(trace.label.clone(), &trace.unit, "var(--gs-accent)")
@@ -356,10 +357,14 @@ mod tests {
         // The gap is not a sample: near it, the readout snaps to a recorded value.
         let hit = t.readout.hit(0.3).expect("a sample");
         assert_eq!(hit.rows[0].value, "612.5 psi");
-        assert_eq!(hit.x, "22:13:20.000 UTC");
+        assert_eq!(
+            hit.x,
+            super::super::super::timeline::clock_label(1_700_000_000_000)
+        );
+        assert!(hit.x.contains(".000"), "to the millisecond: {}", hit.x);
         let hit = t.readout.hit(0.9).expect("a sample");
         assert_eq!(hit.rows[0].value, "640.25 psi");
-        assert_eq!(hit.x_label, "Recorded network time");
+        assert_eq!(hit.x_label, "Network time");
         assert!((hit.rows[0].fx - 1.0).abs() < 1e-9);
     }
 

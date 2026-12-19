@@ -3,8 +3,9 @@
 // places the pop-up. It only listens: no default action is prevented, so the page still scrolls.
 (() => {
     const clamp = (n, min, max) => Math.max(min, Math.min(n, max));
-    // The pop-up beside the snapped samples (right, else left), else above or below them; always
-    // inside the graph box. `points` are the samples' marks in box pixels.
+    // The pop-up beside the snapped samples (right, else left), else above or below them, inside
+    // the graph box; only a graph too small for any of those gets it just above the box.
+    // `points` are the samples' marks in box pixels.
     function place(box, size, points, gap = 12, pad = 4) {
         const marks = points.length ? points : [{x: box.w / 2, y: box.h / 2}];
         const xs = marks.map(p => p.x), ys = marks.map(p => p.y);
@@ -15,9 +16,9 @@
         const left = clamp((minX + maxX) / 2 - size.w / 2, pad, Math.max(pad, box.w - size.w - pad));
         if (minY - gap - size.h >= pad) return {left, top: minY - gap - size.h, side: 'above'};
         if (maxY + gap + size.h <= box.h - pad) return {left, top: maxY + gap, side: 'below'};
-        // No free side: the larger margin, still inside the graph.
-        return minY > box.h - maxY ? {left, top: pad, side: 'above'}
-            : {left, top: Math.max(pad, box.h - size.h - pad), side: 'below'};
+        // No free side inside a short, narrow graph: just above the graph, so the samples stay
+        // readable (never covering them matters more than staying inside the box).
+        return {left, top: Math.min(minY, 0) - gap - size.h, side: 'outside'};
     }
     // The zoomed part of a time plot's window ([0, 1] when not zoomed), from its time axis.
     function windowOf(ticks) {

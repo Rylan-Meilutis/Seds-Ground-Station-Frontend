@@ -162,3 +162,10 @@ fn the_bridge_and_controller_stay_display_only() {
     }
     assert!(bridge_script("gs26-readout-1").contains("gs26MountGraphReadout('gs26-readout-1'"));
 }
+
+#[test]
+fn a_clock_format_uses_the_graphs_own_formatter() {
+    let clock = XFormat::Clock(|ms| format!("clock {ms}"));
+    assert_eq!(clock.text(1_700_000_000_123.4), "clock 1700000000123");
+    assert_eq!(clock.text(f64::NAN), "no time");
+}
