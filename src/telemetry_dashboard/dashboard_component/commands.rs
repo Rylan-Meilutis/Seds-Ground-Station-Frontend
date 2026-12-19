@@ -31,6 +31,8 @@ pub(in crate::telemetry_dashboard) fn send_confirmed_cmd(cmd: &str, owner: Comma
         Ok(()) => {
             *COMMAND_SEND_ERROR.write() = None;
             log!("[CMD] dispatched cmd='{cmd}'");
+            // After the send: shows the HITL valve warning, changes nothing.
+            hitl_launch_notice::note_sent(&ACTION_POLICY_SIGNAL.peek(), cmd);
             schedule_action_policy_resync();
         }
         Err(error) => {

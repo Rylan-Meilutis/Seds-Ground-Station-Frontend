@@ -13,6 +13,7 @@ pub(super) mod command_owner;
 pub(super) mod control_progress;
 pub(super) mod disabled_reason;
 pub(super) mod gse_panel;
+pub(super) mod hitl_launch_notice;
 pub(super) mod launch_zero_notice;
 pub(super) mod neutral_request_owner;
 pub(super) mod plumbing_drive;

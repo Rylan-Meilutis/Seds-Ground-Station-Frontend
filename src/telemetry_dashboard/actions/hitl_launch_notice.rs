@@ -1,0 +1,131 @@
+//! HITL: a Launch was sent and Reset all boards has not completed since
+//! (GroundStation action policy `hitl_launch_reset`, to-do 413). The boards
+//! may still be in the launch state. The notice shows the station's text while
+//! the station reports it, and again as an alert when one of its commands (the
+//! manual valves) was just sent.
+//!
+//! A warning only: it never holds, refuses, delays or changes a command. The
+//! press is recorded after the command went out (`note_sent`).
+use super::layout::ThemeConfig;
+use super::{ActionPolicyMsg, HitlLaunchResetWarning};
+use dioxus::prelude::*;
+
+/// The last warned press: (command, the warning's `launch_seen_utc_ms`).
+static PRESSED: GlobalSignal<Option<(String, i64)>> = Signal::global(|| None);
+
+/// The press to warn about, if `cmd` is one of the warning's commands.
+pub(super) fn warned_press(policy: &ActionPolicyMsg, cmd: &str) -> Option<(String, i64)> {
+    let warning = policy.hitl_launch_reset.as_ref()?;
+    warning
+        .commands
+        .iter()
+        .any(|listed| listed == cmd)
+        .then(|| (cmd.to_owned(), warning.launch_seen_utc_ms))
+}
+
+/// Called after a command was sent; only records it for the notice.
+pub(in crate::telemetry_dashboard) fn note_sent(policy: &ActionPolicyMsg, cmd: &str) {
+    if let Some(press) = warned_press(policy, cmd) {
+        *PRESSED.write() = Some(press);
+    }
+}
+
+/// The alert line for a press that belongs to the current warning.
+pub(super) fn press_text(
+    warning: &HitlLaunchResetWarning,
+    pressed: Option<&(String, i64)>,
+) -> Option<String> {
+    let (cmd, seen) = pressed?;
+    (*seen == warning.launch_seen_utc_ms).then(|| {
+        format!(
+            "{cmd} was sent while the boards may still be in the launch state. Check that the valve really moved."
+        )
+    })
+}
+
+#[component]
+pub(in crate::telemetry_dashboard) fn HitlLaunchResetNotice(
+    action_policy: Signal<ActionPolicyMsg>,
+    theme: ThemeConfig,
+) -> Element {
+    let Some(warning) = action_policy.read().hitl_launch_reset.clone() else {
+        return rsx! {};
+    };
+    let pressed = PRESSED.read().clone();
+    let alert = press_text(&warning, pressed.as_ref());
+    rsx! {
+        aside {
+            role: "status",
+            class: "gs26-connection-notice gs26-layout-notice",
+            "data-testid": "hitl-launch-reset-notice",
+            style: "border-color:{theme.warning_border};background:{theme.warning_background};color:{theme.warning_text};",
+            div { class: "gs26-layout-notice-body",
+                strong { "Boards may still be in the launch state" }
+                p { "{warning.message}" }
+                if let Some(text) = alert {
+                    p { role: "alert", "data-testid": "hitl-launch-reset-press", strong { "{text}" } }
+                }
+            }
+            if pressed.is_some() {
+                div { class: "gs26-layout-notice-actions",
+                    button {
+                        onclick: move |_| *PRESSED.write() = None,
+                        "Dismiss"
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn policy(warning: Option<serde_json::Value>) -> ActionPolicyMsg {
+        let mut value = serde_json::json!({"key_enabled": true, "controls": []});
+        if let Some(warning) = warning {
+            value["hitl_launch_reset"] = warning;
+        }
+        serde_json::from_value(value).unwrap()
+    }
+
+    fn warning() -> serde_json::Value {
+        serde_json::json!({
+            "message": "Boards may still be launched.",
+            "launch_seen_utc_ms": 42,
+            "commands": ["Dump", "NormallyOpen", "Pilot", "Nitrogen", "NitrogenClose", "Nitrous", "NitrousClose"]
+        })
+    }
+
+    #[test]
+    fn the_station_warning_decodes_and_names_the_valve_presses() {
+        let policy = policy(Some(warning()));
+        let decoded = policy.hitl_launch_reset.clone().unwrap();
+        assert_eq!(decoded.message, "Boards may still be launched.");
+        assert_eq!(decoded.launch_seen_utc_ms, 42);
+        for cmd in ["Dump", "NormallyOpen", "Pilot", "Nitrogen", "NitrousClose"] {
+            assert_eq!(warned_press(&policy, cmd), Some((cmd.to_owned(), 42)));
+        }
+        for cmd in ["Abort", "Launch", "StartFill", "ResetLaunchLatch"] {
+            assert_eq!(warned_press(&policy, cmd), None, "{cmd}");
+        }
+    }
+
+    #[test]
+    fn no_warning_from_an_older_or_quiet_station() {
+        let policy = policy(None);
+        assert!(policy.hitl_launch_reset.is_none());
+        assert_eq!(warned_press(&policy, "Dump"), None);
+    }
+
+    #[test]
+    fn the_alert_belongs_to_the_current_warning_only() {
+        let decoded = policy(Some(warning())).hitl_launch_reset.unwrap();
+        assert_eq!(press_text(&decoded, None), None);
+        let text = press_text(&decoded, Some(&("Nitrous".into(), 42))).unwrap();
+        assert!(text.starts_with("Nitrous was sent"), "{text}");
+        // A press from an earlier warning (before a Reset all boards) is stale.
+        assert_eq!(press_text(&decoded, Some(&("Nitrous".into(), 7))), None);
+    }
+}

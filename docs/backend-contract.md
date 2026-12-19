@@ -563,6 +563,14 @@ GroundStation26 detail: `docs/backend/gse-sequences.md`,
 | POST | `/api/board_abort/refresh` | `{}` → reply | same | send_commands | M |
 | GET | `/api/watch/actions` | → `ActionCatalog` `{actions:[{cmd, label, section?, section_label?, role?, abort, watch_safe, enabled, reason?, confirm?:{title, message, button}}], excluded:[{cmd, reason}], dashboard?:{items:[watch item id], actions:[cmd]}}` (a `max_per_page` field from the station is ignored: the UI's `ActionCatalog` has no such field): the watch-eligible commands the account may send (every served `actions_tab.actions` command `POST /api/command` accepts in this mode, GSE sequences included, then the station's other commands), in the layout's Actions-tab order with the layout's `label`/`confirm`; `section_label` is the section's operator label the watch shows as its Actions header (else the mode profile's `section_labels`, else the UI fallback); `role` is the button's colour role, as on the layout's actions; every label a watch can show is in contract fixture `watch/action-labels`, which the watch label-fit tests check on the smallest watches ([watch-companion.md](watch-companion.md), "Actions screen layout"); `dashboard` is the default watch dashboard (highlighted items and actions) until the user arranges their own ([watch-companion.md, "Watch tabs"](watch-companion.md#watch-tabs)). Older stations omit `confirm`/`dashboard`: no confirmation text, no default highlights. The watch's Actions tab also lists the served layout's other `actions_tab.actions` (minus `excluded` and the never-on-watch classes) as disabled ("Sign in on the phone" / "Not permitted for your account"), so it is never empty for lack of an account | watch Actions tab, dashboard, page buttons, watch settings | session | the Actions tab lists the layout's actions, all disabled |
 
+HITL valve warning (GroundStation26 to-do 413): `action_policy.hitl_launch_reset`
+`{message, launch_seen_utc_ms, commands:[cmd]}` is present in HITL after a Launch
+until a Reset all boards completes. The app shows `message` as a notice on every
+page while it is present, and after a command in `commands` (the manual valves) was
+sent it adds an alert naming that command, until dismissed or the warning ends
+(`actions/hitl_launch_notice.rs`). A warning only: the press is sent exactly as
+before, with no extra step or delay. Older stations omit the field: no notice.
+
 The command vocabulary is backend-defined (`layout.actions_tab`,
 `action_policy.controls`). GroundStation26 `docs/frontend/api.md`
 ("Command Submission") describes the backend side.

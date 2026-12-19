@@ -171,7 +171,22 @@ pub struct ActionPolicyMsg {
     /// set (GroundStation `StationRecoveryView`).
     #[serde(default)]
     pub station_recovery: Option<station_recover::StationRecoveryPolicy>,
+    /// HITL: a Launch was sent and Reset all boards has not completed since
+    /// (GroundStation `hitl_launch_watch::Warning`). A warning only.
+    #[serde(default)]
+    pub hitl_launch_reset: Option<HitlLaunchResetWarning>,
     pub controls: Vec<ActionControl>,
+}
+
+/// The station's HITL valve-press warning (to-do 413).
+#[derive(Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct HitlLaunchResetWarning {
+    pub message: String,
+    #[serde(default)]
+    pub launch_seen_utc_ms: i64,
+    /// Commands whose press shows the warning (the manual valves).
+    #[serde(default)]
+    pub commands: Vec<String>,
 }
 
 /// Progress of the opt-in "Zero loadcell before Launch" capture.
@@ -196,6 +211,7 @@ impl ActionPolicyMsg {
             local_phase_controls: false,
             launch_zero: None,
             station_recovery: None,
+            hitl_launch_reset: None,
             controls: Vec::new(),
         }
     }

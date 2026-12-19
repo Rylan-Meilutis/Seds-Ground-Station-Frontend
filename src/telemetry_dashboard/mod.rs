@@ -31,8 +31,8 @@ mod time_axis;
 mod transport;
 use actions::{
     abort_press, action_sections, actions_tab, auto_vent_notice, command_confirmation,
-    command_owner, disabled_reason, gse_panel, launch_zero_notice, neutral_request_owner,
-    tile_style,
+    command_owner, disabled_reason, gse_panel, hitl_launch_notice, launch_zero_notice,
+    neutral_request_owner, tile_style,
 };
 use admin::{
     admin_console, host_power_admin, physical_panel_admin, sequence_access_admin,

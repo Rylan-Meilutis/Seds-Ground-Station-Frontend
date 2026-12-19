@@ -3838,6 +3838,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                         proximity_lock_view::ProximityBanner {}
                         recovery_marker::RecoveryRuntime {}
                         launch_zero_notice::LaunchZeroNotice {action_policy, theme:theme.clone()}
+                        hitl_launch_notice::HitlLaunchResetNotice {action_policy, theme:theme.clone()}
                         auto_vent_notice::AutoVentNotice {status:sequence_status, theme:theme.clone()}
                         fc_estimator_notice::FcEstimatorNotice {theme:theme.clone()}
                         radio_reject_test::RadioTestRuntime {}
