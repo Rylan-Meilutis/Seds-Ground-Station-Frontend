@@ -142,6 +142,7 @@ impl ReplayContext {
     pub(super) fn splits_bodies(&self, view: &str) -> bool {
         self.view(view).is_some_and(|v| v.split_bodies)
     }
+    #[cfg(test)]
     fn span_ms(&self) -> i64 {
         match (self.start_ms, self.end_ms) {
             (Some(a), Some(b)) => b.saturating_sub(a).max(0),
@@ -151,6 +152,7 @@ impl ReplayContext {
 
     // A role change can reconnect the socket while a recording remains open.
     // Keep only presentation choices still offered by the new response.
+    #[cfg(test)]
     fn restore_cursor(&self, position: i64, view: &str, tab: &str) -> (i64, String, String) {
         let view = self
             .view_ids()
