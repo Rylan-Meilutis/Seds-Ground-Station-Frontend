@@ -28,6 +28,8 @@ mod burn;
 #[allow(dead_code)]
 mod chamber_source;
 #[allow(dead_code)]
+mod channels;
+#[allow(dead_code)]
 mod data;
 #[allow(dead_code)]
 mod export;

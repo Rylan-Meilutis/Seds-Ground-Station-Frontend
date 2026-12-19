@@ -580,7 +580,7 @@ fn merged(data: &Data, extra_daq: &[(Channel, Sample)]) -> super::burn::Inputs {
 
 fn source_name(source: Source) -> &'static str {
     match source {
-        Source::DaqSd => "daq_sd",
+        Source::DaqSd | Source::DaqSdVolts => "daq_sd",
         Source::GsTelemetry => "gs_telemetry",
         Source::HtfpSd => "htfp_sd",
         Source::HtfpLive => "htfp_live",
