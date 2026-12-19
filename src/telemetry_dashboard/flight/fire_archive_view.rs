@@ -503,6 +503,7 @@ const FIRE_ARCHIVE_CSS: &str = ".gs26-fire-archive{grid-template-columns:minmax(
 .gs26-fire-card>*{min-width:0}
 .gs26-fire-card>.gs-badge{justify-self:start;white-space:normal;max-width:100%;box-sizing:border-box;text-transform:none;line-height:1.4}
 .gs26-fire-card>h3{margin:0;font-size:var(--gs-text-md)}
+.gs26-fire-card>details>[data-review-details]{margin-block-start:var(--gs-space-4)}
 .gs26-fire-card>.gs-btn-row,.gs26-fire-card>details>.gs-btn-row{display:flex;flex-wrap:wrap}
 .gs26-fire-card>.gs-btn-row>.gs-btn,.gs26-fire-card>details>.gs-btn-row>.gs-btn,.gs26-fire-card .gs26-fire-metadata>.gs-btn{box-sizing:border-box;width:auto;min-width:0;max-width:100%;height:auto!important;white-space:normal;line-height:1.4!important}
 .gs26-fire-card label{min-width:0;max-width:100%}
