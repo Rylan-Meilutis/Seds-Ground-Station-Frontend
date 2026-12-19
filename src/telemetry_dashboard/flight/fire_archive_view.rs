@@ -1104,7 +1104,7 @@ mod tests {
             "Peak thrust",
             "3 N",
             "Local note.",
-            "<p>Launch clock reset</p>",
+            "<dt>Recording ended</dt><dd>Launch clock reset</dd>",
         ] {
             assert!(html.contains(text), "{text}");
         }
@@ -1115,10 +1115,16 @@ mod tests {
             "After the burn",
             "Total impulse",
             "—",
-            "<dd>Launch clock reset",
+            "<p>Launch clock reset</p>",
         ] {
             assert!(!html.contains(text), "{text}");
         }
+        // An imported record's result is free text: a note, not a value.
+        let imported: Fire = serde_json::from_value(json!({"source":"import", "peak_thrust_n":3.0,
+            "result":"static fire", "review":{"status":"pending"}})).unwrap();
+        let html = details_html(imported);
+        assert!(html.contains("<p>static fire</p>"), "{html}");
+        assert!(!html.contains("Recording ended"), "{html}");
     }
 
     #[test]

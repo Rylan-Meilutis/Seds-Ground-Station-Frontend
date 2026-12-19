@@ -87,8 +87,14 @@ pub(super) fn sections(fire: &Fire) -> Element {
         ));
     }
     let mut review_notes = Vec::new();
-    if let Some(text) = fire.result.as_deref().filter(|s| !s.trim().is_empty()) {
-        review_notes.push(text.to_owned());
+    if let Some(text) = fire.result.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        // A burn report's result is how its recording ended ("Launch clock
+        // reset"): a value with its label. Imported records keep free text.
+        if fire.source == "burn_report" {
+            review.push(("Recording ended".into(), text.to_owned()));
+        } else {
+            review_notes.push(text.to_owned());
+        }
     }
     // Earlier stations stored the rejection reason on the first line of these notes.
     let shown_reason = super::status_reason(fire);
