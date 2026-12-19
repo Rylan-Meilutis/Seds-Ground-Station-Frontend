@@ -166,7 +166,7 @@ pub(crate) fn ApogeeConvergenceView(convergence: ApogeeConvergence, theme: Theme
     rsx! {
         figure { "data-apogee-convergence": "{c.points.len()}", style: "margin:0;display:grid;gap:4px;min-width:0;",
             figcaption { style: "font-weight:700;font-size:13px;", "{c.title}" }
-            svg { view_box: "-56 -8 {w + 64.0} {h + 34.0}", width: "100%", role: "img",
+            svg { view_box: "-8 -8 {w + 16.0} {h + 30.0}", width: "100%", role: "img",
                 "aria-label": "{c.title}, {c.updates} updates",
                 style: "display:block;width:100%;min-width:0;background:{theme.panel_background};",
                 line { x1: "0", y1: "{h}", x2: "{w}", y2: "{h}", stroke: "{theme.text_muted}", stroke_width: "1" }
@@ -178,10 +178,13 @@ pub(crate) fn ApogeeConvergenceView(convergence: ApogeeConvergence, theme: Theme
                 polyline { "data-convergence-line": "", points: "{g.line}", fill: "none", stroke: "{theme.success_text}", stroke_width: "1.5" }
                 text { x: "0", y: "{h + 16.0}", fill: "{theme.text_muted}", font_size: "11", "{g.x.0:.0} s" }
                 text { x: "{w}", y: "{h + 16.0}", fill: "{theme.text_muted}", font_size: "11", text_anchor: "end", "{g.x.1:.0} s" }
-                text { x: "{w / 2.0}", y: "{h + 28.0}", fill: "{theme.text_muted}", font_size: "11", text_anchor: "middle", "{c.x_label}" }
-                text { x: "-6", y: "10", fill: "{theme.text_muted}", font_size: "11", text_anchor: "end", "{g.y.1:.0} {c.unit}" }
-                text { x: "-6", y: "{h}", fill: "{theme.text_muted}", font_size: "11", text_anchor: "end", "{g.y.0:.0}" }
+                // Inside the plot, so no text size pushes them past its edge.
+                text { "data-convergence-y": "top", x: "4", y: "12", fill: "{theme.text_muted}", font_size: "11",
+                    stroke: "{theme.panel_background}", stroke_width: "3", style: "paint-order:stroke;", "{g.y.1:.0} {c.unit}" }
+                text { "data-convergence-y": "bottom", x: "4", y: "{h - 4.0}", fill: "{theme.text_muted}", font_size: "11",
+                    stroke: "{theme.panel_background}", stroke_width: "3", style: "paint-order:stroke;", "{g.y.0:.0} {c.unit}" }
             }
+            p { "data-convergence-x-label": "", style: "margin:0;text-align:center;font-size:12px;color:{theme.text_muted};overflow-wrap:anywhere;", "{c.x_label}" }
             ul { style: "display:flex;flex-wrap:wrap;gap:4px 12px;margin:0;padding:0;list-style:none;font-size:12px;",
                 li { span { style: "display:inline-block;width:18px;border-top:2px solid {theme.success_text};margin-right:4px;vertical-align:middle;" } "predicted apogee" }
                 li { span { style: "display:inline-block;width:12px;height:8px;background:{theme.success_text};opacity:0.18;margin-right:4px;" } "{c.confidence * 100.0:.0} % band" }
