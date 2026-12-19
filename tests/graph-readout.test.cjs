@@ -37,11 +37,21 @@ test('on a narrow graph it goes above or below the samples, inside the graph', (
 test('a graph too small for any free side gets the pop-up just above it, never over the sample', () => {
     const tiny = {w: 160, h: 60}, big = {w: 150, h: 80};
     for (const y of [5, 30, 55]) {
-        const at = api.place(tiny, big, [{x: 80, y}]);
+        const at = api.place(tiny, big, [{x: 80, y}], 200);
         assert.equal(at.side, 'outside');
         assert.ok(at.left >= 0 && at.left + big.w <= tiny.w, JSON.stringify(at));
         assert.ok(at.top + big.h <= 0, 'entirely above the graph: ' + JSON.stringify(at));
     }
+});
+
+test('without visible room above, a too-small graph keeps the pop-up inside at the larger margin', () => {
+    const tiny = {w: 160, h: 60}, big = {w: 150, h: 50};
+    const high = api.place(tiny, big, [{x: 80, y: 50}], 20);
+    assert.equal(high.side, 'over');
+    assert.equal(high.top, 4, 'the sample is low: the pop-up takes the top');
+    const low = api.place(tiny, big, [{x: 80, y: 8}], 20);
+    assert.equal(low.top, 6, 'the sample is high: the pop-up takes the bottom');
+    for (const at of [high, low]) assert.ok(at.left >= 0 && at.left + big.w <= tiny.w && at.top >= 0);
 });
 
 test('the time axis zoom maps the plot onto the window', () => {

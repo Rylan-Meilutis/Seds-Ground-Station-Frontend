@@ -4,9 +4,10 @@
 (() => {
     const clamp = (n, min, max) => Math.max(min, Math.min(n, max));
     // The pop-up beside the snapped samples (right, else left), else above or below them, inside
-    // the graph box; only a graph too small for any of those gets it just above the box.
-    // `points` are the samples' marks in box pixels.
-    function place(box, size, points, gap = 12, pad = 4) {
+    // the graph box. A graph too small for any of those gets it just above the box when `above`
+    // (the visible room over the box, in pixels) holds it; otherwise it stays inside at the
+    // larger margin. `points` are the samples' marks in box pixels.
+    function place(box, size, points, above = Infinity, gap = 12, pad = 4) {
         const marks = points.length ? points : [{x: box.w / 2, y: box.h / 2}];
         const xs = marks.map(p => p.x), ys = marks.map(p => p.y);
         const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
@@ -17,8 +18,10 @@
         if (minY - gap - size.h >= pad) return {left, top: minY - gap - size.h, side: 'above'};
         if (maxY + gap + size.h <= box.h - pad) return {left, top: maxY + gap, side: 'below'};
         // No free side inside a short, narrow graph: just above the graph, so the samples stay
-        // readable (never covering them matters more than staying inside the box).
-        return {left, top: Math.min(minY, 0) - gap - size.h, side: 'outside'};
+        // readable, when that room is visible (not cut off by a scrolling or clipping parent).
+        if (above >= gap + size.h) return {left, top: -gap - size.h, side: 'outside'};
+        return minY > box.h - maxY ? {left, top: pad, side: 'over'}
+            : {left, top: Math.max(pad, box.h - size.h - pad), side: 'over'};
     }
     // The zoomed part of a time plot's window ([0, 1] when not zoomed), from its time axis.
     function windowOf(ticks) {
@@ -67,6 +70,16 @@
             const [low, high] = windowOf(ticks());
             return low + clamp(f, 0, 1) * (high - low);
         }
+        // The visible room over the graph: up to the nearest parent that clips or scrolls, or
+        // the top of the window.
+        function roomAbove(box) {
+            let top = 0;
+            for (let el = host.parentElement; el && el !== document.body; el = el.parentElement) {
+                const style = getComputedStyle(el);
+                if (style.overflowY !== 'visible' || style.overflowX !== 'visible') top = Math.max(top, el.getBoundingClientRect().top);
+            }
+            return box.top - top;
+        }
         function hide() {
             shown = false; byTouch = false; shownAt = null; tappedAt = null; wanted = null;
             line.hidden = true; pop.hidden = true; dots.replaceChildren();
@@ -112,7 +125,7 @@
             }
             shownAt = inside(hit.fx) ? box.left + px(hit.fx) : null;
             pop.hidden = false;
-            const at = place({w: box.width, h: box.height}, {w: pop.offsetWidth, h: pop.offsetHeight}, marks);
+            const at = place({w: box.width, h: box.height}, {w: pop.offsetWidth, h: pop.offsetHeight}, marks, roomAbove(box));
             pop.style.left = at.left + 'px'; pop.style.top = at.top + 'px';
             pop.dataset.side = at.side;
             root.setAttribute('data-readout-shown', byTouch ? 'touch' : 'pointer');
