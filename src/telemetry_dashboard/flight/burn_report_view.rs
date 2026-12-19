@@ -13,6 +13,7 @@ pub(crate) use presentation::{
     environment_notes, environment_rows, phase_notes, phase_rows, report_sections, summary_metrics,
 };
 mod catalog;
+pub(crate) mod channels;
 mod reader;
 pub(in crate::telemetry_dashboard) use reader::forget_deleted_reports;
 
@@ -259,6 +260,8 @@ pub(crate) struct Report {
     pub measured_thrust_source: String,
     pub measured_thrust_label: String,
     pub comparison: Vec<super::motor_prediction_view::ComparisonRow>,
+    /// Per channel: sources, rates and the gaps no source covers.
+    pub channels: Vec<channels::ChannelRecord>,
 }
 
 pub(crate) fn impulse_text(r: &Report) -> String {

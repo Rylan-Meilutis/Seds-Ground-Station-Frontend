@@ -57,6 +57,9 @@ pub(crate) struct Fire {
     pub tank_psi_max: Option<f64>,
     pub chamber_peak_psi: Option<f64>,
     pub phases: Option<Phases>,
+    /// Per channel: sources, rates and the gaps no source covers.
+    pub channels:
+        Vec<crate::telemetry_dashboard::flight::burn_report_view::channels::ChannelRecord>,
     /// Served: the conditions at the fire.
     pub environment: Environment,
     /// When the fire happened, in network time (ms since the Unix epoch).

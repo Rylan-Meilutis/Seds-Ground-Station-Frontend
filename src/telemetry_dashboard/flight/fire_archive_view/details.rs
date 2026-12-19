@@ -106,12 +106,15 @@ pub(super) fn sections(fire: &Fire) -> Element {
             .map(str::to_owned),
     );
 
+    let (received, gaps) =
+        crate::telemetry_dashboard::flight::burn_report_view::channels::rows(&fire.channels);
     rsx! {
         {review_details::section("Fill", fill, vec![])}
         {review_details::section("Pressures", pressures, pressure_notes)}
         {review_details::section("Thrust and impulse", thrust, vec![])}
         {review_details::section("Burn phases", phase_rows(fire.phases.as_ref()), phase_notes(fire.phases.as_ref()))}
         {review_details::section("Conditions", conditions, environment_notes(&environment))}
+        {review_details::section("Data received", received, gaps)}
         {review_details::section("Review", review, review_notes)}
     }
 }

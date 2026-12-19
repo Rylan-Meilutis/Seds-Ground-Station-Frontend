@@ -319,6 +319,10 @@ pub(super) fn sections(r: &Report) -> Vec<Section> {
             environment_notes(&r.environment),
         ),
         sources(r),
+        {
+            let (rows, notes) = super::channels::rows(&r.channels);
+            ("Data received", rows, notes)
+        },
     ]
     .into_iter()
     .filter(|(_, rows, notes)| !rows.is_empty() || !notes.is_empty())
