@@ -1,5 +1,9 @@
 #![allow(clippy::redundant_locals)]
 
+use crate::telemetry_dashboard::graph_readout::{
+    GraphReadout, PlotBox, ReadoutPoint, ReadoutSeries, ReadoutSource, StaticReadout, XFormat,
+    plot_rect,
+};
 use super::{
     TELEMETRY_RENDER_EPOCH, UrlConfig,
     layout::{ThemeConfig, ValueFormatter},
@@ -716,6 +720,19 @@ pub fn CalibrationTab(
         .collect::<String>();
     // The 0 line, when the range crosses it.
     let zero_line_y = (y_min < 0.0 && y_max > 0.0).then(|| sy(0.0));
+    let readout_source = calibration_readout(
+        &fit_xy,
+        &plot_xy,
+        PlotBox::new(
+            f64::from(pad_l),
+            f64::from(pad_t),
+            f64::from(plot_w - pad_l - pad_r),
+            f64::from(plot_h - pad_t - pad_b),
+        ),
+        &|x, y| (f64::from(sx(x)), f64::from(sy(y))),
+        reading_unit,
+        (&expected_unit, &fit_color, &theme.warning_text),
+    );
     let drift_now = cfg
         .read()
         .as_ref()
@@ -1888,7 +1905,9 @@ pub fn CalibrationTab(
                     text { class: "gs26-cal-plot-axis", x:"6", y:"{plot_h - pad_b + 4.0}", fill:"{theme.text_muted}", "font-size":"11", {format!("y min {:.3}", y_min)} }
                     text { class: "gs26-cal-plot-axis", x:"{pad_l}", y:"{plot_h - 6.0}", fill:"{theme.text_muted}", "font-size":"11", {format!("x min {}", reading_unit.format(x_min, raw_precision))} }
                     text { class: "gs26-cal-plot-axis", x:"{plot_w - 130.0}", y:"{plot_h - 6.0}", fill:"{theme.text_muted}", "font-size":"11", {format!("x max {}", reading_unit.format(x_max, raw_precision))} }
+                    {plot_rect(PlotBox::new(f64::from(pad_l), f64::from(pad_t), f64::from(plot_w - pad_l - pad_r), f64::from(plot_h - pad_t - pad_b)))}
                 }
+                GraphReadout { source: readout_source }
                 if let (Some((raw, expected)), Some(panel_horizontal_style), Some(panel_top)) = (active_plot_point, point_overlay_horizontal_style.clone(), point_overlay_top.clone()) {
                     div {
                         class: "gs26-calibration-plot-overlay-desktop",
@@ -2304,3 +2323,54 @@ mod thermal_calibration_tests;
 
 #[cfg(test)]
 mod capture_safeguard_tests;
+
+/// The graph readout of the calibration fit: the fit line's samples and the
+/// points, by reading (in the unit the page shows) and known value.
+fn calibration_readout(
+    fit: &[(f32, f32)],
+    points: &[(f32, f32)],
+    plot: PlotBox,
+    to_view: &dyn Fn(f32, f32) -> (f64, f64),
+    reading_unit: calibration_capture::ReadingUnit,
+    (expected_unit, fit_color, point_color): (&str, &str, &str),
+) -> ReadoutSource {
+    let per_volt = if reading_unit == calibration_capture::ReadingUnit::Millivolts {
+        1000.0
+    } else {
+        1.0
+    };
+    let samples = |values: &[(f32, f32)]| {
+        values
+            .iter()
+            .map(|&(x, y)| {
+                let (vx, vy) = to_view(x, y);
+                let (fx, fy) = plot.fraction(vx, vy);
+                ReadoutPoint {
+                    fx,
+                    fy,
+                    x: f64::from(x) * per_volt,
+                    y: f64::from(y),
+                }
+            })
+            .collect()
+    };
+    let x_unit = if reading_unit.is_voltage() {
+        reading_unit.label()
+    } else {
+        ""
+    };
+    ReadoutSource::of(StaticReadout {
+        x_label: "Reading".to_string(),
+        x_format: XFormat::Unit(x_unit.to_string()),
+        series: vec![
+            ReadoutSeries {
+                points: samples(fit),
+                ..ReadoutSeries::new("Fit", expected_unit, fit_color)
+            },
+            ReadoutSeries {
+                points: samples(points),
+                ..ReadoutSeries::new("Point", expected_unit, point_color)
+            },
+        ],
+    })
+}

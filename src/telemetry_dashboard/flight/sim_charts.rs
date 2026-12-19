@@ -5,6 +5,9 @@
 //! tiles the app already keeps.
 use super::layout::ThemeConfig;
 use super::sim_runs::{self as sr, Units, f};
+use crate::telemetry_dashboard::graph_readout::{
+    GraphReadout, PlotBox, ReadoutSeries, ReadoutSource, StaticReadout, XFormat, plot_rect,
+};
 use dioxus::prelude::*;
 use serde_json::Value;
 
@@ -120,6 +123,17 @@ pub(crate) fn SimChart(
             (l.label.clone(), format!("display:inline-block;width:18px;border-top:3px {dash} {};margin-right:4px;vertical-align:middle;", l.color))
         })
         .collect();
+    let readout = ReadoutSource::of(StaticReadout {
+        x_label: x_label.clone(),
+        x_format: XFormat::from_unit(&x_unit),
+        series: lines
+            .iter()
+            .map(|l| {
+                ReadoutSeries::new(l.label.clone(), &unit, &l.color)
+                    .with_linear(l.points.iter().map(|p| (p[0], p[1])), (x0, x1, y0, y1))
+            })
+            .collect(),
+    });
     let empty = if empty_text.is_empty() {
         "No data for this chart.".to_string()
     } else {
@@ -129,9 +143,11 @@ pub(crate) fn SimChart(
         figure { class: "gs26-sim-chart", "data-sim-chart": "{title}", style: "margin:0;display:grid;gap:4px;min-width:0;",
             figcaption { style: "font-weight:700;font-size:13px;", "{title}" }
             if has_data {
+                div { class: "gs26-readout-host", style: "max-width:760px;",
                 svg { view_box: "-58 -8 {w + 66.0} {h + 36.0}", width: "100%", role: "img",
                     "aria-label": "{title}: {axis(y0, y1 - y0)} to {axis(y1, y1 - y0)} {unit} over {axis(x0, x1 - x0)} to {axis(x1, x1 - x0)} {x_unit}",
-                    style: "max-width:760px;background:{theme.panel_background};border-radius:8px;",
+                    style: "display:block;background:{theme.panel_background};border-radius:8px;",
+                    {plot_rect(PlotBox::new(0.0, 0.0, w, h))}
                     for (i, (x, bw, color, phase)) in band_rects.iter().enumerate() {
                         rect { key: "b{i}", "data-sim-band": "{phase}", x: "{x:.1}", y: "0", width: "{bw:.1}", height: "{h}", fill: "{color}", fill_opacity: "0.12" }
                     }
@@ -162,6 +178,8 @@ pub(crate) fn SimChart(
                     text { x: "{w / 2.0}", y: "{h + 30.0}", fill: "{theme.text_muted}", font_size: "11", text_anchor: "middle", "{x_label}" }
                     text { x: "-6", y: "10", fill: "{theme.text_muted}", font_size: "11", text_anchor: "end", "{axis(y1, y1 - y0)} {unit}" }
                     text { x: "-6", y: "{h}", fill: "{theme.text_muted}", font_size: "11", text_anchor: "end", "{axis(y0, y1 - y0)}" }
+                }
+                GraphReadout { source: readout }
                 }
                 ul { class: "gs26-sim-legend", style: "display:flex;flex-wrap:wrap;gap:4px 12px;margin:0;padding:0;list-style:none;font-size:12px;",
                     for (i, (label, swatch)) in legend.iter().enumerate() {

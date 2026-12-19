@@ -152,11 +152,15 @@ pub(super) fn PreviewBox(
     rsx! {
         div { style: "display:flex; flex-direction:column; gap:4px;",
             if let Some(plot) = plot {
-                svg { view_box: "0 0 {PLOT_W} 120", width: "100%", style: "max-width:100%; background:{theme.panel_background}; border-radius:6px;",
+                div { class: "gs26-readout-host",
+                svg { view_box: "0 0 {PLOT_W} 120", width: "100%", style: "display:block; max-width:100%; background:{theme.panel_background}; border-radius:6px;",
                     role: "img", "aria-label": "Preview of two periods at the P10 connector",
+                    {crate::telemetry_dashboard::graph_readout::plot_rect(crate::telemetry_dashboard::graph_readout::PlotBox::new(6.0, 6.0, PLOT_W - 12.0, 108.0))}
                     line { x1: "0", x2: "{PLOT_W}", y1: "{plot.lo_y}", y2: "{plot.lo_y}", stroke: "{theme.border}", "stroke-dasharray": "4 4" }
                     line { x1: "0", x2: "{PLOT_W}", y1: "{plot.hi_y}", y2: "{plot.hi_y}", stroke: "{theme.border}", "stroke-dasharray": "4 4" }
                     path { d: "{plot.path}", fill: "none", stroke: "{stroke}", "stroke-width": "1.5" }
+                }
+                crate::telemetry_dashboard::graph_readout::GraphReadout { source: preview_readout(&preview.connector_v, (plot.y_min, plot.y_max), stroke) }
                 }
                 span { style: "font-size:11px; color:{theme.text_muted};",
                     "Two periods at P10, {plot.y_min:.2} to {plot.y_max:.2} V; dashed lines: reachable {range[0]:.1} to {range[1]:.1} V."
@@ -207,4 +211,37 @@ pub(super) fn PreviewBox(
             }
         }
     }
+}
+
+/// The graph readout of the preview: each held table value of the two
+/// periods by its table entry (the station's timing differs by waveform).
+fn preview_readout(
+    table: &[f64],
+    (y_min, y_max): (f64, f64),
+    color: &str,
+) -> crate::telemetry_dashboard::graph_readout::ReadoutSource {
+    use crate::telemetry_dashboard::graph_readout::{
+        ReadoutPoint, ReadoutSeries, ReadoutSource, StaticReadout, XFormat,
+    };
+    let n = table.len() * 2;
+    let span = if y_max > y_min { y_max - y_min } else { 1.0 };
+    let points = (0..n)
+        .map(|i| {
+            let value = table[i % table.len()];
+            ReadoutPoint {
+                fx: (i as f64 + 0.5) / n as f64,
+                fy: 1.0 - (value - y_min) / span,
+                x: (i % table.len() + 1) as f64,
+                y: value,
+            }
+        })
+        .collect();
+    ReadoutSource::of(StaticReadout {
+        x_label: "Table entry".to_string(),
+        x_format: XFormat::Unit(String::new()),
+        series: vec![ReadoutSeries {
+            points,
+            ..ReadoutSeries::new("At P10", "V", color)
+        }],
+    })
 }

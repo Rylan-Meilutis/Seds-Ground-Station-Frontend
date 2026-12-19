@@ -211,6 +211,19 @@
 .gs26-time-track [data-time-ticks]>span::before {content:"";position:absolute;top:0;inset-inline:0;height:var(--gs-space-1);background:linear-gradient(currentColor,currentColor) no-repeat;background-size:1px 100%;background-position-x:calc(var(--gs26-time-f) * 100%)}
 .gs26-time-marker-area {position:absolute;inset-block:0;pointer-events:none}
 .gs26-time-marker-area [data-time-cursor] {position:absolute;inset-block:0;border-left:2px solid currentColor}
+/* Graph readout (graph_readout.rs): the snapped sample's line, marks and pop-up, over the graph. */
+.gs26-readout-host {position:relative;min-width:0}
+.gs26-readout {position:absolute;inset:0;pointer-events:none;z-index:2;color:var(--gs-text)}
+.gs26-readout [hidden] {display:none}
+.gs26-readout-line {position:absolute;width:0;border-left:1px dashed var(--gs-text-muted)}
+.gs26-readout-dot {position:absolute;box-sizing:border-box;width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:50%;border:2px solid var(--gs-surface)}
+.gs26-readout-pop {position:absolute;box-sizing:border-box;width:max-content;max-width:min(20rem,calc(100% - 8px));padding:var(--gs-space-1) var(--gs-space-2);border:1px solid var(--gs-line);border-radius:var(--gs-radius-sm);background:var(--gs-surface);color:var(--gs-text);font:var(--gs-text-xs)/1.35 var(--gs-font);font-variant-numeric:tabular-nums;text-align:start;white-space:normal}
+.gs26-readout-x,.gs26-readout-row {display:flex;align-items:baseline;gap:var(--gs-space-2)}
+.gs26-readout-x span {color:var(--gs-text-muted)}
+.gs26-readout-x strong,.gs26-readout-row strong {margin-inline-start:auto;white-space:nowrap}
+/* The calibration plot's own Selected Point panel replaces the readout while it is open. */
+.gs26-cal-plot:has(.gs26-calibration-plot-overlay-desktop) .gs26-readout {display:none}
+.gs26-readout-swatch {flex:none;align-self:center;width:.75em;height:.75em;border-radius:2px}
 .gs26-time-tools {display:flex;align-items:center;gap:var(--gs-space-2);flex-wrap:wrap}
 .gs26-data-graph-tools > button,
 .gs26-dashboard-shell button.gs26-network-fullscreen,

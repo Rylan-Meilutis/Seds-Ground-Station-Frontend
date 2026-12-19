@@ -1,4 +1,8 @@
 //! Read-only figures and time series shared by individual and compared runs.
+use crate::telemetry_dashboard::graph_readout::{
+    GraphReadout, PlotBox, ReadoutPoint, ReadoutSeries, ReadoutSource, StaticReadout, XFormat,
+    plot_rect,
+};
 use std::collections::BTreeMap;
 
 use dioxus::prelude::*;
@@ -234,9 +238,32 @@ fn plot(label: &str, unit: &str, curves: &[Curve]) -> Element {
     let start = DisplayUnit::new("s", true).value_text(x0, None);
     let end = DisplayUnit::new("s", true).value_text(x1, None);
     let extent = format!("{} to {} {unit}", compact(y0), compact(y1));
+    let readout = ReadoutSource::of(StaticReadout {
+        x_label: "Time".to_string(),
+        x_format: XFormat::Seconds,
+        series: curves
+            .iter()
+            .enumerate()
+            .map(|(index, curve)| ReadoutSeries {
+                points: curve
+                    .points
+                    .iter()
+                    .flatten()
+                    .map(|&(x, y)| {
+                        let (px, py) = curve_point((x, y), bounds);
+                        let (fx, fy) = READOUT_PLOT.fraction(px, py);
+                        ReadoutPoint { fx, fy, x, y }
+                    })
+                    .collect(),
+                ..ReadoutSeries::new(curve.label.clone(), unit, STROKES[index % STROKES.len()])
+            })
+            .collect(),
+    });
     rsx! {
-        svg { view_box: "0 0 300 100", width: "100%", role: "img",
+        div { class: "gs26-readout-host",
+        svg { view_box: "0 0 300 100", width: "100%", role: "img", style: "display:block;",
             "aria-label": "{label}, {extent}, {start} to {end}",
+            {plot_rect(READOUT_PLOT)}
             path { d: "M1 1V99H299", fill: "none", stroke: "var(--gs-line)" }
             for (curve_key, (index, curve)) in list_keys::keyed(curves.iter().enumerate(), |(_, curve)| curve.id.clone()) {
                 path { key: "{curve_key}", d: curve_path(&curve.points, bounds), fill: "none",
@@ -244,6 +271,8 @@ fn plot(label: &str, unit: &str, curves: &[Curve]) -> Element {
                     stroke_linecap: "round",
                 }
             }
+        }
+        GraphReadout { source: readout }
         }
         if unit == "psia" { small { "{extent} · {start} to {end}" } }
         else { p { class: "gs-lead", "{extent} · {start} to {end}" } }
@@ -260,8 +289,16 @@ fn plot(label: &str, unit: &str, curves: &[Curve]) -> Element {
     }
 }
 
-fn curve_path(points: &[Option<(f64, f64)>], (x0, x1, y0, y1): (f64, f64, f64, f64)) -> String {
-    use std::fmt::Write;
+/// The plotted area of the 300 x 100 view box (`curve_point`).
+const READOUT_PLOT: PlotBox = PlotBox {
+    left: 1.0,
+    top: 1.0,
+    width: 298.0,
+    height: 98.0,
+};
+
+/// A sample's place in the 300 x 100 view box.
+fn curve_point((x, y): (f64, f64), (x0, x1, y0, y1): (f64, f64, f64, f64)) -> (f64, f64) {
     let fraction = |value: f64, low: f64, high: f64| {
         if low == high {
             0.5
@@ -271,15 +308,19 @@ fn curve_path(points: &[Option<(f64, f64)>], (x0, x1, y0, y1): (f64, f64, f64, f
             (value - low) / (high - low)
         }
     };
+    (1.0 + 298.0 * fraction(x, x0, x1), 99.0 - 98.0 * fraction(y, y0, y1))
+}
+
+fn curve_path(points: &[Option<(f64, f64)>], bounds: (f64, f64, f64, f64)) -> String {
+    use std::fmt::Write;
     let mut path = String::new();
     let mut connected = false;
     for point in points {
-        let Some((x, y)) = point else {
+        let Some(point) = point else {
             connected = false;
             continue;
         };
-        let x = 1.0 + 298.0 * fraction(*x, x0, x1);
-        let y = 99.0 - 98.0 * fraction(*y, y0, y1);
+        let (x, y) = curve_point(*point, bounds);
         if connected {
             let _ = write!(path, "L{x:.2} {y:.2}");
         } else {

@@ -171,6 +171,20 @@ pub(super) fn render_chart_group(
     } else {
         0.0
     };
+    let readout_source = live_readout_source(
+        group,
+        &chart_key,
+        multi_series.as_deref(),
+        summary_items,
+        &legend_labels,
+        if use_per_series_scale {
+            Some(per_series_scales.as_slice())
+        } else {
+            None
+        },
+        (y_min, y_max),
+        (view_h, pad_top, pad_bottom),
+    );
     let per_series_chip_style = |i: usize| {
         format!(
             "box-sizing:border-box; min-width:{scale_chip_width}px; max-width:{scale_chip_width}px; padding:0 4px; line-height:1.1; font-size:clamp(8px, 1.8vw, 10px); text-align:center; font-variant-numeric:tabular-nums; border-radius:999px; border:1px solid {border}; background:{bg}; color:{fg}; \
@@ -229,6 +243,7 @@ pub(super) fn render_chart_group(
                             style: "position:absolute; inset:0; width:100%; height:100%; display:block;".to_string(),
                         }
                         {crate::telemetry_dashboard::time_axis::cursor_line(chart_left, chart_right, view_w)}
+                        crate::telemetry_dashboard::graph_readout::GraphReadout { source: readout_source }
                         if use_per_series_scale && state_chart_labels_vertical {
                             {normalized_scale_connector_overlay(
                                 &scale_label_placements,
@@ -263,6 +278,92 @@ pub(super) fn render_chart_group(
             }
         }
     }
+}
+
+/// The graph readout's view of a chart group: each drawn line's cache key,
+/// channel, legend label, colour, scale and the station's unit for it.
+#[allow(clippy::too_many_arguments)]
+fn live_readout_source(
+    group: &DataChartGroup,
+    chart_key: &str,
+    multi_series: Option<&[ChartSeriesSpec]>,
+    summary_items: &[DataSummaryItem],
+    legend_labels: &[String],
+    per_series_scales: Option<&[Option<(f32, f32)>]>,
+    shared_scale: (f32, f32),
+    (view_h, pad_top, pad_bottom): (f64, f64, f64),
+) -> crate::telemetry_dashboard::graph_readout::ReadoutSource {
+    use super::super::data_chart::{LiveReadout, LiveReadoutSeries};
+    let lines: Vec<(String, &str, Option<&str>, usize)> = match multi_series {
+        Some(series) => series
+            .iter()
+            .map(|spec| {
+                let key = spec
+                    .sender_id
+                    .as_deref()
+                    .map(|sender| sender_scoped_chart_key(&spec.data_type, sender))
+                    .unwrap_or_else(|| spec.data_type.clone());
+                (
+                    key,
+                    spec.data_type.as_str(),
+                    spec.sender_id.as_deref(),
+                    spec.index,
+                )
+            })
+            .collect(),
+        None => group
+            .channels
+            .iter()
+            .map(|channel| {
+                (
+                    chart_key.to_string(),
+                    group.data_type.as_deref().unwrap_or(chart_key),
+                    group.sender_id.as_deref(),
+                    *channel,
+                )
+            })
+            .collect(),
+    };
+    let series = lines
+        .into_iter()
+        .enumerate()
+        .filter_map(|(i, (key, data_type, sender, channel))| {
+            let scale = match per_series_scales {
+                Some(scales) => scales.get(i).copied().flatten()?,
+                None => shared_scale,
+            };
+            let formatter = summary_items
+                .iter()
+                .find(|item| {
+                    item.data_type == data_type
+                        && item.index == channel
+                        && (sender.is_none() || item.sender_id.as_deref() == sender)
+                })
+                .and_then(|item| item.formatter.as_ref());
+            Some(LiveReadoutSeries {
+                chart_key: key,
+                channel,
+                label: legend_labels
+                    .get(i)
+                    .map(|label| translate_text(label))
+                    .unwrap_or_default(),
+                prefix: formatter
+                    .and_then(|f| f.prefix.clone())
+                    .unwrap_or_default(),
+                suffix: formatter
+                    .and_then(|f| f.suffix.clone())
+                    .unwrap_or_default(),
+                color: series_color(i).to_string(),
+                scale,
+            })
+        })
+        .collect();
+    crate::telemetry_dashboard::graph_readout::ReadoutSource::Live(std::rc::Rc::new(LiveReadout {
+        series,
+        view_h,
+        pad_top,
+        pad_bottom,
+    }))
 }
 
 #[allow(clippy::too_many_arguments)]

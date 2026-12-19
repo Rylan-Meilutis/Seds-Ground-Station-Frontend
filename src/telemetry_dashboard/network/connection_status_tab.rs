@@ -2,6 +2,9 @@ use dioxus::prelude::*;
 use dioxus_signals::Signal;
 use std::collections::HashMap;
 
+use crate::telemetry_dashboard::graph_readout::{
+    GraphReadout, ReadoutPoint, ReadoutSeries, ReadoutSource, StaticReadout, XFormat,
+};
 use super::layout::{ConnectionSectionKind, ConnectionTabLayout, ThemeConfig};
 use super::types::{BoardStatusEntry, NetworkTopologyMsg};
 use super::{
@@ -362,7 +365,7 @@ fn render_latency_chart(
     let inner_h = height - pad_top - pad_bottom;
     let grid_x_step = inner_w / 6.0_f64;
     let grid_y_step = inner_h / 6.0_f64;
-    let (solid, dotted, y_min, y_max, duration_ms, events) =
+    let (solid, dotted, y_min, y_max, duration_ms, events, readout_points) =
         build_latency_polylines(points.as_slice(), width, height, Some(LATENCY_WINDOW_MS));
     if solid.is_empty() && dotted.is_empty() {
         return latency_empty_state("Collecting...", reseed_note.as_ref(), theme);
@@ -445,6 +448,11 @@ fn render_latency_chart(
                     }
                 }
                 {crate::telemetry_dashboard::time_axis::cursor_line(left, right, width)}
+                GraphReadout { source: ReadoutSource::of(StaticReadout {
+                    x_label: "Time from window end".to_string(),
+                    x_format: XFormat::Milliseconds,
+                    series: vec![ReadoutSeries { points: readout_points, ..ReadoutSeries::new("Smoothed interval", "ms", "#22d3ee") }],
+                }) }
                 div { style: "position:absolute; inset:0; pointer-events:none; font-size:clamp(8px, 1.8vw, 10px); color:{theme.text_muted};",
                     span { style: "position:absolute; left:8px; top:{y_pct(pad_top + 6.0, height)}; width:{x_pct(left - 16.0, width)}; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:right;", {format!("{:.2}", y_max)} }
                     span { style: "position:absolute; left:8px; top:{y_pct(pad_top + inner_h / 2.0 + 4.0, height)}; transform:translateY(-50%); width:{x_pct(left - 16.0, width)}; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:right;", {format!("{:.2}", y_mid)} }
@@ -501,6 +509,7 @@ fn latency_card_style(theme: &ThemeConfig) -> String {
     )
 }
 
+#[allow(clippy::type_complexity)]
 fn build_latency_polylines(
     points: &[LatencyPoint],
     width: f64,
@@ -513,9 +522,10 @@ fn build_latency_polylines(
     f64,
     i64,
     Vec<crate::telemetry_dashboard::time_axis::TimeEvent>,
+    Vec<ReadoutPoint>,
 ) {
     if points.len() < 2 {
-        return (Vec::new(), Vec::new(), 0.0, 0.0, 0, Vec::new());
+        return (Vec::new(), Vec::new(), 0.0, 0.0, 0, Vec::new(), Vec::new());
     }
 
     let mut pts: Vec<LatencyPoint> = points.to_vec();
@@ -532,7 +542,7 @@ fn build_latency_polylines(
     }
 
     if pts.len() < 2 {
-        return (Vec::new(), Vec::new(), 0.0, 0.0, 0, Vec::new());
+        return (Vec::new(), Vec::new(), 0.0, 0.0, 0, Vec::new(), Vec::new());
     }
 
     let (t_min, t_max) = pts.iter().fold((i64::MAX, i64::MIN), |(mn, mx), point| {
@@ -580,6 +590,20 @@ fn build_latency_polylines(
     let mut dotted: Vec<String> = Vec::new();
     let mut cur_solid = String::new();
     let mut events = Vec::new();
+    // The graph readout's samples: plot fractions of the cursor's marker area
+    // (the plot's width, the drawing's full height) and the time before the newest.
+    let readout = pts
+        .iter()
+        .map(|point| {
+            let (x, yy) = to_xy(point.timestamp_ms, point.value_ms);
+            ReadoutPoint {
+                fx: (x - pad_l) / inner_w,
+                fy: yy / height,
+                x: (point.timestamp_ms - t_max) as f64,
+                y: point.value_ms,
+            }
+        })
+        .collect();
 
     for (idx, point) in pts.iter().enumerate() {
         let (x, yy) = to_xy(point.timestamp_ms, point.value_ms);
@@ -620,6 +644,7 @@ fn build_latency_polylines(
         y_max,
         t_max.saturating_sub(t_min),
         events,
+        readout,
     )
 }
 

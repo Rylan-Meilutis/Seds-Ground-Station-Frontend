@@ -69,11 +69,13 @@ pub(super) fn TimeAxis(
     }
 }
 
+/// The cursor's marker area over a time plot: also the plot box the graph
+/// readout (graph_readout.rs) measures, so both share the plot's geometry.
 pub(super) fn cursor_line(left: f64, right: f64, width: f64) -> Element {
     let start = left / width * 100.0;
     let end = (1.0 - right / width) * 100.0;
     rsx! {
-        div { class:"gs26-time-marker-area", aria_hidden:"true", style:"left:{start}%;right:{end}%;",
+        div { class:"gs26-time-marker-area", aria_hidden:"true", "data-readout-plot":"", style:"left:{start}%;right:{end}%;",
             span { "data-time-cursor":"", hidden:true }
         }
     }

@@ -4,6 +4,9 @@
 //! launch file is merged. Reports the station marks simulated (a simulated
 //! data source; never the mode alone: HITL on hardware is real) are marked
 //! and stay out of the motor fit.
+use crate::telemetry_dashboard::graph_readout::{
+    GraphReadout, PlotBox, ReadoutSeries, ReadoutSource, StaticReadout, XFormat, plot_rect,
+};
 use crate::telemetry_dashboard::review_details;
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -476,12 +479,27 @@ pub(super) fn ThrustPlot(
     let (w, h) = (600.0, 220.0);
     let (points, t_max, f_max) = polyline(&curve, w, h);
     let marks = review_details::markers::layout(markers, 0.0, t_max, w);
+    let readout = ReadoutSource::of(StaticReadout {
+        x_label: "Time".to_string(),
+        x_format: XFormat::Seconds,
+        series: vec![
+            ReadoutSeries::new("Thrust", "N", &theme.info_accent).with_linear(
+                curve
+                    .iter()
+                    .filter(|p| p[0].is_finite() && p[1].is_finite())
+                    .map(|p| (p[0], p[1])),
+                (0.0, t_max, 0.0, f_max),
+            ),
+        ],
+    });
     rsx! {
         figure { style: "margin:0;min-width:0;width:100%;",
             figcaption { "Thrust (N)" }
+            div { class: "gs26-readout-host",
             svg { "data-thrust-plot": "", view_box: "-90 -10 {w + 100.0} {h + 40.0}", width: "100%", role: "img",
                 "aria-label": "Thrust curve, peak {f_max:.0} N over {t_max:.1} s",
                 style: "display:block;width:100%;height:auto;background:{theme.panel_background};",
+                {plot_rect(PlotBox::new(0.0, 0.0, w, h))}
                 line { x1: "0", y1: "{h}", x2: "{w}", y2: "{h}", stroke: "{theme.text_muted}", stroke_width: "1" }
                 line { x1: "0", y1: "0", x2: "0", y2: "{h}", stroke: "{theme.text_muted}", stroke_width: "1" }
                 for (marker_key, mark) in crate::telemetry_dashboard::list_keys::keyed(&marks, |m| m.number.to_string()) {
@@ -496,6 +514,8 @@ pub(super) fn ThrustPlot(
                 text { x: "0", y: "{h + 18.0}", fill: "{theme.text_muted}", font_size: "12", "0 s" }
                 text { x: "{w}", y: "{h + 18.0}", fill: "{theme.text_muted}", font_size: "12", text_anchor: "end", "{t_max:.1} s" }
                 text { x: "-6", y: "10", fill: "{theme.text_muted}", font_size: "12", text_anchor: "end", "{f_max:.0} N" }
+            }
+            GraphReadout { source: readout }
             }
             div { style: "text-align:center;", "Time (s)" }
             {review_details::markers::captions(&marks)}

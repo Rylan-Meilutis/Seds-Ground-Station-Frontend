@@ -7,6 +7,10 @@
 //! value; this view renders `RecordingReview.prediction_accuracy` as sent. Missing values are omitted;
 //! the report displays supplied explanatory notes separately.
 use super::layout::ThemeConfig;
+use crate::telemetry_dashboard::graph_readout::{
+    GraphReadout, PlotBox, ReadoutPoint, ReadoutSeries, ReadoutSource, StaticReadout, XFormat,
+    plot_rect,
+};
 use super::motor_prediction_view::{ComparisonRow, ComparisonTable, value_text};
 use crate::telemetry_dashboard::{list_keys, review_details};
 use dioxus::prelude::*;
@@ -389,15 +393,38 @@ fn ApogeeChartView(chart: ApogeeChart, theme: ThemeConfig) -> Element {
         ("post_fill_estimate", "post-fill estimate"),
         ("in_flight", "in-flight refinements"),
     ];
+    let readout = ReadoutSource::of(StaticReadout {
+        x_label: chart.x_label.clone(),
+        x_format: XFormat::Seconds,
+        series: legend
+            .iter()
+            .map(|(stage, label)| ReadoutSeries {
+                points: g
+                    .points
+                    .iter()
+                    .filter(|(_, _, p)| p.stage == *stage)
+                    .map(|(x, y, p)| ReadoutPoint {
+                        fx: x / w,
+                        fy: y / h,
+                        x: p.t_s,
+                        y: p.value,
+                    })
+                    .collect(),
+                ..ReadoutSeries::new(*label, &chart.unit, &stage_color(&theme, stage))
+            })
+            .collect(),
+    });
     rsx! {
         figure { "data-apogee-chart": "", style: "margin:0;display:grid;gap:4px;min-width:0;",
             figcaption { style: "font-weight:700;font-size:13px;", "{chart.title}" }
             if chart.points.is_empty() {
                 p { style: "margin:0;color:{theme.text_muted};font-size:12px;", "No predicted apogee recorded for this flight." }
             } else {
+                div { class: "gs26-readout-host",
                 svg { view_box: "-56 -8 {w + 64.0} {h + 34.0}", width: "100%", role: "img",
                     "aria-label": "{chart.title}, {chart.points.len()} predictions",
                     style: "display:block;width:100%;min-width:0;background:{theme.panel_background};",
+                    {plot_rect(PlotBox::new(0.0, 0.0, w, h))}
                     for (i, (x0, x1, a, b)) in g.panels.iter().enumerate() {
                         g { key: "p{i}",
                             line { x1: "{x0:.1}", y1: "{h}", x2: "{x1:.1}", y2: "{h}", stroke: "{theme.text_muted}", stroke_width: "1" }
@@ -420,6 +447,8 @@ fn ApogeeChartView(chart: ApogeeChart, theme: ThemeConfig) -> Element {
                     text { x: "{w / 2.0}", y: "{h + 28.0}", fill: "{theme.text_muted}", font_size: "11", text_anchor: "middle", "{chart.x_label} (before launch: minutes)" }
                     text { x: "-6", y: "10", fill: "{theme.text_muted}", font_size: "11", text_anchor: "end", "{g.y.1:.0} {chart.unit}" }
                     text { x: "-6", y: "{h}", fill: "{theme.text_muted}", font_size: "11", text_anchor: "end", "{g.y.0:.0}" }
+                }
+                GraphReadout { source: readout }
                 }
                 ul { style: "display:flex;flex-wrap:wrap;gap:4px 12px;margin:0;padding:0;list-style:none;font-size:12px;",
                     for (stage, label) in legend {

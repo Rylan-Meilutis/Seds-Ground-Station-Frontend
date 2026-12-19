@@ -191,6 +191,55 @@ fn utc(ms: i64) -> String {
         .unwrap_or_else(|| ms.to_string())
 }
 
+/// The graph readout of a recorded channel's trace (`trace`), by UTC time as
+/// the window controls read.
+fn trace_readout(
+    channel: &Channel,
+    start: i64,
+    end: i64,
+) -> crate::telemetry_dashboard::graph_readout::ReadoutSource {
+    use crate::telemetry_dashboard::graph_readout::{
+        ReadoutPoint, ReadoutSeries, ReadoutSource, StaticReadout, XFormat,
+    };
+    let values = || {
+        channel
+            .points
+            .iter()
+            .filter_map(|p| p.1)
+            .filter(|v| v.is_finite())
+    };
+    let lo = values().fold(f64::INFINITY, f64::min);
+    let hi = values().fold(f64::NEG_INFINITY, f64::max);
+    let span = (hi - lo).max(1e-12);
+    let duration = end.saturating_sub(start).max(1) as f64;
+    let points = channel
+        .points
+        .iter()
+        .filter_map(|(t, v)| {
+            let v = v.filter(|v| v.is_finite())?;
+            Some(ReadoutPoint {
+                fx: t.saturating_sub(start) as f64 / duration,
+                fy: (95. - (v - lo) / span * 90.) / 100.,
+                x: *t as f64,
+                y: v,
+            })
+        })
+        .collect();
+    let label = if channel.label.trim().is_empty() {
+        "Recorded channel".to_string()
+    } else {
+        channel.label.clone()
+    };
+    ReadoutSource::of(StaticReadout {
+        x_label: "Time".to_string(),
+        x_format: XFormat::UtcMs,
+        series: vec![ReadoutSeries {
+            points,
+            ..ReadoutSeries::new(label, channel.unit.as_deref().unwrap_or(""), "var(--gs-accent)")
+        }],
+    })
+}
+
 struct ChannelTrace {
     lines: String,
     dots: String,
@@ -415,7 +464,9 @@ pub(super) fn ReportStudio(
                     {review_details::section("Channel details", channel_rows(channel), vec![])}
                     if selected.read().contains(&channel.key) {
                         if let Some(plot) = trace(channel, data.start_ms, data.end_ms) {
+                            div {class:"gs26-readout-host",
                             svg {view_box:"0 0 1000 100",class: "gs26-preview-trace",role:"img","aria-label":format!("Recorded channel {}",channel.key),
+                                {crate::telemetry_dashboard::graph_readout::plot_rect(crate::telemetry_dashboard::graph_readout::PlotBox::new(0.0, 0.0, 1000.0, 100.0))}
                                 g {
                                     if !plot.lines.is_empty() {
                                         path { d:"{plot.lines}", stroke_width:"1", vector_effect:"non-scaling-stroke" }
@@ -427,6 +478,8 @@ pub(super) fn ReportStudio(
                                 if !all_time() {
                                     rect {x:"{(start()-data.start_ms) as f64/(data.end_ms-data.start_ms) as f64*1000.}",y:"0",width:"{(end()-start()) as f64/(data.end_ms-data.start_ms) as f64*1000.}",height:"100"}
                                 }
+                            }
+                            crate::telemetry_dashboard::graph_readout::GraphReadout { source: trace_readout(channel,data.start_ms,data.end_ms) }
                             }
                         } else {
                             p { class: "gs-empty", "No numeric samples to plot." }

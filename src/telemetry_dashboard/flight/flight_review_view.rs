@@ -15,6 +15,9 @@
 //! from a mode id (HITL on hardware is real data; a simulated source or the
 //! integrated ground test's replayed flight is not). In an integrated ground
 //! test the stand's real motor and the FC's replayed flight are shown in individually labelled sections.
+use crate::telemetry_dashboard::graph_readout::{
+    GraphReadout, PlotBox, ReadoutSeries, ReadoutSource, StaticReadout, XFormat, plot_rect,
+};
 use super::burn_report_view::{Flag, Report, encode_segment, severity_class};
 use super::layout::ThemeConfig;
 use crate::telemetry_dashboard::{list_keys, review_details};
@@ -282,6 +285,15 @@ pub(crate) fn axis_text(v: f64, span: f64) -> String {
     format!("{v:.digits$}")
 }
 
+/// The readout's name for a review chart's time axis ("s from ignition"
+/// reads "Time from ignition", as the axis title).
+pub(crate) fn review_time_label(x_label: &str) -> String {
+    match x_label.strip_prefix("s ") {
+        Some(rest) => format!("Time {rest}"),
+        None => "Time".to_string(),
+    }
+}
+
 #[component]
 pub(crate) fn ReviewChart(
     title: String,
@@ -312,13 +324,26 @@ pub(crate) fn ReviewChart(
     } else {
         format!("{title} ({unit})")
     };
+    let readout = ReadoutSource::of(StaticReadout {
+        x_label: review_time_label(&x_label),
+        x_format: XFormat::Seconds,
+        series: lines
+            .iter()
+            .map(|l| {
+                ReadoutSeries::new(l.label.clone(), &unit, &l.color)
+                    .with_linear(l.points.iter().map(|p| (p[0], p[1])), (x0, x1, y0, y1))
+            })
+            .collect(),
+    });
     rsx! {
         figure { "data-review-chart": "{title}", style: "margin:0;display:grid;grid-template-columns:minmax(0,1fr);gap:var(--gs-space-1);min-width:0;",
             figcaption { strong { span { "{vertical_axis}" } } }
             if has_data {
+                div { class: "gs26-readout-host",
                 svg { view_box: "-64 -8 {w + 72.0} {h + 34.0}", width: "100%", role: "img",
                     "aria-label": "{title}: {y0:.0} to {y1:.0} {unit} over {x0:.1} to {x1:.1} s",
                     style: "display:block;width:100%;min-width:0;background:{theme.panel_background};",
+                    {plot_rect(PlotBox::new(0.0, 0.0, w, h))}
                     line { x1: "0", y1: "{h}", x2: "{w}", y2: "{h}", stroke: "{theme.text_muted}", stroke_width: "1" }
                     line { x1: "0", y1: "0", x2: "0", y2: "{h}", stroke: "{theme.text_muted}", stroke_width: "1" }
                     for (marker_key, mark) in crate::telemetry_dashboard::list_keys::keyed(&marks, |m| m.number.to_string()) {
@@ -337,6 +362,8 @@ pub(crate) fn ReviewChart(
                     text { x: "{w}", y: "{h + 16.0}", fill: "{theme.text_muted}", font_size: "11", text_anchor: "end", "{x1:.1} s" }
                     text { x: "-6", y: "10", fill: "{theme.text_muted}", font_size: "11", text_anchor: "end", "{axis_text(y1, y1 - y0)}" }
                     text { x: "-6", y: "{h}", fill: "{theme.text_muted}", font_size: "11", text_anchor: "end", "{axis_text(y0, y1 - y0)}" }
+                }
+                GraphReadout { source: readout }
                 }
                 div { style: "text-align:center;", "{horizontal_axis}" }
                 {review_details::markers::captions(&marks)}

@@ -56,6 +56,9 @@ pub(super) struct TrendGeometry {
     pub path: String,
     /// A single observed point has no stroke; show it without joining gaps.
     pub isolated: Vec<(f64, f64)>,
+    /// Each drawn sample for the graph readout: its place in the 260 x 60
+    /// box (fractions), its time before the window end (ms) and its value.
+    pub samples: Vec<(f64, f64, i64, f64)>,
 }
 
 pub(super) fn trend_geometry(samples: &[Sample], window: Option<(i64, i64)>) -> TrendGeometry {
@@ -90,6 +93,7 @@ pub(super) fn trend_geometry(samples: &[Sample], window: Option<(i64, i64)>) -> 
         .max(high.abs().max(low.abs()) * f64::from(f32::EPSILON) * 4.0)
         .max(f64::MIN_POSITIVE);
     let mut points = Vec::new();
+    let mut result_samples = Vec::new();
     let mut previous: Option<Sample> = None;
     for sample in samples.iter().copied() {
         if !sample.value.is_finite() || !(start..=end).contains(&sample.time) {
@@ -106,9 +110,18 @@ pub(super) fn trend_geometry(samples: &[Sample], window: Option<(i64, i64)>) -> 
         let y = 60.0
             - ((f64::from(sample.value) - low + padding) / (high - low + 2.0 * padding)) * 60.0;
         points.push((x, y, connected));
+        result_samples.push((
+            x / 260.0,
+            y / 60.0,
+            sample.time.saturating_sub(end),
+            f64::from(sample.value),
+        ));
         previous = Some(sample);
     }
-    let mut result = TrendGeometry::default();
+    let mut result = TrendGeometry {
+        samples: result_samples,
+        ..TrendGeometry::default()
+    };
     // One string for the whole path ("L123.45,12.34 " is about 15 bytes).
     result.path.reserve(points.len() * 16);
     for (index, &(x, y, connected)) in points.iter().enumerate() {

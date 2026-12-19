@@ -50,6 +50,8 @@ mod canvas;
 pub use canvas::*;
 mod renderer;
 pub use renderer::*;
+mod readout;
+pub use readout::{LiveReadout, LiveReadoutSeries};
 
 static SENDER_SPLIT_DATA_TYPES: OnceLock<Mutex<HashSet<TelemetryTextId>>> = OnceLock::new();
 static CHART_DRAW_QUEUE: OnceLock<Mutex<Vec<(String, String)>>> = OnceLock::new();

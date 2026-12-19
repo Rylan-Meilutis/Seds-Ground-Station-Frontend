@@ -340,8 +340,11 @@ pub(super) fn TelemetryCard(
         }
         if !compact && drawn.is_some() && card.display=="bar" {progress {value:fraction as f64,max:1,style:"width:100%;height:20px;"}}
         if !compact && drawn.is_some() && card.display=="gauge" {div {role:"img","aria-label":text.clone(),style:"width:70px;height:70px;border-radius:50%;background:conic-gradient(#38bdf8 {fraction*360.0}deg,#334155 0);",div {style:"position:relative;top:12px;left:12px;width:46px;height:46px;border-radius:50%;background:#0f172a;"}}}
-        if !compact && has_trend && card.display=="trend" {svg {view_box:"0 0 260 60",style:"width:100%;height:60px;",role:"img","aria-label":format!("{} {} history",card.label,if aggregate {"launch"}else{"live 60 second"}),path {d:geometry.path,fill:"none",stroke:"#38bdf8",stroke_width:"2"}
+        if !compact && has_trend && card.display=="trend" {div {class:"gs26-readout-host",svg {view_box:"0 0 260 60",style:"display:block;width:100%;height:60px;",role:"img","aria-label":format!("{} {} history",card.label,if aggregate {"launch"}else{"live 60 second"}),path {d:geometry.path,fill:"none",stroke:"#38bdf8",stroke_width:"2"}
             for (index,(x,y)) in geometry.isolated.iter().enumerate() {circle {key:"point-{index}",cx:"{x}",cy:"{y}",r:"2",fill:"#38bdf8"}}
+            {crate::telemetry_dashboard::graph_readout::plot_rect(crate::telemetry_dashboard::graph_readout::PlotBox::new(0.0, 0.0, 260.0, 60.0))}
+        }
+            crate::telemetry_dashboard::graph_readout::GraphReadout { source: trend_readout(&card.label, &card.unit, &geometry.samples) }
         }}
         if let Some((min,max)) = minmax {small {style:"display:block;", {format!("{} · Min {min:.precision$} · Max {max:.precision$} {}",if aggregate {"Launch capture"}else{"Data history"},card.unit,precision=card.precision)}}}
         if aggregate && !compact && !has_trend && card.display=="trend" {small {"No samples with known source time in this launch window"}}
@@ -396,4 +399,32 @@ pub(in crate::telemetry_dashboard) fn HeaderPinSettings() -> Element {
             }
         }
     }}
+}
+
+/// The graph readout of a trend card: its drawn samples, timed from the
+/// window end.
+fn trend_readout(
+    label: &str,
+    unit: &str,
+    samples: &[(f64, f64, i64, f64)],
+) -> crate::telemetry_dashboard::graph_readout::ReadoutSource {
+    use crate::telemetry_dashboard::graph_readout::{
+        ReadoutPoint, ReadoutSeries, ReadoutSource, StaticReadout, XFormat,
+    };
+    ReadoutSource::of(StaticReadout {
+        x_label: "Time from window end".to_string(),
+        x_format: XFormat::Milliseconds,
+        series: vec![ReadoutSeries {
+            points: samples
+                .iter()
+                .map(|&(fx, fy, ms, value)| ReadoutPoint {
+                    fx,
+                    fy,
+                    x: ms as f64,
+                    y: value,
+                })
+                .collect(),
+            ..ReadoutSeries::new(label, unit, "#38bdf8")
+        }],
+    })
 }

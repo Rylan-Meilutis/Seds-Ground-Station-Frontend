@@ -250,14 +250,18 @@ pub(super) fn ValidationView(theme: ThemeConfig, validation: Validation, unit: S
                 span { style: "display:inline-flex; gap:4px; align-items:center;", SeriesSwatch { index: 1 } "Expected ({unit})" }
             }
             if let Some(g) = geometry {
+                div { class: "gs26-readout-host",
                 svg { view_box: "0 0 {PLOT_W} {PLOT_H}", role: "img",
                     "aria-label": "Expected against measured for the validation target",
                     style: "width:100%; height:220px; display:block; background:{theme.panel_background_alt}; border:1px solid {theme.border_soft}; border-radius:8px;",
+                    {crate::telemetry_dashboard::graph_readout::plot_rect(crate::telemetry_dashboard::graph_readout::PlotBox::new(PLOT_PAD, PLOT_PAD, PLOT_W - 2.0 * PLOT_PAD, PLOT_H - 2.0 * PLOT_PAD))}
                     path { d: "{g.expected}", fill: "none", stroke: "{expected_color}", "stroke-width": "2", "stroke-dasharray": "6 4" }
                     path { d: "{g.measured}", fill: "none", stroke: "{measured_color}", "stroke-width": "2" }
                     text { x: "6", y: "14", fill: "{theme.text_muted}", "font-size": "11", {format!("{:.4} {unit}", g.y_max)} }
                     text { x: "6", y: "{PLOT_H - 4.0}", fill: "{theme.text_muted}", "font-size": "11", {format!("{:.4} {unit}", g.y_min)} }
                     text { x: "{PLOT_W - 90.0}", y: "{PLOT_H - 4.0}", fill: "{theme.text_muted}", "font-size": "11", {format!("last {:.0} s", g.span_s)} }
+                }
+                crate::telemetry_dashboard::graph_readout::GraphReadout { source: validation_readout(&validation.series, (g.y_min, g.y_max), &unit) }
                 }
             } else {
                 span { style: "font-size:12px; color:{theme.text_muted};", "Waiting for samples…" }
@@ -424,4 +428,40 @@ pub(super) fn SweepReportView(theme: ThemeConfig, report: SweepReport, unit: Str
             }
         }
     }
+}
+
+/// The graph readout of the validation plot: measured and expected samples,
+/// timed from the last one (the plot's "last N s").
+fn validation_readout(
+    series: &ValidationSeries,
+    (y_min, y_max): (f64, f64),
+    unit: &str,
+) -> crate::telemetry_dashboard::graph_readout::ReadoutSource {
+    use crate::telemetry_dashboard::graph_readout::{
+        ReadoutSeries, ReadoutSource, StaticReadout, XFormat,
+    };
+    let (Some(&t0), Some(&t1)) = (series.t_ms.first(), series.t_ms.last()) else {
+        return ReadoutSource::of(StaticReadout {
+            x_label: String::new(),
+            x_format: XFormat::Seconds,
+            series: Vec::new(),
+        });
+    };
+    let span_s = ((t1 - t0) / 1000.0).max(0.001);
+    let line = |label: &str, values: &[Option<f64>], color: &str| {
+        ReadoutSeries::new(label, unit, color).with_linear(
+            series.t_ms.iter().zip(values).filter_map(|(t, v)| {
+                v.filter(|v| v.is_finite()).map(|v| ((t - t1) / 1000.0, v))
+            }),
+            (-span_s, 0.0, y_min, y_max),
+        )
+    };
+    ReadoutSource::of(StaticReadout {
+        x_label: "Time from last sample".to_string(),
+        x_format: XFormat::Seconds,
+        series: vec![
+            line("Measured", &series.measured, series_color(0)),
+            line("Expected", &series.expected, series_color(1)),
+        ],
+    })
 }
