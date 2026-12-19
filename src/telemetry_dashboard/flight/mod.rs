@@ -23,6 +23,7 @@ pub(crate) mod motor_prediction_view;
 pub(super) mod oscillation_view;
 pub(super) mod prediction_accuracy_view;
 pub(super) mod sim_charts;
+pub(super) mod sim_progress;
 pub(super) mod sim_run_form;
 pub(super) mod sim_run_view;
 pub(super) mod sim_runs;

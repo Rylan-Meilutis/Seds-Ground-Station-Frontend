@@ -26,6 +26,23 @@ The built-in Simulator distinguishes a missing catalog, an access refusal, an un
 
 The Simulator archive list reads the existing `GET /api/sim/runs`. A successful response with `{"runs":[]}` identifies an empty archive. The reader shows the station’s refusal for a failed request and an unreadable-list message for a successful document without a `runs` array.
 
+## Simulation progress
+
+`GET /api/sim/progress` (view data; pushed as a status resource) lists the
+station's simulations in progress and the ones that ended in the last 15
+minutes: Simulator runs, FlightForge tasks through the station and the
+planner's Flight setup. Each has a stage, parts done (`done` of `total`
+`unit`), `fraction`, its start, last update and end in station time, the
+time left (`eta_s`, from the last update), `cancellable`, the reason of a
+failure and what a finished one made (`result`). The header shows a small
+indicator while any runs (it opens the Simulator and never moves the
+header's other controls); the Simulator page's Simulations card shows the
+bars, Cancel (`POST /api/sim/progress/{id}/cancel`, operators and
+administrators) and Open result. `revisions` count changes of the runs,
+recordings, refined values, targets and Flight setup result: pages read a
+list again when its count moves. A station that does not push it shows no
+progress, and the runs list keeps its old timer there.
+
 ## Recording downloads (all modes)
 
 The Data tab uses GET /api/recordings for a descending session list of

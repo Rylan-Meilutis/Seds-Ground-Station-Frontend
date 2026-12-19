@@ -88,6 +88,8 @@ pub(crate) const COVERED: &[&str] = &[
     "flight-phases/live-events",
     "sim/catalog",
     "sim/catalog-refused",
+    // flight/sim_progress.rs: the live progress of the station's simulations.
+    "sim/progress",
     "sim/run-flight",
     "sim/run-ground-test",
     "sim/runs",

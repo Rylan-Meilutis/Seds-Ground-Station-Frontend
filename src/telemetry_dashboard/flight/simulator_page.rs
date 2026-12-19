@@ -546,6 +546,13 @@ pub(super) fn RunChoice(
     }
 }
 
+/// Opens what a finished simulation made (the progress card's "Open result").
+fn open_result((kind, id): (String, String)) {
+    if kind == "sim_run" {
+        *super::sim_run_view::OPEN_RUN.write() = Some(id);
+    }
+}
+
 fn page_header() -> Element {
     // The station's title names the model its runs fly ("Simulator · FlightForge").
     let title = super::simulator_provider::entry_title().unwrap_or_else(|| "Simulator".into());
@@ -567,6 +574,7 @@ pub(in crate::telemetry_dashboard) fn SimulatorTab(theme: ThemeConfig) -> Elemen
         return rsx! { LivePredictionRuntime {unavailable: Some(unavailable)} style {{SIMULATOR_CSS}}
         div {class:"gs26-simulator-page gs-fit","data-simulator-page":"",style:"display:grid;gap:var(--gs-space-3);padding:var(--gs-space-3);max-width:1100px;margin:0 auto;min-width:0;box-sizing:border-box;color:{theme.text_primary};",
             {page_header()}
+            super::sim_progress::ProgressPanel { on_open: open_result }
             super::sim_run_view::SimRuns { theme: theme.clone() }
             section { class: "gs-card", "data-flight-plans": "", style: "min-width:0;", super::flight_plans_view::FlightSimPanel { theme: theme.clone() } }
             if let Some(reason) = failure { super::simulator_read_status::ReadNotice {reason} } else { p {role:"status","Reading the station's predictor…"} } } };
@@ -622,6 +630,7 @@ pub(in crate::telemetry_dashboard) fn SimulatorTab(theme: ThemeConfig) -> Elemen
         style {{SIMULATOR_CSS}}
         div {class:"gs26-simulator-page gs-fit","data-simulator-page":"",style:"display:grid;gap:var(--gs-space-3);padding:var(--gs-space-3);max-width:1100px;margin:0 auto;min-width:0;box-sizing:border-box;color:{theme.text_primary};overflow-wrap:anywhere;",
             {page_header()}
+            super::sim_progress::ProgressPanel { on_open: open_result }
             super::sim_run_view::SimRuns { theme: theme.clone() }
             section { class: "gs-card", "data-flight-plans": "", style: "min-width:0;", super::flight_plans_view::FlightSimPanel { theme: theme.clone() } }
             header {"data-sim-predictor":"",style:"display:grid;gap:4px;",

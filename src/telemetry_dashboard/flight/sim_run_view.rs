@@ -15,6 +15,8 @@ use serde_json::{Value, json};
 /// The run in progress, for the floating notice (id, name, progress, stage).
 pub(crate) static RUNNING: GlobalSignal<Option<(String, String, f64, String)>> =
     Signal::global(|| None);
+/// A run to open (the progress card's "Open result").
+pub(crate) static OPEN_RUN: GlobalSignal<Option<String>> = Signal::global(|| None);
 
 const MAX_BUNDLE_BYTES: usize = 192 << 20;
 
@@ -577,7 +579,7 @@ pub(in crate::telemetry_dashboard) fn SimRuns(theme: ThemeConfig) -> Element {
 
     // The catalog (the run gate can change with the station mode) and the list.
     use_future(move || async move {
-        let mut n = 0u64;
+        let (mut n, mut marker) = (0u64, None);
         loop {
             if n % 15 == 0 {
                 let c =
@@ -623,11 +625,19 @@ pub(in crate::telemetry_dashboard) fn SimRuns(theme: ThemeConfig) -> Element {
                     opened.set(Some(doc));
                 }
             }
-            let wait = if running.is_some() { 4 } else { 20 };
-            for _ in 0..wait {
-                sleep_ms(250).await;
-                if *revision.peek() != current {
-                    break;
+            if super::sim_progress::supported() {
+                // Pushed: read again when the runs change, at most once a second.
+                marker = super::sim_progress::until_runs_change(marker).await;
+                if running.is_some() {
+                    sleep_ms(1000).await;
+                }
+            } else {
+                let wait = if running.is_some() { 4 } else { 20 };
+                for _ in 0..wait {
+                    sleep_ms(250).await;
+                    if *revision.peek() != current {
+                        break;
+                    }
                 }
             }
             n += 1;
@@ -728,6 +738,13 @@ pub(in crate::telemetry_dashboard) fn SimRuns(theme: ThemeConfig) -> Element {
             }
         });
     };
+    // A finished run opened from the progress card.
+    use_effect(move || {
+        if let Some(id) = OPEN_RUN.read().clone() {
+            *OPEN_RUN.write() = None;
+            open_run(id);
+        }
+    });
     let start = {
         let cat = cat.clone();
         move |_| {

@@ -4263,6 +4263,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                     if active_warning_alert && visible_warning_ts > *ack_warning_ts.read() {
                                         warnings_tab::ClearWarningsButton {latest_warning_ts: visible_warning_ts,ack_warning_ts}
                                     }
+                                    flight::sim_progress::HeaderIndicator {on_open:move |_|active_main_tab.set(simulator.tab())}
                                 }
                                 {
                                     // State is the current flight state.
@@ -4730,6 +4731,8 @@ pub(super) fn TelemetryDashboardInner() -> Element {
         style {{include_str!("page_layout/workspace.css")}}
         if (auth::can_view_data() || auth::can_view_actions()) && !surface_viewer {
             station_mode_observer::StationModeObserver {}
+            // Simulation progress for the header and the Simulator pages (pushed, read on change).
+            flight::sim_progress::SimProgressRuntime {}
             // The live predictor's status and its map layers (landing_area, predicted_path).
             // simulator_page::LivePredictionRuntime {}
             sequence_progress_host::SequenceProgressHost {

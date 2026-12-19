@@ -208,7 +208,7 @@ pub(in crate::telemetry_dashboard) struct ProviderSelection {
     response: Resource<(String, Availability)>,
 }
 
-fn current_owner() -> String {
+pub(in crate::telemetry_dashboard) fn current_owner() -> String {
     format!(
         "{}:{}:{}:{}",
         UrlConfig::base_http(),
