@@ -479,7 +479,7 @@ pub(super) fn ThrustPlot(
     rsx! {
         figure { style: "margin:0;min-width:0;width:100%;",
             figcaption { "Thrust (N)" }
-            svg { "data-thrust-plot": "", view_box: "-50 -10 {w + 60.0} {h + 40.0}", width: "100%", role: "img",
+            svg { "data-thrust-plot": "", view_box: "-90 -10 {w + 100.0} {h + 40.0}", width: "100%", role: "img",
                 "aria-label": "Thrust curve, peak {f_max:.0} N over {t_max:.1} s",
                 style: "display:block;width:100%;height:auto;background:{theme.panel_background};",
                 line { x1: "0", y1: "{h}", x2: "{w}", y2: "{h}", stroke: "{theme.text_muted}", stroke_width: "1" }
