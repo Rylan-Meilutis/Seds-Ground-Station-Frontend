@@ -1,28 +1,19 @@
-//! Saved-data replay, presented in the station mode the data was recorded in.
-//!
-//! The view reads only the recording's own replay endpoints
-//! (`/api/recordings/{id}/replay/...`): its recorded context (GS_STATION_MODE
-//! rows / capture manifest), the recorded mode's layout with no actions, the
-//! bounded sample windows, the recorded alerts and the burn-report thrust
-//! overlay. Its samples live in this component only: they never reach the
-//! live telemetry stores, charts, alerts, notifications or safety logic, and
-//! it has no way to send a command. The live station mode is shown for
-//! information and never changed; the HITL view picker changes only how the
-//! replay is drawn. Each view's name, tabs and body split come from the
-//! station's `view_profiles`; a view id is only an opaque key.
-use super::layout::{LayoutConfig, ThemeConfig};
-use super::recording_download::{ExportOwner, ReadFailureText, saved_json, saved_json_classified};
+//! Archived context, bounded sample windows and read-only historical details.
+//! The workspace owns recording selection, the clock and playback.
+use super::layout::LayoutConfig;
+use super::recording_download::{ExportOwner, saved_response_captured};
 use super::recording_store_view::{duration_label, utc_label};
-use crate::telemetry_dashboard::sleep_ms;
 use dioxus::prelude::*;
 use serde::Deserialize;
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    rc::Rc,
+};
 
 /// The window API's limits (backend `recording_replay`): 30 s and 32 types.
-const WINDOW_MS: i64 = 29_999;
+pub(super) const WINDOW_MS: i64 = 29_999;
 const TYPES_PER_REQUEST: usize = 32;
-const TICK_MS: u32 = 250;
 /// Tabs of a view the station describes none for.
 const DEFAULT_TABS: [&str; 6] = ["overview", "data", "map", "estimator", "recovery", "alerts"];
 const ROCKET_SENDERS: [&str; 4] = ["FC", "RF", "PB", "FC_SD"];
@@ -266,7 +257,7 @@ pub(super) fn banners(ctx: &ReplayContext, view: &str) -> Vec<Banner> {
         "simulated" => out.push(Banner { kind: "simulated", text: "SIMULATED — this fire archive entry is marked simulated.".into() }),
         _ => {}
     }
-    if view != ctx.recorded_mode && ctx.recorded_mode != "unknown" {
+    if !view.is_empty() && view != ctx.recorded_mode && ctx.recorded_mode != "unknown" {
         out.push(Banner {
             kind: "view",
             text: format!(
@@ -295,6 +286,7 @@ pub(super) fn banners(ctx: &ReplayContext, view: &str) -> Vec<Banner> {
 fn tab_label(key: &str) -> &'static str {
     match key {
         "overview" => "Overview",
+        "system-overview" => "System overview",
         "data" => "Data",
         "gse" => "Test stand (GSE)",
         "thrust" => "Thrust",
@@ -482,6 +474,8 @@ pub(super) struct Frame {
     pub latest: BTreeMap<(String, String), Sample>,
     pub ambiguous_types: std::collections::BTreeSet<String>,
 }
+// Reference scan used to verify the indexed reader on arbitrary seeks.
+#[cfg(test)]
 pub(super) fn frame_at(seeds: &[Sample], rows: &[Sample], at_ms: i64) -> Frame {
     let mut latest: BTreeMap<(String, String), Sample> = BTreeMap::new();
     for s in seeds
@@ -506,9 +500,10 @@ pub(super) fn frame_at(seeds: &[Sample], rows: &[Sample], at_ms: i64) -> Frame {
 
 fn value_text(v: &Option<f32>) -> String {
     match v {
+        Some(v) if !v.is_finite() => "No value".into(),
         Some(v) if v.abs() >= 1000.0 => format!("{v:.1}"),
         Some(v) => format!("{v:.3}"),
-        None => "—".into(),
+        None => "No value".into(),
     }
 }
 
@@ -529,6 +524,10 @@ fn series_lines(
                 .unwrap_or_else(|| ty.clone());
             let origin = origin_label(ctx, view, sender, ty);
             let value = match frame.latest.get(&(ty.clone(), sender.clone())) {
+                Some(s) if s.timestamp_ms > frame.at_ms => "No sample at this time".into(),
+                Some(s) if s.valid_until_ms.is_some_and(|end| end < frame.at_ms) => {
+                    "Sample expired".into()
+                }
                 Some(s) => {
                     let channels = labels.get(ty).map(|(_, c)| c.as_slice()).unwrap_or(&[]);
                     let mut text: Vec<String> = s
@@ -536,9 +535,17 @@ fn series_lines(
                         .iter()
                         .enumerate()
                         .take(12)
-                        .map(|(i, v)| match channels.get(i) {
-                            Some(c) => format!("{c} {}", value_text(v)),
-                            None => value_text(v),
+                        .map(|(i, v)| {
+                            let value =
+                                crate::telemetry_dashboard::over_range::OverRange::from_bits(
+                                    s.over_range,
+                                    s.over_range_low,
+                                    i,
+                                )
+                                .map_or_else(|| value_text(v), |range| range.text().into());
+                            channels
+                                .get(i)
+                                .map_or_else(|| value.clone(), |c| format!("{c} {value}"))
                         })
                         .collect();
                     if let Some(d) = &s.decoded {
@@ -547,158 +554,161 @@ fn series_lines(
                     let age = frame.at_ms.saturating_sub(s.timestamp_ms);
                     format!("{} · {} ago", text.join(", "), duration_label(age))
                 }
-                None => "no sample yet".into(),
+                None => "No sample at this time".into(),
             };
             (format!("{title} [{sender}]"), origin, value, ty.clone())
         })
         .collect()
 }
 
-#[derive(Props, Clone, PartialEq)]
-pub(super) struct StageProps {
-    pub ctx: ReplayContext,
-    pub view: String,
-    pub tab: String,
-    pub frame: Frame,
-    #[props(default)]
-    pub labels: BTreeMap<String, (String, Vec<String>)>,
-    #[props(default)]
-    pub overlay: Value,
-    #[props(default)]
-    pub alerts: Vec<Value>,
-    pub theme: ThemeConfig,
+#[derive(Clone, PartialEq)]
+struct Details {
+    ctx: ReplayContext,
+    view: String,
+    frame: Frame,
+    labels: BTreeMap<String, (String, Vec<String>)>,
+    overlay: Value,
+    alerts: Vec<Value>,
 }
 
-/// The replay's banners, tab bar and the selected tab at the frame's time.
-/// Pure: every value comes from props.
+/// All sections belong to one already-loaded recording and one cursor.
+/// Presentation takes no owners, requests, clocks, or callbacks.
 #[component]
-pub(super) fn ReplayStage(props: StageProps) -> Element {
-    let StageProps {
+pub(super) fn RecordedDetails(
+    ctx: ReplayContext,
+    view: String,
+    frame: Frame,
+    labels: BTreeMap<String, (String, Vec<String>)>,
+    overlay: Value,
+    alerts: Vec<Value>,
+) -> Element {
+    let mut seen = BTreeSet::new();
+    // A recorder can offer drawing profiles without one named for the
+    // actual mode. Keep its default section list without relabelling samples.
+    let sections = if ctx.view(&view).is_some() {
+        &view
+    } else {
+        &ctx.default_view
+    };
+    let mut tabs = ctx.tabs_for(sections);
+    tabs.retain(|(id, _)| !id.trim().is_empty() && seen.insert(id.clone()));
+    // Both test-stand sections can describe the same report.
+    let graph_tab = if tabs.iter().any(|(id, _)| id == "thrust") {
+        "thrust"
+    } else {
+        "gse"
+    };
+    let notices = banners(&ctx, &view);
+    let data = Rc::new(Details {
         ctx,
         view,
-        tab,
         frame,
         labels,
         overlay,
         alerts,
-        theme,
-    } = props;
-    let banners = banners(&ctx, &view);
-    let tabs = ctx.tabs_for(&view);
-    let series = tab_series(&ctx, &tab);
-    let lines = series_lines(&ctx, &view, &series, &frame, &labels);
-    let body = |key: &str| ctx.bodies.iter().find(|b| b.key == key).cloned();
+    });
     rsx! {
-        div { "data-replay-stage": "{view}", "data-recorded-mode": "{ctx.recorded_mode}",
-            for b in banners.iter() {
-                div { key: "{b.kind}", class: "gs-notice gs-notice--warn", "data-replay-context": "{b.kind}", role: "status",
-                    "{b.text}"
-                }
+        div {"data-replay-details":"","data-replay-stage":"{data.view}","data-recorded-mode":"{data.ctx.recorded_mode}",
+            style {{crate::telemetry_dashboard::live_diagrams::render::CSS}}
+            for (banner_key, b) in crate::telemetry_dashboard::list_keys::keyed(notices, |b| b.kind.to_owned()) {
+                p {key:"{banner_key}",class:"gs-notice gs-notice--warn","data-replay-context":b.kind,"{b.text}"}
             }
-            nav { role: "tablist", "aria-label": "Replay views", style: "display:flex;gap:6px;flex-wrap:wrap;margin:8px 0;",
-                for (key, label) in tabs.iter() {
-                    span { key: "{key}", role: "tab", "data-replay-tab": "{key}", "aria-selected": if *key == tab { "true" } else { "false" },
-                        style: "padding:4px 8px;border:1px solid {theme.border};border-radius:6px;", "{label}" }
+            for (section_key, (id,title)) in crate::telemetry_dashboard::list_keys::keyed(tabs, |(id,_)|id.clone()) {
+                section {key:"{section_key}","data-replay-tab":"{id}",
+                    h4 {"{title}"}
+                    ReplayStage {data:data.clone(),show_graph:id==graph_tab,tab:id.clone()}
                 }
-            }
-            if tab == "system-overview" {
-                super::diagrams::SavedDiagram { context: ctx.clone(), frame: frame.clone(), theme: theme.clone() }
-            }
-            if tab == "overview" {
-                dl { "data-replay-overview": "true",
-                    dt { "Recording" } dd { "{ctx.recording} ({ctx.source_kind})" }
-                    dt { "Recorded mode" } dd { "{ctx.view_label(&ctx.recorded_mode)} · {mode_evidence(&ctx.mode_source)}" }
-                    dt { "Data source" } dd { "{provenance_label(&ctx.provenance)}" }
-                    dt { "Run configuration" }
-                    dd { "data-recorded-configuration":"", {ctx.configuration_id.as_deref().map(str::trim).filter(|value|!value.is_empty()).unwrap_or("Not recorded")} }
-                    if !ctx.data_source.label.is_empty() { dt { "Replayed from" } dd { "data-replay-source": "{ctx.data_source.kind}", "{ctx.data_source.label}" } }
-                    if let (Some(a), Some(b)) = (ctx.start_ms, ctx.end_ms) { dt { "Span" } dd { "{utc_label(a)} · {duration_label(b - a)}" } }
-                    dt { "Live station" } dd { "{ctx.view_label(&ctx.live_station_mode)} — unchanged by this replay" }
-                    if !ctx.board_sd.is_empty() { dt { "Board SD files" } dd { "{ctx.board_sd.len()} attached (replay with the merged or SD-only source)" } }
-                    if let Some(c) = ctx.compatibility.get("loadcell_units").and_then(|v| v.as_str()) { dt { "Load cells" } dd { "{c}" } }
-                }
-            }
-            if tab == "stand" || tab == "rocket" {
-                if let Some(b) = body(&tab) {
-                    section { "data-replay-body": "{b.key}",
-                        h4 { "{b.label}" }
-                        p { style: "color:{theme.text_muted};", "{b.note}" }
-                    }
-                }
-            }
-            if tab == "thrust" || tab == "gse" {
-                ThrustOverlay { overlay: overlay.clone(), at_ms: frame.at_ms }
-            }
-            if tab == "hitl" {
-                ul { "data-replay-hitl": "true",
-                    for span in ctx.mode_timeline.iter() {
-                        li { key: "{span.from_ms}", "{ctx.view_label(&span.mode)} from {utc_label(span.from_ms)}"
-                            if span.hitl_replay { " · ground-test replay on" }
-                            if span.mock_wet_dress { " · mock wet dress" } }
-                    }
-                }
-            }
-            if tab == "alerts" {
-                if alerts.is_empty() { p { "No alerts were recorded." } }
-                ul { "data-replay-alerts": "true",
-                    for (a_key, a) in crate::telemetry_dashboard::list_keys::keyed(alerts.iter(), |a| format!("{}-{}", a["timestamp_ms"], a["message"])) {
-                        li { key: "{a_key}", "data-recorded-alert": "true",
-                            "RECORDED ({a[\"severity\"].as_str().unwrap_or(\"\")}, {utc_label(a[\"timestamp_ms\"].as_i64().unwrap_or(0))}): {a[\"message\"].as_str().unwrap_or(\"\")}" }
-                    }
-                }
-            } else if tab != "system-overview" {
-                table { "data-replay-series": "{tab}", style: "width:100%;border-collapse:collapse;",
-                    for (title_key, (title, origin, value, ty)) in crate::telemetry_dashboard::list_keys::keyed(lines.iter(), |(title, _, _, _)| title.clone()) {
-                        tr { key: "{title_key}", "data-series-type": "{ty}", "data-origin": "{origin}",
-                            td { style: "padding:2px 6px;", "{title}" }
-                            td { style: "padding:2px 6px;color:#e879f9;font-weight:700;", "{origin}" }
-                            td { style: "padding:2px 6px;font-variant-numeric:tabular-nums;", "{value}" }
-                        }
-                    }
-                }
-                if lines.is_empty() { p { "No recorded series for this view." } }
             }
         }
     }
 }
 
-/// The burn report (or fire archive) thrust curve with the replay position.
 #[component]
-fn ThrustOverlay(overlay: Value, at_ms: i64) -> Element {
-    let thrust = &overlay["thrust"];
-    let points: Vec<(i64, f64)> = thrust["points"]
-        .as_array()
-        .map(|p| {
-            p.iter()
-                .filter_map(|x| Some((x[0].as_i64()?, x[1].as_f64()?)))
-                .collect()
-        })
-        .unwrap_or_default();
-    if points.len() < 2 {
-        return rsx! { p { "data-thrust-overlay": "none", "No burn report thrust curve for this recording." } };
-    }
-    let (t0, t1) = (points[0].0, points[points.len() - 1].0.max(points[0].0 + 1));
-    let peak = points.iter().map(|p| p.1).fold(1.0_f64, f64::max);
-    let x = |t: i64| ((t - t0) as f64 / (t1 - t0) as f64 * 600.0).clamp(0.0, 600.0);
-    let line: Vec<String> = points
-        .iter()
-        .map(|(t, f)| format!("{:.1},{:.1}", x(*t), 150.0 - f / peak * 140.0))
-        .collect();
-    let cursor = x(at_ms);
-    let source = thrust["source"].as_str().unwrap_or("").replace('_', " ");
-    let simulated = thrust["simulated"].as_bool() == Some(true);
+fn ReplayStage(data: Rc<Details>, tab: String, show_graph: bool) -> Element {
+    let Details {
+        ctx,
+        view,
+        frame,
+        labels,
+        overlay,
+        alerts,
+    } = data.as_ref();
+    let series = tab_series(ctx, &tab);
+    let lines = series_lines(ctx, view, &series, frame, labels);
+    let reports = alerts.iter().filter_map(|a| {
+        let at = a.get("timestamp_ms")?.as_i64()?;
+        let message = a.get("message")?.as_str()?.trim();
+        (at <= frame.at_ms
+            && ctx.start_ms.is_none_or(|s| at >= s)
+            && ctx.end_ms.is_none_or(|e| at <= e)
+            && !message.is_empty())
+        .then_some((at, a["severity"].as_str().unwrap_or(""), message))
+    });
     rsx! {
-        figure { "data-thrust-overlay": "{thrust[\"source\"].as_str().unwrap_or(\"\")}", style: "margin:8px 0;",
-            svg { view_box: "0 0 600 150", width: "100%", height: "150", role: "img", "aria-label": "Thrust curve overlay",
-                polyline { points: "{line.join(\" \")}", fill: "none", stroke: "#f59e0b", stroke_width: "2" }
-                line { x1: "{cursor:.1}", x2: "{cursor:.1}", y1: "0", y2: "150", stroke: "#e2e8f0", stroke_dasharray: "4 3" }
+        if tab=="system-overview" {
+            super::diagrams::SavedDiagram { context:ctx.clone(),frame:frame.clone(),theme:crate::telemetry_dashboard::app_shell_theme() }
+        }
+        if tab=="overview" {
+            dl {class:"gs26-recorded-values","data-replay-overview":"true",
+                div {dt{"Recording"} dd{"{ctx.recording} ({ctx.source_kind})"}}
+                div {dt{"Recorded mode"} dd{"{ctx.view_label(&ctx.recorded_mode)} · {mode_evidence(&ctx.mode_source)}"}}
+                div {dt{"Data source"} dd{"{provenance_label(&ctx.provenance)}"}}
+                div {dt{"Run configuration"} dd{"data-recorded-configuration":"",{ctx.configuration_id.as_deref().map(str::trim)
+                    .filter(|v|!v.is_empty()).unwrap_or("Not recorded")}}}
+                if !ctx.data_source.label.is_empty(){div {dt{"Replayed from"} dd{"data-replay-source":"{ctx.data_source.kind}","{ctx.data_source.label}"}}}
+                if let (Some(start),Some(end))=(ctx.start_ms,ctx.end_ms) {
+                    if start<=end {div {dt{"Span"} dd{"{utc_label(start)} · {duration_label(end.saturating_sub(start))}"}}}
+                }
+                if !ctx.board_sd.is_empty(){div {dt{"Board SD files"} dd{"{ctx.board_sd.len()} attached"}}}
+                if let Some(units)=ctx.compatibility.get("loadcell_units").and_then(Value::as_str){div{dt{"Load cells"} dd{"{units}"}}}
             }
-            figcaption { "Thrust from the {source}: peak {peak:.0} N" if simulated { " · SIMULATED" } " (overlay on the stand load cells; never part of the rocket's flight views)" }
+        }
+        if (tab=="stand" || tab=="rocket") && let Some(b)=ctx.bodies.iter().find(|b|b.key==tab){
+            div {"data-replay-body":"{b.key}",strong{"{b.label}"} if !b.note.is_empty(){p{"{b.note}"}}}
+        }
+        if show_graph {
+            if let Some(trace)=overlay.get("thrust").filter(|t|t["points"].as_array().is_some_and(|points|points.iter().any(|p|
+                p.get(0).and_then(Value::as_i64).is_some_and(|at|ctx.start_ms.is_none_or(|s|at>=s) && ctx.end_ms.is_none_or(|e|at<=e))
+                && p.get(1).and_then(Value::as_f64).is_some_and(f64::is_finite)))) {
+                p {"data-thrust-overlay":trace["source"].as_str().unwrap_or(""),"Saved report graph"
+                    if let Some(source)=trace["source"].as_str().filter(|s|!s.is_empty()) {" · {source}"}
+                    if trace["simulated"].as_bool()==Some(true) {" · SIMULATED"}
+                }
+            }else{p {"data-thrust-overlay":"none","No saved report graph for this recording."}}
+        }
+        if tab=="hitl" {
+            ul {"data-replay-hitl":"true",
+                for (span_key, span) in crate::telemetry_dashboard::list_keys::keyed(ctx.mode_timeline.iter().filter(|s|s.from_ms<=frame.at_ms),|s|s.from_ms.to_string()) {
+                    li {key:"{span_key}","{ctx.view_label(&span.mode)} from {utc_label(span.from_ms)}"
+                        if span.hitl_replay {" · ground-test replay on"}
+                        if span.mock_wet_dress {" · mock wet dress"}
+                    }
+                }
+            }
+        }
+        if tab=="alerts" {
+            if reports.clone().next().is_none(){p{"No recorded alerts by this time."}}
+            ul {"data-replay-alerts":"true",
+                for (alert_key, (at,severity,message)) in crate::telemetry_dashboard::list_keys::keyed(reports,|(t,_,m)|format!("{t}-{m}")){
+                    li {key:"{alert_key}","data-recorded-alert":"true","RECORDED ({severity}, {utc_label(at)}): {message}"}
+                }
+            }
+        } else if !lines.is_empty(){
+            dl {class:"gs26-recorded-values","data-replay-series":"{tab}",
+                for (row_key, (title,origin,value,ty)) in crate::telemetry_dashboard::list_keys::keyed(lines,|(t,_,_,_)|t.clone()){
+                    div {key:"{row_key}","data-series-type":"{ty}","data-origin":"{origin}",
+                        dt {"{title}" if !origin.is_empty() {" · {origin}"}}
+                        dd {"{value}"}
+                    }
+                }
+            }
+        } else if !matches!(tab.as_str(),"system-overview"|"overview"|"hitl"){
+            p {"No recorded series for this view."}
         }
     }
 }
 
-fn encoded(value: &str) -> String {
+pub(super) fn encoded(value: &str) -> String {
     value
         .bytes()
         .map(|b| {
@@ -711,357 +721,57 @@ fn encoded(value: &str) -> String {
         .collect()
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
-struct Buffer {
-    tab: String,
-    from_ms: i64,
-    to_ms: i64,
-    rows: Vec<Sample>,
-    seeds: Vec<Sample>,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum WindowError {
+    Access(u16),
+    Unavailable,
 }
 
-async fn load_window(
+fn window_page(status: u16, text: &str) -> Result<Page, WindowError> {
+    match status {
+        401 | 403 => Err(WindowError::Access(status)),
+        200..300 => serde_json::from_str(text).map_err(|_| WindowError::Unavailable),
+        _ => Err(WindowError::Unavailable),
+    }
+}
+
+pub(super) async fn load_window(
     owner: std::rc::Rc<ExportOwner>,
     id: String,
     upper: i64,
     groups: Vec<Vec<String>>,
     from: i64,
     to: i64,
-) -> Result<(Vec<Sample>, Vec<Sample>), String> {
+) -> Result<(Vec<Sample>, Vec<Sample>), WindowError> {
     let (mut rows, mut seeds) = (Vec::new(), Vec::new());
     for types in groups {
-        let types = encoded(&serde_json::to_string(&types).map_err(|e| e.to_string())?);
+        let types = encoded(&serde_json::to_string(&types).map_err(|_| WindowError::Unavailable)?);
         let mut after = 0;
         loop {
-            let page: Page = saved_json(
-                &format!("/api/recordings/{}/replay/window?upper_id={upper}&after_id={after}&start_ms={from}&end_ms={to}&types={types}", encoded(&id)),
-                owner.clone(),
-            )
-            .await?;
+            let path = format!(
+                "/api/recordings/{}/replay/window?upper_id={upper}&after_id={after}&start_ms={from}&end_ms={to}&types={types}",
+                encoded(&id)
+            );
+            let context =
+                super::incoming_epoch::context_for_path(&path, owner.has_ordinary_policy());
+            let reply = saved_response_captured(&path, owner.clone(), context)
+                .await
+                .map_err(|_| WindowError::Unavailable)?;
+            let page = window_page(reply.status, &reply.text)?;
             if after == 0 {
                 seeds.extend(page.seeds);
             }
+            if page.has_more && (page.next_id <= after || page.rows.is_empty()) {
+                return Err(WindowError::Unavailable);
+            }
             rows.extend(page.rows);
-            if !page.has_more || page.next_id <= after {
+            if !page.has_more {
                 break;
             }
             after = page.next_id;
         }
     }
     Ok((rows, seeds))
-}
-
-/// The file player's header continues to identify the replay when a saved recording
-/// is selected inside its dashboard. Demo and live dashboards do not own a replay banner.
-#[component]
-fn SavedReplayHeader(recording: String, inside_file: bool, on_close: EventHandler<()>) -> Element {
-    rsx! {
-        header { class:"gs-section-header", "data-replay-header":"",
-            "data-replay-banner":(!inside_file).then_some("replay"),
-            style:"position:sticky;top:0;z-index:1;flex-wrap:wrap;background:var(--gs-surface);",
-            div { style:"min-width:0;overflow-wrap:anywhere;",
-                if !inside_file { strong { class:"gs-section-label","Replay · Read-only" } }
-                h3 {style:"margin:0;","{recording}"}
-            }
-            button {r#type:"button",class:"gs-btn gs-btn--ghost",onclick:move |_|on_close.call(()),"Close replay"}
-        }
-    }
-}
-
-/// The replay player: loads the recorded context, offers the view picker,
-/// plays, pauses, seeks and changes speed. Never mounts live data.
-#[component]
-pub(in crate::telemetry_dashboard) fn SavedReplayView(
-    recording: String,
-    theme: ThemeConfig,
-    on_close: EventHandler<()>,
-    header_action: Option<Element>,
-) -> Element {
-    let mut ctx = use_signal(|| None::<Result<ReplayContext, String>>);
-    let mut view = use_signal(String::new);
-    let mut labels = use_signal(BTreeMap::<String, (String, Vec<String>)>::new);
-    let mut overlay = use_signal(|| Value::Null);
-    let mut alerts = use_signal(Vec::<Value>::new);
-    let mut tab = use_signal(|| "overview".to_string());
-    let mut position = use_signal(|| 0i64);
-    let mut playing = use_signal(|| false);
-    let mut speed = use_signal(|| 1.0f64);
-    let mut buffer = use_signal(|| None::<Buffer>);
-    let mut loading = use_signal(|| false);
-    let mut failed_window = use_signal(|| None::<(String, String, i64)>);
-    let mut message = use_signal(String::new);
-    let mut show_review = use_signal(|| false);
-    let id = use_signal(|| recording.clone());
-    if *id.peek() != recording {
-        let mut id = id;
-        id.set(recording.clone());
-        position.set(0);
-        tab.set("overview".into());
-        view.set(String::new());
-        show_review.set(false);
-    }
-
-    // Recorded context, overlay and alerts for this recording.
-    use_effect(move || {
-        let rec = id();
-        // These values were read under the previous session. Never show them
-        // while waiting for the refreshed recording or after a refusal.
-        ctx.set(None);
-        buffer.set(None);
-        labels.set(BTreeMap::new());
-        overlay.set(Value::Null);
-        alerts.set(Vec::new());
-        message.set(String::new());
-        loading.set(false);
-        playing.set(false);
-        let owner =
-            match ExportOwner::capture_selected(move || id.try_peek().is_ok_and(|r| *r == rec)) {
-                Ok(owner) => owner,
-                Err(e) => {
-                    ctx.set(Some(Err(e)));
-                    return;
-                }
-            };
-        let rec = id.peek().clone();
-        spawn(async move {
-            let result = saved_json_classified::<ReplayContext>(
-                &format!("/api/recordings/{}/replay/context", encoded(&rec)),
-                owner.clone(),
-                Some(ReadFailureText {
-                    http: super::station_settings_request::archive_read_error,
-                    invalid_json: Some("Cannot read this recording."),
-                }),
-            )
-            .await
-            .map_err(|error| error.message);
-            if !owner.is_current() {
-                return;
-            }
-            if result
-                .as_ref()
-                .is_ok_and(|c| c.recording != rec || !c.replay || !c.read_only)
-            {
-                ctx.set(Some(Err("Wrong recording or playback status.".into())));
-                return;
-            }
-            let c = match result {
-                Ok(c) => c,
-                Err(reason) => {
-                    ctx.set(Some(Err(reason)));
-                    return;
-                }
-            };
-            let (restored, chosen, shown) =
-                c.restore_cursor(*position.peek(), &view.peek(), &tab.peek());
-            position.set(restored);
-            view.set(chosen);
-            tab.set(shown);
-            ctx.set(Some(Ok(c)));
-            if let Ok(v) = saved_json::<Value>(
-                &format!("/api/recordings/{}/replay/overlays", encoded(&rec)),
-                owner.clone(),
-            )
-            .await
-                && owner.is_current()
-            {
-                overlay.set(v);
-            }
-            if let Ok(v) = saved_json::<Value>(
-                &format!("/api/recordings/{}/replay/alerts", encoded(&rec)),
-                owner.clone(),
-            )
-            .await
-                && owner.is_current()
-            {
-                alerts.set(v["alerts"].as_array().cloned().unwrap_or_default());
-            }
-        });
-    });
-
-    // The layout of the chosen view (the recorded mode unless picked).
-    use_effect(move || {
-        let v = view();
-        if v.is_empty() || !matches!(&*ctx.read(), Some(Ok(_))) {
-            return;
-        }
-        let rec = id.peek().clone();
-        let selected = rec.clone();
-        let Ok(owner) = ExportOwner::capture_selected(move || {
-            id.try_peek().is_ok_and(|now| *now == selected)
-                && view.try_peek().is_ok_and(|now| *now == v)
-        }) else {
-            return;
-        };
-        let v = view.peek().clone();
-        spawn(async move {
-            match saved_json::<LayoutConfig>(
-                &format!("/api/recordings/{}/replay/layout?view={v}", encoded(&rec)),
-                owner.clone(),
-            )
-            .await
-            {
-                Ok(layout) if owner.is_current() => labels.set(layout_labels(&layout)),
-                Err(e) if owner.is_current() => {
-                    message.set(format!("Layout unavailable for this view: {e}"))
-                }
-                _ => {}
-            }
-        });
-    });
-
-    // Playback clock.
-    use_future(move || async move {
-        loop {
-            sleep_ms(u64::from(TICK_MS)).await;
-            if !*playing.peek() {
-                continue;
-            }
-            let span = match ctx.peek().as_ref() {
-                Some(Ok(c)) => match (c.start_ms, c.end_ms) {
-                    (Some(a), Some(b)) => b - a,
-                    _ => continue,
-                },
-                _ => continue,
-            };
-            let next = *position.peek() + (f64::from(TICK_MS) * *speed.peek()) as i64;
-            if next >= span {
-                position.set(span);
-                playing.set(false);
-            } else {
-                position.set(next);
-            }
-        }
-    });
-
-    // Keep the sample window around the play position for the shown tab.
-    use_effect(move || {
-        let pos = position();
-        let shown = tab();
-        let Some(Ok(c)) = ctx.read().clone() else {
-            return;
-        };
-        let (Some(start), Some(end)) = (c.start_ms, c.end_ms) else {
-            return;
-        };
-        let at = start.saturating_add(pos);
-        let covered = buffer
-            .read()
-            .as_ref()
-            .is_some_and(|b| b.tab == shown && at >= b.from_ms && at <= b.to_ms);
-        if covered
-            || loading()
-            || shown == "alerts"
-            || failed_window.read().as_ref() == Some(&(id(), shown.clone(), at))
-        {
-            return;
-        }
-        let from = at.saturating_sub(2_000).max(start);
-        let to = from.saturating_add(WINDOW_MS).min(end);
-        let groups = fetch_groups(&c, &shown);
-        let rec = id.peek().clone();
-        let tab_now = shown.clone();
-        let selected = rec.clone();
-        let Ok(owner) = ExportOwner::capture_selected(move || {
-            id.try_peek().is_ok_and(|now| *now == selected)
-                && tab.try_peek().is_ok_and(|t| *t == tab_now)
-        }) else {
-            return;
-        };
-        loading.set(true);
-        spawn(async move {
-            let result = load_window(owner.clone(), rec, c.upper_id, groups, from, to).await;
-            loading.set(false);
-            if !owner.is_current() {
-                return;
-            }
-            match result {
-                Ok((rows, seeds)) => buffer.set(Some(Buffer {
-                    tab: shown,
-                    from_ms: from,
-                    to_ms: to,
-                    rows,
-                    seeds,
-                })),
-                Err(e) => {
-                    playing.set(false);
-                    failed_window.set(Some((id.peek().clone(), shown, at)));
-                    message.set(format!("Replay samples unavailable: {e}"));
-                }
-            }
-        });
-    });
-
-    let inside_file = super::station_link::local().is_some_and(|s| !s.session.is_demo());
-    let state = ctx.read().clone();
-    let content = match state {
-        None => rsx! { p { role: "status", "Loading the recorded context…" } },
-        Some(Err(e)) => rsx! { p { role: "status", class:"gs-notice gs-notice--warn", "{e}" } },
-        Some(Ok(c)) => {
-            let span = c.span_ms();
-            let at = c.start_ms.unwrap_or(0) + position();
-            let mut frame = buffer
-                .read()
-                .as_ref()
-                .filter(|b| b.tab == tab() && (b.from_ms..=b.to_ms).contains(&at))
-                .map(|b| frame_at(&b.seeds, &b.rows, at))
-                .unwrap_or(Frame {
-                    at_ms: at,
-                    ..Frame::default()
-                });
-            if tab() == "system-overview" {
-                frame.ambiguous_types = super::diagrams::ambiguous_senders(
-                    c.series.iter().map(|s| (&s.data_type, &s.sender_id)),
-                );
-            }
-            let current_view = view();
-            let options: Vec<String> = c.view_ids();
-            let offered = options.clone();
-            rsx! {
-                div { style: "display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0;", role: "group", "aria-label": "Replay controls",
-                    button { disabled: span == 0, onclick: move |_| playing.set(!playing()), if playing() { "Pause" } else { "Play" } }
-                    button { onclick: move |_| { playing.set(false); position.set(0); }, "Rewind" }
-                    label { "Speed "
-                        select { value: "{speed}", onchange: move |e| if let Ok(v) = e.value().parse::<f64>() { speed.set(v.clamp(0.25, 8.0)); },
-                            for s in ["0.25", "0.5", "1", "2", "4", "8"] { option { key: "{s}", value: "{s}", "{s}×" } }
-                        }
-                    }
-                    label { style:"min-width:0;max-width:100%;", if c.hitl { "HITL view " } else { "View " }
-                        select { style:"max-width:100%;box-sizing:border-box;", "aria-label": "Replay view (changes only this replay, never the station mode)", value: "{current_view}",
-                            onchange: move |e| { let v = e.value(); if offered.contains(&v) { view.set(v); tab.set("overview".into()); buffer.set(None); } },
-                            for v in options.iter() { option { key: "{v}", value: "{v}", "{c.view_label(v)}" if *v == c.default_view { " (recorded)" } } }
-                        }
-                    }
-                    span { style: "font-variant-numeric:tabular-nums;", "{utc_label(at)} · {duration_label(position())} / {duration_label(span)}" }
-                    if loading() { span { role: "status", "Loading samples…" } }
-                }
-                input { r#type: "range", "aria-label": "Replay position", min: "0", max: "{span}", step: "100", value: "{position()}", style: "width:100%;",
-                    oninput: move |e| if let Ok(v) = e.value().parse::<f64>() { position.set((v as i64).clamp(0, span)); } }
-                nav { style: "display:flex;gap:6px;flex-wrap:wrap;margin:6px 0;",
-                    button { r#type:"button", class:if tab()=="system-overview" {"gs-btn gs-btn--primary"}else{"gs-btn gs-btn--ghost"}, "aria-pressed": if tab() == "system-overview" { "true" } else { "false" }, onclick: move |_| tab.set("system-overview".into()), "System overview" }
-                    for (key, label) in c.tabs_for(&current_view).into_iter().filter(|(k, _)| k != "system-overview") {
-                        button { key: "{key}", "aria-pressed": if tab() == key { "true" } else { "false" }, onclick: { let key = key.clone(); move |_| { tab.set(key.clone()); } }, "{label}" }
-                    }
-                }
-                ReplayStage { ctx: c.clone(), view: current_view.clone(), tab: tab(), frame, labels: labels(), overlay: overlay(), alerts: alerts(), theme: theme.clone() }
-            }
-        }
-    };
-    rsx! {
-        section { class: "gs26-saved-replay", "data-replay": "true", "aria-label": "Saved-data replay (not live)",
-            style: "min-width:0;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere;border:1px solid var(--gs-line);border-radius:var(--gs-radius);padding:var(--gs-space-3);margin:var(--gs-space-2) 0;background:{theme.panel_background};color:{theme.text_primary};",
-            SavedReplayHeader {recording:recording.clone(),inside_file,on_close}
-            if let Some(action)=header_action { {action} }
-            {content}
-            if !message.read().is_empty() { p { role: "status", "{message}" } }
-            // The recording's computed motor values and flight summary (any
-            // recorded mode), with its motor / flight exports.
-            button { r#type: "button", class: "gs-btn gs-btn--ghost", style:"max-width:100%;height:auto;line-height:1.3;white-space:normal;", "data-replay-review": "", "aria-expanded": show_review(), onclick: move |_| show_review.set(!show_review()),
-                if show_review() { "Hide the motor & flight summary" } else { "Motor & flight summary / export" } }
-            if show_review() {
-                super::flight_review_view::RecordingReviewPanel { key: "{recording}", theme: theme.clone(), recording: recording.clone(), on_close: move |_| show_review.set(false) }
-            }
-        }
-    }
 }
 
 #[cfg(test)]

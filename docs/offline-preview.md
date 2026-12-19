@@ -1,25 +1,16 @@
-# Demo mode and replay files: the live dashboard on a local station
+<a id="demo-mode-and-replay-files-the-live-dashboard-on-a-local-station"></a>
 
-With no station connected, the app runs its normal dashboard against a
-station answered on the device, at `/preview`:
+# Demo mode and replay files
 
-- a replay file: **Open replay file** on the connection page (native) or the
-  connection-failure card (web, native), dropping the file on either, a
-  recent replay on the connection page (desktop), or opening the file from
-  another app ([replay-bundle.md](replay-bundle.md#opening-files-from-other-apps)).
-  These go straight to the replay; demo mode is never started on the way
-  (below, "Opening a replay file");
-- demo mode: **Explore offline** on the connection page or after a
-  connection failure; on the web, `/preview` opened directly.
+**Explore offline** opens the dashboard with a local demo station. On the web,
+opening `/preview` directly starts the demo. Its bar controls the demo clock
+and includes **Open replay file**.
 
-There is one UI. Every tab, card, chart, diagram and control is the live
-dashboard's own code, driven by a local station instead of a Ground Station.
-A slim bar above the dashboard says what is playing ("Replay: flight.gsreplay",
-"Predicted replay — …" or "Demo mode — no station connected") and offers
-play/pause, a position slider, 1–50× speed, **Open replay file**, **Back to
-demo** (only after entering through Explore offline) and the way out:
-**Back to connection** (native) or **Leave replay** (web), or **Exit** back to
-the dashboard for a flight plan's predicted replay.
+**Open replay file** opens a saved recording in the read-only Replay workspace.
+The player starts paused at the first saved instant. It reads the selected file
+directly. Opening a file from the demo closes the demo dashboard. **Close replay**
+returns to the demo or to the screen from which the file was opened.
+[Replay workspace](replay-workspace.md).
 
 ## Opening a replay file
 
@@ -32,14 +23,11 @@ phone screen; the failure card adds "or drop a .gsreplay file here" on
 desktops and browsers. On both, the whole screen takes a dropped file. It needs no station address, sign-in or stored setting, so it
 works on a device that has never been connected.
 
-Every way in uses the same hand-off as a file opened from another app
-(`src/opened_file.rs`, `offer_from`): the file is read on the connection
-screen (a file over 192 MiB is refused there, before it is read), the app root
-moves to `/preview`, and the replay view takes the file when it mounts
-(`offline_preview::starting_session`). The view builds the demo only when no
-file was handed over. A file that does not open (not a bundle, damaged, too
-large) is reported in the view under "No replay open", with **Open replay
-file** and the way back; no demo starts in its place.
+Connection screens and operating-system file associations pass the file to
+`src/opened_file.rs`. On the preview route, `offline_preview::starting_session`
+recognises a bundle or portable JSON. The file branch opens the Replay
+workspace. A file over 192 MiB is refused before it is read. If opening fails,
+**No replay open** shows the reason and offers another file.
 
 Recent replays (desktop only): a replay opened from a path on Linux, macOS
 or Windows (picked, dropped, double-clicked or named on the command line) is
@@ -50,28 +38,20 @@ again. Phones hand over copies or security-scoped URLs that do not outlive
 the session and the browser never sees a path, so neither lists recent
 files.
 
-Zero cost while connected: nothing above runs until a file is chosen. The
-connection page and the failure card are shown only with no station
-connected; the hand-off slot is empty and no local station exists on the
-dashboard route (`Dashboard` asserts this in debug builds).
-
-Tests: `offline_preview::tests` (a handed-over file opens as a replay with no
-demo built beside it; a file that does not open builds nothing; the hand-off
-is taken once), `recent_replays::tests`, `opened_file::tests`, and
-`tests/open-replay-browser.mjs` (release web bundle on a fresh profile:
-connection-failure card → Open replay file → the replay's tabs, zero network
-after the file is chosen, Leave replay, a dropped replay file, a damaged
-file reported without a demo).
+A connected dashboard can also open a file explicitly through **Replay → Open
+file**. The panes read that file independently of the connected station.
+[Operating-system file associations](replay-bundle.md#opening-files-from-other-apps).
 
 ## How it works
 
-The dashboard's station is chosen once, when its connection starts
-(`src/telemetry_dashboard/transport/station_link.rs`):
+The dashboard selects its transport when its connection starts
+(`src/telemetry_dashboard/transport/station_link.rs`). The table covers the
+connected dashboard and demo. A file supplies its data directly to Replay.
 
 | Selection | HTTP | Live frames | Commands and writes |
 | --- | --- | --- | --- |
 | Remote (default) | `{base}/api/...` over reqwest / fetch | `/ws` WebSocket | sent to the station |
-| Local (this route) | answered by `LocalStation::request` | `LocalStation::frames`, fed to the same message handlers | answered by the local station; nothing is sent |
+| Local (demo dashboard) | answered by `LocalStation::request` | `LocalStation::frames`, fed to the same message handlers | answered by the local station; nothing is sent |
 
 - Every HTTP helper asks `station_link` before it builds a request (auth,
   `saved_json`, settings writes, downloads, commands, mode transport,
@@ -123,9 +103,8 @@ The dashboard's station is chosen once, when its connection starts
   `tests/tclock-agreement-browser.mjs` checks the two agree at 1x, 10x,
   after a seek and paused.
 - Rows are stamped with the wall-clock time they are pushed, so the live
-  charts, ages and staleness checks behave as with a station. A seek, file
-  change or restart remounts the dashboard and reseeds its history from the
-  new position.
+  charts, ages and staleness checks behave as with a station. A demo seek or restart remounts the dashboard and reseeds its
+  history from the new position.
 
 ## Demo mode
 
@@ -136,7 +115,7 @@ checklists are data in `local_station/demo.rs` in the station's shapes;
 nothing in the pages names them.
 
 While the page is hidden (a background tab, a minimised window, a locked
-phone) the demo and replays hold still: the local station's clock pauses, so
+phone) the demo holds still. Its local clock pauses, so
 nothing is simulated or pushed and the bar does not tick. When the page shows
 again playback carries on from where it stopped, without a burst of the
 hidden time's rows; a pause the operator chose stays paused
@@ -148,18 +127,16 @@ socket commands, HTTP 409 with the same text for writes).
 
 ## Replay files
 
-**Open replay file** (on the connection screen or in this bar), dropping the
-file on either, or opening it from another app loads a replay bundle (`*.gsreplay`) or a portable
-`*.seds-replay.json`. The replay plays from its first row. Every route the
-bundle snapshots is served from it, the exports are produced from it byte for
-byte as the station produces them ([replay-bundle.md](replay-bundle.md)),
-and Replay, Motor & flight, Data Export and Report Studio work on the
-bundle's recording. Commands answer "Replay is read-only: “Abort” was not
-sent."
+Both `*.gsreplay` and `*.seds-replay.json` open in the same file player. Choose a
+saved event, move the slider or press Play to inspect the recorded panes.
+**Recorded details** follows the same cursor. A bundle can include recorded
+diagrams, graphs, camera segments and map data. Each pane reports gaps or missing
+content. [Portable files in Replay](replay-portable.md).
 
 ## Firmware tab
 
-In demo mode and replays the Firmware tab is read-only
+The demo dashboard includes a read-only Firmware tab. Its local-station adapter
+also understands firmware metadata saved in earlier bundles
 (`firmware_recorded.rs`): "Recorded firmware and board health, read-only.
 Flashing needs a station: connect to a Ground Station to update a board." It
 shows `GET /api/recordings/{id}/firmware` for the session's recording (a
@@ -178,10 +155,9 @@ builds and health.
 
 ## Offline inventory
 
-Every GET the dashboard sends to a local station that it did not serve,
-found by visiting every tab, every Settings section (Client and Ground
-Station) and the Tools menu with the release web build in demo mode and with
-the contract-fixture bundle (`window.__gs26LocalMisses` lists them in the
+This inventory describes the local-station adapter, including compatibility with
+bundled route snapshots. It records an earlier dashboard sweep in demo mode and
+with a fixture bundle (`window.__gs26LocalMisses` lists them in the
 browser; `LocalStation::misses` in tests). "Before" is the state before this
 sweep; "owned elsewhere" routes are handled by other work.
 
@@ -224,10 +200,13 @@ sent.").
 
 - Preferences and caches the dashboard writes while a local station is
   selected go to a scratch overlay (native: `persist`; browser: a
-  `localStorage` overlay in page memory). Saved station addresses,
-  credentials, layouts, calibration and checklists are untouched.
-- The map draws only the bundle's tiles (or none) and fetches nothing; the
-  native tile protocol handler never contacts a station while local.
+  `localStorage` overlay in page memory). The browser keeps demo diagnostics in
+  that overlay through the final dashboard reset when opening a file or leaving
+  the demo. Saved station addresses, credentials, layouts, calibration and
+  checklists are untouched.
+- A file replay draws its track against the map data included in the file.
+  Missing ground coverage shows a labelled wireframe. The demo dashboard’s
+  native tile handler stays on the device.
 - The watch companion marks local data as demo.
 - Leaving the route drops the selection, the station, its rows and the
   overlay. With a station connected nothing of this runs: one thread-local
@@ -243,18 +222,13 @@ node scripts/serve-static.mjs target/dx/groundstation_frontend/release/web/publi
 node tests/offline-preview-browser.mjs
 ```
 
-On a local station the maps and Replay load their modules from the page's own
-`/assets/three/` (a station serves them next to the bundle; the native apps carry them),
-so the preview server is given `station_ui/rendering` for those paths.
-
-The browser test drives the live tabs (Dashboard, Data, System overview,
-Connection Status, Checklists, Data Export, Replay, Map, Actions) in demo
-mode, from a bundle and from a portable replay file; checks that the clock
-runs, that commands are acknowledged locally, that the bundle's CSV export
-equals the station's, two widths without overflow, zero network requests, no
-WebSocket and unchanged browser storage. `GS_PREVIEW_URL`,
-`PLAYWRIGHT_MODULE`, `CHROME_BINARY` and `GS_UI_ARTIFACTS` (screenshots) work
-as in the other browser tests.
+The preview server supplies the bundled rendering modules under `/assets/three/`.
+`tests/offline-preview-browser.mjs` exercises the demo dashboard, opens a
+synthetic bundle and a portable file in Replay, then closes the file and returns
+to the demo. `tests/open-replay-browser.mjs` covers opening and dropping a file
+from a failed connection, plus the message for a damaged file.
+`tests/replay-workspace-browser.mjs` covers the connected saved picker and the
+shared playback cursor.
 
 `tests/live-ingest-benchmark.mjs` measures live telemetry ingest and render
 against a mock station, for before/after comparisons of the transport.

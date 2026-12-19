@@ -1,97 +1,747 @@
-/* The Replay page (replay_view.rs): the Map page's card with the replay bar at its bottom
-   and the replay's chips in the map's top-left chip column. Colours are the map chrome's
-   (map_tab/header.rs MAP_CHROME_CSS); phone width first. */
-.gs26-replay-page{height:100%;width:100%;min-height:0;display:flex;flex-direction:column;box-sizing:border-box}
-.gs26-replay-page>.gs26-map-card{flex:1 1 auto}
-
-/* ---- chips over the map (top left; the map's controls are top right) */
-.gs26-replay-source{pointer-events:auto;max-width:min(260px,100%);min-height:32px;padding:4px 26px 4px 10px !important;cursor:pointer;
-  appearance:none;-webkit-appearance:none;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%) !important;
-  background-position:calc(100% - 14px) 52%,calc(100% - 9px) 52% !important;background-size:5px 5px,5px 5px !important;background-repeat:no-repeat !important;
-  background-color:var(--gs26-panel-background,#142033) !important}
-.gs26-replay-page button.gs26-replay-source {
-  flex:none; height:auto !important; line-height:1.25 !important; white-space:normal;
+/* Page and recorded diagram choice */
+.gs26-r1-page {
+    box-sizing: border-box;
+    min-width: 0;
+    width: 100%;
+    height: 100%;
+    overflow: auto;
+    padding: var(--gs-space-2);
+    color: var(--gs-text);
+    container-type: inline-size;
 }
-.gs26-replay-readouts,.gs26-replay-camera{pointer-events:auto;position:relative;max-width:100%}
-.gs26-replay-readouts>summary,.gs26-replay-camera>summary{list-style:none;display:inline-flex;align-items:center;gap:6px;min-height:32px;cursor:pointer;font-variant-numeric:tabular-nums}
-.gs26-replay-readouts>summary::-webkit-details-marker,.gs26-replay-camera>summary::-webkit-details-marker,.gs26-replay-events>summary::-webkit-details-marker{display:none}
-.gs26-replay-camera>summary svg{width:15px;height:15px;flex:none}
-/* Open: the card replaces the chip (tap its head to fold it again). */
-.gs26-replay-readouts[open]>summary{display:none}
-.gs26-replay-card{box-sizing:border-box;width:max-content;min-width:170px;max-width:min(260px,100%);padding:8px 10px;border-radius:12px;
-  background:var(--gs26-panel-background,#142033);border:1px solid var(--gs26-border,#46566e);box-shadow:0 3px 12px #0003;color:var(--gs26-app-text,#e2e8f0);
-  font:600 12px/1.35 system-ui,sans-serif;font-variant-numeric:tabular-nums;cursor:pointer}
-.gs26-replay-card-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:4px}
-.gs26-replay-card-clock{font:800 16px/1.1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.01em}
-.gs26-replay-card-state{font-weight:800;font-size:12px;opacity:.9}
-.gs26-replay-rows{display:grid;grid-template-columns:auto auto;column-gap:12px;row-gap:1px;margin:0}
-.gs26-replay-rows dt{color:var(--gs26-muted,#94a3b8);font-weight:600}
-.gs26-replay-rows dd{margin:0;text-align:right;font-weight:800}
-.gs26-replay-dot{display:inline-block;width:9px;height:9px;border-radius:50%;flex:none;box-shadow:0 0 0 1px #0f172a}
-.gs26-replay-dot[hidden]{display:none}
-.gs26-replay-menu{position:absolute;left:0;top:calc(100% + 6px);z-index:6;display:flex;flex-direction:column;min-width:190px;max-height:min(60vh,360px);overflow-y:auto;padding:4px;
-  border-radius:12px;background:var(--gs26-panel-background,#142033);border:1px solid var(--gs26-border,#46566e);box-shadow:0 10px 28px #0008}
-.gs26-replay-menu button,.gs26-replay-event{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;padding:6px 10px;border:0;border-radius:8px;
-  background:transparent;color:var(--gs26-app-text,#e2e8f0);font:700 14px/1.2 system-ui,sans-serif;text-align:left;cursor:pointer;touch-action:manipulation}
-.gs26-replay-menu button:hover,.gs26-replay-menu button:focus-visible{background:var(--gs26-button-background,#1e293b);outline:none}
-.gs26-replay-menu button[aria-checked="true"]{color:#60a5fa}
-.gs26-replay-event{border-left:4px solid var(--mark,#e2e8f0) !important;border-radius:4px 8px 8px 4px}
-.gs26-replay-event-at{font:700 12px ui-monospace,SFMono-Regular,Menlo,monospace;opacity:.8}
-.gs26-replay-none{margin:8px 10px;font-size:13px;opacity:.8}
-
-/* ---- the bar under the map: time, the timeline, the controls */
-.gs26-replay-bar{flex:none;display:flex;flex-direction:column;gap:6px;padding:6px 10px max(10px,env(safe-area-inset-bottom));box-sizing:border-box;
-  border-top:1px solid var(--gs26-border,#46566e);color:var(--gs26-app-text,#e2e8f0);font:600 13px/1.2 system-ui,sans-serif}
-.gs26-replay-time{display:flex;align-items:center;gap:10px;min-width:0;font-variant-numeric:tabular-nums}
-.gs26-replay-clock{font:800 17px/1.1 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:nowrap}
-.gs26-replay-state{display:inline-flex;align-items:center;gap:5px;min-width:0;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.gs26-replay-elapsed{margin-left:auto;opacity:.75;white-space:nowrap;font:600 12px ui-monospace,SFMono-Regular,Menlo,monospace}
-/* The timeline: a 44 px tall touch strip, the phase band in its middle. */
-.gs26-replay-track{position:relative;height:44px;touch-action:none;cursor:pointer;outline:none;-webkit-user-select:none;user-select:none}
-.gs26-replay-track:focus-visible{box-shadow:0 0 0 2px #60a5fa;border-radius:8px}
-.gs26-replay-band{position:absolute;left:0;right:0;top:19px;height:8px;border-radius:4px;overflow:hidden;background:#334155}
-.gs26-replay-phase{position:absolute;top:0;bottom:0;opacity:.55}
-.gs26-replay-played{position:absolute;left:0;top:0;bottom:0;width:0;background:#ffffff40;box-shadow:inset 0 -2px 0 #fff8}
-.gs26-replay-marks{position:absolute;inset:0;pointer-events:none}
-.gs26-replay-mark{position:absolute;top:13px;width:3px;height:20px;margin-left:-1.5px;border-radius:2px;background:var(--mark,#e2e8f0);box-shadow:0 0 0 1px #0f172a}
-.gs26-replay-t0{background:#fff;width:2px;margin-left:-1px;top:6px;height:30px}
-.gs26-replay-t0 span{position:absolute;top:-6px;left:3px;font:800 9px/1 system-ui,sans-serif;color:#fff;white-space:nowrap}
-.gs26-replay-thumb{position:absolute;top:13px;width:20px;height:20px;margin-left:-10px;border-radius:50%;background:#fff;border:3px solid #0ea5e9;box-sizing:border-box;box-shadow:0 1px 4px #000a;pointer-events:none}
-.gs26-replay-page[data-scrubbing="true"] .gs26-replay-thumb{transform:scale(1.15)}
-.gs26-replay-controls{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px}
-.gs26-replay-btn{display:inline-flex;align-items:center;justify-content:center;gap:1px;min-width:44px;height:44px;padding:0 6px;box-sizing:border-box;border-radius:10px;
-  border:1px solid var(--gs26-border,#46566e);background:var(--gs26-button-background,#1e293b);color:var(--gs26-button-text,#e2e8f0);font:800 12px/1 system-ui,sans-serif;cursor:pointer;touch-action:manipulation;list-style:none}
-.gs26-replay-btn svg{width:18px;height:18px;display:block}
-.gs26-replay-btn:focus-visible,.gs26-replay-speed:focus-visible,.gs26-replay-live:focus-visible{outline:2px solid #60a5fa;outline-offset:1px}
-.gs26-replay-btn-n{font-variant-numeric:tabular-nums}
-.gs26-replay-play{min-width:52px;background:#0ea5e9;border-color:#0ea5e9;color:#04111d}
-.gs26-replay-play svg{width:22px;height:22px;fill:currentColor}
-.gs26-replay-icon-pause{display:none}
-.gs26-replay-page[data-playing="true"] .gs26-replay-icon-play{display:none}
-.gs26-replay-page[data-playing="true"] .gs26-replay-icon-pause{display:block}
-.gs26-replay-speed{height:44px;min-width:60px;padding:0 6px;border-radius:10px;border:1px solid var(--gs26-border,#46566e);background:var(--gs26-button-background,#1e293b);
-  color:var(--gs26-button-text,#e2e8f0);font:800 13px system-ui,sans-serif;font-variant-numeric:tabular-nums;cursor:pointer}
-.gs26-replay-events{position:relative}
-.gs26-replay-menu-up{top:auto;bottom:calc(100% + 6px);left:auto;right:0}
-.gs26-replay-live{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 12px;border-radius:999px;border:1px solid #991b1b;background:#450a0a;color:#fecaca;
-  font:800 12px/1 system-ui,sans-serif;letter-spacing:.04em;text-transform:uppercase;cursor:pointer;touch-action:manipulation}
-.gs26-replay-live-dot{width:8px;height:8px;border-radius:50%;background:#94a3b8}
-.gs26-replay-page[data-following="true"] .gs26-replay-live{background:#b91c1c;border-color:#ef4444;color:#fff}
-.gs26-replay-page[data-following="true"] .gs26-replay-live-dot{background:#fff}
-.gs26-replay-empty{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px}
-.gs26-replay-error{margin:0;color:#fca5a5;font-size:12px}
-/* Wide: the time sits beside the timeline. */
-@media (min-width:760px){
-  .gs26-replay-bar{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"time time" "track controls";column-gap:12px;align-items:center}
-  .gs26-replay-time{grid-area:time}
-  .gs26-replay-track{grid-area:track}
-  .gs26-replay-controls{grid-area:controls;flex-wrap:nowrap}
+.gs26-r1-workspace, .gs26-r1-picker-shell {
+    box-sizing: border-box;
+    display: grid;
+    align-items: start;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--gs-space-2);
+    width: 100%;
+    min-width: 0;
+}
+.gs26-r1-workspace > *, .gs26-r1-picker-shell > * { min-width: 0; }
+/* Give the transport its own row so it cannot obscure any pane. */
+/* The shell's fixed control height cannot fit a wrapped label at 200%. */
+.gs26-r1-page button.gs-btn, .gs26-r1-page .gs26-r1-file {
+    height: auto !important;
+    line-height: 1.25 !important;
+    white-space: normal;
+    min-height: 44px;
+    max-inline-size: 100%;
+}
+/* A keyboard seek can scroll an overflow-hidden ancestor. While Replay is
+   open, let only its panes and controls scroll, keeping the header in view. */
+.gs26-dashboard-shell:has(.gs26-r1-workspace) {
+    overflow: clip !important;
+}
+/* Give the banner the same height reference before the first sample arrives.
+   Half of an auto-sized grid row used to crop the title and controls. */
+.gs26-r1-workspace {
+    container: replay-player / size;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    height: 100%;
+}
+/* The single read-only marker stays above the scroll area, including when
+   seeking focuses a timeline that is taller than the available space. */
+.gs26-r1-playback {
+    display: flex;
+    flex: 1 1 auto;
+    min-height: 0;
+    flex-direction: column;
+    gap: var(--gs-space-2);
+    overflow: auto;
+}
+.gs26-r1-playback > * { flex: none; min-width: 0; }
+.gs26-r1-playback > p[role="status"] { margin: 0; }
+.gs26-r1-playback > button { align-self: flex-start; }
+.gs26-r1-playback > .gs26-r1-content {
+    flex: 1 1 0;
+    box-sizing: border-box;
+    min-height: 13em;
+    width: 100%;
+    overflow: auto;
+}
+/* A large type size on a narrow screen leaves no useful independent
+   scrolling area. Keep the panes and transport in one scroll area. */
+@container replay-player (max-width: 23em) {
+    .gs26-r1-playback > .gs26-r1-content {
+        flex: none;
+        min-height: 0;
+        overflow: visible;
+    }
+}
+.gs26-r1-content > :not(style) + :not(style) { margin-block-start: var(--gs-space-2); }
+.gs26-r1-content > .gs-lead { display: block; line-height: 1.35; }
+.gs26-r1-drawing .gs-btn {
+    max-width: 100%;
+    min-height: 44px;
+    white-space: normal;
+    width: auto;
+    height: auto;
+}
+.gs26-r1-drawing .gs-btn[aria-pressed="true"] {
+    border-color: var(--gs-accent);
+    background: color-mix(in srgb, var(--gs-accent) 12%, var(--gs-surface));
+}
+.gs26-r1-workspace .gs26-r1-banner {
+    box-sizing: border-box;
+    display: flex;
+    flex: none;
+    max-height: 50%;
+    align-items: center;
+    /* The scrollable heading supplies the other half of the block padding. */
+    padding: var(--gs-space-1) var(--gs-space-3);
+    gap: var(--gs-space-2);
+}
+.gs26-r1-heading {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--gs-space-2);
+    align-self: stretch;
+    padding-block: var(--gs-space-1);
+    overflow: auto;
+}
+.gs26-r1-title {
+    min-width: 0;
+    flex: 1 1 12em;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--gs-space-1);
+}
+.gs26-r1-title > strong, .gs26-r1-title > small {
+    max-width: 100%;
+    line-height: 1.3;
+    overflow-wrap: break-word;
+    word-break: normal;
+}
+.gs26-r1-title > strong { font-size: 1.1em; }
+.gs26-r1-title > small { color: var(--gs-text-muted); }
+.gs26-r1-title > .gs26-r1-sim { font-size: .9em; }
+.gs26-r1-tag {
+    flex: none;
+    box-sizing: border-box;
+    max-width: 100%;
+    justify-self: start;
+    padding: .25em .8em;
+    border: 1px solid var(--gs-accent);
+    border-radius: 999px;
+    color: var(--gs-text);
+    background: color-mix(in srgb, var(--gs-accent) 10%, var(--gs-surface));
+    font-size: .8em;
+    text-transform: uppercase;
+    letter-spacing: .03em;
+    font-weight: 700;
+}
+.gs26-r1-banner .gs26-r1-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--gs-space-2);
+    min-width: 0;
+}
+.gs26-r1-buttons .gs-btn, .gs26-r1-file {
+    flex: 0 1 auto;
+    width: auto;
+    white-space: normal;
+    height: auto;
+    min-height: 44px;
+    max-width: 100%;
+    min-width: 0;
+    text-align: center;
+}
+.gs26-r1-file { position: relative; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; }
+.gs26-r1-file:focus-within { outline: 2px solid var(--gs-accent); outline-offset: 2px; }
+.gs26-r1-file input[type=file] {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    height: 100%;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    cursor: pointer;
+    margin: 0;
+    padding: 0;
+}
+.gs26-r1-drawing {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--gs-space-2);
+}
+.gs26-r1-drawing select { width: auto; max-width: 100%; min-height: 44px; }
+.gs26-r1-details { overflow-wrap: break-word; }
+.gs26-r1-details > summary { min-height: 44px; line-height: 1.5; padding-block: var(--gs-space-2); cursor: pointer; }
+.gs26-r1-transport {
+    border-radius: var(--gs-radius);
+    background: var(--gs-surface);
+}
+@container (max-width: 44em) {
+    .gs26-r1-workspace .gs26-r1-banner {
+        padding: var(--gs-space-2);
+        display: grid;
+        grid-template-columns: minmax(0,1fr) auto;
+        row-gap: var(--gs-space-1);
+    }
+    .gs26-r1-heading { display: contents; }
+    .gs26-r1-title { grid-column: 1; }
+    .gs26-r1-title > strong { font-size: 1em; }
+    .gs26-r1-banner .gs26-r1-buttons {
+        display: grid;
+        grid-column: 2;
+        grid-row: 1 / 3;
+        grid-template-columns: minmax(0,1fr);
+        gap: var(--gs-space-1);
+    }
+    .gs26-r1-banner .gs26-r1-buttons .gs-btn { width: 100%; }
+}
+/* On a short phone keep the source visible and let the rest of the heading
+   scroll when the file name and actions need extra space. */
+@container replay-player (max-width: 23em) or (max-height: 24em) {
+    .gs26-r1-workspace .gs26-r1-banner {
+        display: flex;
+        align-items: flex-start;
+        flex-direction: column;
+        padding-block: var(--gs-space-1);
+        gap: var(--gs-space-1);
+        max-height: 55%;
+    }
+    .gs26-r1-tag {
+        letter-spacing: normal;
+        text-transform: none;
+        padding-inline: var(--gs-space-2);
+    }
+    .gs26-r1-title > small { text-wrap: balance; }
+    .gs26-r1-heading { display: flex; flex-shrink: 1; scrollbar-width: thin; }
+    .gs26-r1-banner .gs26-r1-buttons {
+        width: 100%;
+        grid-template-columns: repeat(auto-fit,minmax(min(100%,9em),1fr));
+    }
 }
 
-/* ---- the tools sheet */
-.gs26-replay-sheet-backdrop{position:fixed;inset:0;z-index:10050;display:grid;place-items:end center;background:#0009;padding:12px}
-.gs26-replay-sheet{width:min(560px,100%);max-height:calc(var(--gs26-app-height,100dvh) - 24px);overflow:auto;box-sizing:border-box;padding:14px 16px 18px;border-radius:16px;border:1px solid;display:flex;flex-direction:column;gap:12px}
-.gs26-replay-sheet-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.gs26-replay-open-file{display:inline-flex;align-items:center;min-height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--gs26-border,#46566e);cursor:pointer}
-.gs26-replay-open-file input{position:absolute;width:1px;height:1px;opacity:0}
-@media (min-width:760px){.gs26-replay-sheet-backdrop{place-items:center}}
+/* At 320 px with doubled text, share one row and wrap at word boundaries.
+   A taller stack squeezed the sampling time out of the reading below. */
+@container replay-player (max-width: 10em) {
+    .gs26-r1-workspace .gs26-r1-banner {
+        gap: 2px;
+        max-height: max(55%, calc(100% - 3.75em));
+    }
+    .gs26-r1-banner .gs26-r1-buttons:has([data-replay-choose]) {
+        grid-template-columns: repeat(2, minmax(min-content, 1fr));
+    }
+    .gs26-r1-banner .gs26-r1-buttons .gs-btn {
+        padding: 2px var(--gs-space-1) !important;
+        line-height: 1.15 !important;
+    }
+    .gs26-r1-banner .gs26-r1-tag { padding-block: .1em; }
+    /* Keep the space above the first line for tall glyphs. The card
+       already leaves space below the buttons. */
+    .gs26-r1-banner .gs26-r1-heading { padding-block-end: 0; gap: var(--gs-space-1); }
+    .gs26-r1-heading .gs26-r1-title { gap: 0; }
+    .gs26-r1-heading .gs26-r1-title > * { line-height: 1.125; }
+}
+
+/* Layouts and pane controls */
+.gs26-replay-panes, .gs26-replay-canvas[data-replay-stacked="true"] {
+    display:grid; grid-template-columns:minmax(0,1fr); gap:var(--gs-space-2);
+    min-inline-size:0; inline-size:100%; box-sizing:border-box;
+}
+.gs26-replay-panes .gs26-replay-layout-tools, .gs26-replay-pane > .gs-section-header {
+    min-inline-size:0; max-inline-size:100%; flex:none;
+}
+.gs26-replay-pane > .gs-section-header .gs-btn[aria-haspopup="dialog"],
+.gs26-replay-panes button[aria-label="Choose layout"] {
+    display:inline-flex; align-items:center; justify-content:space-between;
+    gap:var(--gs-space-2); text-align:start; inline-size:auto; min-inline-size:min(100%,10em);
+}
+.gs26-replay-pane > .gs-section-header .gs-btn[aria-haspopup="dialog"]::after,
+.gs26-replay-panes button[aria-label="Choose layout"]::after {
+    content:""; flex:none; width:.45em; height:.45em; margin-inline-end:var(--gs-space-1);
+    border:solid currentColor; border-width:0 .12em .12em 0; transform:translateY(-15%) rotate(45deg);
+}
+.gs26-replay-panes .gs26-replay-layout-tools, .gs26-replay-dialog .gs26-replay-layout-tools {
+    display:flex; flex-wrap:wrap; align-items:center; gap:var(--gs-space-2);
+}
+.gs26-replay-panes .gs26-replay-layout-tools > button, .gs26-replay-dialog .gs26-replay-layout-tools > button {
+    inline-size:auto; max-inline-size:100%;
+}
+.gs26-replay-panes button, .gs26-replay-dialog button {
+    white-space:normal; block-size:auto; min-block-size:44px; max-inline-size:100%; overflow-wrap:break-word;
+}
+.gs26-replay-canvas { position:relative; min-inline-size:0; }
+.gs26-replay-pane {
+    position:absolute; box-sizing:border-box; display:flex; flex-direction:column;
+    min-inline-size:0; min-block-size:0; gap:var(--gs-space-2); padding:var(--gs-space-2);
+    overflow:auto;
+}
+.gs26-replay-pane > * { min-inline-size:0; max-inline-size:100%; }
+.gs26-replay-canvas[data-replay-stacked="true"] {
+    grid-auto-rows:max-content; align-items:start;
+}
+.gs26-replay-canvas[data-replay-stacked="true"] > .gs26-replay-pane {
+    position:static; min-block-size:0; max-block-size:none;
+    inline-size:100%; max-inline-size:100%; overflow:visible;
+}
+.gs26-replay-divider { position:absolute; display:grid; place-items:center; touch-action:none; border-radius:var(--gs-radius); }
+.gs26-replay-divider::after { content:""; background:var(--gs-text-muted); border-radius:var(--gs-radius); }
+.gs26-replay-divider[aria-orientation="vertical"] { cursor:col-resize; }
+.gs26-replay-divider[aria-orientation="horizontal"] { cursor:row-resize; }
+.gs26-replay-divider[aria-orientation="vertical"]::after { width:0.22em; height:min(2.5em,85%); }
+.gs26-replay-divider[aria-orientation="horizontal"]::after { height:0.22em; width:min(2.5em,85%); }
+.gs26-replay-divider:focus-visible { outline:2px solid var(--gs-accent); outline-offset:-2px; }
+.gs26-replay-pager { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--gs-space-2); touch-action:pan-y; }
+.gs26-replay-pager > span { flex:1 1 auto; text-align:center; }
+dialog.gs26-replay-dialog {
+    box-sizing:border-box; width:min(39rem,calc(100% - var(--gs-space-4)));
+    max-height:calc(100dvh - var(--gs-space-4)); overflow:auto; margin:auto;
+}
+dialog.gs26-replay-dialog[open] { display:grid; gap:var(--gs-space-3); }
+.gs26-replay-dialog .gs-form-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); }
+.gs26-replay-dialog :is(select,input) { box-sizing:border-box; width:100%; min-width:0; min-height:44px; font:inherit; }
+.gs26-replay-dialog .gs26-replay-preview { display:grid; gap:var(--gs-space-1); min-width:0; }
+.gs26-replay-dialog .gs26-replay-preview button { min-width:0; }
+.gs26-replay-dialog .gs26-replay-preview button[aria-pressed="true"],
+.gs26-replay-panes [aria-label="Phone layout"] [aria-pressed="true"] {
+    border-color:var(--gs-accent); background:color-mix(in srgb,var(--gs-accent) 12%,var(--gs-surface));
+}
+.gs26-replay-dialog .gs26-replay-footer { justify-content:flex-end; }
+@media (max-width:700px) {
+    .gs26-replay-dialog .gs-form-row { grid-template-columns:minmax(0,1fr); }
+}
+.gs26-replay-dialog .gs26-replay-preview[data-across="true"] { display:flex; flex-wrap:wrap; }
+.gs26-replay-camera-trigger { margin-inline-start:auto; }
+.gs26-replay-camera-row {
+    display:flex; flex-wrap:wrap; align-items:center; gap:var(--gs-space-2);
+    border-block-start:1px solid var(--gs-line); padding-block-start:var(--gs-space-2);
+}
+.gs26-replay-camera-row > div { flex:1 1 9em; min-inline-size:0; display:grid; gap:var(--gs-space-1); overflow-wrap:anywhere; }
+
+/* A wide observation pane shares the first row between the view picker
+   and the saved layout source. The source stays inside its own section. */
+@supports (grid-template-columns:subgrid) {
+    .gs26-replay-pane:has(.gs26-replay-layout-origin,.gs26-recorded-diagram > p:first-child:not(.gs-empty)) {
+        container: observation-pane / inline-size;
+        display:grid; grid-template-columns:auto minmax(0,1fr); align-content:start;
+    }
+    @container observation-pane (width < 27em) {
+        .gs26-replay-pane > .gs-section-header,
+        .gs26-replay-pane > .gs26-replay-observations { grid-column:1 / -1; }
+    }
+    @container observation-pane (min-width:27em) {
+        .gs26-replay-pane > .gs-section-header {
+            grid-area:1 / 1; z-index:1; align-self:center;
+        }
+        .gs26-replay-pane > .gs26-replay-observations,
+        .gs26-replay-observations > .gs26-recorded-diagram {
+            display:grid; grid-area:1 / 1 / span 2 / -1; container-type:normal;
+            grid-template-columns:subgrid; grid-template-rows:subgrid;
+        }
+        .gs26-replay-pane > .gs26-replay-observations[data-replay-observations="overview"],
+        .gs26-replay-observations > .gs26-recorded-diagram { grid-row-end:span 3; }
+        .gs26-replay-observations .gs26-replay-layout-origin,
+        .gs26-replay-observations .gs26-recorded-diagram > p:first-child {
+            grid-area:1 / 2; text-align:end; align-self:center; margin:0; min-width:0;
+        }
+        .gs26-replay-observations .gs26-replay-observation-values,
+        .gs26-replay-observations .gs26-recorded-art,
+        .gs26-replay-observations .gs26-recorded-key { grid-column:1 / -1; }
+    }
+}
+
+/* Recordings at the cursor */
+.gs26-replay-observations {
+    container-type: inline-size; min-width: 0; flex: none; color: var(--gs-text);
+}
+.gs26-replay-observations .gs26-recorded-diagram {
+    padding: 0; box-sizing: border-box; overflow-wrap: normal;
+}
+.gs26-replay-observations .gs26-recorded-key {
+    min-width:0;
+    border-block-start:1px solid var(--gs-line);
+    padding-block-start:var(--gs-space-2);
+}
+.gs26-replay-observations .gs26-recorded-key h4 {
+    margin:0;
+    font-size:var(--gs-text-sm);
+    line-height:1.4;
+}
+.gs26-replay-observations .gs26-recorded-diagram > p {
+    color: var(--gs-text-muted); font-size: var(--gs-text-sm);
+}
+/* Keep the drawing and both text baselines together. The enclosing pane
+   scrolls when a split is short. Horizontal panning stays in the drawing. */
+.gs26-replay-observations .gs26-recorded-art {
+    min-block-size: min-content;
+}
+.gs26-replay-observations .gs26-recorded-art svg.gs26-pid {
+    max-height: none;
+}
+.gs26-replay-canvas[data-replay-stacked="false"] > .gs26-replay-pane:has([data-replay-observations="overview"]) {
+    container-type: size;
+    grid-auto-rows: max-content;
+}
+.gs26-replay-canvas[data-replay-stacked="false"] .gs26-recorded-art svg.gs26-pid {
+    /* Small drawings keep their proportions without stretching a single
+       readout to the full width of a large display. */
+    --drawing-height: var(--recorded-readable-height, var(--pid-readable-h));
+    max-height: clamp(var(--drawing-height), calc(100cqh - 4rem), calc(2 * var(--drawing-height)));
+}
+.gs26-replay-observation-values {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5em), 1fr));
+    gap: var(--gs-space-2) var(--gs-space-3);
+}
+.gs26-replay-observation-values dt {
+    font-size: var(--gs-text-sm); color: var(--gs-text-muted);
+}
+.gs26-replay-observation-values dd > span { font-weight: 700; }
+.gs26-replay-observation-values dd small { line-height: 1.35; }
+.gs26-replay-observation-values dd .gs-badge { font-weight: 600; }
+
+.gs26-replay-observation-values, .gs26-replay-observations figure { margin: 0; min-width: 0; }
+.gs26-replay-observation-values > div {
+    min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start;
+    gap: var(--gs-space-1); padding-block: var(--gs-space-1); overflow-wrap: break-word;
+}
+.gs26-replay-observation-values dt, .gs26-replay-observation-values dd { margin: 0; min-width: 0; }
+.gs26-replay-observation-values dd { font-variant-numeric: tabular-nums; }
+.gs26-replay-observations small { display: block; color: var(--gs-text-muted); font-size: var(--gs-text-sm); }
+.gs26-replay-observations figure + figure { margin-top: var(--gs-space-3); }
+.gs26-replay-observations figcaption .gs-badge { margin-inline-start: var(--gs-space-1); }
+.gs26-replay-plot { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--gs-space-1); font-size: var(--gs-text-xs); font-variant-numeric: tabular-nums; }
+.gs26-replay-plot-range, .gs26-replay-plot-ticks { display: flex; justify-content: space-between; }
+.gs26-replay-plot-range { flex-direction: column; }
+.gs26-replay-plot-ticks { grid-column: 2; gap: var(--gs-space-1); flex-wrap: wrap; }
+.gs26-replay-plot svg { display: block; width: 100%; height: clamp(3rem, 7vh, 5rem); }
+.gs26-replay-observations [data-replay-chart-value] { margin: 0; }
+.gs26-replay-plot-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: var(--gs-space-2); }
+.gs26-replay-plot-heading [data-replay-chart-value] { color: var(--gs-text-muted); }
+.gs26-replay-observation-values .gs-badge { height: auto; max-width: 100%; white-space: normal; line-height: 1.4; }
+
+/* Recorded cameras */
+.gs-replay-camera video {
+    display: block;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+}
+
+/* Shared timeline and events */
+.gs26-r1-timeline {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    padding: var(--gs-space-2) var(--gs-space-3);
+    border: 1px solid var(--gs-line);
+    border-radius: var(--gs-radius);
+    background: var(--gs-surface);
+    color: var(--gs-text);
+    line-height: 1.4;
+}
+/* Align both rails to the centre of the native range thumb at its limits. */
+.gs26-r1-rail {
+    --r1-thumb: 18px;
+    --r1-track: 4px;
+    --r1-half-target: calc((44px - var(--r1-track)) / 2);
+    font-size: var(--gs-text-xs);
+    line-height: 1.25;
+}
+.gs26-r1-markers, .gs26-r1-ticks {
+    position: relative;
+    margin-inline: calc(var(--r1-thumb) / 2);
+    overflow: clip;
+}
+.gs26-r1-markers { height: calc(1.25em + var(--r1-half-target)); font-weight: 650; }
+.gs26-r1-markers:empty { height: var(--r1-half-target); }
+.gs26-r1-ticks { height: calc(1.25em + var(--r1-half-target)); color: var(--gs-text-muted); }
+.gs26-r1-mark { position: absolute; bottom: 0; height: var(--r1-half-target); width: 0; }
+.gs26-r1-mark::before {
+    content: '';
+    position: absolute;
+    bottom: 0;
+    height: var(--gs-space-3);
+    border-inline-start: 1px solid var(--gs-text-muted);
+}
+.gs26-r1-mark[data-r1-at-end="true"]::before { right: 0; }
+.gs26-r1-mark > span {
+    position: absolute;
+    bottom: 100%;
+    visibility: hidden;
+    width: max-content;
+    white-space: pre;
+}
+.gs26-r1-ticks .gs26-r1-mark { top: 0; bottom: auto; }
+.gs26-r1-ticks .gs26-r1-mark::before { top: 0; bottom: auto; height: var(--gs-space-2); }
+.gs26-r1-ticks .gs26-r1-mark > span { top: 100%; bottom: auto; }
+.gs26-r1-scrub-line { position: relative; height: var(--r1-track); }
+.gs26-r1-progress {
+    height: 100%;
+    margin-inline: calc(var(--r1-thumb) / 2);
+    border-radius: var(--gs-radius-sm);
+    background: var(--gs-text-muted);
+}
+.gs26-r1-progress > span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--gs-accent);
+}
+/* The 44 px input covers the marks during a drag. Only its thumb is painted. */
+.gs26-r1-timeline input.gs26-r1-range {
+    appearance: none;
+    position: absolute;
+    z-index: 1;
+    inset-inline: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    box-sizing: border-box;
+    width: 100%;
+    max-width: none;
+    min-width: 0;
+    height: 44px;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    background: transparent;
+    accent-color: var(--gs-accent);
+    cursor: pointer;
+}
+.gs26-r1-range::-webkit-slider-runnable-track { height: var(--r1-track); background: transparent; }
+.gs26-r1-range::-moz-range-track { height: var(--r1-track); background: transparent; }
+.gs26-r1-range::-moz-range-progress { background: transparent; }
+.gs26-r1-range::-webkit-slider-thumb {
+    appearance: none;
+    box-sizing: border-box;
+    width: var(--r1-thumb);
+    height: var(--r1-thumb);
+    margin-top: calc((var(--r1-track) - var(--r1-thumb)) / 2);
+    border: 4px solid var(--gs-accent);
+    border-radius: 50%;
+    background: var(--gs-surface);
+}
+.gs26-r1-range::-moz-range-thumb {
+    box-sizing: border-box;
+    width: var(--r1-thumb);
+    height: var(--r1-thumb);
+    border: 4px solid var(--gs-accent);
+    border-radius: 50%;
+    background: var(--gs-surface);
+}
+.gs26-r1-range:focus-visible { outline: 2px solid var(--gs-accent); outline-offset: -2px; }
+.gs26-r1-timeline-bar, .gs26-r1-readout, .gs26-r1-timeline-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    min-width: 0;
+    gap: var(--gs-space-1) var(--gs-space-2);
+}
+.gs26-r1-timeline-bar { margin-top: var(--gs-space-1); }
+.gs26-r1-readout {
+    flex: 1 1 auto;
+    justify-content: space-evenly;
+    color: var(--gs-text-muted);
+    font-size: var(--gs-text-sm);
+}
+.gs26-r1-readout strong { font-size: var(--gs-text-md); color: var(--gs-text); }
+.gs26-r1-readout strong, .gs26-r1-elapsed { font-variant-numeric: tabular-nums; }
+.gs26-r1-readout > * { max-width: 100%; }
+.gs26-r1-duration, .gs26-r1-event-date {
+    display: inline-block;
+    inline-size: max-content;
+    max-inline-size: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.gs26-replay-saved input[type="search"]::placeholder {
+    color: var(--gs-field-text, var(--gs-text));
+    opacity: 1;
+}
+:is(.gs26-r1-workspace, .gs26-replay-dialog) .gs-btn.gs-btn--primary {
+    color: var(--gs-surface);
+}
+.gs26-r1-timeline-actions { display: contents; }
+.gs26-r1-timeline-actions [data-r1-play], .gs26-r1-timeline-actions .gs26-r1-speed { order: -1; }
+.gs26-r1-timeline .gs26-r1-timeline-actions :is(button.gs-btn, select) {
+    flex: none;
+    box-sizing: border-box;
+    width: auto;
+    min-width: 44px;
+    max-width: 100%;
+    height: auto !important;
+    min-height: 44px;
+    padding-block: var(--gs-space-1);
+    font-size: var(--gs-text-sm);
+    white-space: normal;
+    line-height: 1.3;
+}
+/* The native WebKit menu skin can use a dark system fill in a light app.
+   Keep the native picker and keyboard handling, painting the closed face. */
+.gs26-r1-speed { display: inline-grid; position: relative; max-width: 100%; }
+.gs26-r1-speed select[data-r1-speed] {
+    appearance: none;
+    padding-inline: var(--gs-space-2) calc(var(--gs-space-4) + var(--gs-space-2));
+    color: var(--gs-field-text, var(--gs-text));
+    background: var(--gs-field-bg, var(--gs-surface-2));
+    border: 1px solid var(--gs-control-border, var(--gs-line));
+    border-radius: var(--gs-radius-sm);
+}
+.gs26-r1-speed::after {
+    content: ""; position: absolute; pointer-events: none;
+    inset-inline-end: var(--gs-space-2); top: 50%;
+    width: var(--gs-space-2); height: var(--gs-space-2);
+    border: solid var(--gs-field-text, var(--gs-text)); border-width: 0 2px 2px 0;
+    transform: translateY(-70%) rotate(45deg);
+}
+@media (forced-colors: active) {
+    .gs26-r1-speed select[data-r1-speed] { appearance: auto; padding-inline: var(--gs-space-1); }
+    .gs26-r1-speed::after { display: none; }
+}
+.gs26-r1-timeline .gs26-r1-timeline-actions button.gs-btn { padding-inline: var(--gs-space-3); }
+.gs26-r1-source { color: var(--gs-text-muted); }
+dialog.gs26-r1-event-dialog button.gs-btn {
+    height: auto !important;
+    min-height: 44px;
+    max-width: 100%;
+    font-size: inherit !important;
+    line-height: 1.4 !important;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+@container (max-width: 48em) {
+    .gs26-r1-readout { flex-basis: 100%; justify-content: space-between; }
+    .gs26-r1-timeline-actions { display: flex; flex: 1 1 100%; }
+    .gs26-r1-timeline-actions [data-r1-events] { margin-inline-start: auto; }
+    .gs26-r1-timeline .gs26-r1-timeline-actions button.gs-btn { padding-inline: var(--gs-space-2); }
+}
+.gs26-r1-sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+dialog.gs26-r1-event-dialog {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    box-sizing: border-box;
+    width: min(38rem, calc(100% - 1rem));
+    max-width: calc(100% - 1rem);
+    max-height: calc(100dvh - 1rem);
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: var(--gs-space-3, 12px);
+    border: 1px solid var(--gs-line);
+    border-radius: var(--gs-radius);
+    color: var(--gs-text);
+    background: var(--gs-surface);
+    font: inherit;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+.gs26-r1-event-dialog::backdrop { background: rgb(0 0 0 / 55%); }
+.gs26-r1-event-dialog header, .gs26-r1-event-dialog li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--gs-space-2, 8px);
+}
+.gs26-r1-event-dialog :is(h2, p, ol) { margin: 0; }
+.gs26-r1-event-dialog > p { margin-block: var(--gs-space-2); }
+.gs26-r1-event-dialog ol { list-style: none; padding: 0; }
+.gs26-r1-event-dialog li { padding-block: var(--gs-space-2); border-top: 1px solid var(--gs-line); }
+.gs26-r1-event-dialog li > div {
+    flex: 1 1 12em;
+    display: grid;
+    min-width: 0;
+}
+.gs26-r1-event-dialog li strong, .gs26-r1-source { white-space: pre-wrap; }
+.gs26-r1-event-time { font-variant-numeric: tabular-nums; }
+
+/* The pane heading and Follow share a row above the recorded map. */
+.gs26-replay-pane:has(> [data-r1-terrain]) {
+    display:grid; grid-template-columns:minmax(0,1fr) auto;
+    grid-template-rows:auto minmax(min-content,1fr); align-content:stretch;
+}
+.gs26-replay-pane:has(> [data-r1-terrain]) > .gs-section-header {
+    grid-area:1 / 1; align-self:center;
+}
+.gs26-replay-pane > [data-terrain-follow] {
+    grid-area:1 / 2; align-self:center; justify-self:end; width:auto;
+}
+.gs26-replay-pane > [data-terrain-follow][aria-pressed="true"] { border-color:var(--gs-accent); }
+[data-r1-terrain] {
+    grid-area:2 / 1 / 3 / -1; display:flex; flex-direction:column;
+    min-inline-size:0; min-block-size:min-content; gap:var(--gs-space-1);
+}
+[data-terrain-frame] {
+    position:relative; isolation:isolate; display:grid; flex:1 1 auto; min-block-size:min-content;
+    border-radius:var(--gs-radius-sm); background:var(--gs-surface-2);
+}
+/* The canvas is positioned out of flow. Keep space for the map itself
+   when a desktop split also has a status line or wrapped credits. */
+.gs26-replay-canvas[data-replay-stacked="false"] [data-terrain-frame] {
+    min-block-size:10rem;
+}
+[data-terrain-surface] {
+    position:absolute; inset:0; overflow:hidden; border-radius:inherit;
+}
+[data-terrain-surface]:focus-visible {outline:2px solid var(--gs-accent);outline-offset:-2px}
+[data-terrain-bar] {
+    display:flex; align-items:flex-start; justify-content:space-between;
+    position:relative; align-self:start; gap:var(--gs-space-1); margin:var(--gs-space-2);
+    min-block-size:4em; pointer-events:none;
+}
+[data-terrain-readings] {display:grid;gap:var(--gs-space-1);min-width:0;justify-items:start}
+[data-terrain-chip] {
+    display:inline-block;max-inline-size:100%;box-sizing:border-box;
+    padding:var(--gs-space-1) var(--gs-space-2); border-radius:var(--gs-radius-sm);
+    border:1px solid var(--gs-line); background:var(--gs-surface); color:var(--gs-text);
+    font-size:var(--gs-text-sm); font-weight:600; line-height:1.2;
+}
+.gs26-replay-pane > [data-terrain-follow][hidden], [data-r1-terrain] [hidden] {display:none}
+/* Let the map shrink before the attribution or status. A wrapped credit
+   must contribute its full height even when a split is very short. */
+[data-r1-terrain] > [data-terrain-note], [data-terrain-credits] {flex:none}
+[data-terrain-credits] {color:var(--gs-text-muted);font-size:var(--gs-text-xs);line-height:1.45}
+[data-terrain-sources] {display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--gs-space-1) var(--gs-space-2)}
+[data-terrain-sources] > span {min-inline-size:0;max-inline-size:100%;overflow-wrap:break-word}
+[data-terrain-sources] > span + span {border-inline-start:1px solid var(--gs-line);padding-inline-start:var(--gs-space-2);box-sizing:border-box}
+
+/* Intrinsic media sizes must never determine the pane width. */
+.gs26-replay-pane .gs-replay-camera {
+    min-inline-size:0; max-inline-size:100%; inline-size:100%;
+    flex:1 1 auto; display:grid; align-items:center; grid-template-columns:minmax(0,1fr);
+}
+.gs26-replay-pane .gs-replay-camera video {
+    min-inline-size:0; max-inline-size:100%; max-block-size:100%;
+    object-fit:contain; border-radius:var(--gs-radius-sm);
+}
+/* A split owns the available height. The intrinsic aspect ratio of a
+   decoder must not grow the first camera beyond the divider. */
+.gs26-replay-canvas[data-replay-stacked="false"] .gs-replay-camera:has(> video) {
+    min-block-size: 0;
+    flex: 1 1 0;
+    grid-template-rows: minmax(0,1fr);
+}
+.gs26-replay-canvas[data-replay-stacked="false"] .gs-replay-camera > video {
+    min-block-size: 0;
+    block-size: 100%;
+    aspect-ratio: auto;
+}
+.gs26-replay-canvas[data-replay-stacked="true"] .gs26-replay-pane:has(> [data-r1-terrain]) {
+    min-block-size:clamp(16em,31vh,28em);
+}
+.gs26-replay-pane .gs26-recorded-art .pid-reading-label {
+    transform: none;
+}
+.gs26-replay-pane .gs26-recorded-art .pid-reading-value {
+    transform: translateY(var(--recorded-value-drop, 0px));
+}

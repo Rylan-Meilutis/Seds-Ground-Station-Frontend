@@ -52,14 +52,6 @@ pub(crate) enum Mode {
 }
 
 impl Mode {
-    pub fn label(self) -> &'static str {
-        match self {
-            Mode::Flight => "Flight",
-            Mode::TestFire => "Test fire",
-            Mode::GroundTest => "Integrated ground test",
-            Mode::Hitl => "Hardware in the loop",
-        }
-    }
     /// The `mode` the offline 3D player understands.
     pub fn player_mode(self) -> &'static str {
         if self == Mode::TestFire {
@@ -126,6 +118,8 @@ pub(crate) struct Session {
     /// The portable replay document for the 3D player (replay files only;
     /// the demo builds one on demand).
     pub replay_document: Option<Value>,
+    /// Explicit top-level mode, before conversion to the 3D player's two modes.
+    pub file_mode: Option<String>,
     /// Vehicle geometry carried by the file (`GET /api/vehicle/geometry`).
     pub vehicle_geometry: Option<Value>,
     pub notes: Vec<String>,
@@ -254,6 +248,7 @@ impl Session {
             notes,
             epoch_ms,
             csv: None,
+            file_mode: None,
             manifest: None,
             predicted: None,
             plans: Vec::new(),

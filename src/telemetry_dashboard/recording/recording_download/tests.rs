@@ -1,4 +1,29 @@
 use super::*;
+
+#[test]
+fn a_skipped_error_body_does_not_change_ordinary_downloads() {
+    for status in [200, 206, 299] {
+        assert!(ErrorBody::Skip.read(status) && ErrorBody::Include.read(status));
+    }
+    for status in [300, 401, 403, 404, 410, 503] {
+        assert!(!ErrorBody::Skip.read(status));
+        assert!(ErrorBody::Include.read(status));
+    }
+    let response = SavedBytesError::Http(404, "x".repeat(201));
+    assert_eq!(
+        response.message(0),
+        format!("HTTP 404: {}", "x".repeat(200))
+    );
+    assert_eq!(
+        SavedBytesError::TooLarge.message(8 << 20),
+        "The download exceeds 8 MiB."
+    );
+    assert_eq!(
+        SavedBytesError::Read("Offline".into()).message(0),
+        "Offline"
+    );
+}
+
 #[test]
 fn only_transport_and_temporary_http_failures_allow_original_lease_retention() {
     for status in [408, 429, 500, 502, 503, 504] {

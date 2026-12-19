@@ -107,7 +107,8 @@ pub(super) static SEED_WATCHER_PENDING: AtomicBool = AtomicBool::new(false);
 
 pub(super) static PREFERRED_LANGUAGE: GlobalSignal<String> = Signal::global(|| "en".to_string());
 
-pub(super) static PREFERRED_CLOCK_24H: GlobalSignal<bool> = Signal::global(|| false);
+pub(super) static PREFERRED_CLOCK_24H: GlobalSignal<bool> =
+    Signal::global(|| persist::get_or(CLOCK_24H_STORAGE_KEY, "off") == "on");
 
 pub(super) static TRANSLATION_CATALOG: GlobalSignal<HashMap<String, String>> =
     Signal::global(HashMap::new);

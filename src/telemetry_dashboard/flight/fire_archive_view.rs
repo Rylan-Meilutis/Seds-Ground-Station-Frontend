@@ -552,7 +552,9 @@ fn FireRow(
     });
     let mut notes = use_signal(|| fire.review.notes.clone());
     let mut problem = use_signal(|| None::<String>);
-    let mut replaying = use_signal(|| false);
+    let replay_page = use_context::<crate::telemetry_dashboard::replay::workspace::Navigation>();
+    let replay_id = super::saved_replay::fire_id(&fire.id);
+    let replay_name = display_name(&fire);
     let mut reviewing = use_signal(|| false);
     let id = fire.id.clone();
     let markers = phase_markers(fire.phases.as_ref());
@@ -669,17 +671,14 @@ fn FireRow(
                 _ => rsx! {},
             }
             div { class: "gs-btn-row",
-                button { r#type: "button", class: "gs-btn", "data-fire-replay": "{fire.id}", onclick: move |_| replaying.set(!replaying()),
-                    if replaying() { "Close replay" } else { "Replay this fire" } }
+                button { r#type: "button", class: "gs-btn", "data-fire-replay": "{fire.id}", onclick: move |_| replay_page.open(replay_id.clone(),replay_name.clone()),
+                    "Replay this fire" }
                 button { r#type: "button", class: "gs-btn", "data-fire-review": "{fire.id}", onclick: move |_| reviewing.set(!reviewing()),
                     if reviewing() { "Close motor data" } else { "Motor data / export" } }
                 if can_review {
                     button { r#type: "button", class: "gs-btn", disabled, onclick: toggle_exclude,
                         if fire.review.exclude_from_fit { "Include in fit" } else { "Exclude from fit" } }
                 }
-            }
-            if replaying() {
-                super::saved_replay::SavedReplayView { recording: super::saved_replay::fire_id(&fire.id), theme: theme.clone(), on_close: move |_| replaying.set(false) }
             }
             if reviewing() {
                 super::flight_review_view::RecordingReviewPanel { recording: super::saved_replay::fire_id(&fire.id), theme: theme.clone(), on_close: move |_| reviewing.set(false) }
@@ -941,6 +940,13 @@ mod tests {
     fn render(can_review: bool, fires: Vec<Fire>) -> String {
         let mut dom = VirtualDom::new_with_props(
             |(can_review, fires): (bool, Vec<Fire>)| {
+                use crate::telemetry_dashboard::{
+                    DashboardCustomization, MainTab, replay::workspace,
+                };
+                let active = use_signal(|| MainTab::Vehicle);
+                let settings = use_signal(DashboardCustomization::default);
+                let visible = use_memo(|| vec![MainTab::Vehicle]);
+                workspace::use_navigation(active, settings, visible);
                 rsx! {
                     FireArchiveView { theme: super::super::layout::ThemeConfig::default(),
                         archive: Some(Ok(Archive { fires })),

@@ -1,4 +1,4 @@
-use super::{UrlConfig, layout::ThemeConfig};
+use super::UrlConfig;
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -45,28 +45,10 @@ pub(in crate::telemetry_dashboard) fn percent_component(value: &str) -> String {
     }
     out
 }
-/// The Replay page: the Map page's map with a replay clock and timeline (replay_view.rs).
+/// Existing vehicle-tab navigation opens the saved recording workspace.
 #[component]
-pub(crate) fn VehicleTab(
-    theme: ThemeConfig,
-    user_gps: Signal<Option<(f64, f64)>>,
-    #[props(default = false)] user_location_manual: bool,
-    #[props(default = false)] user_heading_manual: bool,
-    #[props(default)] user_altitude_m: Option<Signal<Option<f64>>>,
-    #[props(default = false)] distance_units_metric: bool,
-    #[props(default)] title: Option<String>,
-) -> Element {
-    rsx! {
-        super::replay_view::ReplayView {
-            theme,
-            user_gps,
-            user_location_manual,
-            user_heading_manual,
-            user_altitude_m,
-            distance_units_metric,
-            title,
-        }
-    }
+pub(crate) fn VehicleTab() -> Element {
+    rsx! { super::super::replay::workspace::ReplayPage {} }
 }
 
 #[cfg(test)]

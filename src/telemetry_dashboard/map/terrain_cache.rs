@@ -174,19 +174,36 @@ pub(crate) fn store(base: &str, version: &str, path: &str, value: &Value) {
 /// `GET path` (JSON) through the cache: a kept reply, else the station's (kept when it answers).
 pub(crate) async fn get_json(path: &str, version: &str, low_power: bool) -> Result<Value, String> {
     let base = super::UrlConfig::base_http();
-    if let Some(value) = lookup(&base, version, path, low_power) {
-        return Ok(value);
+    let value = if let Some(value) = cached_json(&base, version, path, low_power).await {
+        value
+    } else {
+        let value = super::http_get_json::<Value>(path).await?;
+        store(&base, version, path, &value);
+        value
+    };
+    super::super::replay::workspace::terrain::remember_cached_ground(&base, version, path, &value)
+        .await;
+    Ok(value)
+}
+
+/// Read this station's own map cache, including the web persistent store.
+pub(crate) async fn cached_json(
+    base: &str,
+    version: &str,
+    path: &str,
+    low_power: bool,
+) -> Option<Value> {
+    if let Some(value) = lookup(base, version, path, low_power) {
+        return Some(value);
     }
     #[cfg(target_arch = "wasm32")]
-    if let Some((value, cost)) = web::read(&cache_key(&base, version, path)).await {
+    if let Some((value, cost)) = web::read(&cache_key(base, version, path)).await {
         if let Ok(mut memory) = MEMORY.lock() {
-            memory.insert(cache_key(&base, version, path), value.clone(), cost);
+            memory.insert(cache_key(base, version, path), value.clone(), cost);
         }
-        return Ok(value);
+        return Some(value);
     }
-    let value = super::http_get_json::<Value>(path).await?;
-    store(&base, version, path, &value);
-    Ok(value)
+    None
 }
 
 /// Forgets the replies kept in memory ("Clear map tile cache"; the disk and web stores are
@@ -206,7 +223,7 @@ pub(crate) fn clear_memory() {
 static TEST_LOCK: std::sync::RwLock<()> = std::sync::RwLock::new(());
 
 #[cfg(test)]
-fn test_guard() -> std::sync::RwLockWriteGuard<'static, ()> {
+pub(crate) fn test_guard() -> std::sync::RwLockWriteGuard<'static, ()> {
     TEST_LOCK
         .write()
         .unwrap_or_else(|poisoned| poisoned.into_inner())

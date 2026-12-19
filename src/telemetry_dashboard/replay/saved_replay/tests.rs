@@ -54,49 +54,57 @@ fn stage(c: &ReplayContext, view: &str, tab: &str, frame: Frame, overlay: Value)
             vec!["Altitude".into(), "Pressure".into(), "Temp".into()],
         ),
     );
-    let props = StageProps {
-        ctx: c.clone(),
+    // Render the production details component. A single-section profile isolates
+    // each group for tests of which series belong in it.
+    let mut ctx = c.clone();
+    if tab != "overview" {
+        if let Some(profile) = ctx.view_profiles.iter_mut().find(|p| p.id == view) {
+            profile.tabs = vec![tab.into()];
+        } else {
+            ctx.view_profiles.push(ViewProfile {
+                id: view.into(),
+                tabs: vec![tab.into()],
+                ..Default::default()
+            });
+        }
+    }
+    let props = RecordedDetailsProps {
+        ctx,
         view: view.into(),
-        tab: tab.into(),
         frame,
         labels,
         overlay,
         alerts: vec![
-            serde_json::json!({"timestamp_ms": 2000, "severity": "critical", "message": "Chamber pressure high", "recorded": true}),
+            serde_json::json!({"timestamp_ms":2000,"severity":"critical","message":"Archive test notice","recorded":true}),
         ],
-        theme: ThemeConfig::default(),
     };
-    let mut dom = VirtualDom::new_with_props(ReplayStage, props);
+    let mut dom = VirtualDom::new_with_props(RecordedDetails, props);
     dom.rebuild_in_place();
     dioxus::ssr::render(&dom)
 }
 
-fn header(inside_file: bool) -> String {
-    fn mount(inside_file: bool) -> Element {
-        rsx! { SavedReplayHeader {recording:"water.db".to_owned(),inside_file,on_close:move |_|{}} }
+#[test]
+fn optional_details_cannot_mount_a_second_player_or_a_station_control() {
+    let c = ctx("normal", "hardware", Value::Null);
+    let page = stage(&c, "normal", "overview", Frame::default(), Value::Null);
+    for disabled in [
+        "data-replay-header",
+        "data-replay-banner",
+        "Play replay",
+        "Close replay",
+        "<button",
+        "<input",
+        "<video",
+        "<select",
+        "role=\"tab\"",
+    ] {
+        assert!(!page.contains(disabled), "{disabled}");
     }
-    let mut dom = VirtualDom::new_with_props(mount, inside_file);
-    dom.rebuild_in_place();
-    dioxus::ssr::render(&dom)
+    assert!(page.contains("event.manual.x.db") && page.contains("data-replay-details"));
 }
 
 #[test]
-fn player_header_identifies_saved_replay_once_and_defers_to_open_file() {
-    let standalone = header(false);
-    assert_eq!(
-        standalone.matches("data-replay-banner=\"replay\"").count(),
-        1
-    );
-    assert!(standalone.contains("Replay · Read-only"));
-    assert!(standalone.contains("water.db"));
-    assert!(standalone.contains("Close replay"));
-    let nested = header(true);
-    assert!(!nested.contains("data-replay-banner") && !nested.contains("Replay · Read-only"));
-    assert!(nested.contains("water.db") && nested.contains("Close replay"));
-}
-
-#[test]
-fn every_mode_opens_in_its_recorded_layout_under_a_replay_banner() {
+fn every_mode_opens_the_sections_from_its_recorded_profile() {
     for (mode, provenance) in [
         ("normal", "hardware"),
         ("test_fire", "hardware"),
@@ -118,22 +126,10 @@ fn every_mode_opens_in_its_recorded_layout_under_a_replay_banner() {
             page.contains(&format!("data-replay-stage=\"{mode}\"")),
             "{mode}: {page}"
         );
-        let page = format!("{}{page}", header(false));
-        assert_eq!(
-            page.matches("data-replay-banner=\"replay\"").count(),
-            1,
-            "{mode}"
-        );
-        assert!(page.contains("Replay · Read-only"), "{mode}");
+        assert!(!page.contains("data-replay-banner") && !page.contains("Live station"));
         assert!(
             page.contains(&format!("{} · recorded station mode", c.view_label(mode))),
             "{mode}"
-        );
-        assert!(page.contains("unchanged by this replay"));
-        let first_banner = page.find("data-replay-banner=").unwrap();
-        assert!(
-            page[first_banner..].starts_with("data-replay-banner=\"replay\""),
-            "REPLAY first"
         );
         let tabs: Vec<String> = c.tabs_for(mode).into_iter().map(|t| t.0).collect();
         let tabs: Vec<&str> = tabs.iter().map(String::as_str).collect();
@@ -253,7 +249,9 @@ fn test_fire_replay_shows_the_stand_with_its_thrust_overlay_and_sd_rows_labelled
         overlay.clone(),
     );
     assert!(
-        page.contains("data-thrust-overlay=\"burn_report\"") && page.contains("peak 2000 N"),
+        page.contains("data-thrust-overlay=\"burn_report\"")
+            && page.contains("Saved report graph")
+            && !page.contains("peak 2000 N"),
         "{page}"
     );
     assert!(
@@ -283,10 +281,8 @@ fn hitl_view_picker_redraws_only_the_replay_and_says_so() {
             view != "hitl",
             "{view}"
         );
-        assert!(
-            page.contains("Live station")
-                && page.contains("Flight (normal) — unchanged by this replay")
-        );
+        assert!(!page.contains("Live station"));
+        assert!(page.contains("HITL · recorded station mode"));
     }
     let igt = stage(
         &c,
@@ -306,7 +302,27 @@ fn hitl_view_picker_redraws_only_the_replay_and_says_so() {
 #[test]
 fn recorded_alerts_are_labelled_and_firmware_sim_series_marked() {
     let c = ctx("normal", "firmware_sim", Value::Null);
-    let page = stage(&c, "normal", "alerts", Frame::default(), Value::Null);
+    let earlier = stage(
+        &c,
+        "normal",
+        "alerts",
+        Frame {
+            at_ms: 1999,
+            ..Default::default()
+        },
+        Value::Null,
+    );
+    assert!(!earlier.contains("Archive test notice"));
+    let page = stage(
+        &c,
+        "normal",
+        "alerts",
+        Frame {
+            at_ms: 2000,
+            ..Default::default()
+        },
+        Value::Null,
+    );
     assert!(
         page.contains("data-recorded-alert=\"true\"") && page.contains("RECORDED (critical"),
         "{page}"
@@ -515,6 +531,75 @@ fn diagram_leaves_the_replay_indicator_to_the_outer_screen() {
     );
     assert!(
         !html.contains("data-replay-banner=\"replay\""),
-        "the stage owns the screen banner"
+        "the workspace owns the screen banner"
     );
+}
+
+#[test]
+fn expired_future_and_over_range_channel_values_are_never_reused_in_details() {
+    let mut context = ctx("normal", "hardware", Value::Null);
+    context.series = vec![SeriesInfo {
+        data_type: "DESK_SAMPLE".into(),
+        sender_id: "Desk".into(),
+        rows: 1,
+    }];
+    let mut row = sample(1, 2000, "Desk", "DESK_SAMPLE", &[17.]);
+    row.valid_until_ms = Some(2200);
+    let render = |at, row: Sample| {
+        let latest = BTreeMap::from([(("DESK_SAMPLE".into(), "Desk".into()), row)]);
+        stage(
+            &context,
+            "normal",
+            "data",
+            Frame {
+                at_ms: at,
+                latest,
+                ..Default::default()
+            },
+            Value::Null,
+        )
+    };
+    assert!(render(2200, row.clone()).contains("17.000"));
+    let expired = render(2201, row.clone());
+    assert!(expired.contains("Sample expired") && !expired.contains("17.000"));
+    let early = render(1999, row.clone());
+    assert!(early.contains("No sample at this time") && !early.contains("17.000"));
+    row.over_range = 1;
+    let saturated = render(2020, row);
+    assert!(saturated.contains("OVR") && !saturated.contains("17.000"));
+}
+
+#[test]
+fn repeated_profile_sections_and_the_same_saved_report_appear_once() {
+    let extra = serde_json::json!({"view_profiles":[{"id":"desk","tabs":["overview","gse","thrust","alerts","alerts"]}]});
+    let context = ctx("desk", "hardware", extra);
+    let page = stage(
+        &context,
+        "desk",
+        "overview",
+        Frame::default(),
+        serde_json::json!({
+        "thrust":{"source":"file","simulated":true,"points":[[1500,2]]}}),
+    );
+    assert_eq!(page.matches("data-replay-tab=\"alerts\"").count(), 1);
+    assert_eq!(page.matches("data-thrust-overlay=\"file\"").count(), 1);
+    assert!(page.contains("SIMULATED"));
+}
+
+#[test]
+fn a_window_refusal_is_distinct_from_missing_or_invalid_readings() {
+    let valid = r#"{"next_id":0,"has_more":false,"rows":[]}"#;
+    assert!(window_page(200, valid).unwrap().rows.is_empty());
+    for status in [401, 403] {
+        assert_eq!(
+            window_page(status, valid).unwrap_err(),
+            WindowError::Access(status)
+        );
+    }
+    for (status, body) in [(200, "bad"), (200, "403"), (429, valid), (503, "401")] {
+        assert_eq!(
+            window_page(status, body).unwrap_err(),
+            WindowError::Unavailable
+        );
+    }
 }

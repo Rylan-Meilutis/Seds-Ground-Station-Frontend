@@ -142,8 +142,21 @@ test('a twist, a two-finger tilt and a right-drag each leave following too', () 
   assert.equal(tilt.view.mode, 'orbit', 'a two-finger tilt');
   const mouse = harness();mouse.drag([[100, 200], [140, 200]], {pointerType: 'mouse', button: 2});
   assert.equal(mouse.view.mode, 'orbit', 'a right-drag');
-  const sideways = harness();sideways.wheel(100, 100, {deltaX: 60});
-  assert.equal(sideways.view.mode, 'orbit', 'sideways scrolling turns');
+});
+
+test('trackpad drift cannot turn or tilt the replay camera or interrupt following', () => {
+  for (const mode of ['follow', 'orbit']) {
+    const h = harness({mode});
+    const {theta, phi, distance} = h.view;
+    h.wheel(100, 100, {deltaX: 60});
+    assert.equal(h.view.distance, distance, 'horizontal motion alone leaves zoom unchanged');
+    h.wheel(100, 100, {deltaX: 60, deltaY: -450});
+    assert.ok(Math.abs(h.view.distance - distance / 2) < 1e-6, 'vertical motion still zooms');
+    assert.equal(h.view.theta, theta);
+    assert.equal(h.view.phi, phi);
+    assert.equal(h.view.mode, mode);
+    assert.equal(h.releases, 0);
+  }
 });
 
 test('from below the rocket the free view still grabs its level', () => {

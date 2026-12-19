@@ -1,21 +1,10 @@
-//! The entry point for demo mode and replay files: the live dashboard
-//! connected to a station on this device.
-//!
-//! This route builds a [`LocalStation`] (the demo scenario, or a replay file
-//! or bundle the user opens), selects it as the dashboard's station
-//! ([`station_link::LocalSelection`]) and mounts the same
-//! [`TelemetryDashboard`] a Ground Station gets. Every page, card and control
-//! is the live one; the local station answers the station's routes and
-//! pushes its frames. Above the dashboard a slim bar says what is playing
-//! and offers playback controls, opening another file and leaving.
-//!
-//! Leaving the route drops the selection, the station, its rows and the
-//! scratch preferences: a connected station pays nothing for it.
+//! Opens a saved file in the read-only Replay workspace or starts the demo dashboard.
 use super::{
     TelemetryDashboard,
     layout::ThemeConfig,
     local_station::{self, LocalStation, demo, replay_file},
     station_link,
+    workspace::{FilePage, PortableReplay},
 };
 use crate::telemetry_dashboard::sleep_ms;
 use dioxus::html::HasFileData;
@@ -37,7 +26,7 @@ pub(crate) fn take_pending_bundle() -> Option<(String, Vec<u8>)> {
     PENDING_BUNDLE.with(|slot| slot.borrow_mut().take())
 }
 
-/// Playback speeds offered for replays and the demo.
+/// Playback speeds offered by the demo dashboard.
 const SPEEDS: [u32; 5] = [1, 2, 5, 10, 50];
 
 /// A replay bundle (ZIP) or a portable JSON replay file.
@@ -109,7 +98,7 @@ fn take_opened() -> Option<(
     any(target_arch = "wasm32", target_os = "android", target_os = "ios"),
     allow(unused_variables)
 )]
-fn remember(name: &str, path: Option<&std::path::Path>) {
+pub(super) fn remember(name: &str, path: Option<&std::path::Path>) {
     #[cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))]
     if let Some(path) = path {
         crate::recent_replays::record(name, path);
@@ -127,8 +116,43 @@ pub(crate) fn banner_title(session: &local_station::Session) -> String {
     }
 }
 
-/// Holds the selection for as long as this route is mounted.
-struct Selected(RefCell<Option<station_link::LocalSelection>>);
+#[derive(Clone)]
+struct DemoStation(Rc<LocalStation>);
+
+impl PartialEq for DemoStation {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+#[derive(Clone)]
+enum Preview {
+    Demo(DemoStation),
+    File(Rc<PortableReplay>),
+    Opening(String),
+    Error(String),
+}
+
+impl Preview {
+    fn opened(
+        session: Result<local_station::Session, String>,
+        path: Option<&std::path::Path>,
+    ) -> Self {
+        match session {
+            Ok(session) if session.is_demo() => Self::Demo(DemoStation(new_station(session))),
+            Ok(session) => match PortableReplay::from_session(&session) {
+                Ok(file) => {
+                    if let local_station::Source::Replay { file_name } = &session.source {
+                        remember(file_name, path);
+                    }
+                    Self::File(Rc::new(file))
+                }
+                Err(message) => Self::Error(message),
+            },
+            Err(message) => Self::Error(message),
+        }
+    }
+}
 
 #[component]
 pub fn OfflinePreview(
@@ -147,143 +171,52 @@ pub fn OfflinePreview(
     #[props(default = "Exit".to_string())]
     exit_label: String,
 ) -> Element {
-    // The station is built on entry and replaced when a file is opened. A
-    // file handed over before this route mounted opens directly; the demo is
-    // built only when there is no file at all.
-    // Held only until the signals below take it: a replaced station must not
-    // stay alive for the life of the route.
-    let initial = use_hook(|| {
-        Rc::new(RefCell::new(Some({
-            let (opened, path) = match (&replay, &bundle) {
-                (None, None) => {
-                    take_opened().map_or((None, None), |(opened, path)| (Some(opened), path))
-                }
-                _ => (None, None),
-            };
-            match starting_session(replay.as_ref(), bundle.as_ref(), opened) {
-                Ok(session) => {
-                    if let local_station::Source::Replay { file_name } = &session.source {
-                        remember(file_name, path.as_deref());
-                    }
-                    (Some(new_station(session)), String::new())
-                }
-                Err(message) => (None, message),
+    let mut preview = use_signal(|| {
+        let (opened, path) = match (&replay, &bundle) {
+            (None, None) => {
+                take_opened().map_or((None, None), |(opened, path)| (Some(opened), path))
             }
-        })))
-    });
-    let mut file_status = use_signal(|| {
-        initial
-            .borrow()
-            .as_ref()
-            .map(|(_, message)| message.clone())
-            .unwrap_or_default()
-    });
-    let mut station = use_signal(|| initial.borrow_mut().take().and_then(|(station, _)| station));
-    // Demo mode is offered as a way back only to someone who entered it.
-    let entered_demo = use_hook(|| station.peek().as_ref().is_some_and(|s| s.session.is_demo()));
-    let selected = use_hook(|| Rc::new(Selected(RefCell::new(None))));
-    {
-        let selected = selected.clone();
-        use_drop(move || {
-            selected.0.borrow_mut().take();
-            // A real station's dashboard starts from its own data, not this one's.
-            super::reset_dashboard_for_new_station();
-        });
-    }
-    // Each (re)start selects the current station, clears what the previous
-    // one showed, reads the local station's session (its permissions and
-    // name) and then mounts a fresh dashboard.
-    let mut ready = use_signal(|| 0u64);
-    let mut generation = use_signal(|| 1u64);
-    use_effect(move || {
-        let generation = generation();
-        let Some(current) = station.peek().clone() else {
-            return;
+            _ => (None, None),
         };
-        {
-            let mut slot = selected.0.borrow_mut();
-            if !station_link::local().is_some_and(|s| Rc::ptr_eq(&s, &current)) {
-                slot.take();
-                *slot = Some(station_link::LocalSelection::install(current));
-            }
-        }
-        super::reset_dashboard_for_new_station();
-        if let Some(page) = page.as_deref() {
-            // Written to the local station's scratch preferences, never the station's.
-            super::persist::set_string(&super::scoped_main_tab_key(), page);
-        }
-        spawn(async move {
-            let _ = crate::auth::fetch_session_status(station_link::LOCAL_BASE, false).await;
-            ready.set(generation);
-        });
+        Preview::opened(
+            starting_session(replay.as_ref(), bundle.as_ref(), opened),
+            path.as_deref(),
+        )
     });
-    let mut playback = use_signal(|| {
-        station
-            .peek()
-            .as_ref()
-            .map(|s| s.playback(super::current_wallclock_ms()))
-    });
-    use_future(move || async move {
-        loop {
-            // The header's T clock moves on every local-station tick (100 ms); the bar keeps pace.
-            // Hidden: playback holds still (dashboard_transport), so the bar waits for the page.
-            super::live_diagrams::pace::until_visible().await;
-            sleep_ms(100).await;
-            // Hidden, nobody sees the bar; it catches up on the first visible tick.
-            if !super::dashboard_page_visible() {
-                continue;
-            }
-            let next = station
-                .peek()
-                .as_ref()
-                .map(|s| s.playback(super::current_wallclock_ms()));
-            if *playback.peek() != next {
-                playback.set(next);
-            }
-        }
-    });
-    let mut replace = move |session: local_station::Session| {
-        let current = new_station(session);
-        playback.set(Some(current.playback(super::current_wallclock_ms())));
-        station.set(Some(current));
-        generation.with_mut(|g| *g += 1);
-        file_status.set(String::new());
-    };
-    let open_file = move |file: dioxus::html::FileData| {
-        spawn(async move {
-            file_status.set(format!("Opening {}…", file.name()));
-            let result = async {
-                if file.size() as usize > crate::opened_file::MAX_BYTES {
-                    return Err("The file is larger than 192 MiB.".to_string());
-                }
-                let bytes = file.read_bytes().await.map_err(|e| e.to_string())?;
-                open_bytes(&file.name(), &bytes)
-            }
-            .await;
-            match result {
-                Ok(session) => {
-                    remember(&file.name(), picked_path(&file).as_deref());
-                    replace(session)
-                }
-                Err(error) => file_status.set(format!("Could not open {}: {error}", file.name())),
-            }
-        });
-    };
+    let entered_demo = use_hook(|| matches!(&*preview.peek(), Preview::Demo(_)));
+    let mut revision = use_signal(|| 1u64);
 
-    // A replay opened from another app (crate::opened_file), or from the
-    // connection page, whenever another arrives while this view is open.
+    let on_open = use_callback(move |file: dioxus::html::FileData| {
+        let owner = revision.with_mut(|value| {
+            *value += 1;
+            *value
+        });
+        let name = file.name();
+        preview.set(Preview::Opening(name.clone()));
+        spawn(async move {
+            let bytes = if file.size() as usize > crate::opened_file::MAX_BYTES {
+                Err("The file is larger than 192 MiB.".to_owned())
+            } else {
+                file.read_bytes().await.map_err(|e| e.to_string())
+            };
+            if *revision.peek() != owner {
+                return;
+            }
+            let parsed = bytes
+                .and_then(|body| open_bytes(&name, &body))
+                .map_err(|e| format!("Could not open {name}: {e}"));
+            preview.set(Preview::opened(parsed, picked_path(&file).as_deref()));
+        });
+    });
+    // A platform open or a drop supersedes an older, unfinished picker read.
     use_effect(move || {
         let _revision = crate::opened_file::OPENED_FILE_REVISION();
-        match take_opened() {
-            Some((Err(message), _)) => file_status.set(message),
-            Some((Ok((name, bytes)), path)) => match open_bytes(&name, &bytes) {
-                Ok(session) => {
-                    remember(&name, path.as_deref());
-                    replace(session)
-                }
-                Err(error) => file_status.set(format!("Could not open {name}: {error}")),
-            },
-            None => {}
+        if let Some((opened, path)) = take_opened() {
+            revision.with_mut(|v| *v += 1);
+            let parsed = opened.and_then(|(name, bytes)| {
+                open_bytes(&name, &bytes).map_err(|e| format!("Could not open {name}: {e}"))
+            });
+            preview.set(Preview::opened(parsed, path.as_deref()));
         }
     });
 
@@ -291,47 +224,138 @@ pub fn OfflinePreview(
         "--gs26-local-bar-bg:{};--gs26-local-bar-border:{};--gs26-local-bar-text:{};",
         theme.panel_background, theme.border, theme.text_primary
     );
-    let file_button = rsx! {
-        label { class: "gs26-local-file-button",
-            // No `accept` filter: phone pickers cannot match the .gsreplay extension, and the content is checked on open.
-            input { r#type: "file", "aria-label": "Open replay file",
-                onchange: move |e| { if let Some(file) = e.files().into_iter().next() { open_file(file); } } }
-            "Open replay file"
+    let active = preview.read().clone();
+    let ticket = revision();
+    let mut close = move |_: ()| {
+        if *revision.peek() != ticket {
+            return;
+        }
+        revision.with_mut(|v| *v += 1);
+        if entered_demo {
+            preview.set(Preview::opened(Ok(demo::session(0)), None));
+        } else {
+            on_exit.call(());
         }
     };
-    let exit_button =
-        rsx! { button { r#type: "button", onclick: move |_| on_exit.call(()), "{exit_label}" } };
-
-    // The handed-over file did not open: say why, offer another file and the
-    // way back. Nothing runs and no demo is started.
-    let (Some(current), Some(p)) = (station.read().clone(), playback()) else {
-        return rsx! {
-            style {{include_str!("offline_preview.css")}}
-            div { class: "gs26-local-station", style: shell_style, "data-source": "none",
-                ondragover: move |e| e.prevent_default(),
-                ondrop: move |e| { e.prevent_default(); if let Some(file) = e.files().into_iter().next() { open_file(file); } },
-                header { class: "gs26-local-bar", role: "banner", "aria-label": "Local station",
-                    div { class: "gs26-local-bar-title",
-                        strong { "No replay open" }
-                        span { "Open a replay file, or go back." }
-                    }
-                    div { class: "gs26-local-bar-actions", {file_button} {exit_button} }
-                }
-                if !file_status().is_empty() { p { class: "gs-notice gs-notice--warn gs26-local-file-status", role: "status", "{file_status}" } }
+    let body = match active {
+        Preview::File(document) => rsx! {
+            for (file_key, _) in super::list_keys::keyed([ticket], u64::to_string) {
+                FilePage {key:"{file_key}", document:document.clone(), on_close:close, on_replace:on_open}
             }
-        };
+        },
+        Preview::Demo(station) => {
+            rsx! { DemoDashboard { station, shell_style, page, on_open, on_exit, exit_label } }
+        }
+        pending => {
+            let (title, message) = match pending {
+                Preview::Opening(name) => ("Opening replay", format!("Opening {name}…")),
+                Preview::Error(message) => ("No replay open", message),
+                _ => unreachable!(),
+            };
+            rsx! {
+                div { class: "gs26-local-station", style: shell_style, "data-source":"none",
+                    header { class:"gs26-local-bar", role:"banner", "aria-label":"Replay file",
+                        div {class:"gs26-local-bar-title", strong {"{title}"}}
+                        div {class:"gs26-local-bar-actions",
+                            OpenPreviewFile {on_open}
+                            if entered_demo {button {r#type:"button",onclick:move |_|close(()),"Back to demo"}}
+                            button {r#type:"button",onclick:move |_|on_exit.call(()),"{exit_label}"}
+                        }
+                    }
+                    p {class:"gs-notice gs26-local-file-status",role:"status","{message}"}
+                }
+            }
+        }
     };
-    let demo_mode = current.session.is_demo();
+    rsx! {
+        style {{include_str!("offline_preview.css")}}
+        div { class:"gs26-preview-entry", style:"height:var(--gs26-app-height,100dvh);min-width:0;",
+            ondragover:move |e|e.prevent_default(),
+            ondrop:move |e| {e.prevent_default(); if let Some(file)=e.files().into_iter().next() {on_open.call(file);}},
+            {body}
+        }
+    }
+}
+
+#[component]
+fn OpenPreviewFile(on_open: EventHandler<dioxus::html::FileData>) -> Element {
+    rsx! {
+        label { class:"gs26-local-file-button",
+            // The system picker on phones may not recognize the bundle extension.
+            input {r#type:"file","aria-label":"Open replay file",onchange:move |e| {
+                if let Some(file)=e.files().into_iter().next(){on_open.call(file);}
+            }}
+            "Open replay file"
+        }
+    }
+}
+
+/// Only the demo mounts the local station, its dashboard and its ticking clock.
+#[component]
+fn DemoDashboard(
+    station: DemoStation,
+    shell_style: String,
+    page: Option<String>,
+    on_open: EventHandler<dioxus::html::FileData>,
+    on_exit: EventHandler<()>,
+    exit_label: String,
+) -> Element {
+    let current = station.0;
+    let selected = use_hook(|| Rc::new(RefCell::new(None)));
+    {
+        let selected = selected.clone();
+        use_drop(move || {
+            let Some(selection) = selected.borrow_mut().take() else {
+                return;
+            };
+            // The final reset logs a seed change. Keep it in the demo's scratch storage.
+            super::reset_dashboard_for_new_station();
+            drop(selection);
+        });
+    }
+    let mut ready = use_signal(|| 0u64);
+    let mut generation = use_signal(|| 1u64);
+    let active = current.clone();
+    use_effect(move || {
+        let epoch = generation();
+        if !station_link::local().is_some_and(|s| Rc::ptr_eq(&s, &active)) {
+            let mut holder = selected.borrow_mut();
+            holder.take();
+            *holder = Some(station_link::LocalSelection::install(active.clone()));
+        }
+        super::reset_dashboard_for_new_station();
+        if let Some(page) = page.as_deref() {
+            super::persist::set_string(&super::scoped_main_tab_key(), page);
+        }
+        let owner = active.clone();
+        spawn(async move {
+            let _ = crate::auth::fetch_session_status(station_link::LOCAL_BASE, false).await;
+            if *generation.peek() == epoch
+                && station_link::local().is_some_and(|s| Rc::ptr_eq(&s, &owner))
+            {
+                ready.set(epoch);
+            }
+        });
+    });
+    let mut playback = use_signal(|| current.playback(super::current_wallclock_ms()));
+    let ticking = current.clone();
+    use_future(move || {
+        let ticking = ticking.clone();
+        async move {
+            loop {
+                super::live_diagrams::pace::until_visible().await;
+                sleep_ms(100).await;
+                if super::dashboard_page_visible() {
+                    let next = ticking.playback(super::current_wallclock_ms());
+                    if *playback.peek() != next {
+                        playback.set(next);
+                    }
+                }
+            }
+        }
+    });
+    let p = playback();
     let title = banner_title(&current.session);
-    let detail = if demo_mode {
-        "Example data. Controls answer here; nothing is sent.".to_string()
-    } else {
-        format!(
-            "{} · {} · read-only",
-            current.session.mode.label(),
-            current.session.provenance
-        )
-    };
     let span = (p.end - p.start).max(1);
     let station_for_play = current.clone();
     let station_for_speed = current.clone();
@@ -339,24 +363,19 @@ pub fn OfflinePreview(
     let key = format!("local-{}", generation());
 
     rsx! {
-        style {{include_str!("offline_preview.css")}}
-        div { class: "gs26-local-station", style: shell_style, "data-source": if demo_mode { "demo" } else { "replay" },
-            ondragover: move |e| e.prevent_default(),
-            ondrop: move |e| { e.prevent_default(); if let Some(file) = e.files().into_iter().next() { open_file(file); } },
+
+        div { class: "gs26-local-station", style: shell_style, "data-source": "demo",
+
             header { class: "gs26-local-bar", role: "banner", "aria-label": "Local station",
                 div { class: "gs26-local-bar-title",
                     strong { "{title}" }
-                    span { "{detail}" }
+                    span { "Example data. Controls answer here; nothing is sent." }
                 }
                 div { class: "gs26-local-bar-transport", role: "toolbar", "aria-label": "Playback",
                     button { r#type: "button", "aria-label": if p.paused { "Play" } else { "Pause" },
                         onclick: move |_| {
                             let now = super::current_wallclock_ms();
                             let at = station_for_play.playback(now);
-                            if at.paused && !station_for_play.session.is_demo() && at.position >= at.end {
-                                station_for_play.seek(at.start, now);
-                                generation.with_mut(|g| *g += 1);
-                            }
                             station_for_play.set_speed(at.speed, !at.paused, now);
                         },
                         if p.paused { "▶" } else { "❚❚" }
@@ -384,14 +403,10 @@ pub fn OfflinePreview(
                     }
                 }
                 div { class: "gs26-local-bar-actions",
-                    {file_button}
-                    if !demo_mode && entered_demo {
-                        button { r#type: "button", onclick: move |_| replace(demo::session(0)), "Back to demo" }
-                    }
-                    {exit_button}
+                    OpenPreviewFile { on_open }
+                    button { r#type: "button", onclick: move |_| on_exit.call(()), "{exit_label}" }
                 }
             }
-            if !file_status().is_empty() { p { class: "gs-notice gs-notice--warn gs26-local-file-status", role: "status", "{file_status}" } }
             div { class: "gs26-local-dashboard",
                 if ready() == generation() {
                     TelemetryDashboard { key: "{key}" }

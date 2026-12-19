@@ -53,6 +53,14 @@ fixture+=`try {
  await page.waitForFunction(()=>!!window.__gs26NetworkGraphState?.listenersInstalled);
  await page.getByRole('button',{name:'Zoom In',exact:true}).click();
  assert.ok(Number.isFinite(await page.evaluate(()=>window.__gs26NetworkGraphState.scale)),'remounted controls remain valid');
+ await page.getByRole('link',{name:'Replay',exact:true}).click();
+ const replay=page.locator('[data-workspace-pane="primary"][data-workspace-tab="replay"]');
+ await replay.locator('[data-replay-picker]').getByRole('heading',{name:'Saved recordings',exact:true}).waitFor();
+ await page.waitForFunction(()=>!window.__gs26NetworkGraphState);
+ assert.equal(await replay.locator('[data-r1-scrubber]').count(),0,'the saved picker opens without a recording');
+ await page.getByRole('link',{name:'Topology',exact:true}).click();await graph.waitFor({state:'visible'});
+ await page.waitForFunction(()=>window.__gs26NetworkGraphState?.listenersInstalled&&document.querySelectorAll('#network-topology-canvas [data-network-node]').length===5);
+ await waitEdges([]);
  assert.deepEqual(errors,[]);console.log('PASS actual Wasm direct→relay-only→stale/unknown→direct restore→no-links graph transitions without page reload');
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}`;
 try{await import('data:text/javascript;base64,'+Buffer.from(fixture).toString('base64'));}catch(error){console.error(error.name+': '+error.message);process.exitCode=1;}

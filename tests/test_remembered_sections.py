@@ -20,12 +20,6 @@ RAW_DETAILS_ALLOWED = {
     # The header's Tools drop-down menu: it closes after each action and must
     # never reopen by itself after a relaunch.
     ("telemetry_dashboard/dashboard_component.rs", 'class:"gs26-utility-menu"'),
-    # Replay's chips and bar: the camera and events menus close after each
-    # choice; the readouts open as a card on a wide screen and as a chip on a phone
-    # (the player decides by width), so none is a remembered section.
-    ("telemetry_dashboard/replay/replay_view.rs", 'class: "gs26-replay-readouts"'),
-    ("telemetry_dashboard/replay/replay_view.rs", 'class: "gs26-replay-camera"'),
-    ("telemetry_dashboard/replay/replay_view.rs", 'class: "gs26-replay-events"'),
 }
 
 # Files whose `aria-expanded` controls are not collapsible sections.
@@ -39,7 +33,6 @@ TOGGLES_NOT_SECTIONS = {
     # Buttons that open a review panel which fetches and summarises a recording
     # on demand (an action, not a disclosure).
     "telemetry_dashboard/flight/flight_review_view.rs",
-    "telemetry_dashboard/replay/saved_replay.rs",
     # Opens the embedded broadcast audio desk (a live tool with audio), which
     # must not start by itself after a relaunch.
     "telemetry_dashboard/media/stream_studio.rs",

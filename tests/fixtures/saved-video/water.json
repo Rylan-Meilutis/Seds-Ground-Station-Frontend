@@ -1,0 +1,137 @@
+{
+  "format": "seds-replay",
+  "version": 1,
+  "recording": "water-register.db",
+  "start_ms": 1800000000000,
+  "end_ms": 1800000042000,
+  "upper_id": 15,
+  "replay_context": {
+    "replay": true,
+    "read_only": true,
+    "recording": "water-register.db",
+    "source_kind": "recording",
+    "recorded_mode": "normal",
+    "default_view": "normal",
+    "view_options": [
+      "normal"
+    ],
+    "view_profiles": [
+      {
+        "id": "normal",
+        "label": "Water utility",
+        "tabs": [
+          "overview",
+          "data"
+        ]
+      }
+    ],
+    "start_ms": 1800000000000,
+    "end_ms": 1800000042000,
+    "upper_id": 15,
+    "series": [
+      {
+        "data_type": "WATER_LEVEL",
+        "sender_id": "WEST",
+        "rows": 4
+      },
+      {
+        "data_type": "WATER_LEVEL",
+        "sender_id": "EAST",
+        "rows": 2
+      }
+    ]
+  },
+  "layout": {
+    "version": 1,
+    "main_tabs": [
+      "state",
+      "data"
+    ],
+    "connection_tab": {
+      "sections": []
+    },
+    "actions_tab": {
+      "actions": []
+    },
+    "state_tab": {
+      "states": []
+    },
+    "data_tab": {
+      "tabs": [
+        {
+          "id": "WATER_LEVEL",
+          "label": "Water level",
+          "channels": [
+            "Depth"
+          ]
+        }
+      ]
+    }
+  },
+  "boards": [
+    {
+      "sender_id": "WEST",
+      "board_label": "West gauge"
+    },
+    {
+      "sender_id": "EAST",
+      "board_label": "East gauge"
+    }
+  ],
+  "samples": [
+    {
+      "id": 2,
+      "timestamp_ms": 1800000001000,
+      "sender_id": "EAST",
+      "data_type": "WATER_LEVEL",
+      "values": [
+        93
+      ]
+    },
+    {
+      "id": 3,
+      "timestamp_ms": 1800000001000,
+      "sender_id": "WEST",
+      "data_type": "WATER_LEVEL",
+      "values": [
+        17
+      ]
+    },
+    {
+      "id": 4,
+      "timestamp_ms": 1800000002000,
+      "sender_id": "WEST",
+      "data_type": "WATER_LEVEL",
+      "values": [
+        28
+      ]
+    },
+    {
+      "id": 5,
+      "timestamp_ms": 1800000002000,
+      "sender_id": "EAST",
+      "data_type": "WATER_LEVEL",
+      "values": [
+        86
+      ]
+    },
+    {
+      "id": 15,
+      "timestamp_ms": 1800000040000,
+      "sender_id": "WEST",
+      "data_type": "WATER_LEVEL",
+      "values": [
+        31
+      ]
+    },
+    {
+      "id": 14,
+      "timestamp_ms": 1800000040000,
+      "sender_id": "WEST",
+      "data_type": "WATER_LEVEL",
+      "values": [
+        12
+      ]
+    }
+  ]
+}

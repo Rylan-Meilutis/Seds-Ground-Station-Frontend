@@ -10,21 +10,11 @@
 //   GS_PREVIEW_URL=http://127.0.0.1:19096 node tests/overview-overlap-browser.mjs
 //   (GS_UI_ARTIFACTS=dir saves a screenshot of each view and width)
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import {fileURLToPath} from 'node:url';
 import {overlaps, readRenderedModel} from './lib/diagram-overlap.mjs';
+import {expectFile, portableFile} from './r1-portable-fixtures.mjs';
 const {chromium} = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const base = (process.env.GS_PREVIEW_URL || 'http://127.0.0.1:19096').replace(/\/$/, '');
 const shots = process.env.GS_UI_ARTIFACTS;
-const fixture = (name) => fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url));
-
-// A portable replay file recorded in another mode (its layout names no view).
-function replayFile(mode, testFire) {
-  const file = JSON.parse(fs.readFileSync(fixture('backend-contract/replay-export/flight.json'), 'utf8'));
-  file.mode = mode; if (file.replay_context) file.replay_context.recorded_mode = mode;
-  file.layout.test_fire_mode = testFire; delete file.layout.live_diagram; delete file.layout.live_diagrams;
-  return Buffer.from(JSON.stringify(file));
-}
 
 const browser = await chromium.launch({headless: true, executablePath: process.env.CHROME_BINARY});
 const errors = [];
@@ -41,19 +31,20 @@ async function openTab(page) {
 }
 const checked = [], failures = [];
 // Every view and width is checked; the failures are reported together.
-async function check(page, label) {
-  try { await checkNow(page, label); } catch (e) { failures.push(e.message); }
+async function check(page, label, selector = '#gs26-pid-panel svg.gs26-pid') {
+  try { await checkNow(page, label, selector); } catch (e) { failures.push(e.message); }
 }
-async function checkNow(page, label) {
+async function checkNow(page, label, selector) {
   await page.waitForTimeout(250);
-  const model = await page.evaluate(readRenderedModel, 'svg.gs26-pid');
+  assert.equal(await page.locator(selector).count(), 1, label + ': one selected diagram');
+  const model = await page.evaluate(readRenderedModel, selector);
   assert(model.texts.length > 10 && model.shapes.length > 5 && model.lines.length > 3, label + ': the diagram is drawn');
   const tolerance = Math.min(0.5 / model.scale, 0.5);
   const found = overlaps(model, {tolerance});
   assert.deepEqual(found, [], `${label} (${model.scale.toFixed(2)} px per unit): ${found.length} overlaps\n${found.join('\n')}`);
   // A value, state or status is fitted to its room at run time (the same
   // half pixel at each end; tiny text on a phone rounds its glyphs up).
-  const over = await page.evaluate((slack) => [...document.querySelectorAll('svg.gs26-pid text[data-slot]')]
+  const over = await page.locator(selector).locator('text[data-slot]').evaluateAll((texts, slack) => texts
     .filter((t) => t.textContent.trim() && t.getBBox().width > Number(t.dataset.slot) + slack)
     .map((t) => `"${t.textContent}" ${t.getBBox().width.toFixed(1)} > ${t.dataset.slot}`), 2 * tolerance);
   assert.deepEqual(over, [], label + ': text wider than its room');
@@ -112,12 +103,18 @@ try {
       await page.locator('#gs26-pid-panel[data-program=false]').waitFor();
     }
     // An integrated ground test: the stand and the rocket with its FC.
-    await page.getByLabel('Open replay file').setInputFiles({name: 'ground-test.json', mimeType: 'application/json', buffer: replayFile('integrated_ground_test', false)});
-    await page.getByText('Replay: ground-test.json', {exact: true}).waitFor();
-    await openTab(page);
-    await page.locator('#gs26-pid-panel[data-diagram-panel="ground_test"]').waitFor();
-    await panel(page).locator('[data-node="fc"]').waitFor({state: 'attached'});
-    await check(page, `ground test (IGT) at ${width} px`);
+    const recordingTitle = 'Ground test notebook';
+    await page.getByLabel('Open replay file').setInputFiles(portableFile(recordingTitle, 'integrated_ground_test'));
+    await expectFile(page, recordingTitle);
+    await page.getByRole('button', {name: 'Choose view for pane 1', exact: true}).click();
+    const picker = page.getByRole('dialog', {name: 'Choose view', exact: true});
+    await picker.getByLabel('View', {exact: true}).selectOption({label: 'System overview'});
+    await picker.getByRole('button', {name: 'Use view', exact: true}).click();
+    const svg = '[data-replay-source="file"] [data-replay-pane]:has(button[aria-label="Choose view for pane 1"]) ' +
+      '[data-replay-observations="overview"] svg.gs26-pid[data-diagram="ground_test"]';
+    await page.locator(svg).waitFor();
+    await page.locator(svg).locator('[data-node="fc"]').waitFor({state: 'attached'});
+    await check(page, `ground test (IGT) at ${width} px`, svg);
     if (shots) await page.screenshot({path: `${shots}/overview-igt-${width}.png`, fullPage: true});
     await context.close();
   }

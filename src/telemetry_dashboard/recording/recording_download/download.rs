@@ -253,19 +253,56 @@ pub(in crate::telemetry_dashboard) async fn saved_bytes(
     owner: std::rc::Rc<ExportOwner>,
     max_bytes: usize,
 ) -> Result<Vec<u8>, String> {
+    saved_bytes_with_body(path, owner, max_bytes, ErrorBody::Include)
+        .await
+        .map_err(|error| error.message(max_bytes))
+}
+
+pub(in crate::telemetry_dashboard) enum SavedBytesError {
+    Http(u16, String),
+    TooLarge,
+    Read(String),
+}
+
+impl From<String> for SavedBytesError {
+    fn from(message: String) -> Self {
+        Self::Read(message)
+    }
+}
+
+impl SavedBytesError {
+    pub(super) fn message(self, max_bytes: usize) -> String {
+        match self {
+            Self::Http(status, body) => format!(
+                "HTTP {status}: {}",
+                body.chars().take(200).collect::<String>()
+            ),
+            Self::TooLarge => format!("The download exceeds {} MiB.", max_bytes >> 20),
+            Self::Read(message) => message,
+        }
+    }
+}
+
+pub(in crate::telemetry_dashboard) async fn saved_bytes_with_body(
+    path: &str,
+    owner: std::rc::Rc<ExportOwner>,
+    max_bytes: usize,
+    error_body: ErrorBody,
+) -> Result<Vec<u8>, SavedBytesError> {
     owner.check()?;
     let url = export_url(&owner, path)?;
     // A local station (demo, replay file) answers here; nothing is fetched.
     if let Some(reply) = super::super::station_link::request("GET", path, None) {
         if !reply.ok() {
-            return Err(format!(
-                "HTTP {}: {}",
-                reply.status,
-                reply.text().chars().take(200).collect::<String>()
-            ));
+            let text = if error_body.read(reply.status) {
+                reply.text()
+            } else {
+                String::new()
+            };
+            return Err(SavedBytesError::Http(reply.status, text));
         }
         if reply.body.len() > max_bytes {
-            return Err(format!("The download exceeds {} MiB.", max_bytes >> 20));
+            return Err(SavedBytesError::TooLarge);
         }
         return Ok(reply.body);
     }
@@ -287,11 +324,12 @@ pub(in crate::telemetry_dashboard) async fn saved_bytes(
         owner.check()?;
         if !response.status().is_success() {
             let status = response.status().as_u16();
-            let body = owner.wait(response.text()).await?.unwrap_or_default();
-            return Err(format!(
-                "HTTP {status}: {}",
-                body.chars().take(200).collect::<String>()
-            ));
+            let body = if error_body.read(status) {
+                owner.wait(response.text()).await?.unwrap_or_default()
+            } else {
+                String::new()
+            };
+            return Err(SavedBytesError::Http(status, body));
         }
         let mut bytes = Vec::new();
         while let Some(chunk) = owner
@@ -302,15 +340,15 @@ pub(in crate::telemetry_dashboard) async fn saved_bytes(
             owner.check()?;
             bytes.extend_from_slice(&chunk);
             if bytes.len() > max_bytes {
-                return Err(format!("The download exceeds {} MiB.", max_bytes >> 20));
+                return Err(SavedBytesError::TooLarge);
             }
         }
         Ok(bytes)
     }
     #[cfg(target_arch = "wasm32")]
     {
-        let controller =
-            web_sys::AbortController::new().map_err(|_| "Download cancellation is unavailable")?;
+        let controller = web_sys::AbortController::new()
+            .map_err(|_| "Download cancellation is unavailable".to_owned())?;
         let _cancel = super::super::HttpAbortOnDrop(controller.clone());
         let signal = controller.signal();
         let mut request = gloo_net::http::Request::get(&url).abort_signal(Some(&signal));
@@ -324,11 +362,12 @@ pub(in crate::telemetry_dashboard) async fn saved_bytes(
         owner.check()?;
         if !response.ok() {
             let status = response.status();
-            let body = owner.wait(response.text()).await?.unwrap_or_default();
-            return Err(format!(
-                "HTTP {status}: {}",
-                body.chars().take(200).collect::<String>()
-            ));
+            let body = if error_body.read(status) {
+                owner.wait(response.text()).await?.unwrap_or_default()
+            } else {
+                String::new()
+            };
+            return Err(SavedBytesError::Http(status, body));
         }
         let bytes = owner
             .wait(response.binary())
@@ -336,7 +375,7 @@ pub(in crate::telemetry_dashboard) async fn saved_bytes(
             .map_err(|e| e.to_string())?;
         owner.check()?;
         if bytes.len() > max_bytes {
-            return Err(format!("The download exceeds {} MiB.", max_bytes >> 20));
+            return Err(SavedBytesError::TooLarge);
         }
         Ok(bytes)
     }

@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {firstTime, portableFile, replaceFile} from './r1-portable-fixtures.mjs';
 const {chromium} = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const {auditText} = await import(pathToFileURL(path.resolve('tests/lib/text-audit.mjs')).href);
 const base = (process.env.GS_PREVIEW_URL || 'http://127.0.0.1:19096').replace(/\/$/, '');
@@ -52,9 +53,24 @@ const browser = await chromium.launch({headless: true, executablePath: process.e
 const errors = [];
 const failures = [];
 const check = (label, result) => {
+  if (result.error) failures.push(label + ': ' + result.error);
   for (const wall of result.walls) failures.push(`${label}: wall of text, ${wall}`);
   for (const overlap of result.overlaps) failures.push(`${label}: ${overlap}`);
 };
+async function auditPhonePage(page, label, pane) {
+  // Grow the viewport at the same phone width so the whole page is checked.
+  const height = await page.evaluate((sel) => {
+    let max = document.querySelector(sel).scrollHeight;
+    for (const el of document.querySelectorAll(sel + ' *')) {
+      if (el.scrollHeight > el.clientHeight + 4 && /(auto|scroll)/.test(getComputedStyle(el).overflowY)) max = Math.max(max, el.scrollHeight + 300);
+    }
+    return max;
+  }, pane);
+  await page.setViewportSize({width: 430, height: Math.min(Math.max(932, height + 260), 6000)});
+  await page.waitForTimeout(400);
+  check(label, await page.evaluate(auditText, {root: pane}));
+  if (shots) await page.screenshot({path: `${shots}/phone-text-${label.replace(/\W+/g, '-')}.png`});
+}
 try {
   const context = await browser.newContext({viewport: {width: 430, height: 932}, isMobile: true, hasTouch: true});
   await context.addInitScript(() => localStorage.setItem('navigation-style', 'tabs'));
@@ -67,18 +83,10 @@ try {
     await page.getByRole('button', {name: /Choose tab/}).click();
     await page.locator('#dashboard-tab-picker').getByRole('button', {name: label, exact: true}).click();
     await page.waitForTimeout(1500);
-    // Grow the window to the page's height so the whole page is checked at
-    // the phone's width.
-    const height = await page.evaluate((sel) => {
-      let max = document.querySelector(sel).scrollHeight;
-      for (const el of document.querySelectorAll(sel + ' *')) {
-        if (el.scrollHeight > el.clientHeight + 4 && /(auto|scroll)/.test(getComputedStyle(el).overflowY)) max = Math.max(max, el.scrollHeight + 300);
-      }
-      return max;
-    }, pane);
-    await page.setViewportSize({width: 430, height: Math.min(Math.max(932, height + 260), 6000)});
-    await page.waitForTimeout(400);
-    check(label, await page.evaluate(auditText, {root: pane}));
+    if (label === 'Replay') {
+      await page.locator(pane + '[data-workspace-tab="replay"] [data-replay-picker]').getByRole('heading', {name: 'Saved recordings', exact: true}).waitFor();
+    }
+    await auditPhonePage(page, label, pane);
     if (label === 'Dashboard') {
       // One grid: every normal card in every section has the same width.
       const widths = await page.locator('.gs26-dashboard-card[data-width=normal]').evaluateAll((cards) => [...new Set(cards.map((c) => Math.round(c.getBoundingClientRect().width)))]);
@@ -88,7 +96,17 @@ try {
       const text = await page.locator(pane).innerText();
       assert.doesNotMatch(text, /Connected for\s+\d{4,} ms/, 'connection time reads as a duration');
     }
-    if (shots) await page.screenshot({path: `${shots}/phone-text-${label.replace(/\W+/g, '-')}.png`});
+    if (label === 'Replay') {
+      await page.setViewportSize({width: 430, height: 932});
+      await replaceFile(page, portableFile('Index cards'));
+      const player = page.locator(pane + '[data-workspace-tab="replay"] [data-replay-workspace][data-replay-source="file"]');
+      await player.locator('[data-replay-banner]').getByText('Index cards', {exact: true}).waitFor();
+      assert.equal(await player.getByRole('slider', {name: 'Recording time'}).inputValue(), String(firstTime));
+      assert.equal(await player.getAttribute('data-playing'), 'false');
+      await auditPhonePage(page, 'Replay file', pane);
+      await player.getByRole('button', {name: 'Close replay'}).click();
+      await page.locator(pane + ' [data-replay-picker]').waitFor();
+    }
     await page.setViewportSize({width: 430, height: 932});
   }
   await context.close();

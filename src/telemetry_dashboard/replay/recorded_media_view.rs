@@ -1,21 +1,15 @@
-//! Recorded camera video and voice chat of an offline replay, played in step
-//! with the local station's clock (`local_station::media`).
-//!
-//! Shown on the broadcast page while a local station is selected, in place of
-//! the live camera and voice (which need a station). Each camera stream gets
-//! a `<video>` showing the segment that covers the playback position; each
-//! voice burst playing at that position gets an `<audio>`. Every 250 ms the
-//! elements are brought to the clock: rate, play/pause and, past the drift
-//! the speed allows, a seek ([`media::sync`]). Clip bytes come from the
-//! bundle: blob URLs in the browser, the app's own `local-media/` protocol
-//! path in native webviews. Nothing is fetched from a network; with no local
-//! station this renders nothing and starts no timer.
+//! Offline media playback. The demo broadcast follows its local station clock
+//! with [`RecordedMedia`]. A detached replay file uses [`FileVoice`] with the
+//! workspace cursor and bundles each covering voice burst into a local Blob.
 use super::local_station::LocalStation;
 use super::local_station::media::{self, Clip, Kind, Media};
 use dioxus::prelude::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
+
+mod file_voice;
+pub(super) use file_voice::{FileVoice, has_file_voice};
 
 async fn wait_tick() {
     #[cfg(target_arch = "wasm32")]
@@ -78,9 +72,14 @@ impl Urls {
 
 #[cfg(target_arch = "wasm32")]
 fn make_url(clip: &Clip) -> Option<String> {
-    let bytes = js_sys::Uint8Array::from(clip.body.as_slice());
+    media_object_url(&clip.body, &clip.media_type)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn media_object_url(body: &[u8], media_type: &str) -> Option<String> {
+    let bytes = js_sys::Uint8Array::from(body);
     let options = web_sys::BlobPropertyBag::new();
-    options.set_type(&clip.media_type);
+    options.set_type(media_type);
     let blob = web_sys::Blob::new_with_u8_array_sequence_and_options(
         &js_sys::Array::of1(&bytes),
         &options,
@@ -103,7 +102,7 @@ fn make_url(clip: &Clip) -> Option<String> {
 fn release_url(_url: &str) {}
 
 /// The script that brings each element to its clip's [`media::Sync`].
-fn sync_script(targets: &[(String, media::Sync)]) -> String {
+pub(super) fn sync_script(targets: &[(String, media::Sync)]) -> String {
     let list: Vec<serde_json::Value> = targets
         .iter()
         .map(|(id, s)| serde_json::json!({"id": id, "at": s.offset_s, "rate": s.rate, "play": s.play, "tol": s.tolerance_s, "muted": s.muted}))
@@ -308,6 +307,7 @@ mod tests {
             start_ms: 0,
             end_ms: 1,
             media_type: "audio/wav".into(),
+            timing: String::new(),
             body: Default::default(),
         };
         assert_eq!(

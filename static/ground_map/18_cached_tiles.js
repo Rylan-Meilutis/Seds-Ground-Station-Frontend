@@ -6,8 +6,7 @@
 // base (the themed grid and scale bar of 16_plain_base.js) under the rest.
 
 /** The tile cache's name and URL for z/x/y of the station's imagery, or null without a source. */
-function cachedTileTarget(z, x, y) {
-    const tilesUrl = effectivePrefetchTilesUrl();
+function cachedTileTarget(z, x, y, tilesUrl = effectivePrefetchTilesUrl()) {
     if (!tilesUrl) return null;
     const url = resolvePrefetchTileUrl(tilesUrl, z, x, y);
     return url ? {cacheName: tileCacheName(tilesUrl), url} : null;
@@ -31,13 +30,13 @@ function cachedTileDataUrl(data) {
  * Data URLs (or null each) for `[[z, x, y], ...]` from the cache only, at most 36 tiles. With the
  * tile cache off or unsupported every entry is null. Never fetches.
  */
-async function cachedTileDataUrls(tiles) {
+async function cachedTileDataUrls(tiles, tilesUrl = effectivePrefetchTilesUrl()) {
     const list = Array.isArray(tiles) ? tiles.slice(0, 36) : [];
     const out = [];
     for (const t of list) {
         let result = null;
         try {
-            const target = Array.isArray(t) && t.length === 3 ? cachedTileTarget(t[0], t[1], t[2]) : null;
+            const target = Array.isArray(t) && t.length === 3 ? cachedTileTarget(t[0], t[1], t[2], tilesUrl) : null;
             if (target) {
                 const data = await readCachedTileArrayBuffer(target.cacheName, target.url, {allowPersistent: true, timeoutMs: 1500});
                 if (data && isRasterTileData(data)) result = cachedTileDataUrl(data);

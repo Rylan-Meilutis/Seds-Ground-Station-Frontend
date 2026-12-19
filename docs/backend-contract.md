@@ -489,7 +489,7 @@ schema. Where the path is built at run time, the variable segment is shown as
 | GET | `/terrain/{z}/{x}/{y}.png` | cached Terrarium DEM tile, 404 when not cached ([section 12](#12-terrain-and-the-3d-map)) | tools; the UI reads the decoded grid below | none (like `/tiles`) | — |
 | GET | `/api/terrain/heightmap` | query `lat`, `lon`, `extent_m` (200–60,000, default 12,000), `size` (2–257, default 129) → `gs26.heightmap` grid or `{available:false, reason}` ([section 12](#12-terrain-and-the-3d-map)) | Map tab 3D view | view_data | flat ground at pad altitude, then the plain reference ground |
 | GET | `/api/terrain/status` | query `lat`, `lon`, `radius_m` (default: launch site, 6 km) → `{dem, imagery, check, buildings?, download_hint?}` coverage | Map tab 3D view (the fallback centre when there is no track); the map's "No map tiles from the station" notice (`imagery.available` false, or every `check.imagery[].present` 0: "... around the launch site"; polled every 60 s while the map is open) | view_data | coverage unavailable |
-| GET | `/api/flight_phases` | → `{source, window_start_ms, current_phase, phases, events, source_sender_id, points, sampled}` ([section 12](#12-terrain-and-the-3d-map)) | Map polls the flight track every 2 s and colours it by phase in 2D and 3D. Replay offers *Live flight* while the station has a fix. | view_data | no track |
+| GET | `/api/flight_phases` | → `{source, window_start_ms, current_phase, phases, events, source_sender_id, points, sampled}` ([section 12](#12-terrain-and-the-3d-map)) | Map polls the current flight track every 2 s and colours it by phase in 2D and 3D. | view_data | no track |
 | GET | `/api/station_positions` | → `{revision, ground_station, rrls, pad, rocket, rocket_mode, updated_at_ms, updated_by, launch_site?, launch_site_supported?}` document; `rocket_mode` is `auto` (GPS, else the manual rocket position), `manual` or `gps`; `launch_site` is the configured FC launch site `Site` (null: the FC's compiled default), `launch_site_supported` is false on the RRLS (no Launch site row) | Admin → Station locations (GroundStation, RRLS, Pad, Launch site, Rocket rows; each with "Use this device’s location") | admin | M |
 | POST | `/api/station_positions` | `Update` = `{expected_revision, ground_station, rrls, pad, rocket, rocket_mode, launch_site?}` (every row; an omitted row clears; a (0, 0) row or launch site is refused with 400; `launch_site` only when the Launch site row changed: a `Site`, or `null` to reset to the compiled default, sent after a confirmation that names the source and accuracy) → document | Admin → Station locations | admin (a launch site change: admin on the primary station; 403/400 before anything is saved) | M |
 | GET | `/api/antenna/status` | → `{rocket?: StationFix, ground_station?: StationFix, rrls?: StationFix, pad?: StationFix, ...rssi}` (`rocket` follows `rocket_mode`: `manual: true` when it is the manual position; `pad` is the saved pad, always `manual`); `StationFix` = `{latitude, longitude, altitude_m?, altitude_reference?, accuracy_m?, age_ms, stale, source, manual}`; a role without a real position (no fix, (0, 0), not a number) is absent/null, never `0, 0` (see [No fix is no position](#34-no-fix-is-no-position)) | Map markers (2D and 3D, incl. the pad), Data tab "Positions" card (rocket, pad, GS and RRLS coordinates with provenance, on the layout's GPS category or the first one), antenna aiming, system overview, custom dashboard, watch, flight replay ground-station camera | view_data | K |
@@ -708,11 +708,14 @@ and GroundStation26 `docs/backend/paired-calibration.md` and
 | GET | `/api/recordings/flights` | → `Flights` `{flights: [{capture_id, label, event_type, station_mode, simulated, window_start_ms, window_end_ms, replay_id, data_source, alternatives: [{replay_id, data_source}]}], can_broadcast}`: saved launch/HITL captures, newest first, each with the station's best source first (the capture merged with its board SD files once they reached the station, else the capture). `data_source` is `{kind, label, boards}` (`board_sd_merged`, `board_sd`, `ground_station`, `attachment`, `fire_archive`); the UI shows `label` as it is. `can_broadcast` = stream-manager access | recorded broadcast (Stream Manager), `replay/vehicle_replay.rs` `Flights` | view_data | K (the recording list alone) |
 | GET | `/api/recordings/{id}/replay/flight` | → `{start_ms?, end_ms?, upper_id, data_source}` | recorded broadcast | view_data | M |
 | GET | `/api/recordings/{id}/replay/context` | → `ReplayContext` (series, mode spans, `data_source`, `view_profiles`: each view's `label`, `tabs` and `split_bodies`; the replay names views and lists tabs from these only) | saved replay (overview: Replayed from) | view_data | M |
+| GET | `/api/recordings/{id}/replay/events` | `start_ms` and `end_ms` give an inclusive range. Pass both `after_ms` and `after_id` from `next` until null. The reply identifies the recording and includes dated event IDs, kinds, labels and provenance. | Replay → Events | view_data | K |
+| GET | `/api/recordings/{id}/replay/video` | Trusted local capture ID, UTC start/end, and finalized archived camera or explicitly identified Program clip descriptors. | Replay → Cameras | view_data plus stream management | M |
+| GET | `/api/media-assets/recordings/{stream}/{file}` | Existing private MP4. Playback sends the current station session in the normal authorization header. | Selected archived video segment | view_data plus stream management | M |
 | GET | `/api/recordings/{id}/replay/overlays` | → overlays | saved replay | view_data | K |
 | GET | `/api/recordings/{id}/replay/alerts` | → alerts | saved replay | view_data | K |
 | GET | `/api/recordings/{id}/replay/layout` | query `view` (`normal`, `test_fire`, `testing`, `hitl`, `integrated_ground_test`) → `LayoutConfig` | saved replay | view_data | M |
-| GET | `/api/recordings/{id}/replay/trajectory` | query `upper_id` → trajectory, with `phases`, `events` and a `phase` per point ([section 12](#12-terrain-and-the-3d-map)) | Replay page (the map's path, rocket, timeline and readouts), programme scene | view_data | M |
-| GET | `/api/recordings/{id}/replay/export` | → portable replay file ([section 10](#10-offline-replay-files)) | portable replay export (Replay → ⋯) | view_data | M |
+| GET | `/api/recordings/{id}/replay/trajectory` | query `upper_id` → trajectory, with `phases`, `events` and a `phase` per point ([section 12](#12-terrain-and-the-3d-map)) | Replay’s recorded 3D track and dated trajectory events, recorded programme scene | view_data | M |
+| GET | `/api/recordings/{id}/replay/export` | → portable replay file ([section 10](#10-offline-replay-files)) | portable replay export in Report Studio | view_data | M |
 | GET | `/api/recordings/{id}/bundle` | query (all optional; flags take `1`/`true`): `tiles` (bool), `tiles_max_mb` (≤32), `terrain` (bool, default = `tiles`), `records` (bool, default true: checklists and recovery history), `sd_files` (bool), `sd_files_max_mb` (≤64; original SD files of an SD-resolved recording), `review` (bool, default true: the review inputs), `video` (bool), `video_max_mb` (≤64), `voice` (bool), `voice_max_mb` (≤16), `reports` (bool: standard Excel/PDF reports), `reports_max_mb` (≤64) → `.gsreplay` ZIP ([replay-bundle.md](replay-bundle.md), [recorded media](replay-bundle.md#recorded-media)). The UI sends only `video`/`video_max_mb`, `voice`/`voice_max_mb` and `reports=true`, from the checkboxes beside the button (`recording_store_view.rs`, `bundle_media_options.rs`) | Recordings panel → Download replay bundle | view_data | M |
 | POST | `/api/recordings/import` | `.gsreplay` bytes (≤256 MiB) → 201 `{id, label, rows, alerts, start_ms, end_ms, source, csv_sha256}`; 409 `{error, id}` duplicate; 400/413/422 ([replay-bundle.md](replay-bundle.md#import-into-a-station)) | not yet in the UI | admin | M |
 | GET | `/api/vehicle/geometry` | → vehicle geometry (GroundStation26 `docs/vehicle-geometry.md`) | attached to portable replay files as `vehicle_geometry` | view_data | K (file falls back to the generic rocket) |
@@ -805,7 +808,7 @@ burn's charts with the station's `label`, whatever their `kind`. A flight or bur
 | DELETE | `/api/apogee_planner/ork` | none → `Status` | same | send_commands | M |
 | GET | `/api/flight_plans` | → `{plans: [PlanSummary], defaults: PlanRequest, limits: {max_samples, max_plans}}` ([5.8.1](#581-flight-plans-loss-of-signal-prediction-and-map-overlays)) | Simulator → Flight simulation | view_data | M |
 | POST | `/api/flight_plans/run` | `PlanRequest` → plan document (any station mode; read-only computation) | same | send_commands | M (station's refusal shown) |
-| GET | `/api/flight_plans/{id}` | → plan document | same; Map tab "Show on map"; comparison on the Replay map | view_data | M |
+| GET | `/api/flight_plans/{id}` | → plan document | flight plan details and “Show on map” on the Map tab | view_data | M |
 | DELETE | `/api/flight_plans/{id}` | none → `{deleted: id}` | same | send_commands | M |
 | GET | `/api/flight_plans/{id}/csv` | `text/csv` attachment `<id>.csv` | same → Export CSV | view_data | M |
 | GET | `/api/flight_plans/{id}/json` | plan document as attachment `<id>.json` | same → Export JSON | view_data | M |
@@ -821,7 +824,7 @@ burn's charts with the station's `label`, whatever their `kind`. A flight or bur
 | POST, DELETE | `/api/sim/presets`, `/api/sim/presets/{id}` | POST `{name, request}` → 201 `{id, name, builtin:false, request}`; DELETE a saved one (the station's own: 404) | Simulator page: Save preset | send_commands | K |
 | GET | `/api/los_prediction` | → `LosState` ([5.8.1](#581-flight-plans-loss-of-signal-prediction-and-map-overlays)), polled every 2 s on the Map tab | Map tab card and overlay; phone watch relay | view_data | K (no card; 404 polls every 30 s) |
 | PUT | `/api/los_prediction/settings` | `{enabled, timeout_s}` (2–60 s) → any | Settings → Flight → Loss-of-signal prediction | admin | M |
-| POST | `/api/los_prediction/simulate` | `{last_fix: {t_ms, lat_deg, lon_deg, alt_msl_m, ve_mps?, vn_mps?, vu_mps?}, phase, elapsed_s, site?}` → `LosState` with `state: "predicting"` | Replay → Simulate signal loss here (disabled offline) | view_data | M |
+| POST | `/api/los_prediction/simulate` | `{last_fix: {t_ms, lat_deg, lon_deg, alt_msl_m, ve_mps?, vn_mps?, vu_mps?}, phase, elapsed_s, site?}` → `LosState` with `state: "predicting"` | Legacy simulation service. The read-only Replay page never calls this route. | view_data | M |
 
 See [recorded-vehicle-replay.md](recorded-vehicle-replay.md) and GroundStation26
 `docs/backend/data-capture.md`, `docs/backend/rolling-recording.md`.
@@ -855,7 +858,7 @@ panels one of the pair keeps 3:1 (`tests/map-3d.test.mjs`). Search coverage: cov
 uncovered `#ef4444` 25 %, searcher tracks `#0ea5e9 #eab308 #ec4899 #14b8a6
 #f97316 #8b5cf6`.
 
-`MapOverlay` (drawn on the 2D map, the 3D map and the Replay map):
+`MapOverlay` (drawn on the live Map in 2D and 3D):
 
     {"id": "flight_plan:fp-1767225600000-1a2b3c4d", "kind": "flight_plan", "label": "Predicted: SWEET V6 8.5 kg", "predicted": true,
      "tracks": [{"id": "boost", "phase": "boost", "label": "Powered ascent", "style": "predicted", "points": [[31.758, -102.046, 890.0]]}],
@@ -879,7 +882,7 @@ uncovered `#ef4444` 25 %, searcher tracks `#0ea5e9 #eab308 #ec4899 #14b8a6
   (`static/ground_map/12_overlays.js`; providers `flight_plan`, `los`, `los_replay`,
   `search`, `searched_area`; `[]` clears one). The merged list is
   `window.__gs26_map_overlays`, announced by the `gs26-map-overlays` window
-  event. The Replay map element takes the same array in `data-overlays`.
+  event. The legacy vehicle viewer accepts the same array in `data-overlays`.
 - On the 2D map, labels never cover each other or the station, rocket and
   overlay points: each takes the first free spot beside its point (right,
   left, diagonals, one row up or down; areas above or below their top
@@ -1111,9 +1114,9 @@ presentation, no interlocks and the mode name "unavailable" are shown.
 Related served names: `/api/safety/about` `build_label` (the About safety
 build name) and `/api/recordings/{id}/replay/context` `view_profiles`
 (each replay view's `label`, `tabs` and `split_bodies`; contract fixture
-`replay-context/view-profiles`). The offline workspace's station
-(`local_station/station/mode_profiles.rs`) serves the same profiles, checked
-against the contract fixture.
+`replay-context/view-profiles`). The local-station adapter
+(`local_station/station/mode_profiles.rs`) serves the same profiles. The file
+workspace reads the saved profiles in the replay context.
 
 GroundStation26 detail: `docs/backend/station-modes.md`,
 `docs/backend/client-settings.md`, `docs/backend/host-power.md`,
@@ -1719,17 +1722,14 @@ Two file types open with no station:
 - the older **portable replay** (`*.seds-replay.json`, below) is the bundle's
   `replay.json` on its own.
 
-A portable replay file (`*.seds-replay.json`) opens on any device with no
-station connected and nothing cached: **Open replay file** on the connection
-page (native) or a failed-connection card (web, native), dropping the file on
-either, or opening it from another app goes straight to its replay at
-`/preview` without starting demo mode ([offline-preview.md](offline-preview.md#opening-a-replay-file));
-**Explore offline** opens demo mode, whose bar also has **Open replay file**.
-The live dashboard then runs against a local station
-serving the file (section 11): its Dashboard (the file's layout
-`state_tab`), Data, System overview, Map, Replay, Connection Status and Data
-Export tabs read the file's rows, played from the first row; commands answer
-that a replay is read-only.
+**Open replay file** on connection setup or a failed-connection card, a file
+drop, or a file opened by the operating system goes to the read-only workspace
+on `/preview`. It opens paused at the first saved instant, even on a device
+that has never connected. On a connected station, **Replay → Open file** opens
+the same player. The file’s rows, timestamps and included media supply its
+panes. **Explore offline** or opening `/preview` without a file starts the
+demo dashboard described in section 11.
+[Opening a replay file](offline-preview.md#opening-a-replay-file).
 
 Platforms: the browser and desktop use the file picker and drag and drop; iOS
 and Android use the same file input, which opens the system document picker.
@@ -1765,17 +1765,21 @@ are never fetched offline. Files are capped at 64 MiB (as the export).
 GroundStation26's contract fixture `replay-export/flight.json` is the actual
 export of a recorded `nominal_10k` flight plus the attached configuration.
 
-The Replay page asks `GET /api/recordings/{id}/replay` and the snapshot's
-`/replay/trajectory` (and `GET /api/flight_phases` for *Live flight*); the map under
-it asks what the Map page asks (station positions, terrain, buildings, plan overlays).
-See [the Replay page guide](recorded-vehicle-replay.md#the-replay-page).
+For a saved station recording, Replay reads `GET /api/recordings/{id}/replay/context`
+for the time interval, available series and frozen upper row ID. It uses that
+ID for the saved trajectory and sample windows. The recorded layout, overlays,
+events and authorized video index supply the other views. The 3D pane reads
+that station’s existing map cache. For a local file, it uses the map material
+included in the file. Insufficient ground coverage shows a labelled wireframe.
+A device without WebGL2 can use the 2D fallback. Live flight tracking belongs
+to Map. [Replay page guide](recorded-vehicle-replay.md#the-replay-page).
 
 A station-made bundle (`GET /api/recordings/{id}/bundle`) completes
 `replay.json` with `boards`, `vehicle_geometry`, `layout`, `view_config`,
 `valve_mappings` and `mode` itself, so a bundle fetched by any client (or by
-`curl`) is complete. Each manifest entry names the station `route` it
-answers, so the local station serves the live replay tabs from the bundle.
-That includes the station records a bundle carries (`GET /api/checklists`,
+`curl`) is complete. Entries that snapshot a station response record its `route` for compatible
+readers. The file workspace reads the included data directly.
+The archive can also include station records (`GET /api/checklists`,
 `/api/checklists/export`, `/api/checklists/export.csv`,
 `/api/recovery/export.json`, `/api/recovery/export.csv`, byte for byte) and,
 for an SD-resolved recording, its SD source list and original files. The
@@ -1785,11 +1789,10 @@ any bundle ([replay-bundle.md](replay-bundle.md#exports-offline)).
 
 Predicted data: a replay file or bundle with `"predicted": true` (in
 `replay.json` or `manifest.json`) is a flight plan played as a recording
-(`GET /api/flight_plans/{id}/bundle`). The workspace labels it "Predicted"
-in the banner, the transport bar, the map (dashed purple track) and the
-charts, and the 3D player's header says it is simulated. A recording
-bundle's `derived/flight_plans.json` offers plans to compare on the map and
-the altitude chart ([replay-bundle.md](replay-bundle.md#predicted-bundles-flight-plans)).
+(`GET /api/flight_plans/{id}/bundle`). The file workspace keeps the saved prediction label and marks it as simulated.
+A bundle can carry additional plans under `derived/flight_plans.json` for
+readers that implement comparisons.
+[Predicted bundles](replay-bundle.md#predicted-bundles-flight-plans).
 
 The motor/flight review of a custom window and its exports
 (`GET /api/flight_review/recording/{id}?from_ms&to_ms`, `.../motor_export`,
@@ -1800,7 +1803,7 @@ model's files answers them with `raster=false`
 
 ## 11. Demo mode: a local reference station
 
-With no station, `/preview` runs the live dashboard against a station
+Opened without a file, `/preview` runs the demo dashboard against a station
 answered on the device (`src/telemetry_dashboard/local_station/`), selected
 once at the connection boundary (`station_link.rs`; details in
 [offline-preview.md](offline-preview.md)). `LocalStation::request` answers
@@ -1827,9 +1830,9 @@ The demo layout also names the optional vehicle bindings of section 6.1
 
 Live camera and voice are a station's. On a local station the broadcast page
 says "Live cameras need a Ground Station." and "Live voice needs a Ground Station." and
-does not poll `/api/live_streams`. A replay bundle made with recorded media
-plays its camera segments and voice bursts there, in step with the playback
-clock ([replay-bundle.md](replay-bundle.md#recorded-media)).
+does not poll `/api/live_streams`. Open a bundle in Replay to see its saved
+camera segments at the shared cursor. Bundled voice bursts are separate archive
+entries. [Recorded media](replay-bundle.md#recorded-media).
 
 Cost when a station is connected: the WebSocket supervisor checks the
 selection once per connection and each HTTP helper once per request (a
@@ -1855,8 +1858,8 @@ properties a new style string leaves out (`tests/map-fullscreen-browser.mjs`).
 The distance (and, when enabled, altitudes) is a chip at the top left.
 The 3D view (`station_ui/rendering/three/map-3d.js`, served at
 `/assets/three/map-3d.js`) drapes the map imagery over the station's terrain with
-`station_ui/rendering/three/terrain.js` (the terrain module the Replay map also
-uses) and draws the rocket track coloured by flight phase, overlays, stations,
+`station_ui/rendering/three/terrain.js` (also used by Replay’s recorded 3D pane) and draws the rocket
+track coloured by flight phase, overlays, stations,
 the pad, the rocket and the viewer. Both maps draw the track's path with the
 shared flight path module (`/assets/three/trajectory-path.js`, `PhasedTrack`;
 the 2D map imports it on first use from the URL the app hands over with the
@@ -2200,7 +2203,8 @@ reload of the page or a restart of the app):
   bytes: 16 MiB on phones, 32 MiB on desktops and the Pi (about 1,000 and 2,000
   tiles). A tile the station does not have is remembered too; a request that
   failed is not; one request per tile at a time. The 3D map, its camera levels
-  and the Replay map share it. Behind it, the 2D map's own store (through
+  and Replay’s station-backed 3D pane share the cache. Behind it, the 2D map's
+  own store (through
   `gs26FetchMapTileBytes`, which reads it also in the startup window when the
   2D map asks the network first), which the 2D map's tiles use the same way:
   its memory cache (8 MiB, least recently used out) on every platform, then
@@ -2458,7 +2462,7 @@ that time, `latitude`, `longitude`, `altitude_m`.
 
 - `GET /api/recordings/{id}/replay/trajectory` adds `phases`, `events` and a
   `phase` on each point (absent before the first known state).
-- Optional, both documents (the Replay page shows them when sent): an event's
+- Optional fields in live and saved trajectory documents: an event's
   `label` (its name on the timeline; else the kind in words) and `detail` (the
   station's message), events of other kinds than the six above (drawn as marks, an
   abort in red). GroundStation26 sends `abort` ("Abort"), `igniter_attempt`
@@ -2479,7 +2483,7 @@ that time, `latitude`, `longitude`, `altitude_m`.
   event). An offline replay bundle serves the same document from its
   `derived/trajectory.json` up to the replay position.
 
-Palette (both views, the legend and the Replay map): pad `#94a3b8`, boost
+Palette (the live 2D and 3D views and their legend): pad `#94a3b8`, boost
 `#f97316`, coast `#facc15`, apogee marker `#ffffff` with a dark outline,
 drogue `#38bdf8`, main `#22c55e`, landed `#a78bfa`, unknown `#64748b`.
 Predicted plan tracks use the same colours dashed at 55 %; loss-of-signal
@@ -2805,6 +2809,8 @@ A lost response must never trigger an automatic repeat.
 - `GET /api/recordings/flights`
 - `GET /api/recordings/{id}/replay/flight`
 - `GET /api/recordings/{id}/replay/context`
+- `GET /api/recordings/{id}/replay/video`
+- `GET /api/media-assets/recordings/{stream}/{file}`
 - `GET /api/recordings/{id}/replay/overlays`
 - `GET /api/recordings/{id}/replay/alerts`
 - `GET /api/recordings/{id}/replay/layout`
@@ -2873,7 +2879,7 @@ A lost response must never trigger an automatic repeat.
 - `POST /api/sim/presets`
 - `GET /api/los_prediction`
 - `PUT /api/los_prediction/settings`
-- `POST /api/los_prediction/simulate`
+- `POST /api/los_prediction/simulate` (legacy service, unused by Replay)
 
 5.9 Station settings, modes, system and administration
 
@@ -2993,6 +2999,10 @@ A row the station restored from before a restart keeps the identity it was raise
 Acknowledge (active or State unknown) and Dismiss (resolved) on a station condition row apply to every connected device. The app posts `POST /api/alerts/reviews` and the station stores who, when and which occurrence, then sends the WebSocket hint `AlertReviewsChanged`; every client rereads `GET /api/alerts/reviews` (also on each connection and each change of the listed occurrences) and shows "Acknowledged by NAME · time", stops that item's attention, or drops the dismissed resolved row. A recurrence is a new occurrence and alerts again. Only an account with the Actions permission (`send_commands`, read live from `GET /api/auth/session`, so the control appears or disappears without a reload when the permission changes) is offered Acknowledge or Dismiss, on condition rows, the Errors tab Acknowledge, Clear warnings, Dismiss resolved, a board Abort's Dismiss and a device-only board outage acknowledgement; a viewer with viewing data alone sees the rows, counts and attention without these controls, and the station refuses its review (403 `actions_required`) or shared acknowledgement (`POST /api/alerts/ack`, 403). The review is recorded on this device first; it is shared unless the client setting "Keep my own dismissals local" is on, the station has no route (404), or `can_review` is false, or the row is a board outage and `can_review_outages` is false. Board outages linked by `outage_ack_targets` keep their acknowledgement on `POST /api/alerts/disconnections`. "Remote Alert Acknowledgements" off makes this client ignore other viewers' reviews. Items about this client's own link to the station (Station connection notice, a warning) are never sent and stay dismissible on this device for every user. Acknowledging writes an audit row only: no command and no station state change. A review counts only in the station run it was made in (`run_authority` equal to the snapshot `authority`; the app also keys its own device reviews by that run), so after a restart a restored State unknown row blinks until it is acknowledged again. Attention is counted directly over the records: an active or unknown row blinks unless it is acknowledged, matched to a dismissed board Abort or a lower-priority duplicate. A review covers the occurrence only at the version it names: each record carries `change`, a counter the station moves on every `state` or `message` change (0 from an older station), and the app posts the `change` it displayed (`{"authority","occurrence_id","action","change"}`). The station refuses a version that is not current, or a request without one, with 409 `occurrence_changed`; the app then shows "This alert changed. Check it again before acknowledging." and rereads the reviews. A review covers a row only while `review.change == record.change`, for station and device reviews alike (a device review is keyed by the version, its time is display only); no clock is compared. After a change the row counts and blinks again and offers Acknowledge at the new version; each version keeps its own first reviewer. The status card counts only items without a station-shared acknowledgement (a shared review, which has a reviewer, or a station outage note); a review kept on this device stops the blinking but stays counted. A shared acknowledged warning or error leaves the Warnings or Errors count (each block hides at 0) and does not hold the Attention status, which returns to its normal label once only acknowledged items remain (`occurrence_reviews::card_counts`, `status::needs_attention`).
 
 The [synthetic outage snapshot](../tests/fixtures/valve-board-outage.json) shows both records from the station status publisher. The error appears in `active_display_occurrence_ids`, and its acknowledgement target identifies the offline warning. Both occurrences remain in `records`.
+
+### Recorded video in saved replay
+
+See [Replay cameras](replay-cameras.md) for source selection and synchronization. The shared cursor controls playback, speed and seeking. Gaps use half-open clip intervals. An operator may check several archived sources together. Legacy stations without the index show the read refusal. A local bundle uses only its own video clips. Invalid assets, changed accounts or stations, unsupported clips and incomplete coverage leave the recorded data views usable.
 
 ### Recorded system diagrams
 

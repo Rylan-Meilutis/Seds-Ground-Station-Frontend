@@ -8,7 +8,7 @@
 // (with the stack that scheduled them), observers, fetch/XHR, sockets, every
 // WebGL call, Worker messages, image decodes and canvas read-backs. The Map
 // opens in 3D (terrain, imagery, buildings, the flight track); Replay
-// page (the same map with the replay cursor) plays a recording in 3D. After
+// plays a saved recording on its own terrain pane. After
 // each, navigating to Actions, a 5 s window must show no animation frames or
 // timers from map/3D code, no WebGL call, no tile/terrain/buildings request, no
 // worker message, no window/document listener left by the visit, and page
@@ -20,7 +20,7 @@
 //
 //   GS_UI_BUNDLE=target/dx/groundstation_frontend/release/web/public node tests/map-teardown-browser.mjs
 //   MAP_TEARDOWN_BROWSER=webkit runs it in Playwright's WebKit instead (WEBKIT_BINARY: its executable).
-import {chooseRecording} from './lib/choose-recording.mjs';
+import {archiveReply,first} from './fixtures/replay-workspace/archive.mjs';
 import strict from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -50,7 +50,7 @@ function instrument({session,origin}){
  const act=window.top.__gsAct;if(!act)return;
  // Map and 3D code, by the stack that scheduled the work: the modules by file, the inline 2D
  // map runtime by its functions (it has no file of its own), MapLibre by its bundle.
- const MAP=/map-3d\.js|terrain\.js|buildings\.js|replay-scene\.js|vehicle-renderer\.js|three\.(module|core)\.js|maplibre|offline-replay|GSOfflineReplay|[Gg]roundMap|MapRuntime|TilePrefetch|tilePrefetch|mapTile|MapTile/;
+ const MAP=/map-3d\.js|terrain\.js|buildings\.js|replay-scene\.js|vehicle-renderer\.js|three\.(module|core)\.js|maplibre|offline-replay|GSOfflineReplay|GS26RecordedTerrain|GS26RecordedRaster|r1Terrain|drawWire|paintGround|scenery|[Gg]roundMap|MapRuntime|TilePrefetch|tilePrefetch|mapTile|MapTile/;
  const source=()=>{const s=new Error().stack||'';return MAP.test(s.split('\n').slice(3).join('\n'))?'map':'other';};
  // After leaving, each event keeps the stack that caused it (for the report).
  const stackNow=()=>act.phase.startsWith('after')?(new Error().stack||'').split('\n').slice(2,10).join(' | ').slice(0,700):'';
@@ -99,6 +99,15 @@ try{
  pump=setInterval(()=>{tick++;const now=Date.now();for(const s of sockets){s.send(JSON.stringify({ty:'NetworkTime',data:{timestamp_ms:now}}));
   s.send(JSON.stringify({ty:'TelemetryBatch',data:[{timestamp_ms:now,data_type:'GPS_DATA',sender_id:'FC',values:[pad.latitude+tick*1e-6,pad.longitude,pad.altitude_m]}]}));}},500);
  const page=await context.newPage();page.setDefaultTimeout(60000);const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ // Retain the synthetic map replies the fixture served during the live-map legs.
+ const grounds=[],footprints=[],pending=[];
+ page.on('response',response=>{
+  const u=new URL(response.url());
+  if(u.origin!==origin || !response.ok())return;
+  const target=u.pathname==='/api/buildings'?footprints:
+   u.pathname==='/api/terrain/heightmap'&&u.searchParams.get('extent_m')==='12000'?grounds:null;
+  if(target)pending.push(response.json().then(doc=>{if(doc.available)target.push(doc)},()=>{}));
+ });
  const phase=name=>page.evaluate(name=>{window.__gsAct.phase=name;},name);
  const mark=()=>page.evaluate(()=>({at:window.__gsAct.events.length,gl:window.__gsAct.gl,glDraw:window.__gsAct.glDraw,longMs:window.__gsAct.longMs||0}));
  // Activity since `from`: counts by kind, map/3D work apart, the requests and listeners left.
@@ -119,7 +128,7 @@ try{
   times.sort((a,b)=>a-b);assert(times[17]<50&&times[19]<250,label+': the main thread answers within 50 ms '+JSON.stringify(times.map(t=>Math.round(t))));return times;};
  const toggle=page.locator('.gs26-mobile-sidebar-toggle'),rail=page.locator('#gs26-sidebar-navigation');
  const openPage=async name=>{await toggle.click();await rail.waitFor();const link=rail.locator(`a[aria-label="${name}"]`).first();await link.scrollIntoViewIfNeeded({timeout:10000}).catch(async e=>{throw new Error(name+' not in the rail: '+JSON.stringify(await rail.locator('a').evaluateAll(a=>a.map(x=>x.getAttribute('aria-label')+'|'+x.textContent.trim()))));});await link.click();await rail.waitFor({state:'hidden'}).catch(()=>{});};
- const MAPWORK=/\/tiles\/|terrain|buildings|flight_phases|\/assets\/three\//;
+ const MAPWORK=/\/tiles\/|terrain|buildings|flight_phases|\/assets\/three\/|\/api\/recordings\/[^/]+\/replay(?:\/|$)/;
  const window5=async()=>{const from=await mark();await page.waitForTimeout(5000);return activity(from);};
 
  await page.goto(origin+'/dashboard');
@@ -134,8 +143,8 @@ try{
 
  const onceListeners={};
  // Leaving: a 5 s window on Actions after the visit, against the baseline.
- const leave=async(name,started)=>{
-  await phase('after-'+name);await openPage('Actions');await page.waitForTimeout(1500);
+ const leave=async(name,started,afterNavigation)=>{
+  await phase('after-'+name);await openPage('Actions');await afterNavigation?.();await page.waitForTimeout(1500);
   const after=await window5();
   const report=JSON.stringify({baseline,started,after});
   assert.equal(await page.locator('canvas').count(),0,name+': no canvas left in the page '+report);
@@ -199,21 +208,88 @@ try{
  assert(shown.gl>0,'shown again, the map draws '+JSON.stringify({pacer,shown}));
  const mapLeft=await leave('map',mapRun);
 
- // 3. Replay (the map with the replay cursor): the saved recording plays in 3D and is
- // left while its ground is still loading.
- await phase('replay');from=await mark();station.tileDelayMs=600;
- await openPage('Replay');
- const source=page.locator('.gs26-replay-source');await source.waitFor();await chooseRecording(page,source,'flight.db');
- await page.waitForFunction(()=>window.__gs26Replay?.key==='rec:flight.db',null,{timeout:60000});
- const to3dReplay=page.locator('[data-map-view="3d"]');if(await to3dReplay.count())await to3dReplay.click();
- await page.waitForFunction(()=>{const v=window.__gs26Map3dView;return v&&!v.disposed&&v.replay&&Number(v.host.dataset.rendered)>0;},null,{timeout:120000});
- await page.locator('[data-replay-action="toggle"]').click();
- await page.waitForTimeout(4000);
+ // 3. Play on R1's archive-only clock. Reuse the actual fixture DEM and
+ // footprints through C13, with a synthetic checkerboard tile at each zoom.
+ await Promise.all(pending);
+ const ground=grounds.find(g=>footprints.some(f=>Math.abs(f.lat_deg-g.lat_deg)<.001&&Math.abs(f.lon_deg-g.lon_deg)<.001));
+ strict.ok(ground,'The map fixture returned matching DEM coverage and footprints');
+ const {lat_deg:lat,lon_deg:lon}=ground;
+ const ready=await page.evaluate(async({lat,lon})=>{
+  const index=JSON.parse(await window.gs26TerrainReplyCache.get(location.origin+'||replay-ground-coverage-v1'));
+  if(!Array.isArray(index) || !index.some(area=>Math.abs(area.lat-lat)<.001&&Math.abs(area.lon-lon)<.001))return false;
+  const canvas=document.createElement('canvas');canvas.width=canvas.height=32;
+  const g=canvas.getContext('2d');g.fillStyle='#82a958';g.fillRect(0,0,32,32);
+  g.fillStyle='#416435';g.fillRect(0,0,16,16);
+  const bytes=Uint8Array.from(atob(canvas.toDataURL('image/png').split(',')[1]),c=>c.charCodeAt(0));
+  const provider=location.origin+'/tiles/{z}/{x}/{y}.jpg';
+  for(let z=0;z<=19;z++){
+   const n=2**z,rad=lat*Math.PI/180;
+   const target=cachedTileTarget(z,Math.floor((lon+180)/360*n),Math.floor((1-Math.asinh(Math.tan(rad))/Math.PI)*n/2),provider);
+   writeTileMemoryCache(target.cacheName,target.url,bytes.buffer);
+  }
+  return true;
+ },{lat,lon});
+ strict.ok(ready,'C13 kept the area shown by the live map');
+ const savedTrack=Array.from({length:13},(_,i)=>({timestamp_ms:first.start_ms+i*1000,
+  latitude:lat+i/200000,longitude:lon,altitude_m:ground.base_m+i}));
+ await page.route(u=>u.origin===origin &&
+  (u.pathname==='/api/recordings' || u.pathname==='/api/recordings/store' ||
+   u.pathname.startsWith('/api/recordings/'+first.id+'/replay')),async route=>{
+  strict.equal(route.request().method(),'GET');
+  const u=new URL(route.request().url());
+  const reply=u.pathname.endsWith('/trajectory')?{json:{points:savedTrack,events:[]}}:archiveReply(u,{viewData:true});
+  strict.ok(reply,'Only the expected saved notebook routes are served');
+  await route.fulfill(reply);
+ });
+ const selectReplay=async()=>{
+  await openPage('Replay');
+  const row=page.locator('[data-replay-pick="'+first.id+'"]');
+  const scrub=page.locator('[data-r1-scrubber]');
+  await row.or(scrub).first().waitFor();
+  if(await row.isVisible())await row.click();
+  await scrub.waitFor();
+  return page.locator('[data-r1-terrain]:visible').first();
+ };
+ await phase('replay');from=await mark();
+ const map=await selectReplay();
+ await page.waitForFunction(()=>document.querySelector('[data-r1-terrain][data-terrain-mode="cached"]'),null,{timeout:120000});
+ strict.equal(await map.getAttribute('data-map-recording'),first.id);
+ const original=await map.elementHandle();
+ await page.locator('[data-r1-play]').click();
+ await page.waitForFunction(at=>Number(document.querySelector('[data-r1-terrain]')?.dataset.recordedFix)>=at,first.start_ms+2000);
  const replayRun=await activity(from);
- assert(replayRun.gl>0,'Replay drew: '+JSON.stringify(replayRun));
+ assert(replayRun.glDraw>0,'Replay drew the recorded map: '+JSON.stringify(replayRun));
  assert.equal(replayRun.bigReads,0,'no texture canvas read back while the flight replay loads '+JSON.stringify(replayRun));
+ assert.deepEqual(replayRun.fetches.filter(p=>/^\/api\/(?:terrain|buildings|flight_phases)/.test(p)),[],'Replay uses saved map data');
  const replayLeft=await leave('replay',replayRun);
- station.tileDelayMs=40;
+ assert(await original.evaluate(e=>!e.isConnected&&!e.r1Terrain),'The old recorded pane and renderer were released');
+
+ // Hold the next real lookup, then return its data after leaving. Nothing may
+ // decode or draw from that late result.
+ await page.evaluate(()=>{
+  const api=window.GS26,read=api.cachedTileDataUrls;
+  let release;
+  const held=new Promise(ok=>{release=ok;});
+  window.__r1DeferredTile={started:false,release};
+  api.cachedTileDataUrls=async function(...args){
+   api.cachedTileDataUrls=read;
+   window.__r1DeferredTile.started=true;
+   await held;
+   return read.apply(this,args);
+  };
+ });
+ await phase('replay-loading');from=await mark();const pendingPane=await selectReplay();
+ await page.waitForFunction(()=>window.__r1DeferredTile.started);
+ const waiting=await pendingPane.elementHandle(),pendingRun=await activity(from);
+ const pendingLeft=await leave('replay-loading',pendingRun,async()=>{
+  await page.locator('[data-r1-terrain]').waitFor({state:'detached'});
+  const at=await mark();
+  await page.evaluate(()=>window.__r1DeferredTile.release());
+  await page.waitForTimeout(250);
+  const late=await activity(at);
+  assert.equal(late.glDraw+late.decodes,0,'A cache reply after leaving cannot decode or draw an archive scene');
+ });
+ assert(await waiting.evaluate(e=>!e.isConnected&&!e.r1Terrain),'The retired pending reader released its pane');
 
  // 4. Back to the Map: the 3D view is built again, from the app's caches.
  await phase('return');from=await mark();const tilesBefore=counts.tiles;
@@ -226,7 +302,7 @@ try{
  const mapAgain=await leave('map-again',back);
  assert.deepEqual(errors,[]);
  await context.close();
- const legs=[loadingLeft,mapLeft,replayLeft,mapAgain],ms=t=>Math.round(t[17]),timers=a=>(a.all.timeout||0)+(a.all.interval||0);
+ const legs=[loadingLeft,mapLeft,replayLeft,pendingLeft,mapAgain],ms=t=>Math.round(t[17]),timers=a=>(a.all.timeout||0)+(a.all.interval||0);
  if(failed.length){console.log(failed.length+' checks failed');process.exitCode=1;}
  console.log(`${failed.length?'DONE':'PASS'} ${webkit?'WebKit':'Chromium'} 430x932: after the 3D map (loading and loaded) and Replay nothing of theirs runs (frames, timers, WebGL, tiles, workers, listeners); hidden map idle and draws when shown; `
   +`back on the Map the 3D view returns (${refetched} tiles fetched again). In the 5 s after each leave: WebGL calls ${legs.map(l=>l.after.gl).join('/')}, `

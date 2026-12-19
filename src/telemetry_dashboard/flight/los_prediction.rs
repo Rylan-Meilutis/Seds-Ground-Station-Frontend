@@ -12,16 +12,11 @@ use serde::{Deserialize, Serialize};
 
 pub(crate) const PATH: &str = "/api/los_prediction";
 pub(crate) const SETTINGS_PATH: &str = "/api/los_prediction/settings";
-pub(crate) const SIMULATE_PATH: &str = "/api/los_prediction/simulate";
 const POLL_MS: u64 = 2_000;
 /// An older station without the route: ask rarely.
 const ABSENT_POLL_MS: u64 = 30_000;
 pub(crate) const MIN_TIMEOUT_S: f64 = 2.0;
 pub(crate) const MAX_TIMEOUT_S: f64 = 60.0;
-/// Overlay provider of a simulated cut in Replay (kept apart from the
-/// live prediction so the live poller never clears it).
-pub(crate) const PROVIDER_REPLAY_LOS: &str = "los_replay";
-
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
 #[serde(default)]
 pub(crate) struct Settings {
@@ -371,13 +366,16 @@ pub(crate) fn card_rows(
     rows
 }
 
-// ------------------------------------------------------------ replay simulation
+// Compatibility fixtures for older exports. The read-only Replay page
+// no longer presents the station simulation form or posts its requests.
 
 /// A saved fix of the replayed recording: `(t_ms, lat, lon, alt_msl)`.
+#[cfg(test)]
 pub(crate) type TrackPoint = (i64, f64, f64, f64);
 
 /// The contract phase of a station FlightState for a simulated cut, or an
 /// explanation when the rocket is not in flight there.
+#[cfg(test)]
 pub(crate) fn simulate_phase(flight_state: &str) -> Result<Option<&'static str>, &'static str> {
     match flight_state {
         "Launch" | "Ascent" | "InFlight" => Ok(Some("boost")),
@@ -394,6 +392,7 @@ pub(crate) fn simulate_phase(flight_state: &str) -> Result<Option<&'static str>,
 /// fix at or before it, its velocity from the previous fix at least 0.5 s
 /// earlier (none if there is none), the phase and the recording's first fix
 /// as the site.
+#[cfg(test)]
 pub(crate) fn simulate_body(
     track: &[TrackPoint],
     at_ms: i64,
@@ -427,6 +426,7 @@ pub(crate) fn simulate_body(
 
 /// JS that sets Replay's `data-overlays` (contract: a JSON array of
 /// MapOverlay drawn on the ground of the replay scene).
+#[cfg(test)]
 pub(crate) fn viewer_overlays_js(element_id: &str, overlays: &[MapOverlay]) -> String {
     let id = serde_json::to_string(element_id).unwrap_or_default();
     let attr =
@@ -633,157 +633,6 @@ pub(in crate::telemetry_dashboard) fn LosSettingsPanel(theme: ThemeConfig) -> El
             }
             if let Some((ok, message)) = result() {
                 p { role: "status", class: if ok { "gs-notice" } else { "gs-notice gs-notice--warn" }, "{message}" }
-            }
-        }
-    }
-}
-
-/// Replay tools on a connected station: compare the recording with a
-/// stored flight plan and simulate a signal loss at the replay position.
-#[component]
-pub(in crate::telemetry_dashboard) fn ReplayPredictionTools(
-    theme: ThemeConfig,
-    /// The `<gs-vehicle-viewer>` element id that gets `data-overlays`.
-    viewer_element: String,
-    track: Vec<TrackPoint>,
-    at_ms: i64,
-    flight_state: String,
-) -> Element {
-    let factory = super::station_settings_request::use_factory();
-    let mut plans = use_signal(|| None::<Result<super::flight_plans::PlanList, String>>);
-    let mut plan = use_signal(|| None::<super::flight_plans::PlanDoc>);
-    let mut simulated = use_signal(|| None::<LosState>);
-    let mut message = use_signal(|| None::<(bool, String)>);
-    let mut busy = use_signal(|| false);
-    let mut elapsed = use_signal(|| "30".to_string());
-    use_future(move || async move {
-        plans.set(Some(
-            factory
-                .get::<super::flight_plans::PlanList>(super::flight_plans::LIST_PATH)
-                .await,
-        ));
-    });
-    use_drop(|| map_overlays::set(PROVIDER_REPLAY_LOS, &[]));
-    {
-        let viewer_element = viewer_element.clone();
-        use_effect(move || {
-            let mut overlays: Vec<MapOverlay> = Vec::new();
-            overlays.extend(plan.read().as_ref().and_then(|p| p.map_overlay().cloned()));
-            overlays.extend(simulated.read().as_ref().and_then(|s| s.overlay.clone()));
-            super::js_eval(&viewer_overlays_js(&viewer_element, &overlays));
-        });
-    }
-    let reason = match simulate_body(&track, at_ms, &flight_state, 30.0) {
-        Ok(_) => None,
-        Err(e) => Some(e),
-    };
-    let mut choose = move |id: String| {
-        if id.is_empty() {
-            plan.set(None);
-            return;
-        }
-        let work =
-            factory.get::<super::flight_plans::PlanDoc>(&super::flight_plans::plan_path(&id));
-        spawn(async move {
-            match work.await {
-                Ok(p) => {
-                    let _ = super::flight_plans_view::show_on_map(&p);
-                    plan.set(Some(p));
-                }
-                Err(e) => message.set(Some((
-                    false,
-                    format!("Cannot read the plan: {}", super::igt::refusal(&e)),
-                ))),
-            }
-        });
-    };
-    let simulate = {
-        let track = track.clone();
-        let flight_state = flight_state.clone();
-        move |_| {
-            let secs = elapsed
-                .peek()
-                .trim()
-                .parse::<f64>()
-                .ok()
-                .filter(|s| s.is_finite() && *s >= 0.0)
-                .unwrap_or(30.0);
-            let body = match simulate_body(&track, at_ms, &flight_state, secs) {
-                Ok(b) => b,
-                Err(e) => {
-                    message.set(Some((false, e)));
-                    return;
-                }
-            };
-            let owner = factory.capture();
-            let work = super::station_settings_request::post_captured::<_, LosState>(
-                SIMULATE_PATH,
-                &body,
-                owner,
-            );
-            busy.set(true);
-            message.set(None);
-            spawn(async move {
-                let reply = work.await;
-                busy.set(false);
-                match reply {
-                    Ok(s) => {
-                        map_overlays::set(PROVIDER_REPLAY_LOS, s.overlay.as_slice());
-                        message.set(Some((true, "Simulated signal loss: the prediction is drawn on the Replay and Map tabs.".into())));
-                        simulated.set(Some(s));
-                    }
-                    Err(e) => message.set(Some((
-                        false,
-                        format!(
-                            "The station did not simulate it: {}",
-                            super::igt::refusal(&e)
-                        ),
-                    ))),
-                }
-            });
-        }
-    };
-    let choices: Vec<(String, String)> = match plans() {
-        Some(Ok(l)) => l
-            .plans
-            .iter()
-            .filter(|p| p.kind != "burn")
-            .map(|p| (p.id.clone(), super::flight_plans::predicted_label(&p.label)))
-            .collect(),
-        _ => Vec::new(),
-    };
-    let chosen = plan
-        .read()
-        .as_ref()
-        .map(|p| p.id.clone())
-        .unwrap_or_default();
-    rsx! {
-        div { class: "gs26-replay-prediction", "data-replay-prediction": "", style: "display:grid;gap:8px;margin:8px 0;padding:10px;border:1px solid {theme.border_soft};border-radius:12px;",
-            div { style: "display:flex;flex-wrap:wrap;gap:8px;align-items:end;",
-                if !choices.is_empty() {
-                    label { style: "display:grid;gap:2px;", "Compare with a flight plan"
-                        select { value: "{chosen}", style: "font:inherit;min-height:44px;", onchange: move |e| choose(e.value()),
-                            option { value: "", "None" }
-                            for (id, label) in choices { option { value: "{id}", "{label}" } }
-                        }
-                    }
-                }
-                label { style: "display:grid;gap:2px;", "Predict ahead (s)"
-                    crate::telemetry_dashboard::settings::form_controls::NumberWithUnit { quiet: true, min: "0", value: "{elapsed}", input_style: "font:inherit;min-height:44px;width:7ch;padding:4px 8px;", oninput: move |raw: String| elapsed.set(raw) }
-                }
-                button { r#type: "button", class: "gs-btn", "data-simulate-los": "", disabled: busy() || reason.is_some(), title: reason.clone().unwrap_or_default(), onclick: simulate,
-                    if busy() { "Simulating…" } else { "Simulate signal loss here" } }
-                if simulated().is_some() {
-                    button { r#type: "button", class: "gs-btn", onclick: move |_| { simulated.set(None); map_overlays::set(PROVIDER_REPLAY_LOS, &[]); }, "Clear simulation" }
-                }
-            }
-            if let Some(r) = reason.as_ref() { small { class: "gs-disabled-reason", "{r}" } }
-            if plan.read().is_some() {
-                small { style: "color:#a78bfa;", "╌ The plan's predicted track and landing area are drawn as dashed lines on the Replay and Map tabs." }
-            }
-            if let Some(s) = simulated() { {card(&theme, &s, None, true)} }
-            if let Some((ok, text)) = message() {
-                p { role: "status", class: if ok { "gs-notice" } else { "gs-notice gs-notice--warn" }, style: "margin:0;", "{text}" }
             }
         }
     }

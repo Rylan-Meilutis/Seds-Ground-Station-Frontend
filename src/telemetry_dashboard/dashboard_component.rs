@@ -301,6 +301,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
     });
     #[cfg(target_arch = "wasm32")]
     dashboard_connection::replay_link::use_link(active_main_tab, visible_tabs);
+    replay::workspace::use_navigation(active_main_tab, dashboard_customization, visible_tabs);
     let workspace_available = visible_tabs();
     let workspace = workspace::use_workspace(
         active_main_tab,
@@ -4533,16 +4534,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                     }
                                 },
                                 MainTab::Vehicle => rsx! {
-                                    // The Map page's map with a replay clock and timeline (replay_view.rs).
-                                    VehicleTab {
-                                        theme: theme.clone(),
-                                        user_gps: user_gps,
-                                        user_location_manual: *user_location_manual.read(),
-                                        user_heading_manual: *user_heading_manual.read(),
-                                        user_altitude_m: Some(user_gps_altitude_m),
-                                        distance_units_metric: *distance_units_metric.read(),
-                                        title: main_tab_label(&layout, MainTab::Vehicle),
-                                    }
+                                    VehicleTab {}
                                 },
                                 MainTab::Messages => rsx! {
                                     div { key: "messages-clear-{frontend_data_clear_epoch}", style: "height:100%; width:100%; max-width:100%; min-width:0; box-sizing:border-box; overflow-y:auto; overflow-x:hidden;",

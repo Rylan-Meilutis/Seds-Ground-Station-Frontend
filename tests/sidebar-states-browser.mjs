@@ -35,6 +35,13 @@ const closeSettings = async page => {
   await page.locator('.gs26-dashboard-shell[data-covered="false"]').waitFor();
 };
 
+async function replayLanding(page) {
+  const pane = page.locator('[data-workspace-pane="primary"][data-workspace-tab="replay"]');
+  await pane.locator('[data-replay-workspace] [data-replay-picker]').getByRole('heading', {name: 'Saved recordings', exact: true}).waitFor();
+  assert.equal(await pane.locator('[data-r1-scrubber]').count(), 0, 'navigation opens Replay without selecting a recording');
+  assert.equal(await page.locator('#gs26-sidebar-navigation a[aria-label="3D replay"]').count(), 0, 'the old page has no second sidebar link');
+}
+
 async function open(viewport, saved) {
   const phone = viewport.width <= 900;
   const context = await browser.newContext({viewport, isMobile: phone, hasTouch: phone});
@@ -112,6 +119,7 @@ async function phone() {
           await toggle.waitFor();
         }
         await closesWithin(2000, name);
+        if (name === 'Replay') await replayLanding(page);
         if (name === 'Settings') { await page.evaluate(() => { window.__fault = null; }); await closeSettings(page); }
       });
   await step('phone: the frame that shows the new page has no pop-out', async () => {
@@ -132,6 +140,7 @@ async function phone() {
       await ui.title(name);
       await page.waitForTimeout(300);
       assert.equal(await page.evaluate(() => { window.__watch.disconnect(); return window.__both; }), 0, `${name} was shown under the open pop-out`);
+      if (name === 'Replay') await replayLanding(page);
     }
   });
   await step('phone: 100 fast open/pick cycles', async () => {
@@ -226,7 +235,10 @@ async function column(width, expanded) {
     await unchanged('start');
     for (const fault of [null, 'error', 'never', 'after 5 s']) {
       await page.evaluate(fault => { window.__fault = fault; }, fault);
-      for (const name of ['Actions', 'Recovery Map', 'Replay', 'Replay']) { await link(name).click(); await ui.title(name); await unchanged(`${name}, script answer: ${fault}`); }
+      for (const name of ['Actions', 'Recovery Map', 'Replay', 'Replay']) {
+        await link(name).click(); await ui.title(name); await unchanged(`${name}, script answer: ${fault}`);
+        if (name === 'Replay') await replayLanding(page);
+      }
     }
     await page.evaluate(() => { window.__fault = null; });
     await page.keyboard.press('Escape');

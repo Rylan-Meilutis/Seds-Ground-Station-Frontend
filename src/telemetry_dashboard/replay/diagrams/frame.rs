@@ -9,7 +9,7 @@ use crate::telemetry_dashboard::{
     over_range::OverRange,
 };
 
-pub(super) struct Observations<'a> {
+pub(in crate::telemetry_dashboard::replay) struct Observations<'a> {
     pub frame: &'a Frame,
     pub igt: bool,
 }
@@ -21,7 +21,10 @@ impl Observations<'_> {
 
     // A discovery receipt can confirm presence. Only an explicit archived health
     // judgment can confirm a disconnection. Lost intervals retire earlier receipts.
-    fn board_report(&self, sender: &str) -> Option<(bool, bool, i64)> {
+    pub(in crate::telemetry_dashboard::replay) fn board_report(
+        &self,
+        sender: &str,
+    ) -> Option<(bool, bool, i64)> {
         let mut sources = self
             .frame
             .latest

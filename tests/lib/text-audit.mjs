@@ -35,6 +35,39 @@ export function auditText({root = 'body', maxLines = 3, tolerance = 2} = {}) {
     return false;
   };
   const label = (el) => (el.innerText || el.value || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  // Compare only the part that can paint through local scrollports. The audit
+  // also covers content below the browser viewport, so do not clip to the screen.
+  const limits = new Map();
+  const paintParent = (el) => {
+    // Positioned children escape overflow boxes between themselves and their containing block.
+    const position = getComputedStyle(el).position;
+    return position === 'absolute' || position === 'fixed' ? el.offsetParent : el.parentElement;
+  };
+  const clipRect = (r, ancestor) => {
+    let {left, right, top, bottom} = r;
+    for (let e = ancestor; e && scope.contains(e); e = paintParent(e)) {
+      if (e === document.scrollingElement) continue;
+      if (!limits.has(e)) {
+        const style = getComputedStyle(e);
+        const clipsX = /auto|scroll|hidden|clip/.test(style.overflowX);
+        const clipsY = /auto|scroll|hidden|clip/.test(style.overflowY);
+        let box = null;
+        if ((clipsX || clipsY) && style.display !== 'inline' && style.display !== 'contents') {
+          const b = e.getBoundingClientRect();
+          const scaleX = e.offsetWidth ? b.width / e.offsetWidth : 1;
+          const scaleY = e.offsetHeight ? b.height / e.offsetHeight : 1;
+          const x = b.left + e.clientLeft * scaleX, y = b.top + e.clientTop * scaleY;
+          box = {clipsX, clipsY, left:x, top:y, right:x + e.clientWidth * scaleX, bottom:y + e.clientHeight * scaleY};
+        }
+        limits.set(e, box);
+      }
+      const c = limits.get(e);
+      if (c?.clipsX) { left = Math.max(left, c.left); right = Math.min(right, c.right); }
+      if (c?.clipsY) { top = Math.max(top, c.top); bottom = Math.min(bottom, c.bottom); }
+      if (right <= left || bottom <= top) return null;
+    }
+    return {left, top, right, bottom, width:right - left, height:bottom - top};
+  };
   // Text runs: each text node's rendered boxes (one per line fragment).
   const runs = [];
   const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
@@ -46,17 +79,8 @@ export function auditText({root = 'body', maxLines = 3, tolerance = 2} = {}) {
     range.selectNodeContents(node);
     for (const r of range.getClientRects()) {
       if (r.width < 1 || r.height < 1) continue;
-      // Clipped by an ancestor that scrolls or hides overflow: not on screen.
-      let clipped = false;
-      for (let e = el; e && e !== scope.parentElement; e = e.parentElement) {
-        const s = getComputedStyle(e);
-        if (/(auto|scroll|hidden|clip)/.test(s.overflowX + s.overflowY)) {
-          const c = e.getBoundingClientRect();
-          if (r.right <= c.left + 1 || r.left >= c.right - 1 || r.bottom <= c.top + 1 || r.top >= c.bottom - 1) { clipped = true; break; }
-        }
-      }
-      if (!clipped && covered(el, r)) clipped = true;
-      if (!clipped) runs.push({el, node, r});
+      const visible = clipRect(r, el);
+      if (visible && !covered(el, visible)) runs.push({el, node, r:visible});
     }
   }
   // Walls: the nearest block ancestor of running text, measured in lines.
@@ -99,11 +123,16 @@ export function auditText({root = 'body', maxLines = 3, tolerance = 2} = {}) {
       if (meet(a.r, b.r)) overlaps.push(`"${label(a.el)}" overlaps "${label(b.el)}"`);
     }
   }
-  const controls = [...scope.querySelectorAll('button,input:not([type=hidden]),select')].filter((c) => !skip(c) && shown(c) && !covered(c, c.getBoundingClientRect()));
+  const controls = [];
+  for (const el of scope.querySelectorAll('button,input:not([type=hidden]),select')) {
+    if (skip(el) || !shown(el)) continue;
+    const rect = clipRect(el.getBoundingClientRect(), paintParent(el));
+    if (rect && !covered(el, rect)) controls.push({el, rect});
+  }
   for (const {el, r} of runs) {
-    for (const c of controls) {
+    for (const {el:c, rect} of controls) {
       if (c.contains(el) || el.contains(c) || c.closest('label')?.contains(el)) continue;
-      if (meet(r, c.getBoundingClientRect())) overlaps.push(`"${label(el)}" overlaps control "${label(c) || c.getAttribute('aria-label') || c.tagName}"`);
+      if (meet(r, rect)) overlaps.push(`"${label(el)}" overlaps control "${label(c) || c.getAttribute('aria-label') || c.tagName}"`);
     }
   }
   return {walls: [...new Set(walls)], overlaps: [...new Set(overlaps)]};

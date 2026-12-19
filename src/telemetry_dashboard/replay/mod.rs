@@ -10,4 +10,6 @@ pub(super) mod recorded_media_view;
 pub(super) mod recorded_replay_controls;
 pub(super) mod replay_view;
 pub(super) mod saved_replay;
+mod saved_video;
 pub(super) mod vehicle_replay;
+pub(super) mod workspace;

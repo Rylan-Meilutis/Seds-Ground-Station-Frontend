@@ -9,6 +9,8 @@ use dioxus::prelude::*;
 use std::rc::Rc;
 
 mod catalogue;
+mod replay;
+pub(in crate::telemetry_dashboard) use replay::SavedRecordingPicker;
 #[cfg(test)]
 mod tests;
 mod timestamps;
