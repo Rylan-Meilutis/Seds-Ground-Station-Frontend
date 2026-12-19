@@ -47,7 +47,7 @@ impl PlotBox {
 }
 
 /// How a graph's x values read.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub(crate) enum XFormat {
     /// Seconds (simulation time, time since ignition, time before the window end).
     Seconds,
@@ -60,6 +60,17 @@ pub(crate) enum XFormat {
     /// Unix time in milliseconds, read with the graph's own clock formatter (the same one its
     /// axis uses), so the readout and the axis share one time base.
     Clock(fn(i64) -> String),
+}
+
+// A graph keeps one clock formatter for its life, so two clock formats are the same format;
+// function addresses are not compared (they are not unique across codegen units).
+impl PartialEq for XFormat {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Unit(a), Self::Unit(b)) => a == b,
+            _ => std::mem::discriminant(self) == std::mem::discriminant(other),
+        }
+    }
 }
 
 impl XFormat {

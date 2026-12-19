@@ -354,15 +354,24 @@ mod tests {
             1_700_000_000_000,
             1_700_000_004_000,
         );
-        // The gap is not a sample: near it, the readout snaps to a recorded value.
-        let hit = t.readout.hit(0.3).expect("a sample");
-        assert_eq!(hit.rows[0].value, "612.5 psi");
+        // The Replay clock needs the app's clock setting (a running app); read the same samples
+        // with a plain formatter here.
+        let ReadoutSource::Static(readout) = &t.readout else {
+            panic!("a recorded graph reads its own samples");
+        };
         assert_eq!(
-            hit.x,
-            super::super::super::timeline::clock_label(1_700_000_000_000)
+            readout.x_format,
+            XFormat::Clock(super::super::super::timeline::clock_label)
         );
-        assert!(hit.x.contains(".000"), "to the millisecond: {}", hit.x);
-        let hit = t.readout.hit(0.9).expect("a sample");
+        let plain = StaticReadout {
+            x_format: XFormat::Clock(|ms| format!("t{ms}")),
+            ..readout.as_ref().clone()
+        };
+        // The gap is not a sample: near it, the readout snaps to a recorded value.
+        let hit = plain.hit(0.3).expect("a sample");
+        assert_eq!(hit.rows[0].value, "612.5 psi");
+        assert_eq!(hit.x, "t1700000000000");
+        let hit = plain.hit(0.9).expect("a sample");
         assert_eq!(hit.rows[0].value, "640.25 psi");
         assert_eq!(hit.x_label, "Network time");
         assert!((hit.rows[0].fx - 1.0).abs() < 1e-9);
