@@ -243,7 +243,7 @@ fn graph_readout_units_come_from_the_tabs_channel_formatters() {
         "title": "Ox tank and fill line", "data_type": "FILL_PRESSURE", "channels": [0, 1]
     }))
     .expect("chart group");
-    let psi = |suffix: &str| ValueFormatter {
+    let psi = |suffix: &str| super::ValueFormatter {
         kind: None,
         precision: Some(1),
         prefix: None,
