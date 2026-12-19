@@ -800,12 +800,12 @@ group left empty has no card.
   "regulator": "n2o_regulator_set_psi", "regulator_label": "N2O regulator set
   pressure", "regulator_psi": 650.0, "sections": ["mission", "sequences"],
   "basis": "no_supercharge", "message": "N2O fill target 750 psi is above the
-  N2O regulator set pressure 650 psi; it can't be reached (Turbocharge is off,
+  N2O regulator set pressure 650 psi; it can't be reached (Supercharge is off,
   so the tank is not supercharged and reaches at most the N2O regulator set
   pressure and the N2O vapour pressure)."}`. N2 and N2O have separate
   regulators: nitrogen set points are checked against the N2 regulator; the
   nitrous tank target against the N2 regulator when the tank is supercharged
-  (GSE Turbocharge configured, `basis` `supercharge`), the N2O regulator when
+  (GSE Supercharge configured, `basis` `supercharge`), the N2O regulator when
   it is not (`no_supercharge`), and the N2 regulator when the station does not
   know (`supercharge_unknown`, e.g. an RRLS); `basis` is null for the nitrogen
   set points (absent from an older station). The station decides the rule;
@@ -1609,7 +1609,7 @@ unchanged.
 
 | Field | Meaning | Station default | Client check (station decides) |
 | --- | --- | --- | --- |
-| `launch_mass_min_kg`, `launch_mass_max_kg` | Inclusive nitrous mass window that permits plumbing retraction, Launch and the first Turbocharge. Absolute, not relative to the fill target; the fill target stays the automatic cutoff and hold level. HITL skips it along with the rest of the operational Launch gate. Also carried by the paired `mission/gse_limits` document. | 4.0 / 9.0 kg | both finite, 0 < min < max |
+| `launch_mass_min_kg`, `launch_mass_max_kg` | Inclusive nitrous mass window that permits plumbing retraction, Launch and the first Supercharge. Absolute, not relative to the fill target; the fill target stays the automatic cutoff and hold level. HITL skips it along with the rest of the operational Launch gate. Also carried by the paired `mission/gse_limits` document. | 4.0 / 9.0 kg | both finite, 0 < min < max |
 
 The UI shows the values the station sends and has no built-in default for them.
 - `POST /api/gse/self-test-confirmation`: `{"confirmed":true}` or false, echoes the

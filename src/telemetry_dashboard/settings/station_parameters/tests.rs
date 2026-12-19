@@ -213,7 +213,7 @@ fn supply_warnings_decode_and_show_in_the_sections_they_name() {
     assert_eq!(warning.basis.as_deref(), Some("no_supercharge"));
     assert_eq!(
         warning.message,
-        "N2O fill target 750 psi is above the N2O regulator set pressure 650 psi; it can't be reached (Turbocharge is off, so the tank is not supercharged and reaches at most the N2O regulator set pressure and the N2O vapour pressure)."
+        "N2O fill target 750 psi is above the N2O regulator set pressure 650 psi; it can't be reached (Supercharge is off, so the tank is not supercharged and reaches at most the N2O regulator set pressure and the N2O vapour pressure)."
     );
     // Shown where the fill target is set and where Turbocharge is configured.
     assert_eq!(warnings_in(&saved, "mission").len(), 1);

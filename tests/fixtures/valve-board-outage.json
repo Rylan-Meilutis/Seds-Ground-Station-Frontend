@@ -41,7 +41,7 @@
       "authority": "bench-station",
       "severity": "error",
       "source": "VB",
-      "message": "Tank overpressure protection degraded: no fresh tank pressure reading. Nitrous fill, N2 pressurisation and Turbocharge are refused until it is trusted again; Abort, vent and dump stay available.",
+      "message": "Tank overpressure protection degraded: no fresh tank pressure reading. Nitrous fill, N2 pressurisation and Supercharge are refused until it is trusted again; Abort, vent and dump stay available.",
       "state": "active",
       "raised_at_ms": 1730000001000,
       "updated_at_ms": 1730000001000,

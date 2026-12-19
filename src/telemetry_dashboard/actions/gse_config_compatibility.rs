@@ -35,12 +35,12 @@ fn payload(
     if !config.turbocharge_pressure_deadband_psi.is_finite()
         || !(8.0..=16.0).contains(&config.turbocharge_pressure_deadband_psi)
     {
-        return Err("Turbocharge pressure deadband must be 8–16 psi.".into());
+        return Err("Supercharge pressure deadband must be 8–16 psi.".into());
     }
     if !turbo_deadband
         && config.turbocharge_pressure_deadband_psi != super::default_turbocharge_deadband()
     {
-        return Err("This ground station does not support the Turbocharge pressure deadband; the value was not saved.".into());
+        return Err("This ground station does not support the Supercharge pressure deadband; the value was not saved.".into());
     }
     if !supported && config.cold_flow_target_psi.is_some() {
         return Err("This ground station does not support the Cold Flow target. Reload its configuration; the value was not saved.".into());
@@ -191,7 +191,7 @@ impl Grant {
                     || next.turbocharge_pressure_deadband_psi
                         != config.turbocharge_pressure_deadband_psi)
             {
-                return Err("The ground station did not confirm the requested Turbocharge pressure deadband; it is not reported as saved.".into());
+                return Err("The ground station did not confirm the requested Supercharge pressure deadband; it is not reported as saved.".into());
             }
             if original.launch_window
                 && (!grant.launch_window

@@ -356,7 +356,7 @@ row); Wear OS: 2 x 3 on 213 and 227 dp, 2 x 2
 on 192 dp. So the flight computer's eleven actions take two screens on
 46 mm, and "Reinit Barometer" is two lines at full size there. Names wrap
 at spaces onto the lines the row holds (up to three); a name that still
-does not fit (a single word wider than the button, such as "Turbocharge",
+does not fit (a single word wider than the button, such as "Supercharge",
 or a name that needs a third line in a two-line row) shrinks slightly, to
 the largest size at which it fits (`ActionTileText`, at most to 0.6 / 0.75
 of its size), and the view sets that size itself, so a word shrinks rather

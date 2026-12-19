@@ -419,7 +419,7 @@ fn the_station_fields_render() {
         "Apogee per kg of fill",
         "N2 1000 psi, N2O 750 psi",
         "Tank pressure capped by",
-        "N2O regulator (not supercharged: Turbocharge off)",
+        "N2O regulator (not supercharged: Supercharge off)",
         "Launch mass window",
         "4.00–9.00 kg",
         "data-show-landing-zone",

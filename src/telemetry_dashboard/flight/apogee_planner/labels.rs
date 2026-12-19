@@ -374,8 +374,8 @@ pub(crate) fn plan_rows(plan: &Plan, unit: &str) -> Vec<(String, String)> {
         rows.push((
             "Tank pressure capped by".to_owned(),
             match r.supercharge {
-                Some(true) => "N2 regulator (supercharged: Turbocharge on)",
-                Some(false) => "N2O regulator (not supercharged: Turbocharge off)",
+                Some(true) => "N2 regulator (supercharged: Supercharge on)",
+                Some(false) => "N2O regulator (not supercharged: Supercharge off)",
                 None => "N2 regulator (supercharge state not known)",
             }
             .to_owned(),

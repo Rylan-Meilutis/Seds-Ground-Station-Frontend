@@ -112,7 +112,7 @@ final class ActionLayoutTests: XCTestCase {
     /// sections only), in the station's order.
     static let sections: [(section: String, names: [String])] = [
         ("Safety / Abort", ["Abort"]),
-        ("Launch", ["Start fill", "Pause fill", "Cancel fill", "Nitrogen test", "Turbocharge",
+        ("Launch", ["Start fill", "Pause fill", "Cancel fill", "Nitrogen test", "Supercharge",
                                 "Valve self-test", "Reset T-clock", "Continue fill"]),
         ("Fill system", ["Fill Lines", "Dump", "Pilot", "Vent", "Nitrogen", "Nitrous"]),
         ("FC", flightComputer),
@@ -130,7 +130,7 @@ final class ActionLayoutTests: XCTestCase {
                              "Fill lines", "Enable IMU"]
     /// Single words wider than a 2 x 3 button on 46 mm: the only names that
     /// shrink there at all, besides the few that need a third line.
-    static let longWords: Set<String> = ["Turbocharge"]
+    static let longWords: Set<String> = ["Supercharge"]
 
     private static var allNames: [String] { sections.flatMap { $0.names } + otherNames }
 
@@ -214,7 +214,7 @@ final class ActionLayoutTests: XCTestCase {
             }
             XCTAssertEqual(area.text("Reinit Barometer", shape: area.shape).scale, 1, s.name)
             XCTAssertEqual(ActionTileMetrics.wrappedLines("Reinit Barometer", width: area.textWidth(area.shape)), 2)
-            XCTAssertLessThan(area.text("Turbocharge", shape: area.shape).scale, 1, s.name)
+            XCTAssertLessThan(area.text("Supercharge", shape: area.shape).scale, 1, s.name)
             for name in Self.longWords { XCTAssertLessThan(area.text(name, shape: area.shape).scale, 1, s.name) }
         }
     }

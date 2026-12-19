@@ -23,7 +23,7 @@ let fixture=source.slice(0,boundary).replace("process.env.PLAYWRIGHT_MODULE || '
 // launch/igniter/recovery commands the station adds, each with its section.
 fixture=fixture.replace("const dashboardLayout=example('layout.full');",`const dashboardLayout=example('layout.full');{const station=JSON.parse(fs.readFileSync(process.env.GS_CHAMBER_LAYOUT,'utf8'));
  const spec=(cmd,label,group)=>({cmd,label,group,border:'#38bdf8',bg:'#082f49',fg:'#e0f2fe'});
- const actions=[['StartFill','Start fill'],['PauseFill','Pause fill'],['CancelFill','Cancel fill'],['NitrogenTest','Nitrogen test'],['Turbocharge','Turbocharge'],['ValveSelfTest','Valve self-test']].map(([c,l])=>spec(c,l,'GSE sequence actions'));
+ const actions=[['StartFill','Start fill'],['PauseFill','Pause fill'],['CancelFill','Cancel fill'],['NitrogenTest','Nitrogen test'],['Turbocharge','Supercharge'],['ValveSelfTest','Valve self-test']].map(([c,l])=>spec(c,l,'GSE sequence actions'));
  for(const a of station.actions_tab.actions){actions.push(a);if(a.cmd==='Launch')actions.push(spec('GroundStationLaunch','GS Launch',a.group));if(a.cmd==='Igniter')actions.push(spec('IgniterSequence','Igniter Seq',a.group));}
  actions.push(spec('ResetTClock','Reset T-clock','Operator recovery'));
  const section=cmd=>cmd==='Abort'?'safety':['Dump','NormallyOpen','Pilot','Nitrogen','Nitrous','RetractPlumbing'].includes(cmd)?'fill_system':['Postinit'].includes(cmd)?'flight_computer':'sequences';

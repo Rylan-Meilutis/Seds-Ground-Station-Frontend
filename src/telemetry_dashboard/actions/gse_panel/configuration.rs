@@ -166,14 +166,14 @@ pub(in crate::telemetry_dashboard) fn GseConfiguration(
                         }
                         div {style:"display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:12px;padding-top:16px;max-width:880px;",
                             label {style:"display:grid;gap:5px;min-width:0;", "Maximum acceptable empty-tank PT offset (psi, required)" crate::telemetry_dashboard::settings::form_controls::NumberWithUnit {input_style:"box-sizing:border-box;width:100%;min-width:0;min-height:44px;",min:"0",step:"0.1",value:cfg.maximum_zero_offset_psi.map(|v|v.to_string()).unwrap_or_default(),disabled:!can_edit,form:limit_errors,aria_label:"Maximum acceptable empty-tank PT offset (psi, required)",oncommit:move |v:Option<f64>|{if let Some(c)=settings.write().as_mut(){c.maximum_zero_offset_psi=v.map(|v|v as f32);}}}}
-                            label {style:"display:grid;gap:5px;min-width:0;", "Hardware pressure ceiling (psi; required for Turbocharge)" crate::telemetry_dashboard::settings::form_controls::NumberWithUnit {input_style:"box-sizing:border-box;width:100%;min-width:0;min-height:44px;",min:"0.1",step:"0.1",optional:true,value:cfg.pressure_ceiling_psi.map(|v|v.to_string()).unwrap_or_default(),disabled:!can_edit,form:limit_errors,aria_label:"Hardware pressure ceiling (psi; required for Turbocharge)",oncommit:move |v:Option<f64>|{if let Some(c)=settings.write().as_mut(){c.pressure_ceiling_psi=v.map(|v|v as f32);}}}}
+                            label {style:"display:grid;gap:5px;min-width:0;", "Hardware pressure ceiling (psi; required for Supercharge)" crate::telemetry_dashboard::settings::form_controls::NumberWithUnit {input_style:"box-sizing:border-box;width:100%;min-width:0;min-height:44px;",min:"0.1",step:"0.1",optional:true,value:cfg.pressure_ceiling_psi.map(|v|v.to_string()).unwrap_or_default(),disabled:!can_edit,form:limit_errors,aria_label:"Hardware pressure ceiling (psi; required for Supercharge)",oncommit:move |v:Option<f64>|{if let Some(c)=settings.write().as_mut(){c.pressure_ceiling_psi=v.map(|v|v as f32);}}}}
                         }
-                        label {style:"display:grid;gap:5px;max-width:440px;", "Maximum added nitrogen mass (kg, required for Turbocharge)"
-                            crate::telemetry_dashboard::settings::form_controls::NumberWithUnit {min:"0.001",step:"0.01",optional:true,disabled:!can_edit,form:limit_errors,aria_label:"Maximum added nitrogen mass (kg, required for Turbocharge)",value:cfg.turbocharge_max_added_mass_kg.map(|v|v.to_string()).unwrap_or_default(),oncommit:move|v:Option<f64>|{if let Some(c)=settings.write().as_mut(){c.turbocharge_max_added_mass_kg=v.map(|v|v as f32);}}}
-                            small {"Blank disables Turbocharge. This cumulative allowance is separate from liquid-fill tolerance."}
+                        label {style:"display:grid;gap:5px;max-width:440px;", "Maximum added nitrogen mass (kg, required for Supercharge)"
+                            crate::telemetry_dashboard::settings::form_controls::NumberWithUnit {min:"0.001",step:"0.01",optional:true,disabled:!can_edit,form:limit_errors,aria_label:"Maximum added nitrogen mass (kg, required for Supercharge)",value:cfg.turbocharge_max_added_mass_kg.map(|v|v.to_string()).unwrap_or_default(),oncommit:move|v:Option<f64>|{if let Some(c)=settings.write().as_mut(){c.turbocharge_max_added_mass_kg=v.map(|v|v as f32);}}}
+                            small {"Blank disables Supercharge. This cumulative allowance is separate from liquid-fill tolerance."}
                         }
-                        label {style:"display:grid;gap:6px;max-width:440px;min-width:0;", "Turbocharge pressure deadband (psi)"
-                            select {aria_label:"Turbocharge pressure deadband (psi)",style:"box-sizing:border-box;width:100%;min-width:0;min-height:44px;",disabled:!can_edit||!turbo_deadband_supported,value:cfg.turbocharge_pressure_deadband_psi.to_string(),onchange:move |event|{
+                        label {style:"display:grid;gap:6px;max-width:440px;min-width:0;", "Supercharge pressure deadband (psi)"
+                            select {aria_label:"Supercharge pressure deadband (psi)",style:"box-sizing:border-box;width:100%;min-width:0;min-height:44px;",disabled:!can_edit||!turbo_deadband_supported,value:cfg.turbocharge_pressure_deadband_psi.to_string(),onchange:move |event|{
                                 if !can_edit||!turbo_deadband_supported{return;}
                                 if let Ok(value)=event.value().parse::<f32>() && [8.0,12.0,16.0].contains(&value)
                                     && let Some(config)=settings.write().as_mut(){config.turbocharge_pressure_deadband_psi=value;}
@@ -182,11 +182,11 @@ pub(in crate::telemetry_dashboard) fn GseConfiguration(
                                 for psi in [8,12,16] {option {value:psi.to_string(),"{psi} psi"}}
                             }
                             small {"Nitrogen stops at the pressure target. A fall within this band does not trigger a top-up. The hardware pressure ceiling is unchanged."}
-                            if !turbo_deadband_supported {small {role:"status","Turbocharge deadband configuration is unavailable on this ground station; other settings can still be saved."}}
+                            if !turbo_deadband_supported {small {role:"status","Supercharge deadband configuration is unavailable on this ground station; other settings can still be saved."}}
                         }
                         label {style:"display:grid;gap:6px;margin-top:16px;max-width:400px;min-width:0;", "Cold Flow nitrogen target (psi)"
                             crate::telemetry_dashboard::settings::form_controls::NumberWithUnit {min:"0.001",step:"0.1",optional:true,disabled:!can_edit||!cold_flow_supported,form:limit_errors,aria_label:"Cold Flow nitrogen target (psi)",value:cfg.cold_flow_target_psi.map(|v|v.to_string()).unwrap_or_default(),input_style:"width:100%;min-height:44px;box-sizing:border-box;",oncommit:move|v:Option<f64>|{if let Some(c)=settings.write().as_mut(){c.cold_flow_target_psi=v.map(|v|v as f32);}}}
-                            small {"Blank disables Auto Cold Flow. This target is separate from nitrogen tests, fill and Turbocharge."}
+                            small {"Blank disables Auto Cold Flow. This target is separate from nitrogen tests, fill and Supercharge."}
                             if !cold_flow_supported {small {role:"status","Cold Flow configuration is unavailable on this ground station; other settings can still be saved."}}
                         }
                         fieldset {style:"margin:16px 0 0;padding:12px;border:1px solid {theme.border};border-radius:10px;max-width:880px;min-width:0;box-sizing:border-box;",
@@ -211,7 +211,7 @@ pub(in crate::telemetry_dashboard) fn GseConfiguration(
                                         crate::telemetry_dashboard::settings::form_controls::NumberWithUnit { min: "0", step: "0.1", value: fill.launch_max.clone(), disabled:!can_edit, input_style: "width:100%;min-width:0;min-height:44px;box-sizing:border-box;", oninput: move |raw: String| fill_draft.write().launch_max=raw }
                                     }
                                 }
-                                small {"Launch, plumbing retraction and the first Turbocharge need a nitrous mass inside this window, limits included. The fill target is still the automatic cutoff and hold level."}
+                                small {"Launch, plumbing retraction and the first Supercharge need a nitrous mass inside this window, limits included. The fill target is still the automatic cutoff and hold level."}
                             }
                             ControlHelp {title:"fill precision",compact:true,paragraphs:vec!["The overfill allowance is limited to 0.1 kg. Mass tolerance accounts for load-cell noise and is limited to ±0.07 kg. The settling wait lets the mass stabilize between vent adjustments.".into(),"These limits control the automated sequence; they are not a guarantee of sensor accuracy. Existing pressure and connection interlocks remain active.".into()]}
                             if let Some(error)=fill_error.as_ref() {p {role:"alert",style:"margin:0;font-size:13px;color:{theme.text_primary};", "{error}"}}

@@ -376,13 +376,13 @@ pub(in crate::telemetry_dashboard) fn GsePanel(
                         if !owner.is_current() {return;}
                         command_owner.set(None);
                         match result {
-                            Ok(_)=>message.set("Turbocharge requested; valve confirmations remain required".into()),
+                            Ok(_)=>message.set("Supercharge requested; valve confirmations remain required".into()),
                             Err(error)=>message.set(error),
                         }
                         busy.set(false);
                     });
-                },"Turbocharge"}
-                InfoNote {summary:"About Turbocharge",paragraphs:vec!["Turbocharge uses the configured nitrous pressure target. It confirms every valve closed, admits nitrogen only, then closes nitrogen and verifies settled mass. It never starts launch.".into()]}
+                },"Supercharge"}
+                InfoNote {summary:"About Supercharge",paragraphs:vec!["Supercharge uses the configured nitrous pressure target. It confirms every valve closed, admits nitrogen only, then closes nitrogen and verifies settled mass. It never starts launch.".into()]}
                 if !turbo_enabled {p {style:"margin:0;font-size:12px;","{turbo_reason}"}}
                 div {style:"display:flex;gap:24px;flex-wrap:wrap;color:{theme.text_muted};font-size:12px;font-variant-numeric:tabular-nums;",
                     span {"GS-calibrated PT: {pressure_label}"}

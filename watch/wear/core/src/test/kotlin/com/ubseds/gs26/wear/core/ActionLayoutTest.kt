@@ -42,7 +42,7 @@ class ActionLayoutTest {
     private val sections = listOf(
         "Safety / Abort" to listOf("Abort"),
         "Launch" to listOf(
-            "Start fill", "Pause fill", "Cancel fill", "Nitrogen test", "Turbocharge", "Valve self-test",
+            "Start fill", "Pause fill", "Cancel fill", "Nitrogen test", "Supercharge", "Valve self-test",
             "Reset T-clock", "Continue fill",
         ),
         "Fill system" to listOf("Fill Lines", "Dump", "Pilot", "Vent", "Nitrogen", "Nitrous"),

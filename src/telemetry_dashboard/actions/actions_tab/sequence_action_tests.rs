@@ -119,6 +119,19 @@ fn all_layouts_retain_fill_nitrogen_and_self_test_without_duplicates() {
     ensure_sequence_actions(&mut actions, &theme, &station_policy());
     assert_eq!(actions, original);
 }
+/// SOP REV A: the button says Supercharge; the command it sends stays
+/// `Turbocharge`, so nothing on the wire changes.
+#[test]
+fn the_turbocharge_command_is_labelled_supercharge() {
+    let mut actions = Vec::new();
+    ensure_sequence_actions(&mut actions, &ThemeConfig::default(), &station_policy());
+    let button = actions
+        .iter()
+        .find(|action| action.cmd == "Turbocharge")
+        .expect("the station offers the Turbocharge command");
+    assert_eq!(button.label, "Supercharge");
+    assert!(!actions.iter().any(|action| action.label.contains("Turbocharge")));
+}
 #[test]
 fn cold_flow_row_follows_self_test_once_even_in_a_custom_layout() {
     let mut actions = Vec::new();

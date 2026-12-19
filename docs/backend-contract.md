@@ -555,7 +555,7 @@ GroundStation26 detail: `docs/backend/gse-sequences.md`,
 | Method | Path | Body / response | Used by | Permission | On failure |
 | --- | --- | --- | --- | --- | --- |
 | (WS) | `/ws` | `{"cmd":...}` frames, section 4.1 | every action button | `can_send_command` + policy | button feedback times out |
-| POST | `/api/command` | JSON string body, e.g. `"Turbocharge"`; headers `X-Station-Policy-Epoch`, `X-Station-Control-Origin` when fenced → `CommandProxyStatus` (RRLS) or 2xx | RRLS primary proxy (`command_owner.rs`), GSE Turbocharge (`gse_panel.rs`), watch direct link | send_commands | M |
+| POST | `/api/command` | JSON string body, e.g. `"Turbocharge"`; headers `X-Station-Policy-Epoch`, `X-Station-Control-Origin` when fenced → `CommandProxyStatus` (RRLS) or 2xx | RRLS primary proxy (`command_owner.rs`), GSE Supercharge (`gse_panel.rs`), watch direct link | send_commands | M |
 | GET | `/api/action_policy` | → `ActionPolicyMsg` ([detail](backend-api.md#get-apiaction_policy), [example](api-examples/action-policy.json)) | dashboard, mode layout, seed | view_data | C (controls without policy stay disabled) |
 | GET | `/api/rrls/control` | → `CommandProxyStatus` `{supported, paired, connected, available, supported_commands[], takeover, takeover_commands[], pending?, last?, reason}` | RRLS command routing | session | proxy treated unavailable |
 | GET | `/api/rrls/status` | → `{enabled, role?, forwarding, relay_requested}` | recovery status strip | view_data | H |
@@ -952,8 +952,8 @@ Planner `Status` (`GET /api/apogee_planner`) adds, next to `settings`,
   confirmation of "Set as fill targets" is built from it (old → new, each
   warning, `basis` = the plan it came from); `refusal` is the station's reason
   when `allowed` is false (the tank pressure target above the regulator that
-  caps it: N2 when supercharged or not known, N2O when Turbocharge is off; a
-  regulator set pressure changed or Turbocharge switched since the plan,
+  caps it: N2 when supercharged or not known, N2O when Supercharge is off; a
+  regulator set pressure changed or Supercharge switched since the plan,
   outside the Launch mass window, stale, mid-fill).
   `supply_warnings[]` (absent from older stations: none) is the station's own
   supply-warning `message` (as in `/api/station/parameters` `warnings`) that
@@ -972,7 +972,7 @@ Planner `Status` (`GET /api/apogee_planner`) adds, next to `settings`,
   `limits.regulators`) are the station parameters (`source` "station
   parameters"); the planner adds no regulator values of its own.
   `supercharge` (true/false/null, absent from older stations) is whether the
-  tank is supercharged (GSE Turbocharge configured), which picks the
+  tank is supercharged (GSE Supercharge configured), which picks the
   regulator that caps the tank pressure target; the UI shows it, the station
   applies it.
 - `available_fires[]`: `{id, label, fill_kg, impulse_ns, impulse_sigma_ns,
@@ -1622,7 +1622,7 @@ The Data and connection-history charts display time relative to their sample win
 
 | # | Location | Hard-coded | Backend already supplies? | Severity | Recommended fix |
 | --- | --- | --- | --- | --- | --- |
-| T1 | `src/telemetry_dashboard/actions/gse_config_compatibility.rs:24-27` | Turbocharge deadband must be 8-16 psi (client validation) | No | Partial | Add `turbocharge_pressure_deadband_psi_range:[min,max]` to `/api/gse/config` |
+| T1 | `src/telemetry_dashboard/actions/gse_config_compatibility.rs:24-27` | Supercharge deadband must be 8-16 psi (client validation) | No | Partial | Add `turbocharge_pressure_deadband_psi_range:[min,max]` to `/api/gse/config` |
 | T2 | `src/telemetry_dashboard/flight/apogee_planner/types.rs:36-71` | Planner defaults `tank_volume_l: 12.0`, `meop_psi: 750`, `min_fill_kg: 3.0`, `min_ullage_frac: 0.15` used when fields were missing (current ox tank is 15.854 L) | Yes: `/api/apogee_planner` settings | Resolved | **Fixed**: an omitted value is `None`, the field reads "not set", and saving leaves it out so the station keeps its own |
 | T3 | `src/telemetry_dashboard/data/custom_dashboard.rs` (`layout_defaults`) | Battery card max 16.8 V | **Yes**: `/api/layout` `battery.sources` | Resolved | **Fixed**: a `BATTERY_VOLTAGE` card's max is the `full_voltage` of the source with the same `sender_id` (and `input_data_type`); 16.8 V only without a matching source |
 | T4 | `src/telemetry_dashboard/actions/gse_panel.rs:91-93` (`gse_model_path`) | GSE scene model `/assets/models/gse-site.glb` | **Yes**: `/api/vehicle_visualization` `ground_model_url` | Resolved | **Fixed**: uses `ground_model_url` (resolved like the vehicle model), the stock model only when it is empty or the route fails |

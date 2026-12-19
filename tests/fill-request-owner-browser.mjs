@@ -48,7 +48,7 @@ fixture+=String.raw`try {
    page.setDefaultTimeout(12000);page.on('pageerror',error=>errors.push(error.message));
    await page.goto(origin+'/dashboard');await page.locator('.gs26-dashboard-shell').waitFor();
    if(scene==='actions'){await page.getByRole('button',{name:/Choose tab/}).click();await page.getByRole('button',{name:'Actions',exact:true}).click();}
-   const target=scene==='turbo'?page.getByRole('button',{name:'Turbocharge',exact:true}):page.getByRole('button',{name:'Clear GSE abort',exact:true});
+   const target=scene==='turbo'?page.getByRole('button',{name:'Supercharge',exact:true}):page.getByRole('button',{name:'Clear GSE abort',exact:true});
    await target.waitFor();assert.equal(await target.count(),1,'one exact original fill control');
    await target.evaluate(element=>{window.originalFillControl=element;});
    return{context,page,target};

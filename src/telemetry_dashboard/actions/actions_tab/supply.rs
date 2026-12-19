@@ -15,7 +15,7 @@ pub(super) fn ensure_sequence_actions(
         ("StartFill", "Start fill"),
         ("PauseFill", "Pause fill"),
         ("CancelFill", "Cancel fill"),
-        ("Turbocharge", "Turbocharge"),
+        ("Turbocharge", "Supercharge"),
     ] {
         let offered = policy.controls.iter().any(|control| control.cmd == cmd);
         if offered && !actions.iter().any(|action| action.cmd == cmd) {

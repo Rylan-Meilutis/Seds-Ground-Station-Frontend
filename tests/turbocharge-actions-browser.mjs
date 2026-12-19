@@ -17,7 +17,7 @@ fixture+=`try {
  await context.routeWebSocket(url=>url.pathname==='/ws',socket=>{sockets.add(socket);socket.onMessage(message=>requests.push(JSON.parse(String(message)).cmd));const timer=setInterval(()=>socket.send(JSON.stringify({ty:'ActionPolicy',data:actionPolicy})),100);socket.onClose(()=>{clearInterval(timer);sockets.delete(socket);});});
  const page=await context.newPage(),errors=[],dialogs=[];page.setDefaultTimeout(8000);page.on('pageerror',e=>errors.push(e.message));page.on('dialog',async d=>{dialogs.push(d.type());await d.dismiss();});await page.goto(origin+'/dashboard');await page.getByRole('button',{name:/Choose tab/}).click();await page.getByRole('button',{name:'Actions',exact:true}).click().catch(async e=>{console.error((await page.locator('body').innerText()).slice(0,8000));throw e});
  const turbo=page.locator('button[data-dispatch-command="Turbocharge"]');
- await turbo.waitFor({timeout:8000});assert.equal(await turbo.count(),1,'legacy custom Actions layout gains exactly one Turbocharge control');
+ await turbo.waitFor({timeout:8000});assert.equal(await turbo.count(),1,'legacy custom Actions layout gains exactly one Supercharge control');
  await page.waitForFunction(()=>!document.querySelector('button[data-dispatch-command="Turbocharge"]')?.disabled);
  assert.equal(requests.length,0,'mount/poll sends no commands');
  await turbo.click();await page.waitForFunction(()=>document.querySelector('button[data-dispatch-command="Turbocharge"]')!==null);await page.waitForTimeout(250);assert.deepEqual(requests,['Turbocharge'],'one activation sends original command exactly once');
@@ -33,6 +33,6 @@ fixture+=`try {
  // The card says why when tried (one line at the card), never as standing text.
  assert.equal(await turbo.getAttribute('title'),'Not permitted by your account');await page.locator('[data-action-try="Turbocharge"]').click();await page.locator('[data-action-attempt="Turbocharge"]').getByText('Unavailable: Not permitted by your account',{exact:true}).waitFor();assert.deepEqual(requests,['Turbocharge'],'permission denial never sends command');
  assert.deepEqual(dialogs,[],'actions do not use native/browser confirmation popups');assert.deepEqual(errors,[]);await context.close();
- console.log('PASS actual Wasm legacy/custom layout Turbocharge: one control, exact one command, backend/missing policy gates, no mount command, DOM-only, mobile widths');
+ console.log('PASS actual Wasm legacy/custom layout Supercharge: one control, exact one command, backend/missing policy gates, no mount command, DOM-only, mobile widths');
 }finally{await browser.close();await new Promise(r=>server.close(r));}`;
 try{await import('data:text/javascript;base64,'+Buffer.from(fixture).toString('base64'));}catch(error){console.error(error.name+': '+error.message);process.exitCode=1;}

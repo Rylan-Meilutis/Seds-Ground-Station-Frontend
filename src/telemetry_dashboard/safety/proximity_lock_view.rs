@@ -1185,7 +1185,7 @@ pub(in crate::telemetry_dashboard) fn ProximityAdminSettings(theme: ThemeConfig)
                 }
                 label { style: "display:flex;gap:8px;align-items:center;",
                     input { r#type: "checkbox", "data-proximity-auto-pause": "", checked: next.auto_pause_fill, onchange: move |e| draft.with_mut(|d| d.auto_pause_fill = e.checked()) }
-                    "Pause a running fill or turbocharge automatically when a device reports it is in range (never resumes by itself)"
+                    "Pause a running fill or supercharge automatically when a device reports it is in range (never resumes by itself)"
                 }
                 div { role: "radiogroup", "aria-label": "Devices that stop reporting", style: "display:grid;gap:4px;",
                     span { style: "font-weight:700;", "A participating device that stops reporting:" }
@@ -1297,7 +1297,7 @@ pub(crate) fn settings_confirm_lines(current: &Settings, next: &Settings) -> Vec
     }
     if current.auto_pause_fill != next.auto_pause_fill {
         lines.push(if next.auto_pause_fill {
-            "A device in range pauses a running fill or turbocharge automatically.".into()
+            "A device in range pauses a running fill or supercharge automatically.".into()
         } else {
             "A device in range no longer pauses a running fill automatically (it is only warned about).".into()
         });
