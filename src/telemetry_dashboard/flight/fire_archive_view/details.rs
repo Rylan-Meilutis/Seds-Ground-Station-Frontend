@@ -87,7 +87,12 @@ pub(super) fn sections(fire: &Fire) -> Element {
         ));
     }
     let mut review_notes = Vec::new();
-    if let Some(text) = fire.result.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    if let Some(text) = fire
+        .result
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         // A burn report's result is how its recording ended ("Launch clock
         // reset"): a value with its label. Imported records keep free text.
         if fire.source == "burn_report" {

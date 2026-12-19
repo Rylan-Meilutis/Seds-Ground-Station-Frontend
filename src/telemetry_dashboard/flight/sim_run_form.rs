@@ -274,7 +274,12 @@ pub(crate) fn build(f: &Form, catalog: &Value) -> Result<Value, String> {
 pub(crate) fn loss_choices(catalog: &Value, current: &str) -> Vec<f64> {
     let mut choices: Vec<f64> = catalog["radio_loss_pct"]
         .as_array()
-        .map(|a| a.iter().filter_map(Value::as_f64).filter(|v| v.is_finite()).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(Value::as_f64)
+                .filter(|v| v.is_finite())
+                .collect()
+        })
         .unwrap_or_default();
     if let Ok(value) = current.trim().parse::<f64>()
         && value.is_finite()

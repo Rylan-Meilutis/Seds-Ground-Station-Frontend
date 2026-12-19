@@ -1121,7 +1121,8 @@ mod tests {
         }
         // An imported record's result is free text: a note, not a value.
         let imported: Fire = serde_json::from_value(json!({"source":"import", "peak_thrust_n":3.0,
-            "result":"static fire", "review":{"status":"pending"}})).unwrap();
+            "result":"static fire", "review":{"status":"pending"}}))
+        .unwrap();
         let html = details_html(imported);
         assert!(html.contains("<p>static fire</p>"), "{html}");
         assert!(!html.contains("Recording ended"), "{html}");
