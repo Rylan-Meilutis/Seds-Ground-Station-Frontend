@@ -74,7 +74,7 @@ function offline(){
  const v=forecastFor({time:`${launchDate}T09:30:00-06:00`,time_zone:'America/Chicago',site:{saved:'launch_site'},overrides:{temperature_c:null,pressure_psia:null,wind_m_s:null,wind_from_deg:null,relative_humidity_pct:null}});
  const t=v.weather.hour_utc+':00Z';
  v.label=`launch weather: standard atmosphere and typed values for ${v.weather.hour_utc} UTC`;v.age_s=null;
- Object.assign(v.weather,{status:'offline',note:'The weather service could not be reached (no route to host).',
+ Object.assign(v.weather,{status:'offline',note:'Weather service not reachable. Standard atmosphere and typed values.',
   model:null,valid_time:null,fetched_ms:null,wind_profile:[],wind_profile_note:'No winds aloft: the surface wind (typed, else calm) is extrapolated with height.'});
  v.weather.conditions={place:v.weather.conditions.place,altitude_m:v.weather.conditions.altitude_m,pressure_psia:value(13.21,'standard_atmosphere',t),temperature_c:value(9.2,'standard_atmosphere',t)};
  return v;

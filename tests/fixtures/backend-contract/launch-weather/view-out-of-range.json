@@ -159,7 +159,7 @@
     "launch_time_ms": 4085647200000,
     "model": null,
     "model_run_ms": null,
-    "note": "No forecast exists this far ahead yet (the service forecasts 16 days): flying the typed values over the standard atmosphere.",
+    "note": "No forecast this far ahead yet (16 days at most): standard atmosphere and typed values.",
     "place": {
       "latitude": 31.758,
       "longitude": -102.046,

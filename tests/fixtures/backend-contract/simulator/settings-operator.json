@@ -109,7 +109,7 @@
       "edit_permission": "simulator_settings",
       "editable": true,
       "group": "Weather sources",
-      "help": "The internet forecast and current observation (Open-Meteo): the surface every few minutes, the winds aloft once per new model run. Requests carry only the launch site rounded to 0.01° and a generic client name. Off: the station stops fetching (the apogee planner's Fetch too) and the cached copy is not used. Until set here it follows the apogee planner's online weather setting.",
+      "help": "The internet forecast and current observation (Open-Meteo): the surface every few minutes, the winds aloft once per new model run. Requests carry only the launch site rounded to 0.01°, its altitude and a generic client name. Off: the station stops fetching (the apogee planner's Fetch too) and the cached copy is not used. Until set here it follows the apogee planner's online weather setting.",
       "id": "source_weather_provider",
       "label": "Weather provider (internet)",
       "section": "weather",
