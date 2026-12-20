@@ -54,6 +54,17 @@ read only and never written), Compare (`GET /api/sim/compare`) and Refine
 `/api/flightforge/flights`: the newest FlightForge flight of each run, with the
 impulse in flight and at the pad and whether the passes converged; with an
 older FlightForge the card says the run's pad thrust curve was flown, and why.
+"Fly in FlightForge" opens FlightForge's New flight for the run
+(`GET /api/flightforge/flight_form?run_id=`): Thrust from (Motor package or
+Saved run), Goal (Fly this fill or Reach a target apogee, with Solve for N2O
+fill, Nitrogen or Both), Flight name, then the Target apogee, Motor (with
+Nozzle flow), Vehicle (Refined vehicle; Edit values) and Launch (the weather
+source: Launch weather, the station's weather now or Standard air; the five
+weather values and the rail) cards. The station sends every value with its
+source and every off choice with its reason; the page sends back only what
+was chosen or typed. The result shows FlightForge's Flight numbers, the
+landing distance and bearing from the pad, a target's Answer, Weather flown,
+Inputs and notes.
 Each page reads its list again when `/api/sim/progress` `revisions` moves.
 Run, refine, keep and save controls are shown only to accounts with command
 permission; deleting a refine only to administrators. The catalog's

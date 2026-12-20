@@ -271,6 +271,9 @@ fn RunGrid(theme: ThemeConfig, kind: &'static str) -> Element {
             h3 { style: "margin:0;", "{title}" }
             {body}
             if kind == "flight" {
+                for (form_key, run_id) in crate::telemetry_dashboard::list_keys::keyed(super::sim_ff_new_flight::NEW_FF_FLIGHT.read().clone(), |id: &String| id.clone()) {
+                    super::sim_ff_new_flight::NewFlightForm { key: "{form_key}", run_id }
+                }
                 for (detail_key, id) in crate::telemetry_dashboard::list_keys::keyed(open_ff, |id: &String| id.clone()) {
                     super::sim_ff_flight_view::FfFlightDetail { key: "{detail_key}", theme: theme.clone(), id, units }
                 }

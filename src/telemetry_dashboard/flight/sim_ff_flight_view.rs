@@ -137,19 +137,10 @@ pub(crate) fn FfFlightPart(
         });
     let running = record.as_ref().is_some_and(|r| r["state"] == "running");
     let id = run_id.clone();
+    // FlightForge's New flight for this run (its options, from the station).
     let fly = move |_| {
-        let work = super::station_settings_request::post_captured::<_, Value>(
-            FLIGHTS_PATH,
-            &json!({"run_id": id}),
-            owner(),
-        );
         message.set(None);
-        spawn(async move {
-            message.set(Some(match work.await {
-                Ok(_) => (true, "Flying in FlightForge.".into()),
-                Err(e) => (false, format!("Not started: {}", super::igt::refusal(&e))),
-            }));
-        });
+        *super::sim_ff_new_flight::NEW_FF_FLIGHT.write() = Some(id.clone());
     };
     rsx! {
         div { "data-ff-flight-part": "{run_id}", style: "display:grid;gap:4px;min-width:0;border-top:1px solid var(--gs-line);padding-top:4px;",
@@ -236,6 +227,131 @@ fn x_range(lines: &[SimLine]) -> (f64, f64) {
     (0.0, end.max(1.0))
 }
 
+/// "640 m at 54° from the pad".
+pub(crate) fn landing_text(landing: &Value, units: Units) -> Option<String> {
+    let d = sr::f(&landing["distance_m"])?;
+    let b = sr::f(&landing["bearing_deg"])?;
+    Some(format!("{} at {b:.0}° from the pad", units.dist_text(d)))
+}
+
+/// FlightForge's own result, card by card as its Flight page shows them:
+/// Flight numbers (its figures, with its units), the landing, the target's
+/// answer, Weather flown and the Inputs the station sent.
+pub(crate) fn result_sections(
+    rec: &Value,
+    units: Units,
+) -> Vec<(&'static str, Vec<(String, String)>)> {
+    let r = &rec["result"];
+    let mut out = Vec::new();
+    let mut numbers: Vec<(String, String)> = r["figures"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|f| {
+                    let v = sr::f(&f["value"])?;
+                    let unit = f["unit"].as_str().unwrap_or("");
+                    let text = if v.abs() >= 100.0 {
+                        format!("{v:.0}")
+                    } else {
+                        format!("{v:.2}")
+                    };
+                    Some((
+                        f["label"].as_str()?.to_owned(),
+                        format!("{text} {unit}").trim().to_owned(),
+                    ))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    if let Some(l) = landing_text(&r["landing"], units) {
+        numbers.push(("Landing".into(), l));
+    }
+    if !numbers.is_empty() {
+        out.push(("Flight numbers", numbers));
+    }
+    let a = &r["answer"];
+    if a.is_object() {
+        let mut rows = Vec::new();
+        if let Some(kg) = sr::f(&a["oxidizer_mass_kg"]) {
+            rows.push(("N2O".into(), units.mass_text(kg)));
+        }
+        rows.push((
+            "Nitrogen".into(),
+            sr::f(&a["nitrogen_to_psig"]).map_or("None".into(), |p| format!("{p:.0} psig")),
+        ));
+        if let Some(c) = sr::f(&a["tank_temperature_c"]) {
+            rows.push(("Tank".into(), format!("{c:.1} °C")));
+        }
+        if let Some(m) = sr::f(&a["apogee_agl_m"]) {
+            rows.push(("Apogee".into(), units.alt_text(m)));
+        }
+        if a["within_tolerance"] == false {
+            rows.push(("Within tolerance".into(), "No".into()));
+        }
+        out.push(("Answer", rows));
+    }
+    let w = &r["weather"];
+    if w.is_object() {
+        let mut rows = Vec::new();
+        if let (Some(s), Some(d)) = (sr::f(&w["surface_wind_m_s"]), sr::f(&w["wind_from_deg"])) {
+            rows.push(("Wind at 10 m".into(), format!("{s:.1} m/s from {d:.0}°")));
+        }
+        if let Some(t) = sr::f(&w["temperature_c"]) {
+            rows.push(("Air temperature".into(), format!("{t:.1} °C")));
+        }
+        if let Some(pa) = sr::f(&w["pressure_pa"]) {
+            rows.push(("Air pressure".into(), format!("{:.2} psia", pa / 6_894.757)));
+        }
+        if let Some(m) = w["wind_model"].as_str() {
+            rows.push(("Wind model".into(), m.replace('_', " ")));
+        }
+        if !rows.is_empty() {
+            out.push(("Weather flown", rows));
+        }
+    }
+    let q = &rec["request"];
+    if q.is_object() {
+        let mut rows = vec![(
+            "Thrust from".into(),
+            if q["thrust_from"] == "saved_run" {
+                "Saved run"
+            } else {
+                "Motor package"
+            }
+            .to_owned(),
+        )];
+        if let Some(l) = q["weather_label"].as_str() {
+            rows.push(("Weather".into(), l.to_owned()));
+        }
+        if let Some(v) = sr::f(&q["vehicle"]["cd_scale"]) {
+            rows.push(("Drag scale".into(), format!("{v:.3}")));
+        }
+        if let Some(v) = sr::f(&q["vehicle"]["dry_mass_kg"]) {
+            rows.push(("Dry mass".into(), units.mass_text(v)));
+        }
+        if q["refined_vehicle"] == "refined" {
+            rows.push(("Vehicle".into(), "Refined".into()));
+        }
+        if let Some(n) = q["nozzle_flow"].as_str() {
+            rows.push(("Nozzle flow".into(), n.to_owned()));
+        }
+        out.push(("Inputs", rows));
+    }
+    out
+}
+
+/// FlightForge's notes: information only, shown plainly (not as warnings).
+pub(crate) fn notes_of(rec: &Value) -> Vec<String> {
+    rec["result"]["notes"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|n| n.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// One FlightForge flight's result: figures, the thrust in flight against
 /// the pad's, each pass and the warnings.
 #[component]
@@ -267,6 +383,20 @@ pub(crate) fn FfFlightDetail(theme: ThemeConfig, id: String, units: Units) -> El
                     }
                 }
                 if let Some(note) = basis_note(rec) { p { class: "gs-notice gs-notice--warn", style: "margin:0;", "{note}" } }
+                div { style: "display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,26ch),1fr));gap:var(--gs-space-2);min-width:0;",
+                    for (title, rows) in result_sections(rec, units) {
+                        div { key: "{title}", class: "gs-card", "data-ff-section": "{title}", style: "display:grid;gap:4px;min-width:0;",
+                            h5 { style: "margin:0;", "{title}" }
+                            dl { style: "display:grid;grid-template-columns:auto 1fr;gap:2px var(--gs-space-2);margin:0;font-size:var(--gs-text-sm);",
+                                for (label, value) in rows {
+                                    dt { style: "color:var(--gs-text-muted);overflow-wrap:anywhere;", "{label}" }
+                                    dd { style: "margin:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;", "{value}" }
+                                }
+                            }
+                        }
+                    }
+                }
+                for note in notes_of(rec) { p { class: "gs-lead", "data-ff-flight-note": "", style: "margin:0;font-size:var(--gs-text-sm);", "{note}" } }
                 if !lines.is_empty() {
                     SimChart { title: "Thrust".to_string(), unit: units.force_unit().to_string(), x_label: "Time from ignition".to_string(),
                         x_unit: "s".to_string(), x_range: range, lines, theme: theme.clone() }
