@@ -942,18 +942,62 @@ derived from DAQ channels (load-cell weight and fill percent, chamber pressure,
 - On Motor & flight, **Choose run** opens the recording picker. Choosing a recording replaces the live summary with its read-only player. Choose another recording to switch, or use **Close replay** to return.
 - Motor & flight groups saved report cards by UTC date. The cards display the station’s recorded peak values in their supplied units and a small recorded curve when the index includes its samples. “No burn detected” cards omit performance values. Select a card to open the full report. When no measurements were saved, the selection still shows its name, status and simulation marker when supplied. A populated report title includes the mode when the station supplies one. On narrow displays or with larger text, readings appear below their labels. Source rows appear for the saved readings. Choose **All reports** to return to the list.
 - A recording's Motor & flight summary (from Recordings, the fire archive or
-  the newest capture) has a **Load-cell oscillation** section when the burn has
-  load-cell samples. The station shows each load cell's spectrum (amplitude on a
-  log scale) over the chosen window, with its peaks numbered and listed. Peaks
-  the station thinks are the stand ringing are marked **Likely stand**, with its
-  reason. Choose the window; tick peaks to notch them, or enter a low-pass; then
-  choose **Apply** to see the filtered thrust and load cells over the raw ones
-  and how much peak thrust, impulse, burn time and average thrust change. A
+  the newest capture) has a **Load-cell FFT analysis** section when the burn
+  has load-cell samples. It shows:
+  - each load cell's spectrum over the chosen window (4-term Blackman-Harris,
+    with its ENBW and effective resolution shown), with its peaks numbered;
+  - a **Top peaks** table: frequency, amplitude, height above the local median,
+    Q, whether a notch is on it, and **Likely stand** with the station's reason;
+  - a spectrogram with a colour legend.
+
+  The **Filter** choice is **Recommended** by default: the station's notches
+  for likely stand resonances, and a low-pass well above the thrust's own
+  bandwidth when broadband ripple remains. The line under it says what is
+  applied and how much it changed the total impulse. **Off** shows the
+  readings as recorded. **Manual** takes the notches you add with a peak's
+  **Add notch** and an optional low-pass, then **Apply**. Recommended and Off
+  apply at once. The effect on peak thrust, impulse, burn time and average
+  thrust is listed, with raw against filtered thrust and load cells. A
   warning appears when the impulse changes by more than the station's limit.
-  Without a saved filter the station's suggested peaks are ticked but not
-  applied. Apply never saves. **Save filter** is shown only to accounts the
-  station lets save; it asks before saving. **Download CSV** gets the review
-  with the saved filter. The recorded samples are never changed.
+
+  Display options:
+  - **dB scale** and **Log frequency**;
+  - **Harmonic markers** of a peak;
+  - the quiet, burn and tail spectra overlaid;
+  - a peak's **Zoom**, which shows the frequencies around it (**Show all
+    frequencies** returns).
+
+  The spectra zoom and pan like every graph (pinch, or Ctrl/Command and
+  scroll; drag; **Reset zoom**), and hovering shows the values.
+  **Save for this fire** and saving runs are shown only to accounts the
+  station lets save, and ask before saving. **Download CSV** gets the
+  analysis with the saved choice. **Export analysis (.zip)** gets every FFT
+  bin, the readings, the thrust, the spectrograms, the saved runs and a
+  README. The recorded samples are never changed.
+- **Custom FFT runs**, in the same section, take:
+  - the signal and its source (SD and network merged, SD only or network
+    only; sources without samples say why);
+  - the range;
+  - the window;
+  - single or Welch (segment and overlap);
+  - zero-padding 1 to 8×;
+  - detrend;
+  - amplitude or PSD.
+
+  The station's plan (samples, averages, bins, resolution, ENBW, effective
+  resolution) shows before running. **Run FFT** waits while the station
+  refuses the settings, and the reason is shown.
+
+  **Advanced options** (remembered on this device) adds:
+  - Kaiser, Dolph-Chebyshev and 7-term Blackman-Harris windows;
+  - multitaper (NW, K, adaptive, eigenvalue or unweighted weights);
+  - a chi-squared confidence band;
+  - the ADC noise floor for a span and bits;
+  - the measured pre-ignition floor;
+  - coherence, phase and transfer magnitude against a second signal;
+  - a zoom FFT over a band.
+
+  Runs are overlaid with a legend; each has **Download CSV**.
 - Burn reports and the Motor & flight tab show the total impulse as a lower bound
   ("≥ …") when a thrust load cell was over range above full scale, and an
   "ADC over range" row with the unbridged over-range time.

@@ -1,145 +1,38 @@
-//! Load-cell oscillation review of a recorded fire or flight (GroundStation26
-//! `docs/loadcell-oscillation.md`): the spectrum of each stand load cell over
-//! a window of the recording, its peaks with the station's likely stand
-//! resonances, and a zero-phase notch / low-pass of the derived thrust with
-//! its effect on the burn values. Recorded data only: the station computes
-//! everything, serves the channel names, units, windows and reasons, and
-//! never changes the recording. Previewing a filter is open to every viewer;
-//! saving it is shown only when the station says the account may
-//! (`can_save`).
+//! Load-cell FFT analysis of a recorded fire or flight (GroundStation26
+//! `docs/loadcell-oscillation.md`): each stand load cell's spectrum over a
+//! window of the recording (zoom, pan, hover readout, linear or dB, log
+//! frequency, harmonic markers, the quiet, burn and tail spectra), its peak
+//! table with the station's likely stand resonances, a spectrogram, the
+//! station's recommended zero-phase filter (on by default; Off and Manual
+//! stay available) with its effect on the burn values, custom FFT runs, and
+//! the export ZIP. Recorded data only: the station computes everything,
+//! serves the channel names, units, windows and reasons, and never changes
+//! the recording. Previewing is open to every viewer; saving is shown only
+//! when the station says the account may (`can_save`).
 use super::burn_report_view::{encode_segment, trace_source_name};
-use super::flight_review_view::{ChartLine, ReviewChart};
 use super::layout::ThemeConfig;
-use crate::telemetry_dashboard::{list_keys, review_details};
 use dioxus::prelude::*;
-use serde::{Deserialize, Serialize};
 
 #[path = "oscillation_view/chart.rs"]
 mod chart;
+#[path = "oscillation_view/custom.rs"]
+mod custom;
+#[cfg(test)]
+#[path = "oscillation_view/custom_tests.rs"]
+mod custom_tests;
+#[path = "oscillation_view/loaded.rs"]
+mod loaded;
+#[path = "oscillation_view/peaks.rs"]
+mod peaks;
+#[path = "oscillation_view/spectrogram.rs"]
+mod spectrogram;
 #[cfg(test)]
 #[path = "oscillation_view/tests.rs"]
 mod tests;
-pub(crate) use chart::SpectrumChart;
-
-#[derive(Deserialize, Serialize, Clone, Copy, Debug, PartialEq, Default)]
-#[serde(default)]
-pub(crate) struct Notch {
-    pub freq_hz: f64,
-    pub q: f64,
-}
-
-/// The review settings as the station serves and takes them. The detection
-/// thresholds are the station's and pass through unchanged.
-#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
-#[serde(default)]
-pub(crate) struct Settings {
-    pub window: String,
-    pub custom_from_s: Option<f64>,
-    pub custom_to_s: Option<f64>,
-    pub resolution_hz: Option<f64>,
-    pub notches: Vec<Notch>,
-    pub lowpass_hz: Option<f64>,
-    #[serde(skip_serializing_if = "serde_json::Value::is_null")]
-    pub thresholds: serde_json::Value,
-}
-
-#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
-#[serde(default)]
-pub(crate) struct WindowInfo {
-    pub id: String,
-    pub label: String,
-    pub from_s: f64,
-    pub to_s: f64,
-}
-
-#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
-#[serde(default)]
-pub(crate) struct PeakRow {
-    pub freq_hz: f64,
-    pub amplitude: f64,
-    pub floor: f64,
-    pub prominence_db: f64,
-    pub width_hz: Option<f64>,
-    pub q: Option<f64>,
-    pub narrow: bool,
-    pub in_reference_window: Option<bool>,
-    pub likely_stand_resonance: bool,
-    pub suggested_notch: Notch,
-    pub reasons: Vec<String>,
-}
-
-#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
-#[serde(default)]
-pub(crate) struct ChannelResult {
-    pub key: String,
-    pub label: String,
-    pub unit: String,
-    pub sources: Vec<String>,
-    pub samples: usize,
-    pub sample_rate_hz: Option<f64>,
-    pub nyquist_hz: Option<f64>,
-    pub resampled: bool,
-    pub gaps: usize,
-    pub max_gap_s: Option<f64>,
-    pub over_range_samples: usize,
-    pub resolution_hz: Option<f64>,
-    pub segment_samples: Option<usize>,
-    pub segments: Option<usize>,
-    pub spectrum: Vec<[f64; 2]>,
-    pub spectrum_filtered: Vec<[f64; 2]>,
-    pub peaks: Vec<PeakRow>,
-    pub raw: Vec<[f64; 2]>,
-    pub filtered: Vec<[f64; 2]>,
-    pub filters_applied: Vec<String>,
-    pub notes: Vec<String>,
-    pub error: Option<String>,
-}
-
-#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
-#[serde(default)]
-pub(crate) struct DerivedRow {
-    pub key: String,
-    pub label: String,
-    pub unit: String,
-    pub raw: f64,
-    pub filtered: f64,
-    pub change: f64,
-    pub change_pct: Option<f64>,
-    pub flag: Option<String>,
-}
-
-#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
-#[serde(default)]
-pub(crate) struct Saved {
-    pub saved_by: String,
-    pub saved_ms: i64,
-}
-
-#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
-#[serde(default)]
-pub(crate) struct Analysis {
-    pub format: String,
-    pub version: u32,
-    pub source_id: String,
-    pub label: String,
-    pub simulated: bool,
-    pub ignition_ms: i64,
-    pub burn_end_s: f64,
-    pub settings: Settings,
-    pub settings_origin: String,
-    pub saved: Option<Saved>,
-    pub can_save: bool,
-    pub windows: Vec<WindowInfo>,
-    pub window: WindowInfo,
-    pub reference_window: Option<WindowInfo>,
-    pub channels: Vec<ChannelResult>,
-    pub filter_label: String,
-    pub derived: Vec<DerivedRow>,
-    pub thrust_raw: Vec<[f64; 2]>,
-    pub thrust_filtered: Vec<[f64; 2]>,
-    pub suggested_notches: Vec<Notch>,
-    pub notes: Vec<String>,
-}
+#[path = "oscillation_view/types.rs"]
+mod types;
+use loaded::Loaded;
+pub(crate) use types::*;
 
 pub(crate) fn analysis_path(recording: &str) -> String {
     format!(
@@ -148,12 +41,20 @@ pub(crate) fn analysis_path(recording: &str) -> String {
     )
 }
 
+/// The filter modes, in the order shown, with their labels.
+pub(crate) const MODES: [(&str, &str); 3] = [
+    ("auto", "Recommended"),
+    ("off", "Off"),
+    ("manual", "Manual"),
+];
+
 /// The choices being edited, as typed.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub(crate) struct Draft {
     pub window: String,
     pub custom_from: String,
     pub custom_to: String,
+    pub mode: String,
     pub notches: Vec<Notch>,
     pub lowpass: String,
 }
@@ -164,9 +65,9 @@ fn number_text(v: f64) -> String {
 }
 
 impl Draft {
-    /// The station's settings; without any notch, the station's suggested
-    /// notches for its likely stand resonances are ticked (applied only when
-    /// the user chooses Apply).
+    /// The station's settings. The manual notches start from the filter in
+    /// effect (the recommendation, when that is applied), so switching to
+    /// Manual changes nothing until the user does.
     pub(crate) fn from_analysis(a: &Analysis) -> Self {
         let custom = a
             .windows
@@ -174,10 +75,15 @@ impl Draft {
             .find(|w| w.id == "custom")
             .cloned()
             .unwrap_or_default();
-        let notches = if a.settings.notches.is_empty() && a.settings.lowpass_hz.is_none() {
-            a.suggested_notches.clone()
+        let mode = if a.settings.mode.is_empty() {
+            "auto".to_owned()
         } else {
-            a.settings.notches.clone()
+            a.settings.mode.clone()
+        };
+        let (notches, lowpass) = if mode == "auto" {
+            (a.recommended.notches.clone(), a.recommended.lowpass_hz)
+        } else {
+            (a.settings.notches.clone(), a.settings.lowpass_hz)
         };
         Self {
             window: if a.settings.window.is_empty() {
@@ -187,8 +93,9 @@ impl Draft {
             },
             custom_from: number_text(custom.from_s),
             custom_to: number_text(custom.to_s),
+            mode,
             notches,
-            lowpass: a.settings.lowpass_hz.map(number_text).unwrap_or_default(),
+            lowpass: lowpass.map(number_text).unwrap_or_default(),
         }
     }
     /// The settings to send, or what to fix first.
@@ -216,15 +123,35 @@ impl Draft {
         } else {
             (None, None)
         };
-        let lowpass_hz = parse(&self.lowpass, "low-pass frequency")?;
+        let manual = self.mode == "manual";
+        let lowpass_hz = if manual {
+            parse(&self.lowpass, "low-pass frequency")?
+        } else {
+            None
+        };
         if lowpass_hz.is_some_and(|v| v <= 0.0) {
             return Err("The low-pass frequency must be above 0 Hz.".into());
+        }
+        if manual && self.notches.is_empty() && lowpass_hz.is_none() {
+            return Err(
+                "A manual filter needs a notch or a low-pass: add a peak's notch or enter a low-pass."
+                    .into(),
+            );
         }
         Ok(Settings {
             window: self.window.clone(),
             custom_from_s,
             custom_to_s,
-            notches: self.notches.clone(),
+            mode: if self.mode.is_empty() {
+                "auto".into()
+            } else {
+                self.mode.clone()
+            },
+            notches: if manual {
+                self.notches.clone()
+            } else {
+                Vec::new()
+            },
             lowpass_hz,
             ..base.clone()
         })
@@ -234,7 +161,7 @@ impl Draft {
             .iter()
             .any(|n| (n.freq_hz - notch.freq_hz).abs() <= tolerance_hz)
     }
-    /// Ticks or unticks the notch of a peak.
+    /// Ticks or unticks a notch of the manual filter.
     pub(crate) fn toggle(&mut self, notch: Notch, tolerance_hz: f64) {
         if self.has_notch(&notch, tolerance_hz) {
             self.notches
@@ -243,11 +170,22 @@ impl Draft {
             self.notches.push(notch);
         }
     }
+    /// Adds a peak's notch to the manual filter (switching to Manual).
+    pub(crate) fn add_notch(&mut self, notch: Notch, tolerance_hz: f64) {
+        self.mode = "manual".into();
+        if !self.has_notch(&notch, tolerance_hz) {
+            self.notches.push(notch);
+        }
+    }
 }
 
 /// How close a notch must be to a peak to count as its notch, Hz.
 fn tolerance(channel: &ChannelResult) -> f64 {
-    channel.resolution_hz.unwrap_or(0.0).max(0.01)
+    channel
+        .effective_resolution_hz
+        .or(channel.resolution_hz)
+        .unwrap_or(0.0)
+        .max(0.01)
 }
 
 fn signed(v: f64, digits: usize) -> String {
@@ -273,16 +211,24 @@ pub(crate) fn derived_text(d: &DerivedRow) -> String {
     )
 }
 
-/// One peak as shown.
-pub(crate) fn peak_text(p: &PeakRow, unit: &str) -> String {
-    let mut text = format!(
-        "{:.2} Hz · {:.3} {unit} · {:.0} dB above the noise",
-        p.freq_hz, p.amplitude, p.prominence_db
-    );
-    if let Some(q) = p.q {
-        text += &format!(" · Q {q:.0}");
+/// The filter line: which filter is applied and how much it changed the
+/// impulse.
+pub(crate) fn filter_status(a: &Analysis) -> String {
+    let label = if a.mode_label.is_empty() {
+        a.mode.clone()
+    } else {
+        a.mode_label.clone()
+    };
+    let impulse = a
+        .impulse_change_pct
+        .map(|p| format!(" Total impulse changed {} %.", signed(p, 2)))
+        .unwrap_or_default();
+    match (a.mode.as_str(), a.applied) {
+        ("off", _) => "Filter off: the readings are analysed as recorded.".into(),
+        (_, true) => format!("{label} filter applied: {}.{impulse}", a.filter_label),
+        ("auto", false) => "Recommended filter: nothing to remove, so nothing is filtered.".into(),
+        _ => format!("{label} filter: nothing applied."),
     }
-    text
 }
 
 /// A window choice as shown: its label and span.
@@ -309,20 +255,64 @@ pub(crate) fn channel_rows(c: &ChannelResult) -> Vec<(String, String)> {
             ),
         ));
     }
-    if let Some(res) = c.resolution_hz {
-        let detail = match (c.segments, c.segment_samples) {
-            (Some(n), Some(len)) => format!(
-                " ({n} segment{} of {len} samples)",
-                if n == 1 { "" } else { "s" }
-            ),
-            _ => String::new(),
-        };
-        rows.push(("Resolution".to_owned(), format!("{res:.3} Hz{detail}")));
-    }
     if c.samples > 0 {
-        rows.push(("Samples".to_owned(), c.samples.to_string()));
+        let fft = c
+            .fft_size
+            .map(|n| format!(", FFT {n} points"))
+            .unwrap_or_default();
+        rows.push(("Samples".to_owned(), format!("{}{fft}", c.samples)));
+    }
+    if !c.window_name.is_empty() {
+        let detrend = if c.detrend.is_empty() {
+            String::new()
+        } else {
+            format!(", {} detrend", c.detrend)
+        };
+        rows.push(("Window".to_owned(), format!("{}{detrend}", c.window_name)));
+    }
+    if let Some(res) = c.resolution_hz {
+        rows.push(("Resolution".to_owned(), format!("{} Hz", number_text(res))));
+    }
+    if let (Some(enbw), Some(eff)) = (c.enbw_bins, c.effective_resolution_hz) {
+        rows.push((
+            "ENBW".to_owned(),
+            format!(
+                "{enbw:.2} bins (effective resolution {} Hz)",
+                number_text(eff)
+            ),
+        ));
+    }
+    if let Some(step) = c.step_hz {
+        rows.push((
+            "Shown at".to_owned(),
+            format!("{} Hz steps, peak-held", number_text(step)),
+        ));
     }
     rows
+}
+
+/// The spectrum display choices, shared by the channels and the runs.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ViewOptions {
+    pub db: bool,
+    pub log_freq: bool,
+    pub window_spectra: bool,
+    /// The peak (1-based, of the first channel with peaks) whose harmonics are marked.
+    pub harmonics_of: Option<usize>,
+    /// A frequency span to show (from a peak's Zoom).
+    pub focus: Option<(f64, f64)>,
+}
+
+impl Default for ViewOptions {
+    fn default() -> Self {
+        Self {
+            db: true,
+            log_freq: false,
+            window_spectra: false,
+            harmonics_of: None,
+            focus: None,
+        }
+    }
 }
 
 #[component]
@@ -330,17 +320,19 @@ pub(crate) fn OscillationSection(theme: ThemeConfig, recording: String) -> Eleme
     let factory = super::station_settings_request::use_factory();
     let mut analysis = use_signal(|| None::<Result<Analysis, String>>);
     let mut draft = use_signal(Draft::default);
+    let mut view = use_signal(ViewOptions::default);
     let mut busy = use_signal(|| false);
     let mut message = use_signal(|| None::<(bool, String)>);
     let mut rec = use_signal(|| recording.clone());
     let id = recording.clone();
     use_effect(use_reactive!(|id| {
-        // Another recording in the same place: start again from its review.
+        // Another recording in the same place: start again from its analysis.
         if *rec.peek() != id {
             rec.set(id.clone());
         }
         analysis.set(None);
         message.set(None);
+        view.set(ViewOptions::default());
         let request = factory.get::<Analysis>(&analysis_path(&id));
         spawn(async move {
             let reply = request.await;
@@ -399,7 +391,11 @@ pub(crate) fn OscillationSection(theme: ThemeConfig, recording: String) -> Eleme
             .map(|a| (a.settings.clone(), a.settings_origin.clone()))
             .unwrap_or_default();
         let describe = |s: &Settings| -> String {
-            let mut parts = vec![format!("window {}", s.window)];
+            let mode = MODES
+                .iter()
+                .find(|m| m.0 == s.mode)
+                .map_or(s.mode.as_str(), |m| m.1);
+            let mut parts = vec![format!("window {}", s.window), format!("filter {mode}")];
             for n in &s.notches {
                 parts.push(format!("notch {:.1} Hz (Q {:.1})", n.freq_hz, n.q));
             }
@@ -411,7 +407,7 @@ pub(crate) fn OscillationSection(theme: ThemeConfig, recording: String) -> Eleme
         let from = if current.1 == "saved" {
             describe(&current.0)
         } else {
-            "nothing saved".to_owned()
+            "nothing saved (Recommended)".to_owned()
         };
         let to = describe(&settings);
         busy.set(true);
@@ -431,7 +427,7 @@ pub(crate) fn OscillationSection(theme: ThemeConfig, recording: String) -> Eleme
                 Ok(a) => {
                     asked.record();
                     analysis.set(Some(Ok(a)));
-                    message.set(Some((true, "Saved.".into())));
+                    message.set(Some((true, "Saved for this fire.".into())));
                 }
                 Err(e) => message.set(Some((
                     false,
@@ -441,7 +437,7 @@ pub(crate) fn OscillationSection(theme: ThemeConfig, recording: String) -> Eleme
             busy.set(false);
         });
     };
-    let mut download = move || {
+    let mut download = move |zip: bool| {
         let owner = match super::recording_download::ExportOwner::capture() {
             Ok(owner) => owner,
             Err(e) => {
@@ -450,11 +446,15 @@ pub(crate) fn OscillationSection(theme: ThemeConfig, recording: String) -> Eleme
             }
         };
         let rec = rec.peek().clone();
-        let path = format!("{}/export.csv", analysis_path(&rec));
+        let ext = if zip { "zip" } else { "csv" };
+        let path = format!("{}/export.{ext}", analysis_path(&rec));
         let file = format!(
-            "loadcell-oscillation-{}.csv",
+            "loadcell-fft-{}.{ext}",
             rec.trim_end_matches(".db").replace(['.', '/'], "_")
         );
+        if zip {
+            message.set(Some((true, "Preparing the export…".into())));
+        }
         spawn(async move {
             let result =
                 super::recording_download::download_csv_path_owned(&path, &file, owner).await;
@@ -463,228 +463,66 @@ pub(crate) fn OscillationSection(theme: ThemeConfig, recording: String) -> Eleme
     };
     rsx! {
         OscillationView {
-            theme, analysis: analysis(), draft: draft(), busy: busy(), message: message(),
+            theme, recording: recording.clone(), analysis: analysis(), draft: draft(), view: view(), busy: busy(), message: message(),
             on_draft: move |d: Draft| draft.set(d),
+            on_view: move |v: ViewOptions| view.set(v),
             on_apply: move |_| apply(),
+            on_mode: move |mode: String| {
+                let mut next = draft.peek().clone();
+                next.mode = mode.clone();
+                let valid = next.settings(&base()).is_ok();
+                draft.set(next);
+                // Recommended and Off apply at once; Manual once it has a filter.
+                if valid {
+                    apply();
+                } else {
+                    message.set(None);
+                }
+            },
+            on_add_notch: move |(notch, tol): (Notch, f64)| {
+                let mut next = draft.peek().clone();
+                next.add_notch(notch, tol);
+                draft.set(next);
+                apply();
+            },
             on_save: move |_| save(),
-            on_download: move |_| download(),
+            on_download: move |zip: bool| download(zip),
         }
     }
 }
+
+/// Buttons keep their content width but may wrap at large text on a phone.
+const BUTTON_CSS: &str = ".gs26-dashboard-shell [data-oscillation] .gs-btn{max-width:100%;min-height:44px;height:auto!important;line-height:1.4!important;white-space:normal;overflow-wrap:anywhere}";
 
 #[component]
 pub(crate) fn OscillationView(
     theme: ThemeConfig,
+    recording: String,
     analysis: Option<Result<Analysis, String>>,
     draft: Draft,
+    view: ViewOptions,
     busy: bool,
     message: Option<(bool, String)>,
     on_draft: EventHandler<Draft>,
+    on_view: EventHandler<ViewOptions>,
     on_apply: EventHandler<()>,
+    on_mode: EventHandler<String>,
+    on_add_notch: EventHandler<(Notch, f64)>,
     on_save: EventHandler<()>,
-    on_download: EventHandler<()>,
+    on_download: EventHandler<bool>,
 ) -> Element {
     rsx! {
         section { "data-oscillation": "", style: "display:grid;gap:8px;border:1px solid {theme.border_soft};border-radius:10px;padding:10px;min-width:0;",
+            style { {BUTTON_CSS} }
             crate::telemetry_dashboard::settings::info_modal::InfoHeading {
-                title: "Load-cell oscillation".to_owned(), level: 3,
-                info: "The station takes the spectrum of each load cell over the chosen window of this recording and lists its strongest peaks. A sharp peak, or one that is also there before ignition, is likely the stand or structure ringing.\n\nTick peaks to notch them out, or set a low-pass, and choose Apply to see the filtered thrust and how much the burn values change. Removing an oscillation should barely change the impulse.\n\nThe recorded samples are never changed: the filtered series is a separate copy. The CSV download uses the saved filter.".to_owned()
+                title: "Load-cell FFT analysis".to_owned(), level: 3,
+                info: "The station takes the spectrum of each load cell over the chosen window of this recording (4-term Blackman-Harris window, linear detrend), lists its strongest peaks and draws a spectrogram. A sharp peak, or one that is also there before ignition, is likely the stand or structure ringing.\n\nThe recommended filter is on by default: notches on likely stand resonances above the thrust's own bandwidth, and a low-pass well above that bandwidth when broadband ripple remains. The line under the filter choice says what is applied and how much it changed the impulse. Choose Off for the readings as recorded, or Manual to pick notches and a low-pass. An administrator can save the choice for this fire.\n\nZoom with a pinch or Ctrl/Command and scroll, drag to pan, and hover for values. The recorded samples are never changed: filtered series are separate copies. The export ZIP holds every FFT bin, the readings, the thrust and the settings.".to_owned()
             }
             match analysis {
                 None => rsx! { p { role: "status", "Computing the spectrum…" } },
-                Some(Err(e)) => rsx! { p { role: "status", class: "gs-notice gs-notice--warn", style: "margin:0;", "No oscillation review: {crate::telemetry_dashboard::review_details::read_problem(&e)}" } },
-                Some(Ok(a)) => rsx! { Loaded { theme: theme.clone(), a, draft, busy, message, on_draft, on_apply, on_save, on_download } },
+                Some(Err(e)) => rsx! { p { role: "status", class: "gs-notice gs-notice--warn", style: "margin:0;", "No FFT analysis: {crate::telemetry_dashboard::review_details::read_problem(&e)}" } },
+                Some(Ok(a)) => rsx! { Loaded { theme: theme.clone(), recording, a, draft, view, busy, message, on_draft, on_view, on_apply, on_mode, on_add_notch, on_save, on_download } },
             }
         }
-    }
-}
-
-#[component]
-fn Loaded(
-    theme: ThemeConfig,
-    a: Analysis,
-    draft: Draft,
-    busy: bool,
-    message: Option<(bool, String)>,
-    on_draft: EventHandler<Draft>,
-    on_apply: EventHandler<()>,
-    on_save: EventHandler<()>,
-    on_download: EventHandler<()>,
-) -> Element {
-    let origin = match a.settings_origin.as_str() {
-        "saved" => match &a.saved {
-            Some(s) if !s.saved_by.trim().is_empty() => {
-                format!("Saved filter (by {})", s.saved_by)
-            }
-            _ => "Saved filter".to_owned(),
-        },
-        "request" => "Preview, not saved".to_owned(),
-        _ => "No filter saved".to_owned(),
-    };
-    let origin = if a.filter_label.is_empty() {
-        origin
-    } else {
-        format!("{origin} · {}", a.filter_label)
-    };
-    let x_label = "s from the ignition reference".to_owned();
-    let window_marks = vec![
-        (a.window.from_s, "window start".to_owned()),
-        (a.window.to_s, "window end".to_owned()),
-    ];
-    let mut notes: Vec<String> = a.notes.clone();
-    let custom = draft.window == "custom";
-    // Notches that belong to no listed peak (saved for another window).
-    let other_notches: Vec<Notch> = draft
-        .notches
-        .iter()
-        .copied()
-        .filter(|n| {
-            !a.channels.iter().any(|c| {
-                c.peaks
-                    .iter()
-                    .any(|p| (p.suggested_notch.freq_hz - n.freq_hz).abs() <= tolerance(c))
-            })
-        })
-        .collect();
-    let thrust_unit = a
-        .derived
-        .iter()
-        .find(|d| d.key == "peak_thrust")
-        .map(|d| d.unit.clone())
-        .unwrap_or_default();
-    let derived_rows: Vec<(String, String)> = a
-        .derived
-        .iter()
-        .map(|d| (d.label.clone(), derived_text(d)))
-        .collect();
-    let flags: Vec<String> = a.derived.iter().filter_map(|d| d.flag.clone()).collect();
-    for c in &a.channels {
-        notes.extend(c.notes.iter().map(|n| format!("{}: {n}", c.label)));
-    }
-    rsx! {
-        p { style: "margin:0;color:{theme.text_muted};", "data-oscillation-origin": "{a.settings_origin}", "{origin}" }
-        div { style: "display:flex;gap:8px;flex-wrap:wrap;align-items:end;",
-            label { style: "display:grid;gap:4px;", "Window"
-                select { "aria-label": "Window", "data-oscillation-window": "", value: "{draft.window}",
-                    onchange: {
-                        let draft = draft.clone();
-                        move |e: Event<FormData>| on_draft.call(Draft { window: e.value(), ..draft.clone() })
-                    },
-                    for (window_key, w) in list_keys::keyed(a.windows.clone(), |w| w.id.clone()) {
-                        option { key: "{window_key}", value: "{w.id}", selected: w.id == draft.window, "{window_text(&w)}" }
-                    }
-                }
-            }
-            if custom {
-                label { style: "display:grid;gap:4px;", "From (s)"
-                    input { r#type: "number", step: "0.1", inputmode: "decimal", "aria-label": "Window start (s from ignition)", size: "6", value: "{draft.custom_from}",
-                        oninput: {
-                            let draft = draft.clone();
-                            move |e: Event<FormData>| on_draft.call(Draft { custom_from: e.value(), ..draft.clone() })
-                        } }
-                }
-                label { style: "display:grid;gap:4px;", "To (s)"
-                    input { r#type: "number", step: "0.1", inputmode: "decimal", "aria-label": "Window end (s from ignition)", size: "6", value: "{draft.custom_to}",
-                        oninput: {
-                            let draft = draft.clone();
-                            move |e: Event<FormData>| on_draft.call(Draft { custom_to: e.value(), ..draft.clone() })
-                        } }
-                }
-            }
-            label { style: "display:grid;gap:4px;", "Low-pass (Hz)"
-                input { r#type: "number", step: "1", min: "0", inputmode: "decimal", "aria-label": "Low-pass frequency (Hz), empty for none", size: "6", value: "{draft.lowpass}",
-                    oninput: {
-                        let draft = draft.clone();
-                        move |e: Event<FormData>| on_draft.call(Draft { lowpass: e.value(), ..draft.clone() })
-                    } }
-            }
-        }
-        for (channel_key, c) in list_keys::keyed(a.channels.clone(), |c| c.key.clone()) {
-            div { key: "{channel_key}", "data-oscillation-channel": "{c.key}", style: "display:grid;gap:6px;min-width:0;",
-                {review_details::section(&c.label, channel_rows(&c), Vec::new())}
-                if let Some(e) = &c.error {
-                    p { role: "status", class: "gs-empty", style: "margin:0;", "{e}" }
-                } else {
-                    SpectrumChart { channel: c.clone(), theme: theme.clone() }
-                    if c.peaks.is_empty() {
-                        p { role: "status", class: "gs-empty", style: "margin:0;", "No peaks above the noise." }
-                    } else {
-                        ul { "data-oscillation-peaks": "{c.key}", style: "display:grid;gap:6px;margin:0;padding:0;list-style:none;min-width:0;",
-                            for (peak_key, (i, p)) in list_keys::keyed(c.peaks.iter().cloned().enumerate(), |(i, p)| format!("{i}-{}", p.freq_hz)) {
-                                li { key: "{peak_key}", "data-oscillation-peak": "{p.freq_hz}", style: "display:grid;gap:2px;min-width:0;",
-                                    label { style: "display:flex;gap:6px;align-items:baseline;flex-wrap:wrap;min-width:0;",
-                                        input { r#type: "checkbox", "aria-label": "Notch {p.freq_hz:.2} Hz",
-                                            checked: draft.has_notch(&p.suggested_notch, tolerance(&c)),
-                                            onchange: {
-                                                let (draft, notch, tol) = (draft.clone(), p.suggested_notch, tolerance(&c));
-                                                move |_| {
-                                                    let mut next = draft.clone();
-                                                    next.toggle(notch, tol);
-                                                    on_draft.call(next);
-                                                }
-                                            } }
-                                        span { style: "font-weight:700;", "{i + 1}." }
-                                        span { style: "min-width:0;overflow-wrap:anywhere;", "{peak_text(&p, &c.unit)}" }
-                                        if p.likely_stand_resonance {
-                                            span { class: "gs-badge gs-badge--warn", "data-stand-resonance": "", "Likely stand" }
-                                        }
-                                    }
-                                    for (reason_key, reason) in list_keys::keyed(p.reasons.clone(), |r| r.clone()) {
-                                        span { key: "{reason_key}", style: "color:{theme.text_muted};font-size:var(--gs-text-sm);padding-left:1.6rem;", "{reason}" }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        if !other_notches.is_empty() {
-            ul { "data-oscillation-other-notches": "", style: "display:grid;gap:4px;margin:0;padding:0;list-style:none;",
-                for (notch_key, n) in list_keys::keyed(other_notches, |n| format!("{}", n.freq_hz)) {
-                    li { key: "{notch_key}",
-                        label { style: "display:flex;gap:6px;align-items:center;flex-wrap:wrap;",
-                            input { r#type: "checkbox", checked: true, "aria-label": "Notch {n.freq_hz:.2} Hz",
-                                onchange: {
-                                    let draft = draft.clone();
-                                    move |_| {
-                                        let mut next = draft.clone();
-                                        next.toggle(n, 1e-6);
-                                        on_draft.call(next);
-                                    }
-                                } }
-                            "Notch {n.freq_hz:.2} Hz (Q {n.q:.1})"
-                        }
-                    }
-                }
-            }
-        }
-        div { style: "display:flex;gap:8px;flex-wrap:wrap;",
-            button { r#type: "button", class: "gs-btn gs-btn--primary", "data-oscillation-apply": "", disabled: busy, onclick: move |_| on_apply.call(()), "Apply" }
-            if a.can_save {
-                button { r#type: "button", class: "gs-btn", "data-oscillation-save": "", disabled: busy, onclick: move |_| on_save.call(()), "Save filter" }
-            }
-            button { r#type: "button", class: "gs-btn gs-btn--ghost", "data-oscillation-download": "", disabled: busy, onclick: move |_| on_download.call(()), "Download CSV" }
-        }
-        if let Some((ok, text)) = message {
-            p { role: "status", class: if ok { "" } else { "gs-notice gs-notice--warn" }, style: "margin:0;", "{text}" }
-        }
-        for (flag_key, flag) in list_keys::keyed(flags, |f| f.clone()) {
-            p { key: "{flag_key}", role: "status", class: "gs-notice gs-notice--warn", "data-oscillation-flag": "", style: "margin:0;", "{flag}" }
-        }
-        {review_details::section("Effect on the burn values", derived_rows, Vec::new())}
-        if !a.thrust_filtered.is_empty() {
-            ReviewChart { title: "Thrust, raw and filtered".to_owned(), unit: thrust_unit, x_label: x_label.clone(), lines: vec![
-                ChartLine { label: "raw".into(), points: a.thrust_raw.clone(), color: theme.info_accent.clone(), dashed: false },
-                ChartLine { label: "filtered".into(), points: a.thrust_filtered.clone(), color: theme.warning_text.clone(), dashed: true },
-            ], markers: window_marks.clone(), theme: theme.clone() }
-        }
-        for (overlay_key, c) in list_keys::keyed(a.channels.iter().filter(|c| !c.filtered.is_empty()).cloned(), |c| c.key.clone()) {
-            ReviewChart { key: "{overlay_key}", title: format!("{}, raw and filtered", c.label), unit: c.unit.clone(), x_label: x_label.clone(), lines: vec![
-                ChartLine { label: "raw".into(), points: c.raw.clone(), color: theme.info_accent.clone(), dashed: false },
-                ChartLine { label: "filtered".into(), points: c.filtered.clone(), color: theme.warning_text.clone(), dashed: true },
-            ], markers: Vec::new(), theme: theme.clone() }
-        }
-        {review_details::section("Notes", Vec::new(), notes)}
     }
 }
