@@ -4404,6 +4404,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                     // The live predictor's map layers (landing_area, predicted_path).
                                     simulator_page::LivePredictionRuntime {}
                                     live_apogee_view::LiveApogeeCard { theme: theme.clone(), place: "map".to_string() }
+                                    recovery_view::RecoveryCard { theme: theme.clone(), place: "map".to_string() }
                                     MapTab {
                                         rocket_gps: rocket_gps,
                                         user_gps: user_gps,

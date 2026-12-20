@@ -679,6 +679,8 @@ pub(in crate::telemetry_dashboard) fn SimulatorTab(theme: ThemeConfig) -> Elemen
             if has_motor && !motor_first {
                 super::motor_prediction_view::MotorSection {theme:theme.clone(),block:motor.clone()}
             }
+            super::sim_ff_live::FfLiveCard {block:s["flightforge_live"].clone(),unit:unit.to_string()}
+            super::recovery_view::RecoveryCard {theme:theme.clone(),place:"simulator".to_string()}
             if pred.is_object() {
                 Card {title:"In flight".to_string(),
                     div {class:"gs26-sim-figures",

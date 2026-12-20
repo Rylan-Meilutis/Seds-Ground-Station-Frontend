@@ -67,6 +67,7 @@ fixture=fixture.replace("  if(pathname==='/api/checklists'||",String.raw`
   if(pathname==='/api/flightforge/worker'){json(workerDoc(ff.api));return;}
   if(pathname==='/api/flightforge/refines'){json({format:'gs26.flightforge_refines',label:'SIMULATION',refines:[],refined:null,limits:{}});return;}
   if(pathname==='/api/flightforge/refined'){json({format:'gs26.flightforge_refined',refined:null});return;}
+  if(pathname==='/api/flightforge/flight_form'){json(contract('sim/flightforge-flight-form'));return;}
   if(pathname==='/api/flightforge/flights'&&req.method==='POST'){const r=await body();ff.posts.push(r);json({...coupledFlight,state:'running',result:null},202);return;}
   if(pathname==='/api/flightforge/flights'){json({format:'gs26.flightforge_flights',label:'SIMULATION',flights:ff.flights.map(f=>({...f,result:f.result&&{...f.result,curves:undefined,track:undefined}}))});return;}
   if(pathname.startsWith('/api/flightforge/flights/')){const f=ff.flights.find(x=>x.id===pathname.split('/')[4]);json(f||{error:'No such FlightForge flight.'},f?200:404);return;}
@@ -121,10 +122,17 @@ fixture+=String.raw`try {
    await detail.locator('[data-ff-tries]').waitFor();
    assert.equal(await detail.locator('[data-ff-tries] tbody tr').count(),3);
    await shot(page,'ff-flight-result.png');
+   // Fly opens FlightForge's New flight; its primary button posts the chosen options only.
    await part.locator('[data-ff-fly]').click();
-   await page.waitForFunction(()=>true);
+   const form=page.locator('[data-ff-new-flight]');
+   await form.locator('[data-ff-card="launch"]').waitFor();
+   await shot(page,'ff-new-flight.png');
+   await form.locator('[data-ff-submit]').click();
    for(let i=0;i<50&&!ff.posts.length;i++)await page.waitForTimeout(100);
-   assert.deepEqual(ff.posts,[{run_id:flightRun.id}]);
+   assert.equal(ff.posts.length,1);
+   assert.equal(ff.posts[0].run_id,flightRun.id);
+   assert.deepEqual([ff.posts[0].rail,ff.posts[0].typed],[{},{}],'nothing typed: no values sent');
+   assert.equal(ff.posts[0].vehicle,undefined,'the rocket vehicle unless edited');
    for(const key of ['motors','flight-setup','targets','compare']){await openPage(page,key);await page.waitForTimeout(400);await shot(page,'ff-page-'+key+'.png');}
    await openPage(page,'refine');
    const hand=page.locator('[data-sim-motor-by-hand]');
@@ -189,6 +197,6 @@ fixture+=String.raw`try {
  }
  assert.equal(ff.posts.length,1);assert.equal(ff.motorPosts.length,1);
  assert.deepEqual(errors,[]);
- console.log('PASS Simulator FlightForge pages: coupled card (impulse in flight and at the pad, gain, Converged), result with passes, Fly posts the run, older worker states the pad curve and why, Motor by hand posts only typed factors, phone width fits, read-only sees no Fly or Burn, no command sent');
+ console.log('PASS Simulator FlightForge pages: coupled card (impulse in flight and at the pad, gain, Converged), result with passes, Fly opens New flight and posts only the chosen options, older worker states the pad curve and why, Motor by hand posts only typed factors, phone width fits, read-only sees no Fly or Burn, no command sent');
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}`;
 try{await import('data:text/javascript;base64,'+Buffer.from(fixture).toString('base64'));}catch(error){console.error(error.name+': '+error.message);process.exitCode=1;}

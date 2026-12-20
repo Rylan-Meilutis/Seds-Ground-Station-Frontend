@@ -70,6 +70,19 @@ Run, refine, keep and save controls are shown only to accounts with command
 permission; deleting a refine only to administrators. The catalog's
 `defaults.fill_kg` (the planning targets) starts the run form at that fill.
 
+The Simulator page's "Live FlightForge flight on the pad" card reads
+`flightforge_live` from `/api/live_prediction`: whether the station setting is
+on, why no flight runs now, the newest flight's measured fill, tank pressure
+and N2O temperature (sources behind a disclosure), its apogee, top speed and
+landing, and whether its burn is the in-flight prediction's motor. In flight,
+the live apogee card adds how much the prediction moved since the last update
+and against the pre-flight estimate, with each cause's share (`in_flight.moved`).
+After landing the Recovery card (Map tab and Simulator page, `recovery`) gives
+where the rocket came down, the bearing and distance from the ground station
+(or the launch site, labelled), the drift from the pad, and how far off the
+pre-flight prediction and the last in-flight estimate were. In flight the map's
+landing area is the station's live estimate from the measured winds.
+
 ## Recording downloads (all modes)
 
 The Data tab uses GET /api/recordings for a descending session list of

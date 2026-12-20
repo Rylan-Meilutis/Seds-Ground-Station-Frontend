@@ -170,7 +170,11 @@ fn the_turbocharge_command_is_labelled_supercharge() {
         .find(|action| action.cmd == "Turbocharge")
         .expect("the station offers the Turbocharge command");
     assert_eq!(button.label, "Supercharge");
-    assert!(!actions.iter().any(|action| action.label.contains("Turbocharge")));
+    assert!(
+        !actions
+            .iter()
+            .any(|action| action.label.contains("Turbocharge"))
+    );
 }
 #[test]
 fn cold_flow_row_follows_self_test_once_even_in_a_custom_layout() {

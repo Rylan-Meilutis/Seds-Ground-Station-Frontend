@@ -88,6 +88,9 @@ pub(crate) const COVERED: &[&str] = &[
     "flight-phases/live-events",
     "sim/catalog",
     "sim/catalog-refused",
+    // flight/sim_ff_new_flight_tests.rs: FlightForge's New flight form and a flight's full result.
+    "sim/flightforge-flight",
+    "sim/flightforge-flight-form",
     // flight/sim_progress.rs: the live progress of the station's simulations.
     "sim/progress",
     "sim/run-flight",
@@ -204,6 +207,11 @@ pub(crate) const COVERED: &[&str] = &[
     "station-modes/snapshot",
     "station-modes/snapshot-after-switch",
     // Stream manager: studio_model.rs `station_studio_view_decodes...`.
+    // GET /api/station/site (for FlightForge's own app; this app does not
+    // show it): station_site_fixtures_place_the_station_or_say_why below.
+    "station/site-configured",
+    "station/site-gps",
+    "station/site-none",
     "studio/program-scene",
     "studio/take",
     "studio/take.request",
@@ -295,6 +303,21 @@ fn json_files(root: &Path, dir: &Path, out: &mut Vec<String>) {
             out.push(name.to_string_lossy().replace('\\', "/"));
         }
     }
+}
+
+#[test]
+fn station_site_fixtures_place_the_station_or_say_why() {
+    for (name, source) in [
+        ("station/site-gps", "gps"),
+        ("station/site-configured", "configured"),
+    ] {
+        let v = fixture(name);
+        assert!(v["lat"].is_f64() && v["lon"].is_f64(), "{name}");
+        assert_eq!(v["source"], source);
+    }
+    let none = fixture("station/site-none");
+    assert!(none["site"].is_null());
+    assert!(none["reason"].as_str().is_some_and(|r| !r.is_empty()));
 }
 
 #[test]

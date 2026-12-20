@@ -384,8 +384,8 @@ pub(crate) fn FfFlightDetail(theme: ThemeConfig, id: String, units: Units) -> El
                 }
                 if let Some(note) = basis_note(rec) { p { class: "gs-notice gs-notice--warn", style: "margin:0;", "{note}" } }
                 div { style: "display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,26ch),1fr));gap:var(--gs-space-2);min-width:0;",
-                    for (title, rows) in result_sections(rec, units) {
-                        div { key: "{title}", class: "gs-card", "data-ff-section": "{title}", style: "display:grid;gap:4px;min-width:0;",
+                    for (section_key, (title, rows)) in crate::telemetry_dashboard::list_keys::keyed(result_sections(rec, units), |s: &(&'static str, Vec<(String, String)>)| s.0.to_string()) {
+                        div { key: "{section_key}", class: "gs-card", "data-ff-section": "{title}", style: "display:grid;gap:4px;min-width:0;",
                             h5 { style: "margin:0;", "{title}" }
                             dl { style: "display:grid;grid-template-columns:auto 1fr;gap:2px var(--gs-space-2);margin:0;font-size:var(--gs-text-sm);",
                                 for (label, value) in rows {

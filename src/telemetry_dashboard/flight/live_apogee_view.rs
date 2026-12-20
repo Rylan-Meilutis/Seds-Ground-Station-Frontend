@@ -27,6 +27,62 @@ pub(in crate::telemetry_dashboard) struct LiveApogeeText {
     pub measured: Option<String>,
     /// The band's (i) text.
     pub info: Option<String>,
+    /// How much the prediction moved and why (docs/live-prediction.md,
+    /// "Moved and why"): the step's line and the causes since the first
+    /// in-flight prediction.
+    pub moved: Option<String>,
+    pub causes: Vec<String>,
+}
+
+/// Signed metres in the unit ("+48 ft").
+fn delta(m: f64, unit: &str) -> String {
+    let v = if unit == "ft" { m / 0.3048 } else { m };
+    let v = if v.round() == 0.0 { 0.0 } else { v };
+    format!("{v:+.0} {unit}")
+}
+
+/// The station's `moved` block as text.
+fn moved_text(m: &Value, unit: &str) -> (Option<String>, Vec<String>) {
+    if !m.is_object() {
+        return (None, Vec::new());
+    }
+    let mut parts = Vec::new();
+    if let Some(step) = m["step_m"].as_f64() {
+        let why: Vec<&str> = m["step_reasons"]
+            .as_array()
+            .map(|a| a.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
+        if why.is_empty() {
+            parts.push(format!("{} since the last update", delta(step, unit)));
+        } else {
+            parts.push(format!(
+                "{} since the last update ({})",
+                delta(step, unit),
+                why.join("; ")
+            ));
+        }
+    }
+    if let Some(p) = m["since_preflight_m"].as_f64() {
+        parts.push(format!(
+            "{} against the pre-flight estimate",
+            delta(p, unit)
+        ));
+    }
+    let causes = m["causes"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|c| {
+                    Some(format!(
+                        "{}: {}",
+                        c["label"].as_str()?,
+                        delta(c["moved_m"].as_f64()?, unit)
+                    ))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    ((!parts.is_empty()).then(|| parts.join(", ")), causes)
 }
 
 fn seconds(s: f64) -> String {
@@ -82,7 +138,10 @@ pub(in crate::telemetry_dashboard) fn live_apogee(
         Some("measured") => "Climb over: the highest altitude measured".to_owned(),
         _ => String::new(),
     };
+    let (moved, causes) = moved_text(&f["moved"], unit);
     Some(LiveApogeeText {
+        moved,
+        causes,
         value: altitude(&a["apogee_m_agl"], unit),
         band: band_suffix(&flight, unit),
         basis,
@@ -148,6 +207,20 @@ pub(in crate::telemetry_dashboard) fn LiveApogeeCard(
                 p { "data-live-apogee-age": "", role: "status", style: "margin:0;color:{theme.text_muted};", "{t.age}" }
                 if let Some(m) = t.measured.clone() {
                     p { style: "margin:0;", "Measured apogee (FC): {m}" }
+                }
+                if let Some(m) = t.moved.clone() {
+                    p { "data-live-apogee-moved": "", style: "margin:0;color:{theme.text_muted};", "Moved {m}" }
+                }
+                if !t.causes.is_empty() {
+                    div { "data-live-apogee-causes": "",
+                        crate::telemetry_dashboard::RememberedDetails { section_id: "flight.live_apogee.moved_causes", summary: rsx! { "Why it moved since the first in-flight prediction" },
+                            ul { style: "margin:4px 0 0;padding-left:18px;",
+                                for (cause_key, c) in crate::telemetry_dashboard::list_keys::keyed(t.causes.clone(), |c: &String| c.clone()) {
+                                    li { key: "{cause_key}", "{c}" }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -217,6 +290,16 @@ mod tests {
             "Motor burning: predicted motor for the loaded fill, scaled to the measured acceleration"
         );
         assert_eq!(t.measured.as_deref(), Some("3001 m"));
+        // Moved and why, in the station's unit.
+        assert_eq!(
+            t.moved.as_deref(),
+            Some(
+                "+3 m since the last update (Thrust factor 1.018 → 1.024), -62 m against the pre-flight estimate"
+            )
+        );
+        assert_eq!(t.causes[0], "The measured thrust (accelerometer): +48 m");
+        s["in_flight"].as_object_mut().unwrap().remove("moved");
+        assert!(live_apogee(&s, None).unwrap().moved.is_none());
         s["in_flight"]["apogee"]["basis"] = json!("measured");
         assert_eq!(
             live_apogee(&s, None).unwrap().basis,
