@@ -1,8 +1,9 @@
 // Actual app, synthetic station: the FlightForge integration's live parts at
 // phone and desktop width, light and dark, 100 % and 200 % text. The
-// Simulator page's "Live FlightForge flight on the pad" card and the Recovery
-// card (the station's flightforge_live and recovery blocks), the Recovery
-// card on the Map tab, the live apogee's "Moved" line in flight, and
+// Simulator page's "Live FlightForge flight" card (on the pad, and in flight
+// beside the built-in predictor) and the Recovery card with its landing trace
+// (the station's flightforge_live and recovery blocks), the Recovery card on
+// the Map tab, the live apogee's "Moved" line in flight, and
 // FlightForge's New flight form. Nothing scrolls sideways and nothing sends
 // a command. Invented values only (the contract fixtures and the numbers in
 // simulator-ff-pages-browser.mjs). GS_UI_ARTIFACTS saves screenshots.
@@ -42,12 +43,15 @@ const padFlight={...coupledFlight,id:'ffflight-1767225900000',basis:'pad_curve',
 const motorRecord={format:'gs26.flightforge_motor_refine',id:'motorfit-1767225700000',simulated:true,created_ms:1767225700000,by:'ui-test',motor:'test-motor-a',
   values:{cstar_efficiency:0.9},fire:null,state:'finished',error:null,ended_ms:1767225705000,
   result:{by_hand:true,comparison:{measured:{impulse_ns:5000},before:{impulse_ns:5300},after:{impulse_ns:5050}},factors:{},run_inputs:{cstar_efficiency:0.9},warnings:[]}};
+const measuredFlight={format:'gs26.flightforge_live_flight',mode:'measured',id:'fflive-1767226000000',label:'Live FlightForge flight (measured)',state:'finished',error:null,
+  inputs:{motor_label:'test motor',thrust_factor:1.024,burnout_s:6.2,wind_layers:3,weather_rev:2},result:{apogee_m:3100,landing:{lat_deg:31.79,lon_deg:-102.02,distance_m:4300,bearing_deg:35}},
+  comparison:{builtin:{apogee_m:3000},apogee_difference_m:100,landing_apart:{distance_m:140,bearing_deg:75}}};
 const ff={api:'1.10',flights:[coupledFlight],posts:[],motorPosts:[],inFlight:false};
 let lists={`);
 fixture=fixture.replace("  if(pathname==='/api/checklists'||",String.raw`
   const json=(v,code=200)=>{res.statusCode=code;res.setHeader('Content-Type','application/json');res.end(JSON.stringify(v));};
   const body=async()=>{let b='';for await(const d of req)b+=d;return b?JSON.parse(b):null;};
-  if(pathname==='/api/live_prediction'){json(ff.inFlight?{...status,stage_now:'in_flight',flight_state:'InFlight',recovery:null,in_flight:{...status.in_flight,created_ms:Date.now()}}:status);return;}
+  if(pathname==='/api/live_prediction'){json(ff.inFlight?{...status,stage_now:'in_flight',flight_state:'InFlight',recovery:null,in_flight:{...status.in_flight,created_ms:Date.now()},flightforge_live:{...status.flightforge_live,mode:'in_flight',latest:measuredFlight}}:status);return;}
   if(pathname==='/api/sim/catalog'){json(catalog);return;}
   if(pathname==='/api/sim/runs'){json(listing);return;}
   if(pathname.startsWith('/api/sim/runs/')){const id=pathname.split('/')[4];json(id===flightRun.id?flightRun:id===groundRun.id?groundRun:{error:'No such run.'},id===flightRun.id||id===groundRun.id?200:404);return;}
@@ -117,10 +121,13 @@ fixture+=String.raw`try {
    await openPage(page,'runs');
    const live=page.locator('[data-ff-live]');await live.waitFor();
    const liveText=await live.innerText();
-   for(const want of ['Live FlightForge flight on the pad','up to date','7.50 kg, 700 psig, 15.0 °C','Its burn is the in-flight prediction','Advisory'])assert(liveText.toLowerCase().includes(want.toLowerCase()),tag+' live card shows '+want+': '+liveText);
+   for(const want of ['Live FlightForge flight','On the pad','nice 19','up to date','7.50 kg, 700 psig, 15.0 °C','Its burn is the in-flight prediction','Advisory'])assert(liveText.toLowerCase().includes(want.toLowerCase()),tag+' live card shows '+want+': '+liveText);
    const rec=page.locator('[data-recovery="simulator"]');await rec.waitFor();
    const recText=await rec.innerText();
    for(const want of ['Recovery','From launch site (no ground station position)','Drift from the pad','Off the pre-flight prediction','Off the last in-flight estimate'])assert(recText.toLowerCase().includes(want.toLowerCase()),tag+' recovery shows '+want+': '+recText);
+   const trace=rec.locator('[data-landing-trace]');await trace.locator('summary').click();
+   assert.equal(await trace.locator('[data-landing-trace-row]').count(),4,'four landing estimates '+tag);
+   assert.match(await trace.innerText(),/After landing \(last fix, latest winds\)/);
    await noScroll(page,tag);await fits(live,'live card '+tag);await fits(rec,'recovery '+tag);await narrowest(rec,'recovery '+tag);await narrowest(live,'live card '+tag);
    await shot(live,'ff-live-card-'+tag+'.png');await shot(rec,'recovery-simulator-'+tag+'.png');
    // New flight form.
@@ -149,6 +156,14 @@ fixture+=String.raw`try {
    assert.equal(await page.locator('[data-recovery="map"]').count(),0,'no recovery card before landing');
    await noScroll(page,'in flight '+tag);
    if(scale===1)await shot(page.locator('[data-live-apogee="map"]'),'live-apogee-moved-'+tag+'.png');
+   // In flight, FlightForge beside the built-in predictor on the Simulator page.
+   await openPage(page,'runs');
+   const flying=page.locator('[data-ff-live]');
+   await page.waitForFunction(()=>document.querySelector('[data-ff-live-mode]')?.textContent.includes('In flight'),null,{timeout:30000});
+   const flyingText=await flying.innerText();
+   for(const want of ["Built-in predictor's apogee",'FlightForge minus built-in','Landings apart','thrust ×1.024'])assert(flyingText.includes(want),tag+' in flight shows '+want+': '+flyingText);
+   await noScroll(page,'in flight sim '+tag);await narrowest(flying,'live card in flight '+tag);
+   await shot(flying,'ff-live-in-flight-'+tag+'.png');
    assert.deepEqual(commands,[],'no command '+tag);
    await context.close();
  }

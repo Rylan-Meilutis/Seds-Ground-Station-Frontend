@@ -14,6 +14,7 @@ pub(super) mod flight_plans_view;
 pub(super) mod flight_review_view;
 pub(crate) mod igt;
 pub(super) mod igt_view;
+pub(super) mod landing_trace_view;
 pub(super) mod launch_site;
 pub(super) mod launch_weather;
 pub(super) mod live_apogee_view;

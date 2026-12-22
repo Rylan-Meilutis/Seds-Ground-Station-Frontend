@@ -98,6 +98,7 @@ pub(in crate::telemetry_dashboard) fn RecoveryCard(theme: ThemeConfig, place: St
                     }
                 }
             }
+            super::landing_trace_view::LandingTraceTable { trace: r["landing_trace"].clone(), place: format!("recovery_{place}") }
             if !note.is_empty() {
                 p { style: "margin:0;font-size:12px;color:{theme.text_muted};", "{note}" }
             }

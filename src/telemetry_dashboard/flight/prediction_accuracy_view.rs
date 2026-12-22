@@ -143,6 +143,9 @@ pub(crate) struct PredictionAccuracy {
     /// The live apogee per in-flight update against the actual apogee.
     pub apogee_convergence: super::apogee_convergence_view::ApogeeConvergence,
     pub landing_plot: LandingPlot,
+    /// How the landing estimate converged (left out when the records hold none).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub landing_convergence: Option<serde_json::Value>,
     pub motor: Option<MotorAccuracy>,
     pub notes: Vec<String>,
 }
@@ -566,6 +569,9 @@ pub(crate) fn PredictionAccuracySection(
                         }
                         if !a.landing_plot.reference.is_empty() {
                             LandingPlotView { plot: a.landing_plot.clone(), theme: theme.clone() }
+                        }
+                        if let Some(trace) = a.landing_convergence.clone() {
+                            super::landing_trace_view::LandingTraceTable { trace, place: "review".to_string() }
                         }
                     }
                 }
