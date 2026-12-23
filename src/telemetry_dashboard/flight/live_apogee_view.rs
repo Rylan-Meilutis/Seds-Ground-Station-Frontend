@@ -195,7 +195,7 @@ pub(in crate::telemetry_dashboard) fn LiveApogeeCard(
                     }
                 }
                 div { "data-live-apogee-value": "", style: if t.stale { "opacity:0.6;" } else { "" },
-                    strong { style: "font-size:var(--gs-text-xl);", "{t.value}" }
+                    strong { style: "font-size:1.5rem;margin-right:6px;", "{t.value}" }
                     span { "{t.band}" }
                     if let Some(body) = t.info.clone() {
                         span { style: "margin-left:6px;",

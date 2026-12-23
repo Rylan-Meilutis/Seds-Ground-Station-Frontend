@@ -158,10 +158,18 @@ label from the focus ring. The preset caption uses its name and the native
 option uses its id. Station defaults restores the same local form as Reset.
 
 FlightForge's New flight keeps its choice buttons, Fly and Close at the width
-of their words, side by side, and each card's lines at its top. Numbers on
-the FlightForge, live prediction and recovery cards group thousands
-("10,007 ft", "+1,200 m") with `number_text::grouped` and `signed`;
-`tests/ff-live-recovery-browser.mjs` checks the button widths.
+of their words, side by side, and each card's lines at its top. A choice the
+worker cannot do is hidden, not shown disabled: an older worker offers no
+Goal choice at all. Numbers on the FlightForge, live prediction, recovery and
+Simulator cards go through `number_text::grouped` and `signed` ("10,007 ft",
+"+1,200 m", a real minus sign); coordinates stay plain decimals. Altitudes
+use the station's `display_unit`; distances and speeds use the user's
+distance-unit setting (`sim_runs::Units`, "4.32 km", "2.68 mi"). Text on these
+cards, the landing trace table included, is sized in rem so it follows 200 %
+text, and the predicted apogee is its card's largest text. On the Map tab the
+Recovery card is one line with the rest in a closed disclosure, so the map
+stays in view. `tests/ff-live-recovery-browser.mjs` checks the button widths,
+the compact card, the trace's text size and the headline size.
 
 The export preview places date and time in separate fields so the native
 controls fit on a phone. Their combined timestamp and time zone are unchanged.

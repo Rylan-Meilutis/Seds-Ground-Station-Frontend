@@ -127,3 +127,21 @@ fn the_result_has_flightforge_s_flight_numbers_weather_and_inputs() {
         ["The wind profile was flown: 6 levels."]
     );
 }
+
+#[test]
+fn a_goal_the_worker_cannot_do_is_hidden_not_disabled() {
+    let form: Value = serde_json::from_str(FORM).unwrap();
+    // The fixture's worker is too old for targets: only "Fly this fill" is
+    // offered, so the form shows no Goal choice at all.
+    let goal = offered(&form["goal"]);
+    let ids: Vec<&str> = goal["choices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["fly"]);
+    let mut newer = form["goal"].clone();
+    newer["choices"][1]["available"] = json!(true);
+    assert_eq!(offered(&newer)["choices"].as_array().unwrap().len(), 2);
+}

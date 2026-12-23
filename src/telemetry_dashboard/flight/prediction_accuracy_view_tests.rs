@@ -210,8 +210,8 @@ fn texts_and_geometry() {
     assert_eq!(
         fields,
         [
-            ("Apogee (predicted)".into(), "2000 m".into()),
-            ("Apogee (actual)".into(), "2100 m".into()),
+            ("Apogee (predicted)".into(), "2,000 m".into()),
+            ("Apogee (actual)".into(), "2,100 m".into()),
             ("Apogee (difference)".into(), "+100 m".into()),
             ("Apogee (percentage difference)".into(), "+5.0 %".into()),
         ]
@@ -235,7 +235,7 @@ fn texts_and_geometry() {
     };
     stage.landing = l;
     let (fields, _) = stage_fields(&stage, &columns, "");
-    assert!(fields.contains(&("Landing miss".into(), "1112 m".into())));
+    assert!(fields.contains(&("Landing miss".into(), "1,112 m".into())));
     assert!(fields.contains(&("Landing bearing".into(), "0°".into())));
     let point = |t_s: f64, value: f64, before_launch: bool| ChartPoint {
         t_s,

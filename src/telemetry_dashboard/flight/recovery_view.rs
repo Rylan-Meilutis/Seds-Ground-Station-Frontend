@@ -5,24 +5,21 @@
 //! bearing and distance from the ground station. Shown on the Map tab and the
 //! Simulator page; nothing here knows the vehicle or the site.
 use super::layout::ThemeConfig;
+use super::sim_runs::Units;
 use dioxus::prelude::*;
 use serde_json::Value;
 
-/// "4.3 km at 37°" / "820 m at 112°".
-pub(in crate::telemetry_dashboard) fn leg_text(v: &Value) -> Option<String> {
+/// "4.30 km at 37°" / "820 m at 112°" in the user's distance units.
+pub(in crate::telemetry_dashboard) fn leg_text(v: &Value, units: Units) -> Option<String> {
     let d = v["distance_m"].as_f64()?;
     let b = v["bearing_deg"].as_f64()?;
-    let d = if d >= 1000.0 {
-        format!("{:.1} km", d / 1000.0)
-    } else {
-        crate::telemetry_dashboard::number_text::grouped(d, 0) + " m"
-    };
-    Some(format!("{d} at {b:.0}°"))
+    Some(format!("{} at {b:.0}°", units.dist_text(d)))
 }
 
 /// The card's rows: (label, value, test id), from the station's block.
 pub(in crate::telemetry_dashboard) fn recovery_rows(
     r: &Value,
+    units: Units,
 ) -> Vec<(String, String, &'static str)> {
     if !r.is_object() {
         return Vec::new();
@@ -34,12 +31,7 @@ pub(in crate::telemetry_dashboard) fn recovery_rows(
     ) {
         let within = r["landed"]["radius_m"]
             .as_f64()
-            .map(|m| {
-                format!(
-                    " (within {} m)",
-                    crate::telemetry_dashboard::number_text::grouped(m, 0)
-                )
-            })
+            .map(|m| format!(" (within {})", units.dist_text(m)))
             .unwrap_or_default();
         rows.push((
             "Came down at".into(),
@@ -47,16 +39,16 @@ pub(in crate::telemetry_dashboard) fn recovery_rows(
             "landed",
         ));
     }
-    if let Some(t) = leg_text(&r["from_station"]) {
+    if let Some(t) = leg_text(&r["from_station"], units) {
         let source = r["from_station"]["source"]
             .as_str()
             .unwrap_or("the station");
         rows.push((format!("From {source}"), t, "from-station"));
     }
-    if let Some(t) = leg_text(&r["drift_from_pad"]) {
+    if let Some(t) = leg_text(&r["drift_from_pad"], units) {
         rows.push(("Drift from the pad".into(), t, "drift"));
     }
-    if let Some(t) = leg_text(&r["preflight"]) {
+    if let Some(t) = leg_text(&r["preflight"], units) {
         let area = match r["preflight"]["inside_area"].as_bool() {
             Some(true) => ", inside its 95 % area",
             Some(false) => ", outside its 95 % area",
@@ -68,7 +60,7 @@ pub(in crate::telemetry_dashboard) fn recovery_rows(
             "preflight",
         ));
     }
-    if let Some(t) = leg_text(&r["in_flight"]) {
+    if let Some(t) = leg_text(&r["in_flight"], units) {
         rows.push(("Off the last in-flight estimate".into(), t, "in-flight"));
     }
     rows
@@ -82,11 +74,34 @@ pub(in crate::telemetry_dashboard) fn RecoveryCard(theme: ThemeConfig, place: St
         .as_ref()
         .map(|s| s["recovery"].clone())
         .unwrap_or(Value::Null);
-    let rows = recovery_rows(&r);
+    let units = Units::of_user();
+    let rows = recovery_rows(&r, units);
     if rows.is_empty() {
         return rsx! {};
     }
     let note = r["note"].as_str().unwrap_or("").to_string();
+    // On the Map tab the map stays in view: one line, the rest in a closed disclosure.
+    let compact = place == "map";
+    let headline = rows
+        .iter()
+        .find(|r| r.2 == "from-station")
+        .or_else(|| rows.iter().find(|r| r.2 == "drift"))
+        .map(|r| format!("{}: {}", r.0, r.1));
+    let body = rsx! {
+        // Label and value side by side when both fit, else the value under its label.
+        dl { style: "display:grid;gap:4px;margin:0;",
+            for (row_key, (label, value, id)) in crate::telemetry_dashboard::list_keys::keyed(rows.clone(), |r: &(String, String, &'static str)| r.2.to_string()) {
+                div { key: "{row_key}", style: "display:flex;flex-wrap:wrap;gap:0 12px;min-width:0;",
+                    dt { style: "flex:1 1 12rem;min-width:0;color:{theme.text_muted};", "{label}" }
+                    dd { "data-recovery-row": "{id}", style: "flex:1 1 12rem;min-width:0;margin:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;", "{value}" }
+                }
+            }
+        }
+        super::landing_trace_view::LandingTraceTable { trace: r["landing_trace"].clone(), place: format!("recovery_{place}"), units }
+        if !note.is_empty() {
+            p { style: "margin:0;font-size:0.75rem;color:{theme.text_muted};", "{note}" }
+        }
+    };
     rsx! {
         section { class: "gs-card", "data-recovery": "{place}",
             style: "display:grid;gap:4px;margin:8px;min-width:0;max-inline-size:36rem;box-sizing:border-box;color:{theme.text_primary};",
@@ -94,18 +109,15 @@ pub(in crate::telemetry_dashboard) fn RecoveryCard(theme: ThemeConfig, place: St
                 strong { "Recovery" }
                 span { class: "gs-badge gs-badge--warn", "Prediction" }
             }
-            // Label and value side by side when both fit, else the value under its label.
-            dl { style: "display:grid;gap:4px;margin:0;",
-                for (row_key, (label, value, id)) in crate::telemetry_dashboard::list_keys::keyed(rows.clone(), |r: &(String, String, &'static str)| r.2.to_string()) {
-                    div { key: "{row_key}", style: "display:flex;flex-wrap:wrap;gap:0 12px;min-width:0;",
-                        dt { style: "flex:1 1 12rem;min-width:0;color:{theme.text_muted};", "{label}" }
-                        dd { "data-recovery-row": "{id}", style: "flex:1 1 12rem;min-width:0;margin:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;", "{value}" }
-                    }
+            if compact {
+                if let Some(h) = headline.clone() {
+                    p { "data-recovery-headline": "", style: "margin:0;font-variant-numeric:tabular-nums;", "{h}" }
                 }
-            }
-            super::landing_trace_view::LandingTraceTable { trace: r["landing_trace"].clone(), place: format!("recovery_{place}") }
-            if !note.is_empty() {
-                p { style: "margin:0;font-size:12px;color:{theme.text_muted};", "{note}" }
+                crate::telemetry_dashboard::RememberedDetails { section_id: "flight.recovery.map.details", summary: rsx! { "Where it came down, against the predictions" },
+                    div { style: "display:grid;gap:4px;margin-top:4px;", {body} }
+                }
+            } else {
+                {body}
             }
         }
     }
@@ -119,7 +131,7 @@ mod tests {
     #[test]
     fn the_landing_is_compared_with_each_prediction() {
         let s = crate::backend_contract::fixture("live-prediction/status");
-        let rows = recovery_rows(&s["recovery"]);
+        let rows = recovery_rows(&s["recovery"], Units { metric: true });
         let ids: Vec<&str> = rows.iter().map(|r| r.2).collect();
         assert_eq!(
             ids,
@@ -131,19 +143,47 @@ mod tests {
             "{rows:?}"
         );
         assert!(rows[3].1.contains("95 % area"), "{rows:?}");
-        assert!(recovery_rows(&Value::Null).is_empty());
+        assert!(recovery_rows(&Value::Null, Units { metric: true }).is_empty());
+        // Imperial users get feet and miles.
+        let imperial = recovery_rows(&s["recovery"], Units { metric: false });
+        assert!(imperial[2].1.contains(" mi at "), "{imperial:?}");
+        assert!(imperial[0].1.ends_with(" ft)"), "{imperial:?}");
     }
 
     #[test]
-    fn short_legs_are_in_metres() {
+    fn legs_follow_the_users_distance_units() {
         assert_eq!(
-            leg_text(&json!({"distance_m": 820.0, "bearing_deg": 112.4})).as_deref(),
+            leg_text(
+                &json!({"distance_m": 820.0, "bearing_deg": 112.4}),
+                Units { metric: true }
+            )
+            .as_deref(),
             Some("820 m at 112°")
         );
         assert_eq!(
-            leg_text(&json!({"distance_m": 4321.0, "bearing_deg": 37.0})).as_deref(),
-            Some("4.3 km at 37°")
+            leg_text(
+                &json!({"distance_m": 4321.0, "bearing_deg": 37.0}),
+                Units { metric: true }
+            )
+            .as_deref(),
+            Some("4.32 km at 37°")
         );
-        assert!(leg_text(&json!({"distance_m": 1.0})).is_none());
+        assert_eq!(
+            leg_text(
+                &json!({"distance_m": 4321.0, "bearing_deg": 37.0}),
+                Units { metric: false }
+            )
+            .as_deref(),
+            Some("2.68 mi at 37°")
+        );
+        assert_eq!(
+            leg_text(
+                &json!({"distance_m": 100.0, "bearing_deg": 37.0}),
+                Units { metric: false }
+            )
+            .as_deref(),
+            Some("328 ft at 37°")
+        );
+        assert!(leg_text(&json!({"distance_m": 1.0}), Units { metric: true }).is_none());
     }
 }

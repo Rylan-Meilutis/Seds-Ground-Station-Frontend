@@ -32,16 +32,19 @@ fn num(v: &Value, digits: usize, unit: &str) -> String {
     v.as_f64()
         .filter(|x| x.is_finite())
         .map(|x| {
-            // Thousands grouped ("1,905 m"); smaller numbers and coordinates as typed.
-            if x.abs() >= 1000.0 {
-                format!(
-                    "{}{unit}",
-                    crate::telemetry_dashboard::number_text::grouped(x, digits)
-                )
-            } else {
-                format!("{x:.digits$}{unit}")
-            }
+            format!(
+                "{}{unit}",
+                crate::telemetry_dashboard::number_text::grouped(x, digits)
+            )
         })
+        .unwrap_or_else(|| "—".into())
+}
+
+/// A latitude or longitude as typed into a map ("-102.03706"), not a quantity.
+fn coord(v: &Value) -> String {
+    v.as_f64()
+        .filter(|x| x.is_finite())
+        .map(|x| format!("{x:.5}"))
         .unwrap_or_else(|| "—".into())
 }
 
@@ -695,12 +698,12 @@ pub(in crate::telemetry_dashboard) fn SimulatorTab(theme: ThemeConfig) -> Elemen
                 Card {title:"In flight".to_string(),
                     div {class:"gs26-sim-figures",
                         if let Some(a) = actual {
-                            {figure("Actual apogee (FC)", format!("{a:.0} m"), "actual-apogee")}
+                            {figure("Actual apogee (FC)", format!("{} m", crate::telemetry_dashboard::number_text::grouped(a, 0)), "actual-apogee")}
                             {figure("Predicted apogee (comparison)", num(&pred["apogee_m_agl"], 0, " m"), "path-apogee")}
                         } else {
                             {figure("Predicted apogee AGL", num(&pred["apogee_m_agl"], 0, " m"), "path-apogee")}
                         }
-                        {figure("Predicted landing", format!("{}, {}", num(&pred["landing"]["lat_deg"], 5, ""), num(&pred["landing"]["lon_deg"], 5, "")), "path-landing")}
+                        {figure("Predicted landing", format!("{}, {}", coord(&pred["landing"]["lat_deg"]), coord(&pred["landing"]["lon_deg"])), "path-landing")}
                         {figure("Update", format!("#{} · {} µs", flight["seq"].as_u64().unwrap_or(0), flight["compute_us"].as_u64().unwrap_or(0)), "path-update")}
                     }
                     if let Some(text) = altitude.clone() { p {"data-sim-altitude":"",style:"margin:0;font-size:13px;","{text}"} }
@@ -711,7 +714,7 @@ pub(in crate::telemetry_dashboard) fn SimulatorTab(theme: ThemeConfig) -> Elemen
                 Card {title:"Landing area".to_string(),
                     p {"data-sim-landing-source":"{area[\"source\"].as_str().unwrap_or(\"\")}",style:"margin:0;",strong {"{area[\"source_label\"].as_str().unwrap_or(\"\")}"}}
                     div {class:"gs26-sim-figures",
-                        {figure("Position", format!("{}, {}", num(&area["estimate"]["lat_deg"], 5, ""), num(&area["estimate"]["lon_deg"], 5, "")), "landing-position")}
+                        {figure("Position", format!("{}, {}", coord(&area["estimate"]["lat_deg"]), coord(&area["estimate"]["lon_deg"])), "landing-position")}
                         {figure("Radius", num(&area["estimate"]["radius_m"], 0, " m"), "landing-radius")}
                         {figure("Drift so far", num(&area["estimate"]["moved_m"], 0, " m"), "landing-moved")}
                     }

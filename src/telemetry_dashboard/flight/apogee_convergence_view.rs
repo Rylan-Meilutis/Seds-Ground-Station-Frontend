@@ -124,7 +124,7 @@ pub(crate) fn convergence_rows(c: &ApogeeConvergence) -> Vec<(String, String)> {
         let mut v = format!(
             "{} ({}–{}) at {:+.1} s",
             value_text(Some(m.apogee_m), &c.unit),
-            format!("{:.0}", m.low_m),
+            crate::telemetry_dashboard::number_text::grouped(m.low_m, 0),
             value_text(Some(m.high_m), &c.unit),
             m.t_s
         );

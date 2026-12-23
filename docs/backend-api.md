@@ -86,8 +86,9 @@ In flight, the live apogee card adds how much the prediction moved since the
 last update and against the pre-flight estimate, with each cause's share
 (`in_flight.moved`).
 
-After landing, the Recovery card (Map tab and Simulator page, `recovery`)
-gives where the rocket came down, the bearing and distance from the ground
+After landing, the Recovery card (Simulator page, and compact on the Map tab:
+one line with the rest behind "Where it came down, against the predictions";
+`recovery`) gives where the rocket came down, the bearing and distance from the ground
 station (or the launch site, labelled), the drift from the pad, how far off
 the pre-flight prediction and the last in-flight estimate were, and "How the
 landing estimate evolved": each estimate as it came with its error. The flight

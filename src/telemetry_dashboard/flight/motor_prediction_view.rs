@@ -48,10 +48,11 @@ pub(crate) fn value_text(v: Option<f64>, unit: &str) -> String {
         _ if x.abs() < 10.0 => 2,
         _ => 0,
     };
+    let n = crate::telemetry_dashboard::number_text::grouped(x, digits);
     if unit.is_empty() || unit == "%" {
-        format!("{x:.digits$}{unit}")
+        format!("{n}{unit}")
     } else {
-        format!("{x:.digits$} {unit}")
+        format!("{n} {unit}")
     }
 }
 
@@ -694,7 +695,7 @@ mod tests {
                 .any(|r| r.id == "total_impulse_ns" && r.measured.is_some())
         );
         assert_eq!(value_text(Some(4.567), "s"), "4.57 s");
-        assert_eq!(value_text(Some(9192.4), "N·s"), "9192 N·s");
+        assert_eq!(value_text(Some(9192.4), "N·s"), "9,192 N·s");
         assert_eq!(value_text(None, "s"), "—");
         assert_eq!(
             measured_label(&block()).unwrap(),

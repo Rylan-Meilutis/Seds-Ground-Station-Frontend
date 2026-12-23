@@ -7,6 +7,7 @@
 //! inputs beside the built-in predictor, each labelled. Everything comes from
 //! the station; the setting lives in the Simulator settings.
 use super::apogee_band_view::altitude;
+use super::sim_runs::Units;
 use dioxus::prelude::*;
 use serde_json::Value;
 
@@ -40,9 +41,12 @@ fn state_label(state: &str) -> (&'static str, &'static str) {
     }
 }
 
+/// Altitudes in the station's `unit` (as the rest of the page); distances
+/// and speeds in the user's `units` (Map distance units).
 pub(in crate::telemetry_dashboard) fn live_ff_text(
     block: &Value,
     unit: &str,
+    units: Units,
 ) -> Option<LiveFfText> {
     if !block.is_object() {
         return None;
@@ -98,13 +102,7 @@ pub(in crate::telemetry_dashboard) fn live_ff_text(
         figures.push(("Apogee".to_owned(), altitude(&r["apogee_m"], unit)));
     }
     if let Some(v) = r["max_speed_m_s"].as_f64() {
-        figures.push((
-            "Top speed".to_owned(),
-            format!(
-                "{} m/s",
-                crate::telemetry_dashboard::number_text::grouped(v, 0)
-            ),
-        ));
+        figures.push(("Top speed".to_owned(), units.speed_text(v)));
     }
     if let (Some(d), Some(b)) = (
         r["landing"]["distance_m"].as_f64(),
@@ -112,10 +110,7 @@ pub(in crate::telemetry_dashboard) fn live_ff_text(
     ) {
         figures.push((
             "Lands".to_owned(),
-            format!(
-                "{} m at {b:.0}° from the pad",
-                crate::telemetry_dashboard::number_text::grouped(d, 0)
-            ),
+            format!("{} at {b:.0}° from the pad", units.dist_text(d)),
         ));
     }
     let c = &latest["comparison"];
@@ -142,10 +137,7 @@ pub(in crate::telemetry_dashboard) fn live_ff_text(
         ) {
             figures.push((
                 "Landings apart".to_owned(),
-                format!(
-                    "{} m at {b:.0}°",
-                    crate::telemetry_dashboard::number_text::grouped(d, 0)
-                ),
+                format!("{} at {b:.0}°", units.dist_text(d)),
             ));
         }
     }
@@ -182,7 +174,7 @@ pub(in crate::telemetry_dashboard) fn live_ff_text(
 /// The card on the Simulator page (nothing without a station block).
 #[component]
 pub(in crate::telemetry_dashboard) fn FfLiveCard(block: Value, unit: String) -> Element {
-    let Some(t) = live_ff_text(&block, &unit) else {
+    let Some(t) = live_ff_text(&block, &unit, Units::of_user()) else {
         return rsx! {};
     };
     rsx! {
@@ -200,7 +192,7 @@ pub(in crate::telemetry_dashboard) fn FfLiveCard(block: Value, unit: String) -> 
                 p { style: "margin:0;", "Newest flight: " strong { "{i}" } }
             }
             if t.pending {
-                p { style: "margin:0;font-size:12px;color:var(--gs-text-muted);", "The values moved: the next flight flies the newest ones." }
+                p { style: "margin:0;font-size:0.75rem;color:var(--gs-text-muted);", "The values moved: the next flight flies the newest ones." }
             }
             if !t.figures.is_empty() {
                 div { class: "gs26-sim-figures",
@@ -217,15 +209,15 @@ pub(in crate::telemetry_dashboard) fn FfLiveCard(block: Value, unit: String) -> 
             }
             if !t.sources.is_empty() {
                 crate::telemetry_dashboard::RememberedDetails { section_id: "simulator.ff_live.sources", summary: rsx! { "Where the values come from" },
-                    ul { style: "margin:4px 0 0;padding-left:18px;font-size:13px;",
+                    ul { style: "margin:4px 0 0;padding-left:18px;font-size:0.8125rem;",
                         for (source_key, s) in crate::telemetry_dashboard::list_keys::keyed(t.sources.clone(), |s: &String| s.clone()) { li { key: "{source_key}", "{s}" } }
                     }
                 }
             }
             if let Some(l) = t.limits.clone() {
-                p { style: "margin:0;font-size:12px;color:var(--gs-text-muted);", "{l}" }
+                p { style: "margin:0;font-size:0.75rem;color:var(--gs-text-muted);", "{l}" }
             }
-            p { style: "margin:0;font-size:12px;color:var(--gs-text-muted);", "Advisory: it changes only the prediction, never a fill target, a setting or a command." }
+            p { style: "margin:0;font-size:0.75rem;color:var(--gs-text-muted);", "Advisory: it changes only the prediction, never a fill target, a setting or a command." }
         }
     }
 }
@@ -241,7 +233,7 @@ mod tests {
 
     #[test]
     fn the_newest_flight_shows_its_values_result_and_burn() {
-        let t = live_ff_text(&block(), "m").expect("block");
+        let t = live_ff_text(&block(), "m", Units { metric: true }).expect("block");
         assert_eq!(t.state, "Up to date");
         assert_eq!(
             t.inputs.as_deref(),
@@ -265,7 +257,7 @@ mod tests {
         b["latest"] = json!({"mode": "measured", "state": "finished", "inputs": {"thrust_factor": 1.024, "burnout_s": 6.2, "wind_layers": 3},
             "result": {"apogee_m": 3100.0}, "comparison": {"builtin": {"apogee_m": 3000.0}, "apogee_difference_m": 100.0,
             "landing_apart": {"distance_m": 140.0, "bearing_deg": 75.0}}});
-        let t = live_ff_text(&b, "m").unwrap();
+        let t = live_ff_text(&b, "m", Units { metric: true }).unwrap();
         assert_eq!(t.mode, "In flight");
         assert_eq!(
             t.inputs.as_deref(),
@@ -286,15 +278,20 @@ mod tests {
             ]
         );
         assert!(t.burn.is_none(), "no pad burn line in flight");
+        // Distances follow the user's units; altitudes the station's.
+        let t = live_ff_text(&b, "ft", Units { metric: false }).unwrap();
+        let apart = t.figures.iter().find(|f| f.0 == "Landings apart").unwrap();
+        assert_eq!(apart.1, "459 ft at 75°");
+        assert_eq!(t.figures[0].1, "10,171 ft");
     }
 
     #[test]
     fn off_it_says_where_to_turn_it_on_and_no_block_shows_nothing() {
         let off = json!({"enabled": false, "state": "off", "reason": "Turn on it in the Simulator settings.", "latest": null});
-        let t = live_ff_text(&off, "ft").unwrap();
+        let t = live_ff_text(&off, "ft", Units { metric: false }).unwrap();
         assert_eq!(t.state, "Off");
         assert!(t.reason.unwrap().contains("Simulator settings"));
         assert!(t.figures.is_empty() && t.burn.is_none() && t.inputs.is_none());
-        assert!(live_ff_text(&Value::Null, "m").is_none());
+        assert!(live_ff_text(&Value::Null, "m", Units { metric: true }).is_none());
     }
 }

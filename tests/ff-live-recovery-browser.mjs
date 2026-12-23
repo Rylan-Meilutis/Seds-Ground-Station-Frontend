@@ -128,6 +128,9 @@ fixture+=String.raw`try {
    const trace=rec.locator('[data-landing-trace]');await trace.locator('summary').click();
    assert.equal(await trace.locator('[data-landing-trace-row]').count(),4,'four landing estimates '+tag);
    assert.match(await trace.innerText(),/After landing \(last fix, latest winds\)/);
+   // The table and its note scale with the text size, like the rows above them.
+   const sizes=await rec.evaluate(e=>({row:parseFloat(getComputedStyle(e.querySelector('dd')).fontSize),cell:parseFloat(getComputedStyle(e.querySelector('[data-landing-trace-row] span')).fontSize)}));
+   assert(sizes.cell>=0.75*sizes.row,tag+' trace table scales with the text: '+JSON.stringify(sizes));
    await noScroll(page,tag);await fits(live,'live card '+tag);await fits(rec,'recovery '+tag);await narrowest(rec,'recovery '+tag);await narrowest(live,'live card '+tag);
    await shot(live,'ff-live-card-'+tag+'.png');await shot(rec,'recovery-simulator-'+tag+'.png');
    // New flight form.
@@ -157,6 +160,11 @@ fixture+=String.raw`try {
    await nav(page,'Recovery Map');
    const map=page.locator('[data-recovery="map"]');await map.waitFor();
    await noScroll(page,'map '+tag);
+   // Compact on the Map tab: one line in view, the rest in a closed disclosure, the map not pushed away.
+   assert.match(await map.locator('[data-recovery-headline]').innerText(),/^From launch site/);
+   assert.equal(await map.locator('[data-recovery-row]').first().isVisible(),false,tag+' rows start closed on the map');
+   const box=await map.boundingBox(),vh=page.viewportSize().height;
+   assert(box.y+box.height<=0.6*vh,tag+' recovery card leaves the map in view: '+JSON.stringify({box,vh}));
    if(scale===1)await shot(map,'recovery-map-'+tag+'.png');
    // In flight: the live apogee says how much it moved and why.
    ff.inFlight=true;
@@ -166,6 +174,10 @@ fixture+=String.raw`try {
    const why=page.locator('[data-live-apogee="map"] [data-live-apogee-causes]');
    await why.locator('summary').click();
    assert.match(await why.innerText(),/The measured thrust \(accelerometer\): \+/);
+   // The predicted apogee is the largest text on its card.
+   const heads=await page.locator('[data-live-apogee="map"]').evaluate(e=>{const v=e.querySelector('[data-live-apogee-value]');const big=parseFloat(getComputedStyle(v.querySelector('strong')).fontSize);
+     return {big,others:[...e.querySelectorAll('span,p,strong,summary')].filter(x=>!x.closest('[data-live-apogee-value] strong')&&x!==v.querySelector('strong')).map(x=>parseFloat(getComputedStyle(x).fontSize))};});
+   assert(heads.others.every(x=>x<heads.big),tag+' headline is the largest: '+JSON.stringify(heads));
    assert.equal(await page.locator('[data-recovery="map"]').count(),0,'no recovery card before landing');
    await noScroll(page,'in flight '+tag);
    if(scale===1)await shot(page.locator('[data-live-apogee="map"]'),'live-apogee-moved-'+tag+'.png');

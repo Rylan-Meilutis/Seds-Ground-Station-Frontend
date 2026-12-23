@@ -253,7 +253,13 @@ fn stage_fields(
         stage_notes(&mut notes, label, metric.note.as_deref());
     }
     if let Some(distance) = r.landing.distance_m.filter(|v| v.is_finite()) {
-        rows.push(("Landing miss".into(), format!("{distance:.0} m")));
+        rows.push((
+            "Landing miss".into(),
+            format!(
+                "{} m",
+                crate::telemetry_dashboard::number_text::grouped(distance, 0)
+            ),
+        ));
     }
     if let Some(bearing) = r.landing.bearing_deg.filter(|v| v.is_finite()) {
         rows.push(("Landing bearing".into(), format!("{bearing:.0}°")));
@@ -571,7 +577,7 @@ pub(crate) fn PredictionAccuracySection(
                             LandingPlotView { plot: a.landing_plot.clone(), theme: theme.clone() }
                         }
                         if let Some(trace) = a.landing_convergence.clone() {
-                            super::landing_trace_view::LandingTraceTable { trace, place: "review".to_string() }
+                            super::landing_trace_view::LandingTraceTable { trace, place: "review".to_string(), units: super::sim_runs::Units::of_user() }
                         }
                     }
                 }

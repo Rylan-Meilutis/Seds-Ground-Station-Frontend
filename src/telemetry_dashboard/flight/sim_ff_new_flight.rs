@@ -94,6 +94,16 @@ pub(crate) fn chosen(group: &Value, picked: &Option<String>) -> String {
         .unwrap_or_default()
 }
 
+/// A choice group without the choices the worker cannot do (hidden, not
+/// shown disabled): the Goal's "Reach a target apogee" on an older worker.
+pub(crate) fn offered(group: &Value) -> Value {
+    let mut g = group.clone();
+    if let Some(list) = g["choices"].as_array_mut() {
+        list.retain(|c| c["available"] != false);
+    }
+    g
+}
+
 /// The main button's words, as FlightForge's: Fly, or what a target finds.
 pub(crate) fn primary_label(goal: &str, solve_for: &str) -> &'static str {
     match (goal, solve_for) {
@@ -303,7 +313,9 @@ pub(crate) fn NewFlightForm(run_id: String) -> Element {
             // The pinned line: Thrust from, Goal, Flight name and the main button.
             div { style: "display:flex;gap:var(--gs-space-3);flex-wrap:wrap;align-items:end;min-width:0;",
                 ChoiceRow { group: form["thrust_from"].clone(), id: "thrust_from", picked: c.thrust_from.clone(), on_pick: move |v| choices.write().thrust_from = Some(v) }
-                ChoiceRow { group: form["goal"].clone(), id: "goal", picked: c.goal.clone(), on_pick: move |v| choices.write().goal = Some(v) }
+                if offered(&form["goal"])["choices"].as_array().is_some_and(|c| c.len() > 1) {
+                    ChoiceRow { group: offered(&form["goal"]), id: "goal", picked: c.goal.clone(), on_pick: move |v| choices.write().goal = Some(v) }
+                }
                 label { style: "display:grid;gap:2px;min-width:0;",
                     span { "Flight name" }
                     input { r#type: "text", maxlength: "80", placeholder: "Optional", "data-ff-name": "", value: "{c.name}", style: "width:22ch;max-width:100%;",
