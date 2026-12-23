@@ -19,6 +19,7 @@ const settingsAccess=account=>{
  return {...list,settings:list.settings.map(s=>({...s,editable:admin||s.requires.some(all=>all.every(holds))}))};
 };
 const session={...example('auth-session.anonymous'),authenticated:true,anonymous:false,username:'ui-test',roles:['stream_master'],permissions:{view_data:true,send_commands:true,voice_transmit:true,camera_publish:true}};
+let signedOut=false;
 let cameraOnline=true;
 let cameraRunning=true;
 let broadcastState=example('live-streams').broadcast;
@@ -101,6 +102,10 @@ const server=http.createServer(async(req,res)=>{
     if(next.replay && !next.replay.id){next.replay.id='fixture-replay';next.replay.started_at_ms=Date.now();next.replay.source_end_ms=Date.now()-10000;}
     broadcastState=next;res.setHeader('Content-Type','application/json');res.end(JSON.stringify(next));return;
   }
+  // A station answers a session read without a token with its guest session
+  // once the account signed out (verifyRetiredResetAuth signs out).
+  if(pathname==='/api/auth/logout'&&req.method==='POST')signedOut=true;
+  if(pathname==='/api/auth/session'&&signedOut&&!req.headers.authorization){res.setHeader('Content-Type','application/json');res.end(JSON.stringify(example('auth-session.anonymous')));return;}
   if(pathname.startsWith('/api/')){
     res.setHeader('Content-Type','application/json');
     const data=pathname==='/api/auth/session'?session:pathname==='/api/station/settings/access'?settingsAccess(session):pathname==='/api/layout'?dashboardLayout:pathname==='/api/fill_targets'?{version:1,fill_source:fillSource,nitrogen:{target_mass_kg:10,target_pressure_psi:100},nitrous:{target_mass_kg:20,target_pressure_psi:200}}:pathname==='/api/live_streams'?{...example('live-streams'),broadcast:broadcastState,can_manage_stream:session.roles.some(role=>['stream_master','stream_admin','admin'].includes(role)),program_url:'',can_preview_live:session.roles.some(role=>['stream_master','stream_admin','admin'].includes(role)),streams:[{id:'pad-wide',label:'Pad wide',url:'/test-camera?ticket=fixture',online:cameraOnline,running:cameraRunning,kind:'webrtc'}]}:pathname==='/api/vehicle'?{}:[];

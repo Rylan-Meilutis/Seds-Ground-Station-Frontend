@@ -107,11 +107,28 @@ export async function verifyRetiredResetAuth({commandPage,actionButton,requests}
     const count=requests.length;await actionButton('ResetFlightState').click();
     const dialog=commandPage.getByRole('alertdialog',{name:'Confirm reset'});await dialog.waitFor({state:'visible'});
     const stale=await dialog.getByRole('button',{name:'Confirm reset',exact:true}).elementHandle();
-    await commandPage.getByRole('button',{name:/^Sign out/,includeHidden:true}).evaluate(e=>e.click());
-    await actionButton('ResetFlightState').waitFor({state:'detached'});
-    await stale.evaluate(e=>e.click());
+    // Sign out is in Settings -> Account since 0f53d0a2 (12-15), no longer a
+    // hidden header button. Reach it through the open dialog the same way
+    // (programmatic clicks, as before). Since 42579101 (12-16) signing out
+    // keeps the dashboard mounted as a guest, so the stale confirmation may
+    // still be attached: pressing it must send nothing either way.
+    const rail=commandPage.locator('.gs26-navigation-rail');
+    const settingsEntry=(await rail.count())?rail.getByRole('link',{name:'Settings',exact:true}):commandPage.getByRole('button',{name:'Settings',exact:true,includeHidden:true});
+    await settingsEntry.evaluate(e=>e.click());
+    // Settings reopens on its last section: back to the Client list first.
+    await commandPage.locator('.gs26-settings').first().waitFor({state:'attached'});
+    for(const name of ['Client','Back to all settings']){
+      const button=commandPage.getByRole('button',{name,exact:true,includeHidden:true});
+      if(await button.count())await button.first().evaluate(e=>e.click());
+    }
+    await commandPage.locator('[data-settings-tab="account"]').first().evaluate(e=>e.click());
+    const account=commandPage.getByTestId('account-settings');
+    await account.getByRole('button',{name:'Sign out',exact:true}).evaluate(e=>e.click());
+    await account.getByRole('button',{name:'Sign in',exact:true}).waitFor({state:'attached'});
+    if(await stale.evaluate(e=>e.isConnected))await stale.evaluate(e=>e.click());
     await commandPage.waitForTimeout(500);
-    assert.deepEqual(requests.slice(count),[],'actual signout/unmount retires pending reset with no late authority');
+    assert.deepEqual(requests.slice(count),[],'actual signout retires pending reset with no late authority');
+    assert(await commandPage.locator('.gs26-status-value').count(),'signing out keeps the dashboard mounted (42579101)');
     const ownedShieldResults=process.env.GS_RESET_SHIELD_RESULT?JSON.parse(fs.readFileSync(process.env.GS_RESET_SHIELD_RESULT,'utf8')):[];
     ownedShieldResults.push({method:'auth-signout-unmount-stale-confirm',requests:requests.slice(count)});
     if(process.env.GS_RESET_SHIELD_RESULT)fs.writeFileSync(process.env.GS_RESET_SHIELD_RESULT,JSON.stringify(ownedShieldResults,null,2));
