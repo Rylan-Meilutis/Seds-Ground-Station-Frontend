@@ -190,11 +190,11 @@
       "section": "flight"
     },
     {
-      "affects": "The saved window and filter of a recording's load-cell oscillation review, which every user sees and its motor export carries. The recorded samples are never changed.",
+      "affects": "The saved window, filter and custom FFT runs of a recording's load-cell FFT analysis, which every user sees and its exports carry. The recorded samples are never changed.",
       "confirm": "required",
       "editable": false,
       "id": "loadcell_oscillation",
-      "label": "Load-cell oscillation filter",
+      "label": "Load-cell FFT filter and runs",
       "requires": [
         [
           "admin"
@@ -475,6 +475,58 @@
       "editable": true,
       "id": "parameter:n2_bottle_psi",
       "label": "N2 bottle pressure",
+      "requires": [
+        [
+          "send_commands"
+        ]
+      ],
+      "section": "mission"
+    },
+    {
+      "affects": "When every user's fill and dump test counts the tank as empty.",
+      "confirm": "required",
+      "editable": true,
+      "id": "parameter:fill_dump_empty_mass_kg",
+      "label": "Empty: mass at or below",
+      "requires": [
+        [
+          "send_commands"
+        ]
+      ],
+      "section": "mission"
+    },
+    {
+      "affects": "When every user's fill and dump test counts the tank as empty.",
+      "confirm": "required",
+      "editable": true,
+      "id": "parameter:fill_dump_empty_pressure_psi",
+      "label": "Empty: tank pressure at or below",
+      "requires": [
+        [
+          "send_commands"
+        ]
+      ],
+      "section": "mission"
+    },
+    {
+      "affects": "When every user's fill and dump test counts the tank as empty.",
+      "confirm": "required",
+      "editable": true,
+      "id": "parameter:fill_dump_empty_hold_s",
+      "label": "Empty: held for",
+      "requires": [
+        [
+          "send_commands"
+        ]
+      ],
+      "section": "mission"
+    },
+    {
+      "affects": "When every user's fill and dump test reports a load-cell fault.",
+      "confirm": "required",
+      "editable": true,
+      "id": "parameter:fill_dump_fault_mass_kg",
+      "label": "Sensor fault: mass below",
       "requires": [
         [
           "send_commands"

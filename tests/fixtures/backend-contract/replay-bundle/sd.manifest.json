@@ -2,11 +2,11 @@
   "created_ms": 1767225600000,
   "entries": [
     {
-      "bytes": 204141,
+      "bytes": 204794,
       "media_type": "application/json",
       "path": "replay.json",
       "route": "/api/recordings/groundstation_recording_2026-01-03_00-00-00_000.db/replay/export",
-      "sha256": "70a06c25b2a58a84b50bcb0d68c3d1280b9b0efdce631ecf6da18fe8541f2aba"
+      "sha256": "3a94bfd9b5dcef674ad88562254d8fd747f56fc611c5ef5b8d71b17a22272943"
     },
     {
       "bytes": 37950,
@@ -128,18 +128,18 @@
       "sha256": "895cf7b7a317d99f8578150007eff67bfcd5b1d384e619a254c11e17c8b46930"
     },
     {
-      "bytes": 1239,
+      "bytes": 1190,
       "media_type": "application/json",
       "path": "config/calibration.json",
       "route": "/api/calibration",
-      "sha256": "258f4ec00bf819adcea12fe5f940c6c00c84f1b9e167478274c686471463dc2b"
+      "sha256": "59f6d9441875ab57470a8de4fbc546dd8a0cf1ba849702d53896f7b2e912561d"
     },
     {
-      "bytes": 2155,
+      "bytes": 2212,
       "media_type": "application/json",
       "path": "config/calibration_config.json",
       "route": "/api/calibration_config",
-      "sha256": "005f2a645b466e3b7917b27bb4f0ab28cb61e835ddfa54f1625d894bbbafcb55"
+      "sha256": "938432b1ae7a582ac81d276bce229f7a069b07346c58db3eae443e065bfeeba9"
     },
     {
       "bytes": 49748,
@@ -191,18 +191,18 @@
       "sha256": "26b3426b2593763c96d0890b4a77a0bbf66d13fc512b0c6b138a23c290f30a2a"
     },
     {
-      "bytes": 80,
+      "bytes": 91,
       "media_type": "application/json",
       "path": "config/station/kg50_input.json",
       "route": "/api/calibration/kg50_input",
-      "sha256": "8ef1555c279c8b5a921d958163bd09578494781166469212646ac984df3d9844"
+      "sha256": "ae880106895c1b96ea094e62897140117692c0cbc70cb6908eb2eb68416edcdb"
     },
     {
-      "bytes": 80,
+      "bytes": 91,
       "media_type": "application/json",
       "path": "config/station/kg1000_input.json",
       "route": "/api/calibration/kg1000_input",
-      "sha256": "442c36da2bb65cf4ba3647dd6290c8da016b562281c256ebeccf4970bbf07890"
+      "sha256": "a57264b78ed1b92761bf822fda917b3811aefa7e6e0221ec91f12aa270c4bac8"
     },
     {
       "bytes": 528,
@@ -219,18 +219,18 @@
       "sha256": "b9e73929b676999e847b3b3b9ea2a8b246bc8d4a9f6d723e438d85012aa8455b"
     },
     {
-      "bytes": 94645,
+      "bytes": 96116,
       "media_type": "application/json",
       "path": "config/station/safety_about.json",
       "route": "/api/safety/about",
-      "sha256": "06f26cea6a81192cd4600c5c5da9680247365948efbb551515bf96d52196b423"
+      "sha256": "c5edfc16acd9ea073c901868ae51d18fc3bd20d59a9814a0e588a460b8bc1dc2"
     },
     {
-      "bytes": 2782,
+      "bytes": 6125,
       "media_type": "application/json",
       "path": "config/station/station_parameters.json",
       "route": "/api/station/parameters",
-      "sha256": "adc3e6c6939f39135482711ecc92a687717d88bed0fbc3cb8aa2fe45e3bfad49"
+      "sha256": "e2851d4eeec8c517121f347d1db065e6c30ee1ce4b1247eda873f6c94c665709"
     },
     {
       "bytes": 2268,
