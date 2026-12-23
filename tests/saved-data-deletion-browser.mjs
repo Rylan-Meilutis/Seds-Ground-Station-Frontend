@@ -225,7 +225,10 @@ async function scope(dialog,items){
         for(const summary of await row.locator('details:not([open]) > summary').all())await summary.click();
         const text=(await row.innerText()).replaceAll('\u200b','');
         assert(text.includes(expected.label),'Wrong selected name '+item.id);
-        assert(text.includes(item.id),'Missing selected ID '+item.id);
+        // The station's label names the item; its id would only stand in for a missing label.
+        // (A legacy recording's id is also its file name, which the file list shows.)
+        const idLines=text.split('\n').filter(line=>line.trim()===item.id).length;
+        assert.equal(idLines,expected.files.filter(f=>f.path===item.id).length,'Raw ID shown beside its label '+item.id);
         const hasBytes=(t,n)=>new RegExp('(?:^|\\D)'+n+'\\s+bytes\\b','i').test(t);
         assert(hasBytes(text,expected.bytes),'Wrong item size '+item.id);
         assert.equal(await row.locator('[data-delete-file]').count(),expected.files.length);
@@ -239,7 +242,9 @@ async function scope(dialog,items){
         for(const linked of expected.linked){
             const entry=row.locator(byId('link-action',linked.action)).filter({hasText:linked.label});
             assert.equal(await entry.count(),1,'Link disposition for '+linked.label);
-            assert((await entry.innerText()).includes(linked.id)&&(await entry.innerText()).includes(linked.note),'Missing link ID or note');
+            const linkText=await entry.innerText();
+            assert(linkText.includes(linked.note),'Missing link note');
+            assert(!linkText.split('\n').some(line=>line.trim()===linked.id),'Raw link ID shown beside its label '+linked.id);
         }
         for(const warning of [expected.protected_reason,expected.consequence].filter(Boolean))
             assert((await dialog.innerText()).includes(warning),'Missing station warning '+warning);

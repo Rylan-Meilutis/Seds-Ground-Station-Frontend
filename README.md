@@ -228,7 +228,8 @@ Long names wrap so you can check the full filename before selecting it.
 Selecting records here leaves the current download and replay unchanged.
 
 The station must grant permission to delete saved data. Review the file names,
-sizes, linked items and anything the station will keep. A protected record
+sizes, linked items and anything the station will keep. Each record and linked
+item is named by the station's label; its id is shown only when it has no label. A protected record
 needs a second confirmation. For an accepted fire, read and acknowledge the
 effect the station describes. The acknowledgement stays beside the buttons
 as you scroll the list of files. **Cancel** has focus when the review opens.

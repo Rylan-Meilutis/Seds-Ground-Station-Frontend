@@ -56,9 +56,9 @@ pub(super) fn rows(plans: &[Plan], finished: bool) -> Element {
                     if let Some(consequence)=&plan.consequence {
                         p { class:"gs-notice gs-notice--warn", strong {"Accepted fire. "} "{consequence}" }
                     }
+                    // The heading is the station's label; its id only stands in for a missing one.
                     {review_details::section("", vec![
                         ("Status".to_owned(),display_status(plan.status, finished).to_owned()),
-                        ("ID".to_owned(),plan.id.clone()),
                         ("Size".to_owned(),format!("{} bytes",plan.bytes))
                     ], vec![])}
                     if let Some(reason)=&plan.refusal {
@@ -85,8 +85,8 @@ pub(super) fn rows(plans: &[Plan], finished: bool) -> Element {
                             ul {
                                 for (link_key, link) in list_keys::keyed(plan.linked.iter().filter(|link|link.action==action),|link|format!("{}-{}",link.kind,link.id)){
                                     li { key:"{link_key}","data-delete-link-action":if action==LinkAction::Kept {"kept"}else{"deleted"},
-                                        if !link.label.is_empty() {strong {"{link.label}"}}
-                                        if link.id!=link.label {div {class:"gs26-file-path","{link.id}"}}
+                                        if !link.label.trim().is_empty() {strong {"{link.label}"}}
+                                        else {div {class:"gs26-file-path","{link.id}"}}
                                         if !link.note.trim().is_empty() {p {"{link.note}"}}
                                     }
                                 }
@@ -132,5 +132,40 @@ mod tests {
             );
         }
         assert_eq!(link_titles(Status::Deleted)[1], (LinkAction::Kept, "Kept"));
+    }
+
+    fn render(plans: Vec<Plan>) -> String {
+        let mut dom = VirtualDom::new_with_props(|plans: Vec<Plan>| rows(&plans, false), plans);
+        dom.rebuild_in_place();
+        dioxus::ssr::render(&dom)
+    }
+
+    fn plan(id: &str, label: &str, link_id: &str, link_label: &str) -> Plan {
+        serde_json::from_value(serde_json::json!({
+            "kind": "recording", "id": id, "label": label, "status": "would_delete",
+            "found": true, "protected": false, "protected_reason": null, "accepted_fire": false,
+            "consequence": null, "needs": [], "refusal": null, "bytes": 12,
+            "files": [{"path": "example/one/recording.db", "bytes": 12, "what": "recording"}],
+            "linked": [{"kind": "burn_report", "id": link_id, "label": link_label,
+                "action": "deleted", "note": "Goes with the recording."}]
+        }))
+        .unwrap()
+    }
+
+    // The station's labels name each item; an id is shown only where its label is missing.
+    #[test]
+    fn labels_replace_ids_and_ids_stand_in_only_for_missing_labels() {
+        let named = render(vec![plan(
+            "rec-17",
+            "Example recording",
+            "rep-17",
+            "Example report",
+        )]);
+        assert!(named.contains("Example recording") && named.contains("Example report"));
+        assert!(!named.contains(">rec-17<") && !named.contains(">rep-17<"));
+        assert!(!named.contains(">ID<"));
+        let unnamed = render(vec![plan("rec-18", " ", "rep-18", "")]);
+        assert!(unnamed.contains(">rec-18<") && unnamed.contains(">rep-18<"));
+        assert_eq!(unnamed.matches(">rec-18<").count(), 1);
     }
 }
