@@ -99,11 +99,13 @@
   }
 }
 
-/* Titles in the compact sidebar header get their own line at large text sizes. */
+/* Titles in the compact sidebar header get their own line at large text sizes,
+   also beside ABORT: the title moves below the buttons, which keep their row. */
 @media (max-width:900px) {
-  .gs26-dashboard-shell[data-navigation="sidebar"]:not(:has(.gs26-header-row [data-safety-control])) { container: sidebar-header / inline-size; }
-  .gs26-dashboard-shell[data-navigation="sidebar"]:not(:has(.gs26-header-row [data-safety-control])) .gs26-desktop-tab-title {
-    white-space: normal; text-overflow: clip;
+  .gs26-dashboard-shell[data-navigation="sidebar"] { container: sidebar-header / inline-size; }
+  /* A line as tall as the typeface: a title of several lines sets the row's height. */
+  .gs26-dashboard-shell[data-navigation="sidebar"] .gs26-desktop-tab-title {
+    white-space: normal; text-overflow: clip; line-height: 1.5;
   }
 }
 @container sidebar-header (max-width:380px) {

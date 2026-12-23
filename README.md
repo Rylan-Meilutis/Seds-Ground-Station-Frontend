@@ -154,7 +154,7 @@ Below the Motor settings, **File details** lists the supplied source and provide
 
 ## Checklists
 
-On narrow screens with larger text, the page name can appear below the toolbar. The navigation and Tools buttons stay in place. Checklist names and the buttons for managing and reading lists expand when their captions need another line.
+On narrow screens with larger text, the page name can appear below the toolbar, also for an operator whose toolbar shows ABORT; it is never cut off. The navigation, ABORT and Tools buttons stay on the toolbar row. Checklist names and the buttons for managing and reading lists expand when their captions need another line.
 
 A checklist marked as required before launch includes the station’s short
 grain summary. When file information is available, **View file details**

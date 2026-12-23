@@ -1,4 +1,4 @@
-// Check complete sidebar page names on the viewer's real toolbar.
+// Check complete sidebar page names on the real toolbar: a viewer's, and an operator's with ABORT.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -11,14 +11,20 @@ const titles = [
     ['detailed','Archive inventory and reading room details'],
 ];
 
-function measure(title, expected) {
+function measure(title, {expected, operator}) {
     const row = title.closest('.gs26-header-row');
     const bounds = title.getBoundingClientRect();
     const rowBounds = row.getBoundingClientRect();
     const visible = e => e.checkVisibility() && e.getBoundingClientRect().width>0;
     const buttons = [...row.querySelectorAll('button,summary')].filter(visible);
     const errors = [];
-    if (row.querySelector('[data-safety-control]')) errors.push('Unexpected toolbar for a viewer');
+    const safety = [...row.querySelectorAll('[data-safety-control]')].filter(visible);
+    if (!operator && safety.length) errors.push('Unexpected toolbar for a viewer');
+    if (operator && !safety.length) errors.push('Missing ABORT on the operator toolbar');
+    for (const control of safety) {
+        const r = control.getBoundingClientRect();
+        if (r.left < -.5 || r.right > innerWidth + .5 || r.top < rowBounds.top - .5) errors.push('ABORT outside the toolbar');
+    }
     if (title.textContent.trim()!==expected || !visible(title)) errors.push('Missing page title');
     const nodes = document.createTreeWalker(title,NodeFilter.SHOW_TEXT);
     const status = row.closest('.gs26-dashboard-shell').querySelector('.gs26-header-secondary');
@@ -58,14 +64,17 @@ async function checkSidebarHeadings() {
     const referenceFile=process.env.GS_UI_TITLE_REFERENCE;
     const reference=referenceFile ? JSON.parse(await fs.readFile(referenceFile,'utf8')).records : [];
     const layout=responses['/api/layout'];
+    const session=responses['/api/auth/session'];
+    const operatorSession={...session,body:{...session.body,username:'Example operator',roles:['admin']}};
     const stationLayout={...layout.body,main_tabs:['state',...titles.map(([id])=>id)],
         branding:{...layout.body.branding,tab_labels:{detailed:titles[2][1]}}};
     const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_BINARY});
     const records=[], failures=[];
     try {
         if(out)await fs.mkdir(out,{recursive:true});
-        for(const theme of ['light','dark']) {
-            const {page,log,close}=await openReports(browser,bundle,theme,{responses:{'/api/layout':{...layout,body:stationLayout}}});
+        for(const operator of [false,true])for(const theme of ['light','dark']) {
+            const extra=operator?{'/api/auth/session':operatorSession}:{};
+            const {page,log,close}=await openReports(browser,bundle,theme,{responses:{'/api/layout':{...layout,body:stationLayout},...extra}});
             try {
                 for(const [id,expected] of titles) {
                     await page.setViewportSize({width:1280,height:800});
@@ -81,8 +90,8 @@ async function checkSidebarHeadings() {
                         for(const scale of [1,2]) {
                             if(scale===2)await large(page,'body',true,2);
                             try {
-                                const name=[theme,id,width,scale].join('-');
-                                const observation=await title.evaluate(measure,expected);
+                                const name=(operator?'operator-':'')+[theme,id,width,scale].join('-');
+                                const observation=await title.evaluate(measure,{expected,operator});
                                 if(scale===1)normal=observation.fontPx;
                                 else assert.equal(observation.fontPx,normal*2,'Heading font must double');
                                 if(referenceFile) {
@@ -101,7 +110,7 @@ async function checkSidebarHeadings() {
                 await close();assert.deepEqual([log.writes,log.foreign,log.socketWrites,log.errors],[[],[],[],[]]);
             }
         }
-        assert.equal(records.length,48);
+        assert.equal(records.length,96);
         assert.deepEqual(failures,[],'Every page name must fit and clear its neighbors');
     } finally {
         await browser.close();
