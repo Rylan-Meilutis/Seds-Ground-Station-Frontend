@@ -2,7 +2,8 @@
 //! (GroundStation action policy `hitl_launch_reset`, to-do 413). The boards
 //! may still be in the launch state. The notice shows the station's text while
 //! the station reports it, and again as an alert when one of its commands (the
-//! manual valves) was just sent.
+//! manual valves, and the fill and dump test's Start and Open Dump and Vent)
+//! was just sent. The list is the station's (`commands`); the app keeps none.
 //!
 //! A warning only: it never holds, refuses, delays or changes a command. The
 //! press is recorded after the command went out (`note_sent`).
@@ -94,7 +95,7 @@ mod tests {
         serde_json::json!({
             "message": "Boards may still be launched.",
             "launch_seen_utc_ms": 42,
-            "commands": ["Dump", "NormallyOpen", "Pilot", "Nitrogen", "NitrogenClose", "Nitrous", "NitrousClose"]
+            "commands": ["Dump", "NormallyOpen", "Pilot", "Nitrogen", "NitrogenClose", "Nitrous", "NitrousClose", "StartFillDumpTest", "OpenDumpForTest"]
         })
     }
 
@@ -104,12 +105,41 @@ mod tests {
         let decoded = policy.hitl_launch_reset.clone().unwrap();
         assert_eq!(decoded.message, "Boards may still be launched.");
         assert_eq!(decoded.launch_seen_utc_ms, 42);
-        for cmd in ["Dump", "NormallyOpen", "Pilot", "Nitrogen", "NitrousClose"] {
+        for cmd in [
+            "Dump",
+            "NormallyOpen",
+            "Pilot",
+            "Nitrogen",
+            "NitrousClose",
+            "StartFillDumpTest",
+            "OpenDumpForTest",
+        ] {
             assert_eq!(warned_press(&policy, cmd), Some((cmd.to_owned(), 42)));
         }
-        for cmd in ["Abort", "Launch", "StartFill", "ResetLaunchLatch"] {
+        for cmd in [
+            "Abort",
+            "Launch",
+            "StartFill",
+            "ResetLaunchLatch",
+            "EndFillDumpTest",
+        ] {
             assert_eq!(warned_press(&policy, cmd), None, "{cmd}");
         }
+    }
+
+    #[test]
+    fn the_list_is_the_stations_only() {
+        // A station that lists only the manual valves (before to-do 697): the
+        // fill and dump test presses raise no alert; the app adds nothing.
+        let mut older = warning();
+        older["commands"] = serde_json::json!(["Dump", "Nitrous"]);
+        let policy = policy(Some(older));
+        assert_eq!(warned_press(&policy, "StartFillDumpTest"), None);
+        assert_eq!(warned_press(&policy, "OpenDumpForTest"), None);
+        assert_eq!(
+            warned_press(&policy, "Nitrous"),
+            Some(("Nitrous".into(), 42))
+        );
     }
 
     #[test]

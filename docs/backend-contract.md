@@ -608,9 +608,12 @@ HTFP), or the DAQ download's status while it is pending.
 HITL valve warning (GroundStation26 to-do 413): `action_policy.hitl_launch_reset`
 `{message, launch_seen_utc_ms, commands:[cmd]}` is present in HITL after a Launch
 until a Reset all boards completes. The app shows `message` as a notice on every
-page while it is present, and after a command in `commands` (the manual valves) was
+page while it is present, and after a command in `commands` was
 sent it adds an alert naming that command, until dismissed or the warning ends
-(`actions/hitl_launch_notice.rs`). A warning only: the press is sent exactly as
+(`actions/hitl_launch_notice.rs`). The station sends the list (the manual valves,
+and since GroundStation26 to-do 697 also `StartFillDumpTest` and `OpenDumpForTest`,
+whose alert shows after their confirmation was accepted and the command sent); the
+app keeps no copy of it. A warning only: the press is sent exactly as
 before, with no extra step or delay. Older stations omit the field: no notice.
 
 The command vocabulary is backend-defined (`layout.actions_tab`,
