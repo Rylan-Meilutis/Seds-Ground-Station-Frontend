@@ -188,7 +188,10 @@ Worked sequence (browser, signed-in operator):
 ## 3. Auth, session, discovery and local persistence
 
 The current session’s `permissions.view_data` determines whether the dashboard
-can open. The app asks for the guest session again after a sign-out or an
+can open. Before it opens, the app reads `GET /api/auth/session` once per station
+address (again only on an explicit retry or another address); saving the same
+address again, as the dashboard does when it mounts, does not repeat the read.
+The app asks for the guest session again after a sign-out or an
 expired login. A guest with this grant can browse and open the account form
 without leaving the page.
 

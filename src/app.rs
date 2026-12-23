@@ -648,7 +648,13 @@ pub fn Dashboard() -> Element {
         let current = attempt.peek().wrapping_add(1);
         attempt.set(current);
         auth_state.set(None);
-        let skip_tls = UrlConfig::_skip_tls_verify();
+        // For `base` itself, without reading the live address signal: a read
+        // here would subscribe this effect to it, and the dashboard re-saves
+        // a stored address when it mounts (same value). That write restarted
+        // this check and unmounted the dashboard, over and over ("Checking
+        // session..." with a stored address: every native launch, and a web
+        // tab opened after the address was saved).
+        let skip_tls = UrlConfig::skip_tls_verify_for_base(&base);
         let mut check = match auth::SessionCheck::start(&base) {
             Ok(check) => check,
             Err(error) => {
@@ -800,3 +806,7 @@ mod connect_settings_transition_tests;
 #[cfg(all(test, target_os = "linux", not(target_arch = "wasm32")))]
 #[path = "native_settings_route_mount_tests.rs"]
 mod native_settings_route_mount_tests;
+
+#[cfg(all(test, target_os = "linux", not(target_arch = "wasm32")))]
+#[path = "native_dashboard_session_check_tests.rs"]
+mod native_dashboard_session_check_tests;
