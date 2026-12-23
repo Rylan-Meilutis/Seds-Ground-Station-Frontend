@@ -10,10 +10,11 @@ import {large} from './lib/phone-width.mjs';
 import {launch,openStation,readJson,shots} from './lib/generic-settings-station.mjs';
 
 const viewports=[[320,800],[375,812],[430,932],[768,1024],[1280,800]];
+// The saved page is Replay (id `replay`; a layout's older `vehicle` still opens it).
 const routes={
     state:'Dashboard',checklists:'Checklists','connection-status':'Connection Status',detailed:'Detailed Info',
     'network-topology':'Network Topology',map:'Map',mission:'Mission Live','crew-voice':'Voice Chat',
-    'stream-manager':'Stream Manager',media:'Cameras & Recordings',vehicle:'3D replay',messages:'Messages',
+    'stream-manager':'Stream Manager',media:'Cameras & Recordings',replay:'Replay',messages:'Messages',
     notifications:'Notifications',warnings:'Warnings',errors:'Errors',data:'Data','data-export':'Data Export',
     'sequence-history':'Sequence history','live-diagrams':'System overview','raw-streams':'Raw streams',
     'flight-review':'Motor & flight',simulator:'Simulator',flightforge:'FlightForge',settings:'Settings',
@@ -247,7 +248,8 @@ async function historical(page,id,theme) {
         await picker.locator('[data-recording-id="cap-b"]').click();
         await picker.waitFor({state:'hidden'});
         const studio=page.getByRole('heading',{name:'2. Select data and export',exact:true}).locator('xpath=ancestor::section[1]');
-        await studio.getByText('Recording: cap-b',{exact:true}).waitFor();
+        // The studio names the recording by its label, not its id.
+        await studio.getByText('Recording: '+recording.label,{exact:true}).waitFor();
         await studio.evaluate(el=>el.dataset.qaStudio='cap-b');
         const scope='[data-qa-studio="cap-b"]';
         const session=await page.context().newCDPSession(page);
@@ -330,7 +332,10 @@ async function inspect(theme,id) {
         const clicks=await page.evaluate(()=>window.__auditClicks);
         navigation.push({id,theme,clicks,unexpectedLoads,foreignRequests,historyChanges});
         assert.deepEqual(foreignRequests,[],'Only the synthetic station origin may be requested');
-        assert(clicks.every(c=>c.allowed) && !unexpectedLoads.length && historyChanges.every(url=>url===initialUrl),'Unexpected navigation/activation');
+        // Replay writes its own canonical address (?tab=replay) in place: same document, same page.
+        const ownAddress=url=>{const next=new URL(url),first=new URL(initialUrl);
+            return next.origin===first.origin && next.pathname===first.pathname && [...next.searchParams.keys()].join()==='tab' && next.searchParams.get('tab')===route;};
+        assert(clicks.every(c=>c.allowed) && !unexpectedLoads.length && historyChanges.every(url=>url===initialUrl || ownAddress(url)),'Unexpected navigation/activation');
         if(extra.includes(id))assert.equal(await page.locator(main).getAttribute('data-workspace-tab'),'data-export');
     } finally {
         try {fixture.assertIsolated();assert.deepEqual(fixture.puts,[]);assert.deepEqual(fixture.records,[]);}

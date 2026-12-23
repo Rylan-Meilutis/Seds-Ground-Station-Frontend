@@ -425,6 +425,10 @@ async function states(theme) {
     },{responses:{'/api/fire_archive':authored}});
     const editable=structuredClone(cases.settingsAccess);editable.settings[0].editable=true;
     const access='/api/station/settings/access';
+    // Data Export reads the access list once per reader on entry: the archive's review
+    // grant, and the delete grant of Recordings and of the Fire archive
+    // (saved_data_delete::use_controls, one check per collection).
+    const entryReads=3;
     for(const grant of ['refused','allowed']){
         const response=grant==='allowed'?{status:200,body:editable}:{status:403,body:{reason:'Review unavailable.'}};
         await collect(theme,'permissions '+grant,async d=>{
@@ -435,7 +439,7 @@ async function states(theme) {
             await waitPaint(d.page);
             const decisions=archive.getByRole('button',{name:/^(?:Accept|Reject)$/});
             check(theme,grant+' review controls hidden before grant',await decisions.count()===0);
-            const requested=d.log.reads[access]===1;
+            const requested=d.log.reads[access]===entryReads;
             check(theme,grant+' reads the grant on direct entry',requested,d.log.reads[access]||0);
             const reply=requested?d.page.waitForResponse(res=>new URL(res.url()).pathname===access):null;
             release();
@@ -450,7 +454,7 @@ async function states(theme) {
                 check(theme,'one refusal reason',await archive.getByText('Review access unavailable.',{exact:true}).count()===1);
             }
             await matrix(d.page,'[data-fire-archive]','review-'+grant,theme,false);
-            check(theme,grant+' no extra requests',d.log.reads[access]===1);
+            check(theme,grant+' no extra requests',d.log.reads[access]===entryReads,d.log.reads[access]||0);
         },{responses:{[access]:response}});
     }
 }
