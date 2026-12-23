@@ -281,7 +281,7 @@ fixture+=String.raw`try {
    assert.equal(await resultBadge.isVisible(), true);
    assert.equal((await resultBadge.innerText()).trim(), 'SIMULATION');
    // The figures are the run's.
-   assert.equal(await result.locator('[data-sim-stat="apogee"] strong').innerText(),Math.round(stats.apogee_m)+' m');
+   assert.equal(await result.locator('[data-sim-stat="apogee"] strong').innerText(),Math.round(stats.apogee_m).toLocaleString('en-US')+' m');
    assert.equal(await result.locator('[data-sim-stat="max-mach"] strong').innerText(),stats.max_mach.toFixed(2));
    assert.equal(await result.locator('[data-sim-stat="max-accel"] strong').innerText(),stats.max_accel_g.toFixed(1)+' g');
    assert.equal(await result.locator('[data-sim-check]').count(),flightRun.result.checks.length);

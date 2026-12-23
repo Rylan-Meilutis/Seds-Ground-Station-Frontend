@@ -31,7 +31,17 @@ pub(in crate::telemetry_dashboard) static STATUS: GlobalSignal<Option<Value>> =
 fn num(v: &Value, digits: usize, unit: &str) -> String {
     v.as_f64()
         .filter(|x| x.is_finite())
-        .map(|x| format!("{x:.digits$}{unit}"))
+        .map(|x| {
+            // Thousands grouped ("1,905 m"); smaller numbers and coordinates as typed.
+            if x.abs() >= 1000.0 {
+                format!(
+                    "{}{unit}",
+                    crate::telemetry_dashboard::number_text::grouped(x, digits)
+                )
+            } else {
+                format!("{x:.digits$}{unit}")
+            }
+        })
         .unwrap_or_else(|| "—".into())
 }
 
