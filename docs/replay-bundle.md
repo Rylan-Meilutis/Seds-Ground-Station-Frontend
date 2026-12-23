@@ -419,6 +419,19 @@ checked by `scripts/check_review_port.py` (and `tests/test_review_port.py`
 when a GroundStation26 checkout is next to this one); `burn.rs`, `data.rs`,
 `motor.rs`, `flight.rs`, `export.rs` and `review/mod.rs` are ports. The time
 the station would stamp (`created_ms`, `generated_ms`) is the device's clock.
+
+The station stamps the motor setup it is configured with into every burn
+report it computes (`motor_setup`, GroundStation26 `motor_provider::Setup`;
+`review/motor_setup.rs` ports it with `mismatch`). Offline that setup is the
+one in the bundle's own review, `derived/flight_review.json`
+`motor.report.motor_setup` (the station's when it made the bundle), copied
+field for field; a bundle whose review has none gives reports without
+`motor_setup`. `predicted_unavailable` gives the station's reasons for no
+prediction (no 50 kg cell, no tank pressure at ignition, no fill reading or
+tank state); past those checks, without a bundled model it is the setup's
+`refusal` (the station's provider gave the same answer), else "The motor
+prediction of a custom window needs the station: a replay bundle carries no
+motor model." (offline only: the station would have predicted).
 The hybrid model's floating point runs on the platform's math library: the
 golden tests run natively (as the station does); a browser's results may
 differ in the last digits of the predicted curve.

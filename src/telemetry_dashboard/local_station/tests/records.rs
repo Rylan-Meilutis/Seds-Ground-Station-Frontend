@@ -438,3 +438,63 @@ fn firmware_mode_and_review_are_answered_from_the_session() {
         "only the live-only routes asked here were not served"
     );
 }
+
+/// A custom window's burn report carries the motor setup of the bundle's own
+/// review (`derived/flight_review.json`), as the station stamps its own; a
+/// bundle without one gives none. With no model and no refusal, the offline
+/// review says the prediction needs the station.
+#[test]
+fn offline_review_takes_the_motor_setup_from_the_bundles_review() {
+    let requests: Value = serde_json::from_slice(&export_fixture("review/requests.json")).unwrap();
+    let path = requests
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["file"] == "review/fire-burn-summary.json")
+        .and_then(|r| r["path"].as_str())
+        .unwrap()
+        .to_owned();
+    let bytes = export_fixture("review/test_fire.gsreplay");
+    let report = |review: Option<Value>| -> Value {
+        let mut files = bundle::unzip(&bytes).unwrap();
+        files.remove("derived/flight_review.json");
+        if let Some(review) = review {
+            files.insert(
+                "derived/flight_review.json".into(),
+                serde_json::to_vec(&review).unwrap(),
+            );
+        }
+        let csv = std::rc::Rc::new(files["data/telemetry.csv"].clone());
+        let manifest: Value = serde_json::from_slice(&files["manifest.json"]).unwrap();
+        let recording = manifest["source"]["recording"].as_str().unwrap();
+        let inputs = exports::ExportInputs::from_bundle(recording, csv, &files);
+        let file = exports::answer_at(&inputs, &path, 0).unwrap().unwrap();
+        let review: Value = serde_json::from_slice(&file.bytes).unwrap();
+        review["motor"]["report"].clone()
+    };
+    let none = report(None);
+    assert!(none.get("motor_setup").is_none(), "{}", none["motor_setup"]);
+    let needs = "The motor prediction of a custom window needs the station: a replay bundle carries no motor model.";
+    assert_eq!(none["predicted_unavailable"], needs);
+    let setup = serde_json::json!({
+        "provider": "flightforge", "provider_label": "FlightForge 1.5.0",
+        "motor": {"name": "a.motor", "sha256": "0123456789abcdef"},
+        "grain": "g", "grain_label": "G", "grain_source": "setting",
+        "purpose": "static_fire", "motor_source": "setting",
+        "motor_reason": "set by someone", "refusal": null
+    });
+    let given = report(Some(
+        serde_json::json!({"motor": {"report": {"motor_setup": setup}}}),
+    ));
+    let mut expected = setup.clone();
+    expected["motor"]["sha256_short"] = "0123456789ab".into();
+    assert_eq!(given["motor_setup"], expected);
+    assert_eq!(given["predicted_unavailable"], needs);
+    assert!(
+        given["flags"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|f| f != "motor_setup_mismatch")
+    );
+}

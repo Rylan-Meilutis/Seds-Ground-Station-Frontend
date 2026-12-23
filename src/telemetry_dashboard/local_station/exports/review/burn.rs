@@ -5,6 +5,7 @@
 use super::chamber_source;
 use super::channels;
 use super::merge::{self, Channel, Sample, Source};
+use super::motor_setup;
 use super::phases;
 use super::tank_source;
 use super::thrust::{self, Flag};
@@ -155,6 +156,13 @@ pub struct BurnReport {
     /// The hybrid motor model's prediction for this fill and tank pressure, for the overlay.
     #[serde(default)]
     pub predicted: Option<Predicted>,
+    /// Why there is no prediction (no fill reading, no tank pressure, the motor setup's refusal, ...).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub predicted_unavailable: Option<String>,
+    /// The motor setup (provider, motor file, grain) of the station that made the bundle
+    /// (`motor_setup.rs`); absent when the bundle's review has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motor_setup: Option<motor_setup::Setup>,
     /// A thrust load cell was over range (beyond the ADC's full scale) for
     /// longer than can be bridged inside the burn: the impulse is a lower
     /// bound (above +full scale) or unknown there.
@@ -257,6 +265,34 @@ pub(crate) fn comparison_row(
 }
 
 impl BurnReport {
+    /// GroundStation26 `compute`'s `.with_motor_setup(current_setup())`: the
+    /// setup set by `motor_setup::use_setup` (the bundle's), if any.
+    pub(crate) fn with_current_motor_setup(self) -> Self {
+        match motor_setup::current_setup() {
+            Some(setup) => self.with_motor_setup((*setup).clone()),
+            None => self,
+        }
+    }
+
+    /// GroundStation26 `BurnReport::with_motor_setup`: stamps the motor setup
+    /// and flags a prediction made with another provider, motor file version
+    /// or grain (`motor_setup_mismatch`).
+    pub(crate) fn with_motor_setup(mut self, setup: motor_setup::Setup) -> Self {
+        const CODE: &str = "motor_setup_mismatch";
+        self.quality_flags.retain(|f| f.code != CODE);
+        self.flags.retain(|c| c != CODE);
+        if let Some(why) = self
+            .predicted
+            .as_ref()
+            .and_then(|p| motor_setup::mismatch(&setup, p))
+        {
+            self.quality_flags.push(Flag::new(CODE, "warn", why));
+            self.flags.push(CODE.into());
+        }
+        self.motor_setup = Some(setup);
+        self
+    }
+
     /// GroundStation26 `BurnReport::with_comparison`: the measured-thrust
     /// label and the prediction against the measured burn.
     pub(crate) fn with_comparison(mut self) -> Self {
@@ -432,7 +468,8 @@ pub(crate) fn over_range_gaps(series: &[Sample]) -> Vec<OverRangeGap> {
     gaps
 }
 
-/// The hybrid motor model's prediction of a burn (docs/hybrid-motor-model.md section 7).
+/// The motor provider's prediction of a burn (GroundStation26 `burn_report::Predicted`): offline, only the
+/// hybrid motor model a bundle of an earlier station carries (docs/hybrid-motor-model.md section 7).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Predicted {
     pub model: String,
@@ -454,37 +491,58 @@ pub struct Predicted {
     pub vapor_burn_s: Option<f64>,
     #[serde(default)]
     pub transition_s: Option<f64>,
+    /// `flightforge` or `built-in`, and its label ("FlightForge 0.1.0", "Built-in model"). Absent in reports saved
+    /// before providers existed (the built-in model) and in the bundle model's predictions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_label: Option<String>,
+    /// The motor file burned and the SHA-256 that identifies its version.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motor_file: Option<motor_setup::MotorFile>,
+    /// Where `grain` came from: `record`, `setting` or `motor_file_default`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grain_source: Option<String>,
 }
 
-/// The calibrated model's burn for a fill reading and an ignition tank pressure (saturated N2O).
-pub(crate) fn predict(fill_kg: f64, tank_psig: f64, ambient_pa: f64) -> Option<Predicted> {
+/// The calibrated model's burn for a fill reading and an ignition tank pressure (saturated N2O), or why there is
+/// none (the station's words).
+pub(crate) fn predict(fill_kg: f64, tank_psig: f64, ambient_pa: f64) -> Result<Predicted, String> {
     use super::hybrid;
     if !(tank_psig > 20.0) {
-        return None;
+        return Err("No tank pressure at ignition for a prediction.".into());
     }
     let tank_c = hybrid::tsat((tank_psig + 14.696) * hybrid::PSI) - 273.15;
     predict_for(fill_kg, tank_c, 0.0, None, ambient_pa)
 }
 
 /// The calibrated model's burn for archived conditions: fill reading, tank temperature, supercharge and grain
-/// (None = the spec's fire grain).
+/// (None = the spec's fire grain), or why there is none.
+///
+/// The station asks its motor provider (GroundStation26 `motor_provider::predict_with`); offline only a bundle of
+/// an earlier station has a model. Without it: the refusal of the station's motor setup when it had one (the
+/// provider's own answer), else [`NEEDS_STATION`].
 pub(crate) fn predict_for(
     fill_kg: f64,
     tank_c: f64,
     supercharge_psig: f64,
     grain: Option<&str>,
     ambient_pa: f64,
-) -> Option<Predicted> {
+) -> Result<Predicted, String> {
     use super::hybrid;
-    if !(fill_kg > 0.1 && tank_c.is_finite()) {
-        return None;
+    if !(fill_kg > 0.1 && tank_c.is_finite() && ambient_pa > 0.0) {
+        return Err("No fill reading or tank state for a prediction.".into());
     }
     // Without the model: the measured burn with no predicted curve, as the station answers.
-    let model = MODEL.with(|m| m.borrow().clone())?;
+    let Some(model) = MODEL.with(|m| m.borrow().clone()) else {
+        return Err(motor_setup::current_setup()
+            .and_then(|s| s.refusal.clone())
+            .unwrap_or_else(|| NEEDS_STATION.into()));
+    };
     let grain = grain
         .filter(|g| model.spec["grains"].get(*g).is_some())
         .unwrap_or(model.fire_grain());
-    let p = hybrid::Params::from_spec(&model.spec, Some(grain), true).ok()?;
+    let p = hybrid::Params::from_spec(&model.spec, Some(grain), true)?;
     let b = hybrid::simulate(
         &p,
         &model.data,
@@ -508,7 +566,7 @@ pub(crate) fn predict_for(
     };
     let phases = model_phases(&b);
     let r2 = |x: f64| (x * 100.0).round() / 100.0;
-    Some(Predicted {
+    Ok(Predicted {
         liquid_burn_s: phases.map(|p| r2(p.0)),
         vapor_burn_s: phases.map(|p| r2(p.1)),
         transition_s: phases.map(|p| r2(p.0)),
@@ -522,8 +580,16 @@ pub(crate) fn predict_for(
         curve: pick(&|s| s.thrust),
         tank_curve: pick(&|s| s.p_tank / hybrid::PSI - 14.696),
         chamber_curve: pick(&|s| (s.pc - ambient_pa) / hybrid::PSI),
+        provider: None,
+        provider_label: None,
+        motor_file: None,
+        grain_source: None,
     })
 }
+
+/// `predicted_unavailable` of a window whose burn the station would predict with its motor provider: a bundle
+/// carries no motor model (docs/replay-bundle.md, "Review of a custom window").
+pub(crate) const NEEDS_STATION: &str = "The motor prediction of a custom window needs the station: a replay bundle carries no motor model.";
 
 /// 0.1 s bin medians of (t, value) from 0 to `end` s.
 fn binned(points: &[(f64, f64)], end: f64) -> Vec<[f64; 2]> {
@@ -1145,9 +1211,15 @@ pub(crate) fn compute(inputs: &Inputs, meta: Meta) -> Result<BurnReport, String>
     let fill_kg = (!kg50_absent).then_some((thrust.kg50_pre_kg * 1000.0).round() / 1000.0);
     let fill_after_kg = (!kg50_absent).then_some((thrust.kg50_post_kg * 1000.0).round() / 1000.0);
     // The stand's ambient is not measured here: a standard 99 kPa site (the spec's test_ambient_pa).
-    let predicted = tank_at
-        .filter(|_| !kg50_absent)
-        .and_then(|p| predict(thrust.kg50_pre_kg, p, 99_000.0));
+    let prediction = match tank_at {
+        _ if kg50_absent => Err("No fill reading (no 50 kg cell) for a prediction.".to_owned()),
+        Some(p) => predict(thrust.kg50_pre_kg, p, 99_000.0),
+        None => Err("No tank pressure at ignition for a prediction.".to_owned()),
+    };
+    let (predicted, predicted_unavailable) = match prediction {
+        Ok(p) => (Some(p), None),
+        Err(why) => (None, Some(why)),
+    };
     let consumed = thrust.kg50_pre_kg - thrust.kg50_post_kg;
     let consumed =
         (!kg50_absent && consumed > 0.05).then_some((consumed * 1000.0).round() / 1000.0);
@@ -1314,6 +1386,8 @@ pub(crate) fn compute(inputs: &Inputs, meta: Meta) -> Result<BurnReport, String>
         tank_curve,
         chamber_curve,
         predicted,
+        predicted_unavailable,
+        motor_setup: None,
         impulse_lower_bound,
         over_range_gap_s: over_range_gap_ms as f64 / 1000.0,
         tank_psi_max,
@@ -1330,6 +1404,7 @@ pub(crate) fn compute(inputs: &Inputs, meta: Meta) -> Result<BurnReport, String>
         comparison: Vec::new(),
         channels: channel_records,
     }
+    .with_current_motor_setup()
     .with_comparison())
 }
 
