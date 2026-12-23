@@ -1,11 +1,15 @@
 //! GroundStation26 `motor_provider.rs`: the motor setup a burn report carries
 //! (`Setup`, `MotorFile`) and the `motor_setup_mismatch` check (`mismatch`).
 //!
-//! The station stamps the setup it is configured with when it computes a
-//! report. Offline there is no station configuration: the setup is the one
-//! the station stamped into the bundle's own review
-//! (`derived/flight_review.json` `motor.report.motor_setup`), the station's
-//! setup when it made the bundle. A bundle without one gives reports without
+//! The station's reports carry the recording's setup: the capture's stamp,
+//! else the station's setup for the recording's purpose (GroundStation26
+//! `motor_provider::review_setup`). Offline there is no station
+//! configuration: the bundle's `derived/review_inputs.json` carries that
+//! setup (`motor_setup`) and why the station could not predict for the
+//! recording's purpose (`prediction_refusal`) as they were at export. A
+//! bundle from before those keys falls back to the setup in its own review
+//! (`derived/flight_review.json` `motor.report.motor_setup`) and that
+//! setup's refusal; a bundle with neither gives reports without
 //! `motor_setup`, as a report saved before setups existed reads.
 use super::burn::Predicted;
 use serde::{Deserialize, Serialize};
@@ -80,19 +84,60 @@ pub(crate) fn from_review(review: &serde_json::Value) -> Option<Setup> {
     serde_json::from_value(review.pointer("/motor/report/motor_setup")?.clone()).ok()
 }
 
+/// What the station that made a bundle says about the motor of a review of
+/// its recording.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Station {
+    /// The setup its burn reports carry (GroundStation26 `review_setup`).
+    pub setup: Option<Setup>,
+    /// Why its motor provider could not predict for the recording's purpose
+    /// (None: it could).
+    pub prediction_refusal: Option<String>,
+}
+
+impl Station {
+    /// From the review inputs (`motor_setup`, `prediction_refusal`); a bundle
+    /// from before those keys: the bundle's own review (`review`) and its
+    /// setup's refusal.
+    pub(crate) fn from_bundle(inputs: &serde_json::Value, review: Option<&[u8]>) -> Self {
+        if inputs.get("motor_setup").is_some_and(|v| !v.is_null()) {
+            return Self {
+                setup: serde_json::from_value(inputs["motor_setup"].clone()).ok(),
+                prediction_refusal: inputs["prediction_refusal"].as_str().map(str::to_owned),
+            };
+        }
+        let setup = review
+            .and_then(|b| serde_json::from_slice::<serde_json::Value>(b).ok())
+            .and_then(|v| from_review(&v));
+        Self {
+            prediction_refusal: setup.as_ref().and_then(|s| s.refusal.clone()),
+            setup,
+        }
+    }
+}
+
 thread_local! {
-    static SETUP: RefCell<Option<Rc<Setup>>> = const { RefCell::new(None) };
+    static STATION: RefCell<Option<Rc<Station>>> = const { RefCell::new(None) };
 }
 
-/// Sets the setup the reports computed on this thread carry (the station's
-/// `current_setup`).
-pub(crate) fn use_setup(setup: Option<Rc<Setup>>) {
-    SETUP.with(|s| *s.borrow_mut() = setup);
+/// Sets what the reports computed on this thread take from the station
+/// (GroundStation26 `review_setup` and its provider's refusal).
+pub(crate) fn use_station(station: Option<Rc<Station>>) {
+    STATION.with(|s| *s.borrow_mut() = station);
 }
 
-/// The setup set by [`use_setup`].
-pub(crate) fn current_setup() -> Option<Rc<Setup>> {
-    SETUP.with(|s| s.borrow().clone())
+/// The setup set by [`use_station`], if any.
+pub(crate) fn current_setup() -> Option<Setup> {
+    STATION.with(|s| s.borrow().as_ref().and_then(|s| s.setup.clone()))
+}
+
+/// The refusal set by [`use_station`], if any.
+pub(crate) fn prediction_refusal() -> Option<String> {
+    STATION.with(|s| {
+        s.borrow()
+            .as_ref()
+            .and_then(|s| s.prediction_refusal.clone())
+    })
 }
 
 /// Why a prediction does not match the stamped setup (another provider,

@@ -17,7 +17,7 @@
 //! | `hybrid.rs` | `shared/flight_predictor/src/hybrid.rs` (GroundStation26) up to "committed model files" | copy |
 //! | `burn.rs` | `burn_report.rs`: types, inputs, `compute`, `predict` | port (model from the bundle) |
 //! | `data.rs`, `motor.rs`, `flight.rs`, `export.rs` | `flight_review/{data,motor,flight,export}.rs` | ports |
-//! | `motor_setup.rs` | `motor_provider.rs`: `Setup`, `MotorFile`, `mismatch` (the setup from the bundle's review) | port |
+//! | `motor_setup.rs` | `motor_provider.rs`: `Setup`, `MotorFile`, `mismatch` (the setup and refusal from the review inputs) | port |
 //! | this file | `flight_review.rs`: `load` (custom range), the export windows | port |
 //!
 //! `scripts/check_review_port.py` checks the copies against a
@@ -161,8 +161,9 @@ pub(crate) struct Inputs {
     data: Data,
     extra_daq: Vec<(Channel, Sample)>,
     model: Option<Rc<burn::Model>>,
-    /// The motor setup of the station that made the bundle, from its review.
-    setup: Option<Rc<motor_setup::Setup>>,
+    /// The motor setup and prediction refusal of the station that made the
+    /// bundle (`motor_setup::Station::from_bundle`).
+    station: Rc<motor_setup::Station>,
 }
 
 /// A value as the inputs carry it (over range: "OVR" / "-OVR").
@@ -269,10 +270,7 @@ impl Inputs {
             data,
             extra_daq,
             model,
-            setup: review
-                .and_then(|b| serde_json::from_slice::<Value>(b).ok())
-                .and_then(|v| motor_setup::from_review(&v))
-                .map(Rc::new),
+            station: Rc::new(motor_setup::Station::from_bundle(&v, review)),
         })
     }
 }
@@ -327,7 +325,7 @@ fn load(
     review.data_from_ms = data.first_ms();
     review.data_to_ms = data.last_ms();
     burn::use_model(inputs.model.clone());
-    motor_setup::use_setup(inputs.setup.clone());
+    motor_setup::use_station(Some(inputs.station.clone()));
     review.motor = motor::view(
         &data,
         motor::Context {
@@ -343,7 +341,7 @@ fn load(
         },
     );
     burn::use_model(None);
-    motor_setup::use_setup(None);
+    motor_setup::use_station(None);
     review.flight = flight::compute(&data, review.provenance.as_deref());
     if let Some(f) = &mut review.flight {
         f.simulated |= review.flight_simulated;
@@ -446,10 +444,10 @@ pub(crate) fn export(
         );
         let name = format!("motor-{}.zip", export::file_stem(&loaded.review.label));
         burn::use_model(inputs.model.clone());
-        motor_setup::use_setup(inputs.setup.clone());
+        motor_setup::use_station(Some(inputs.station.clone()));
         let bytes = export::motor_bundle(&loaded.data, &loaded.extra_daq, &view, prov);
         burn::use_model(None);
-        motor_setup::use_setup(None);
+        motor_setup::use_station(None);
         Ok((name, bytes))
     } else {
         let Some(summary) = loaded.review.flight.clone() else {

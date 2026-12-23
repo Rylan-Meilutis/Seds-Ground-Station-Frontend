@@ -159,8 +159,9 @@ pub struct BurnReport {
     /// Why there is no prediction (no fill reading, no tank pressure, the motor setup's refusal, ...).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub predicted_unavailable: Option<String>,
-    /// The motor setup (provider, motor file, grain) of the station that made the bundle
-    /// (`motor_setup.rs`); absent when the bundle's review has none.
+    /// The recording's motor setup (provider, motor file, grain): the capture's stamp, else the station's setup
+    /// for the recording's purpose, as the bundle's review inputs carry it (`motor_setup.rs`); absent when the
+    /// bundle has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub motor_setup: Option<motor_setup::Setup>,
     /// A thrust load cell was over range (beyond the ADC's full scale) for
@@ -265,11 +266,11 @@ pub(crate) fn comparison_row(
 }
 
 impl BurnReport {
-    /// GroundStation26 `compute`'s `.with_motor_setup(current_setup())`: the
-    /// setup set by `motor_setup::use_setup` (the bundle's), if any.
+    /// GroundStation26 `compute`'s `.with_motor_setup(review_setup(stamp, purpose))`: the setup set by
+    /// `motor_setup::use_station` (the bundle's review inputs), if any.
     pub(crate) fn with_current_motor_setup(self) -> Self {
         match motor_setup::current_setup() {
-            Some(setup) => self.with_motor_setup((*setup).clone()),
+            Some(setup) => self.with_motor_setup(setup),
             None => self,
         }
     }
@@ -519,9 +520,10 @@ pub(crate) fn predict(fill_kg: f64, tank_psig: f64, ambient_pa: f64) -> Result<P
 /// The calibrated model's burn for archived conditions: fill reading, tank temperature, supercharge and grain
 /// (None = the spec's fire grain), or why there is none.
 ///
-/// The station asks its motor provider (GroundStation26 `motor_provider::predict_with`); offline only a bundle of
-/// an earlier station has a model. Without it: the refusal of the station's motor setup when it had one (the
-/// provider's own answer), else [`NEEDS_STATION`].
+/// The station asks its motor provider for the recording's purpose (GroundStation26
+/// `motor_provider::predict_with_purpose`); offline only a bundle of an earlier station has a model. Without it:
+/// why the station's provider could not predict for that purpose at export (`prediction_refusal`, the provider's
+/// own answer), else [`NEEDS_STATION`].
 pub(crate) fn predict_for(
     fill_kg: f64,
     tank_c: f64,
@@ -535,9 +537,7 @@ pub(crate) fn predict_for(
     }
     // Without the model: the measured burn with no predicted curve, as the station answers.
     let Some(model) = MODEL.with(|m| m.borrow().clone()) else {
-        return Err(motor_setup::current_setup()
-            .and_then(|s| s.refusal.clone())
-            .unwrap_or_else(|| NEEDS_STATION.into()));
+        return Err(motor_setup::prediction_refusal().unwrap_or_else(|| NEEDS_STATION.into()));
     };
     let grain = grain
         .filter(|g| model.spec["grains"].get(*g).is_some())

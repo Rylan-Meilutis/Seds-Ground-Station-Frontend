@@ -388,6 +388,7 @@ what the station's review reads from the recording, for its whole span:
 {"format": "seds-gs-review-inputs", "version": 1,
  "id": "…", "source_kind": "capture", "label": "Launch", "mode": "test_fire", "provenance": "hardware", "simulated": false,
  "plan": {…}, "planner_prediction": {…},
+ "motor_setup": {"provider": "built-in", "purpose": "static_fire", …}, "prediction_refusal": "…",
  "station_software": "groundstation_backend 0.1.0",
  "types": ["LOADCELL_WEIGHT_KG", …], "senders": ["DAQ", …],
  "rows": [[t_ms, type_index, sender_index, [values…]], [t_ms, …, […], "payload"], …],
@@ -408,6 +409,13 @@ what the station's review reads from the recording, for its whole span:
   manifest (`null`/`false` for other recordings). `planner_prediction` is the
   apogee planner's motor for `plan` (`motor::planner_prediction`), used when a
   window holds no burn.
+- `motor_setup`: the setup the station's review of this recording stamps
+  into its burn report (GroundStation26 `motor_provider::review_setup`): the
+  capture's `details.motor_setup`, else the station's setup at export for
+  the recording's purpose (its recorded station mode, else the stamp's
+  `purpose`, else the station's mode at export). `prediction_refusal`: why
+  the station's motor provider could not predict for that purpose at export
+  (`null` when it could). Bundles from before these keys have neither.
 
 For a request with a window the UI clips the rows as the station clips its
 read (`Data::clip`), runs the station's review (burn report, hybrid model
@@ -420,18 +428,22 @@ when a GroundStation26 checkout is next to this one); `burn.rs`, `data.rs`,
 `motor.rs`, `flight.rs`, `export.rs` and `review/mod.rs` are ports. The time
 the station would stamp (`created_ms`, `generated_ms`) is the device's clock.
 
-The station stamps the motor setup it is configured with into every burn
-report it computes (`motor_setup`, GroundStation26 `motor_provider::Setup`;
-`review/motor_setup.rs` ports it with `mismatch`). Offline that setup is the
-one in the bundle's own review, `derived/flight_review.json`
-`motor.report.motor_setup` (the station's when it made the bundle), copied
-field for field; a bundle whose review has none gives reports without
+The station's burn reports carry the recording's motor setup (`motor_setup`,
+GroundStation26 `motor_provider::Setup`; `review/motor_setup.rs` ports it
+with `mismatch`): the capture's stamp, else its own setup for the
+recording's purpose; its prediction uses the motor for that purpose, never
+the station's mode now. Offline the setup is the review inputs'
+`motor_setup`, copied field for field. A bundle from before that key falls
+back to the setup in its own review, `derived/flight_review.json`
+`motor.report.motor_setup`; one with neither gives reports without
 `motor_setup`. `predicted_unavailable` gives the station's reasons for no
 prediction (no 50 kg cell, no tank pressure at ignition, no fill reading or
-tank state); past those checks, without a bundled model it is the setup's
-`refusal` (the station's provider gave the same answer), else "The motor
-prediction of a custom window needs the station: a replay bundle carries no
-motor model." (offline only: the station would have predicted).
+tank state); past those checks, without a bundled model it is the review
+inputs' `prediction_refusal` (the station's provider gave that answer for
+the recording's purpose; an older bundle: its review setup's `refusal`),
+else "The motor prediction of a custom window needs the station: a replay
+bundle carries no motor model." (offline only: the station would have
+predicted).
 The hybrid model's floating point runs on the platform's math library: the
 golden tests run natively (as the station does); a browser's results may
 differ in the last digits of the predicted curve.

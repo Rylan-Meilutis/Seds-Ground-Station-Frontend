@@ -439,12 +439,16 @@ fn firmware_mode_and_review_are_answered_from_the_session() {
     );
 }
 
-/// A custom window's burn report carries the motor setup of the bundle's own
-/// review (`derived/flight_review.json`), as the station stamps its own; a
-/// bundle without one gives none. With no model and no refusal, the offline
-/// review says the prediction needs the station.
+/// A custom window's burn report carries the motor setup in the bundle's
+/// review inputs (the capture's stamp, else the station's setup for the
+/// recording's purpose) and, with no model, their `prediction_refusal` (null:
+/// the prediction needs the station). A bundle from before those keys falls
+/// back to the setup of its own review (`derived/flight_review.json`) and
+/// that setup's refusal; one with neither gives no `motor_setup`.
 #[test]
-fn offline_review_takes_the_motor_setup_from_the_bundles_review() {
+fn offline_review_takes_the_motor_setup_from_the_review_inputs() {
+    const INPUTS: &str = "derived/review_inputs.json";
+    const REVIEW: &str = "derived/flight_review.json";
     let requests: Value = serde_json::from_slice(&export_fixture("review/requests.json")).unwrap();
     let path = requests
         .as_array()
@@ -455,14 +459,23 @@ fn offline_review_takes_the_motor_setup_from_the_bundles_review() {
         .unwrap()
         .to_owned();
     let bytes = export_fixture("review/test_fire.gsreplay");
-    let report = |review: Option<Value>| -> Value {
+    let bundled: Value = serde_json::from_slice(&bundle::unzip(&bytes).unwrap()[INPUTS]).unwrap();
+    // The fixture capture has no stamp: the station's setup for its test_fire mode.
+    assert_eq!(bundled["motor_setup"]["purpose"], "static_fire");
+    let report = |inputs: Option<(Value, Value)>, review: Option<Value>| -> Value {
         let mut files = bundle::unzip(&bytes).unwrap();
-        files.remove("derived/flight_review.json");
+        let mut doc = bundled.clone();
+        let fields = doc.as_object_mut().unwrap();
+        fields.remove("motor_setup");
+        fields.remove("prediction_refusal");
+        if let Some((setup, refusal)) = inputs {
+            fields.insert("motor_setup".into(), setup);
+            fields.insert("prediction_refusal".into(), refusal);
+        }
+        files.insert(INPUTS.into(), serde_json::to_vec(&doc).unwrap());
+        files.remove(REVIEW);
         if let Some(review) = review {
-            files.insert(
-                "derived/flight_review.json".into(),
-                serde_json::to_vec(&review).unwrap(),
-            );
+            files.insert(REVIEW.into(), serde_json::to_vec(&review).unwrap());
         }
         let csv = std::rc::Rc::new(files["data/telemetry.csv"].clone());
         let manifest: Value = serde_json::from_slice(&files["manifest.json"]).unwrap();
@@ -472,24 +485,26 @@ fn offline_review_takes_the_motor_setup_from_the_bundles_review() {
         let review: Value = serde_json::from_slice(&file.bytes).unwrap();
         review["motor"]["report"].clone()
     };
-    let none = report(None);
-    assert!(none.get("motor_setup").is_none(), "{}", none["motor_setup"]);
     let needs = "The motor prediction of a custom window needs the station: a replay bundle carries no motor model.";
-    assert_eq!(none["predicted_unavailable"], needs);
-    let setup = serde_json::json!({
+    let stamp = serde_json::json!({
         "provider": "flightforge", "provider_label": "FlightForge 1.5.0",
         "motor": {"name": "a.motor", "sha256": "0123456789abcdef"},
         "grain": "g", "grain_label": "G", "grain_source": "setting",
         "purpose": "static_fire", "motor_source": "setting",
-        "motor_reason": "set by someone", "refusal": null
+        "motor_reason": "set by someone", "refusal": "stamped refusal"
     });
-    let given = report(Some(
-        serde_json::json!({"motor": {"report": {"motor_setup": setup}}}),
-    ));
-    let mut expected = setup.clone();
+    let mut expected = stamp.clone();
     expected["motor"]["sha256_short"] = "0123456789ab".into();
+    let review = serde_json::json!({"motor": {"report": {"motor_setup": stamp}}});
+
+    // The review inputs win over the bundle's review; the reason is the
+    // station's refusal for the purpose, not the stamp's.
+    let given = report(
+        Some((stamp.clone(), "provider refusal".into())),
+        Some(serde_json::json!({})),
+    );
     assert_eq!(given["motor_setup"], expected);
-    assert_eq!(given["predicted_unavailable"], needs);
+    assert_eq!(given["predicted_unavailable"], "provider refusal");
     assert!(
         given["flags"]
             .as_array()
@@ -497,4 +512,16 @@ fn offline_review_takes_the_motor_setup_from_the_bundles_review() {
             .iter()
             .all(|f| f != "motor_setup_mismatch")
     );
+    // The station could have predicted: offline it needs the station.
+    let given = report(Some((stamp.clone(), Value::Null)), None);
+    assert_eq!(given["motor_setup"], expected);
+    assert_eq!(given["predicted_unavailable"], needs);
+
+    // An older bundle: its review's setup and that setup's refusal.
+    let older = report(None, Some(review));
+    assert_eq!(older["motor_setup"], expected);
+    assert_eq!(older["predicted_unavailable"], "stamped refusal");
+    let none = report(None, None);
+    assert!(none.get("motor_setup").is_none(), "{}", none["motor_setup"]);
+    assert_eq!(none["predicted_unavailable"], needs);
 }
