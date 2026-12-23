@@ -50,6 +50,11 @@ fixture+=String.raw`try {
    if(scene==='actions'){await page.getByRole('button',{name:/Choose tab/}).click();await page.getByRole('button',{name:'Actions',exact:true}).click();}
    const target=scene==='turbo'?page.getByRole('button',{name:'Supercharge',exact:true}):page.getByRole('button',{name:'Clear GSE abort',exact:true});
    await target.waitFor();assert.equal(await target.count(),1,'one exact original fill control');
+   if(scene==='turbo'){
+     // UI-STYLE: no full-width buttons on desktop; Supercharge keeps its own width in the GSE card.
+     const fit=await target.evaluate(el=>{const card=el.closest('section').getBoundingClientRect(),b=el.getBoundingClientRect();return {button:b.width,card:card.width,left:b.left-card.left};});
+     assert(fit.button<fit.card/2,'Supercharge spans the GSE card: '+JSON.stringify(fit));
+   }
    await target.evaluate(element=>{window.originalFillControl=element;});
    return{context,page,target};
  }

@@ -360,7 +360,7 @@ pub(in crate::telemetry_dashboard) fn GsePanel(
                 TankSensorFault { detail: snapshot.overpressure.as_ref().and_then(tank_sensor_fault).unwrap_or_default() }
                 p {style:"margin:0;color:{theme.text_primary};", "{snapshot.message}"}
                 p {style:"margin:0;", "Valve-board pressure (psi): {valve_pressure_label}"}
-                button {r#type:"button",disabled:!turbo_enabled,onclick:move |_| {
+                button {r#type:"button",style:"justify-self:start;",disabled:!turbo_enabled,onclick:move |_| {
                     if !alive.load(Ordering::Acquire) || *busy.peek() || !*online.peek() || abort_only_mode || !auth::can_send_command("Turbocharge") || !action_policy.read().controls.iter().any(|c|c.cmd=="Turbocharge"&&c.enabled) {return;}
                     let owner = match capture_fill_owner(alive.clone()) {
                         Ok(owner) => owner,
