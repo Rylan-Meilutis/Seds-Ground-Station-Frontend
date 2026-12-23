@@ -166,10 +166,16 @@ Simulator cards go through `number_text::grouped` and `signed` ("10,007 ft",
 use the station's `display_unit`; distances and speeds use the user's
 distance-unit setting (`sim_runs::Units`, "4.32 km", "2.68 mi"). Text on these
 cards, the landing trace table included, is sized in rem so it follows 200 %
-text, and the predicted apogee is its card's largest text. On the Map tab the
+text, and the predicted apogee is its card's largest text. The Live FlightForge
+flight and In flight cards share the `gs26-scaled-card` sizes: the "Newest
+flight" headline 1.125rem, figures 1rem, body lines 0.875rem, and labels and
+notes 0.75rem, so the notes stay the smallest text at any text size. The In
+flight card's apogees and GPS/baro/fused altitudes use `display_unit` too.
+On the Map tab the
 Recovery card is one line with the rest in a closed disclosure, so the map
 stays in view. `tests/ff-live-recovery-browser.mjs` checks the button widths,
-the compact card, the trace's text size and the headline size.
+the compact card, the trace's text size, the headline size, the scaled cards'
+size order and the In flight card's unit.
 
 The export preview places date and time in separate fields so the native
 controls fit on a phone. Their combined timestamp and time zone are unchanged.

@@ -189,6 +189,16 @@ fixture+=String.raw`try {
    for(const want of ["Built-in predictor's apogee",'FlightForge minus built-in','Landings apart','thrust ×1.024'])assert(flyingText.includes(want),tag+' in flight shows '+want+': '+flyingText);
    await noScroll(page,'in flight sim '+tag);await narrowest(flying,'live card in flight '+tag);
    await shot(flying,'ff-live-in-flight-'+tag+'.png');
+   // Headline, then the figures, then the notes, at either text size; the In flight card's altitudes use the station's unit.
+   const order=async(card,what,headline)=>{const f=await card.evaluate((e,h)=>{const px=x=>x?parseFloat(getComputedStyle(x).fontSize):0;
+     const all=s=>[...e.querySelectorAll(s)].map(px);return {head:h?px(e.querySelector(h)):0,value:Math.min(...all('.gs26-sim-figure strong')),label:Math.max(...all('.gs26-sim-figure span')),note:Math.max(...all('.gs26-card-note')),other:Math.max(...all('p:not(.gs26-card-note),summary,li'))};},headline);
+     if(headline){assert(f.head>f.value,what+' headline '+f.head+' above the figures '+f.value);assert(f.head>=f.other,what+' headline is the largest text');}
+     assert(f.note<f.value&&f.label<f.value,what+' notes '+f.note+' and labels '+f.label+' below the figures '+f.value);};
+   await order(flying,'live card '+tag,'[data-ff-live-headline]');
+   const inFlight=page.locator('[data-sim-in-flight]');
+   await order(inFlight,'In flight card '+tag,null);
+   const inFlightText=await inFlight.innerText();
+   assert(/Predicted apogee[^\n]*\n[\d,]+ ft/.test(inFlightText)&&inFlightText.includes(' ft MSL)')&&!/\d m\b/.test(inFlightText),tag+' In flight card in the station unit (ft): '+inFlightText);
    assert.deepEqual(commands,[],'no command '+tag);
    await context.close();
  }

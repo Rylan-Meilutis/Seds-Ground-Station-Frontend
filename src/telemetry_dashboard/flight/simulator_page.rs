@@ -335,6 +335,12 @@ const SIMULATOR_CSS: &str = ".gs26-dashboard-shell .gs26-simulator-page button:i
 .gs26-simulator-page .gs26-sim-figure{display:grid;gap:2px;min-width:0}
 .gs26-simulator-page .gs26-sim-figure span{font-size:12px;color:var(--gs-text-muted)}
 .gs26-simulator-page .gs26-sim-figure strong{font-size:18px;font-variant-numeric:tabular-nums;overflow-wrap:normal;word-break:keep-all}
+.gs26-simulator-page .gs26-scaled-card h3{font-size:0.875rem}
+.gs26-simulator-page .gs26-scaled-card .gs26-card-headline{margin:0;font-size:1.125rem}
+.gs26-simulator-page .gs26-scaled-card .gs26-sim-figure span{font-size:0.75rem}
+.gs26-simulator-page .gs26-scaled-card .gs26-sim-figure strong{font-size:1rem}
+.gs26-simulator-page .gs26-scaled-card .gs26-card-body{margin:0;font-size:0.875rem}
+.gs26-simulator-page .gs26-scaled-card .gs26-card-note{margin:0;font-size:0.75rem;color:var(--gs-text-muted)}
 .gs26-simulator-page .gs26-sim-input-list{list-style:none;margin:0;padding:0;display:grid;gap:6px;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))}
 .gs26-simulator-page .gs26-sim-input{display:grid;gap:2px;min-width:0;padding:6px 8px;border:1px solid var(--gs-border-soft,rgba(148,163,184,.25));border-radius:8px;overflow-wrap:normal;word-break:normal}
 .gs26-simulator-page .gs26-sim-input-line{display:flex;align-items:baseline;gap:4px 8px;min-width:0;flex-wrap:wrap}
@@ -630,7 +636,10 @@ pub(in crate::telemetry_dashboard) fn SimulatorTab(theme: ThemeConfig) -> Elemen
     } else {
         targets["collected"].clone()
     };
-    let altitude = super::simulator_weather::altitude_text(&flight["altitude"]);
+    let altitude = super::simulator_weather::altitude_text(
+        &flight["altitude"],
+        super::apogee_band_view::unit_of(&s),
+    );
     let history: Vec<Value> = s["history"].as_array().cloned().unwrap_or_default();
     let has_map = !s["overlays"][LAYER_LANDING_AREA].is_null()
         || !s["overlays"][LAYER_PREDICTED_PATH].is_null()
@@ -695,19 +704,20 @@ pub(in crate::telemetry_dashboard) fn SimulatorTab(theme: ThemeConfig) -> Elemen
             super::sim_ff_live::FfLiveCard {block:s["flightforge_live"].clone(),unit:unit.to_string()}
             super::recovery_view::RecoveryCard {theme:theme.clone(),place:"simulator".to_string()}
             if pred.is_object() {
-                Card {title:"In flight".to_string(),
+                section {class:"gs-card gs26-scaled-card","data-sim-in-flight":"",style:"display:grid;gap:6px;min-width:0;",
+                    h3 {style:"margin:0;","In flight"}
                     div {class:"gs26-sim-figures",
                         if let Some(a) = actual {
-                            {figure("Actual apogee (FC)", format!("{} m", crate::telemetry_dashboard::number_text::grouped(a, 0)), "actual-apogee")}
-                            {figure("Predicted apogee (comparison)", num(&pred["apogee_m_agl"], 0, " m"), "path-apogee")}
+                            {figure("Actual apogee (FC)", alt(&Value::from(a)), "actual-apogee")}
+                            {figure("Predicted apogee (comparison)", alt(&pred["apogee_m_agl"]), "path-apogee")}
                         } else {
-                            {figure("Predicted apogee AGL", num(&pred["apogee_m_agl"], 0, " m"), "path-apogee")}
+                            {figure("Predicted apogee AGL", alt(&pred["apogee_m_agl"]), "path-apogee")}
                         }
                         {figure("Predicted landing", format!("{}, {}", coord(&pred["landing"]["lat_deg"]), coord(&pred["landing"]["lon_deg"])), "path-landing")}
                         {figure("Update", format!("#{} · {} µs", flight["seq"].as_u64().unwrap_or(0), flight["compute_us"].as_u64().unwrap_or(0)), "path-update")}
                     }
-                    if let Some(text) = altitude.clone() { p {"data-sim-altitude":"",style:"margin:0;font-size:13px;","{text}"} }
-                    p {style:"margin:0;font-size:13px;","The predicted path starts at the rocket's newest position; behind it the flown track is the real one."}
+                    if let Some(text) = altitude.clone() { p {"data-sim-altitude":"",class:"gs26-card-note","{text}"} }
+                    p {class:"gs26-card-note","The predicted path starts at the rocket's newest position; behind it the flown track is the real one."}
                 }
             }
             if area.is_object() {
@@ -759,7 +769,7 @@ pub(in crate::telemetry_dashboard) fn SimulatorTab(theme: ThemeConfig) -> Elemen
                             p {style:"margin:0;font-size:13px;color:var(--gs-text-muted);","Model version {r[\"model_version\"]} · {r[\"model_source\"].as_str().unwrap_or(\"\")}"}
                             InputsTable {theme:theme.clone(),inputs:r["inputs"].clone()}
                             super::simulator_weather::CollectedInputs {collected:r["collected"].clone()}
-                            if let Some(text) = super::simulator_weather::altitude_text(&r["inputs"]["altitude"]) { p {style:"margin:0;font-size:13px;","{text}"} }
+                            if let Some(text) = super::simulator_weather::altitude_text(&r["inputs"]["altitude"], unit) { p {style:"margin:0;font-size:13px;","{text}"} }
                         }
                     },
                 }

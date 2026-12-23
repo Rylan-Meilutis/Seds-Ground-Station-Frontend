@@ -178,7 +178,7 @@ pub(in crate::telemetry_dashboard) fn FfLiveCard(block: Value, unit: String) -> 
         return rsx! {};
     };
     rsx! {
-        section { class: "gs-card", "data-ff-live": "", style: "display:grid;gap:6px;min-width:0;",
+        section { class: "gs-card gs26-scaled-card", "data-ff-live": "", style: "display:grid;gap:6px;min-width:0;",
             div { style: "display:flex;flex-wrap:wrap;gap:6px;align-items:center;",
                 h3 { style: "margin:0;", "Live FlightForge flight" }
                 span { class: "gs-badge", "data-ff-live-mode": "", "{t.mode}" }
@@ -186,13 +186,13 @@ pub(in crate::telemetry_dashboard) fn FfLiveCard(block: Value, unit: String) -> 
                 span { class: "gs-badge {t.badge}", "data-ff-live-state": "", "{t.state}" }
             }
             if let Some(r) = t.reason.clone() {
-                p { "data-ff-live-reason": "", style: "margin:0;color:var(--gs-text-muted);", "{r}" }
+                p { "data-ff-live-reason": "", class: "gs26-card-body", style: "color:var(--gs-text-muted);", "{r}" }
             }
             if let Some(i) = t.inputs.clone() {
-                p { style: "margin:0;", "Newest flight: " strong { "{i}" } }
+                p { class: "gs26-card-headline", "data-ff-live-headline": "", "Newest flight: " strong { "{i}" } }
             }
             if t.pending {
-                p { style: "margin:0;font-size:0.75rem;color:var(--gs-text-muted);", "The values moved: the next flight flies the newest ones." }
+                p { class: "gs26-card-note", "The values moved: the next flight flies the newest ones." }
             }
             if !t.figures.is_empty() {
                 div { class: "gs26-sim-figures",
@@ -202,22 +202,22 @@ pub(in crate::telemetry_dashboard) fn FfLiveCard(block: Value, unit: String) -> 
                 }
             }
             if let Some(b) = t.burn.clone() {
-                p { "data-ff-live-burn": "", style: "margin:0;", "{b}" }
+                p { "data-ff-live-burn": "", class: "gs26-card-body", "{b}" }
             }
             if let Some(e) = t.error.clone() {
                 p { class: "gs-notice gs-notice--warn", style: "margin:0;", "{e}" }
             }
             if !t.sources.is_empty() {
-                crate::telemetry_dashboard::RememberedDetails { section_id: "simulator.ff_live.sources", summary: rsx! { "Where the values come from" },
-                    ul { style: "margin:4px 0 0;padding-left:18px;font-size:0.8125rem;",
+                crate::telemetry_dashboard::RememberedDetails { section_id: "simulator.ff_live.sources", summary_style: "font-size:0.875rem;", summary: rsx! { "Where the values come from" },
+                    ul { class: "gs26-card-body", style: "margin:4px 0 0;padding-left:18px;",
                         for (source_key, s) in crate::telemetry_dashboard::list_keys::keyed(t.sources.clone(), |s: &String| s.clone()) { li { key: "{source_key}", "{s}" } }
                     }
                 }
             }
             if let Some(l) = t.limits.clone() {
-                p { style: "margin:0;font-size:0.75rem;color:var(--gs-text-muted);", "{l}" }
+                p { class: "gs26-card-note", "{l}" }
             }
-            p { style: "margin:0;font-size:0.75rem;color:var(--gs-text-muted);", "Advisory: it changes only the prediction, never a fill target, a setting or a command." }
+            p { class: "gs26-card-note", "Advisory: it changes only the prediction, never a fill target, a setting or a command." }
         }
     }
 }

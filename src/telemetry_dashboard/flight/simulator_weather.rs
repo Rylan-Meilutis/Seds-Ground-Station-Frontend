@@ -305,17 +305,19 @@ pub(in crate::telemetry_dashboard) fn CollectedInputs(collected: Value) -> Eleme
 }
 
 /// "Altitude: GPS X m / baro Y m" with the fusion's flags.
-pub(in crate::telemetry_dashboard) fn altitude_text(a: &Value) -> Option<String> {
+/// The rocket's GPS, barometer and fused altitudes in the station's display unit.
+pub(in crate::telemetry_dashboard) fn altitude_text(a: &Value, unit: &str) -> Option<String> {
     if !a.is_object() {
         return None;
     }
+    let alt = |v: &Value| super::apogee_band_view::altitude(v, unit);
     let mut text = format!(
         "Altitude: GPS {} / baro {}",
-        num(&a["gps_msl_m"], 0, " m"),
-        num(&a["baro_msl_m"], 0, " m")
+        alt(&a["gps_msl_m"]),
+        alt(&a["baro_msl_m"])
     );
     if a["fused_msl_m"].is_number() {
-        text.push_str(&format!(" (fused {} MSL)", num(&a["fused_msl_m"], 0, " m")));
+        text.push_str(&format!(" (fused {} MSL)", alt(&a["fused_msl_m"])));
     }
     if a["gps_altitude_dropout"] == true {
         text.push_str(" · GPS altitude dropout: barometer carrying");
@@ -410,10 +412,15 @@ mod tests {
     fn in_flight_the_estimated_layers_and_both_altitudes_show() {
         let s = status();
         let flight = &s["in_flight"];
-        let text = altitude_text(&flight["altitude"]).unwrap();
+        let text = altitude_text(&flight["altitude"], "m").unwrap();
         assert!(
-            text.starts_with("Altitude: GPS 2403 m / baro 2397 m"),
+            text.starts_with("Altitude: GPS 2,403 m / baro 2,397 m"),
             "{text}"
+        );
+        let feet = altitude_text(&flight["altitude"], "ft").unwrap();
+        assert!(
+            feet.starts_with("Altitude: GPS 7,884 ft / baro 7,864 ft"),
+            "{feet}"
         );
         let layers = layer_rows(
             &flight["inputs"]["weather_detail"],
@@ -428,7 +435,7 @@ mod tests {
             flight["inputs"]["rocket_barometer"]["label"],
             "rocket barometer (gated)"
         );
-        assert!(altitude_text(&Value::Null).is_none());
+        assert!(altitude_text(&Value::Null, "m").is_none());
     }
 
     #[test]
