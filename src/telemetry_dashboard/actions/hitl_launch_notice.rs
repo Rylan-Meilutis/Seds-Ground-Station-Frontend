@@ -6,7 +6,9 @@
 //! was just sent. The list is the station's (`commands`); the app keeps none.
 //!
 //! A warning only: it never holds, refuses, delays or changes a command. The
-//! press is recorded after the command went out (`note_sent`).
+//! press is recorded after the command went out (`note_sent`): on the WebSocket
+//! route after the frame was sent, on the RRLS route after the RRLS admitted the
+//! primary request (HTTP 202).
 use super::layout::ThemeConfig;
 use super::{ActionPolicyMsg, HitlLaunchResetWarning};
 use dioxus::prelude::*;
@@ -157,5 +159,32 @@ mod tests {
         assert!(text.starts_with("Nitrous was sent"), "{text}");
         // A press from an earlier warning (before a Reset all boards) is stale.
         assert_eq!(press_text(&decoded, Some(&("Nitrous".into(), 7))), None);
+    }
+
+    /// The success branch of a send route: from `start` up to the failure branch.
+    fn success_branch<'a>(source: &'a str, start: &str, failure: &str) -> &'a str {
+        let from = source.find(start).expect(start);
+        let to = from + source[from..].find(failure).expect(failure);
+        &source[from..to]
+    }
+
+    #[test]
+    fn both_send_routes_record_the_press_only_after_the_send_was_accepted() {
+        const NOTE: &str = "hitl_launch_notice::note_sent(&ACTION_POLICY_SIGNAL.peek(), ";
+        // Direct: after the WebSocket frame went out.
+        let direct = include_str!("../dashboard_component/commands.rs");
+        let sent = success_branch(direct, "sender.send_owned(owner)", "Err(error) =>");
+        assert!(sent.contains(&format!("{NOTE}cmd);")), "direct route");
+        // RRLS: after the RRLS admitted the primary request (HTTP 202).
+        let rrls = include_str!("../dashboard_component/status.rs");
+        let admitted = success_branch(rrls, "post_primary(&owner).await", "Err(error) =>");
+        assert!(
+            admitted.contains(&format!("{NOTE}&command);")),
+            "RRLS route"
+        );
+        // Each route records once, and never on the failure path.
+        for source in [direct, rrls] {
+            assert_eq!(source.matches(NOTE).count(), 1);
+        }
     }
 }

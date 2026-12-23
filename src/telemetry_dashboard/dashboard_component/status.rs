@@ -61,6 +61,9 @@ pub(in crate::telemetry_dashboard) fn send_primary_request(cmd: &str, owner: Com
                 *COMMAND_PROXY_STATUS.write() = Some(status);
                 *COMMAND_SEND_ERROR.write() = None;
                 *COMMAND_PROXY_MESSAGE.write() = None;
+                // After RRLS admitted it, as the direct route after its send:
+                // shows the HITL valve warning, changes nothing.
+                hitl_launch_notice::note_sent(&ACTION_POLICY_SIGNAL.peek(), &command);
                 schedule_action_policy_resync();
             }
             Err(error) => {

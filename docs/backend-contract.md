@@ -621,6 +621,14 @@ whose alert shows after their confirmation was accepted and the command sent); t
 app keeps no copy of it. A warning only: the press is sent exactly as
 before, with no extra step or delay. Older stations omit the field: no notice.
 
+"Sent" means on either route: over the WebSocket once the frame went out, or on
+an RRLS through the primary (`POST /api/command`) once the RRLS admitted it
+(HTTP 202; the primary's later acceptance or rejection does not change the
+alert). The press is sent exactly as before (same request, same timing, nothing
+added). An RRLS shows the notice only if its mirrored policy carries the field
+(tests: `tests/hitl-launch-reset-warning-browser.mjs`,
+`tests/hitl-launch-reset-routes-browser.mjs`).
+
 The command vocabulary is backend-defined (`layout.actions_tab`,
 `action_policy.controls`). GroundStation26 `docs/frontend/api.md`
 ("Command Submission") describes the backend side.
