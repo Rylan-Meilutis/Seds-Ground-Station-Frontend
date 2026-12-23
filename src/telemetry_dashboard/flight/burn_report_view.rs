@@ -518,29 +518,40 @@ pub(super) fn ThrustPlot(
     rsx! {
         figure { style: "margin:0;min-width:0;width:100%;",
             figcaption { "Thrust (N)" }
-            div { class: "gs26-readout-host",
-            svg { "data-thrust-plot": "", view_box: "-90 -10 {w + 100.0} {h + 40.0}", width: "100%", role: "img",
-                "aria-label": "Thrust curve, peak {f_max:.0} N over {t_max:.1} s",
-                style: "display:block;width:100%;height:auto;background:{theme.panel_background};",
-                {plot_rect(PlotBox::new(0.0, 0.0, w, h))}
-                {zoom.clip(PlotBox::new(0.0, 0.0, w, h))}
-                line { x1: "0", y1: "{h}", x2: "{w}", y2: "{h}", stroke: "{theme.text_muted}", stroke_width: "1" }
-                line { x1: "0", y1: "0", x2: "0", y2: "{h}", stroke: "{theme.text_muted}", stroke_width: "1" }
-                for (marker_key, mark) in crate::telemetry_dashboard::list_keys::keyed(&marks, |m| m.number.to_string()) {
-                    g { key: "{marker_key}", "data-thrust-marker": "{mark.label}",
-                        line { x1: "{mark.x:.1}", y1: "0", x2: "{mark.x:.1}", y2: "{h}", stroke: "{theme.text_muted}", stroke_width: "1", stroke_dasharray: "3 3" }
+            // The SVG draws only lines, stretched to the plot's box (the readout and zoom
+            // measure that box on screen). Its numbers are page text beside and over it,
+            // so they keep the reader's text size at any width.
+            div { "data-thrust-axes": "", style: "display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:var(--gs-space-1);font-size:var(--gs-text-sm);line-height:1.2;color:{theme.text_muted};font-variant-numeric:tabular-nums;",
+                span { style: "align-self:start;white-space:nowrap;", "{f_max:.0} N" }
+                div { class: "gs26-readout-host", style: "position:relative;min-width:0;",
+                    svg { "data-thrust-plot": "", view_box: "0 0 {w} {h}", preserve_aspect_ratio: "none", width: "100%", role: "img",
+                        "aria-label": "Thrust curve, peak {f_max:.0} N over {t_max:.1} s",
+                        style: "display:block;width:100%;height:auto;aspect-ratio:{w}/{h};overflow:visible;background:{theme.panel_background};",
+                        {plot_rect(PlotBox::new(0.0, 0.0, w, h))}
+                        {zoom.clip(PlotBox::new(0.0, 0.0, w, h))}
+                        line { x1: "0", y1: "{h}", x2: "{w}", y2: "{h}", stroke: "{theme.text_muted}", stroke_width: "1", vector_effect: "non-scaling-stroke" }
+                        line { x1: "0", y1: "0", x2: "0", y2: "{h}", stroke: "{theme.text_muted}", stroke_width: "1", vector_effect: "non-scaling-stroke" }
+                        for (marker_key, mark) in crate::telemetry_dashboard::list_keys::keyed(&marks, |m| m.number.to_string()) {
+                            line { key: "{marker_key}", "data-thrust-marker": "{mark.label}", x1: "{mark.x:.1}", y1: "0", x2: "{mark.x:.1}", y2: "{h}", stroke: "{theme.text_muted}", stroke_width: "1", stroke_dasharray: "3 3", vector_effect: "non-scaling-stroke" }
+                        }
+                        polyline { points: "{points}", fill: "none", stroke: "{theme.info_accent}", stroke_width: "2", vector_effect: "non-scaling-stroke", clip_path: "{zoom.clip_url()}" }
+                    }
+                    for (marker_key, mark) in crate::telemetry_dashboard::list_keys::keyed(&marks, |m| m.number.to_string()) {
                         if let Some(y) = mark.number_y {
-                            text { x: "{mark.number_x:.1}", y: "{y}", fill: "{theme.text_muted}", font_size: "var(--gs-text-sm)", text_anchor: "middle", "{mark.number}" }
+                            span { key: "{marker_key}", "data-thrust-marker-number": "{mark.number}", "aria-hidden": "true",
+                                style: "position:absolute;left:{mark.number_x / w * 100.0:.2}%;top:calc({(y - 15) / 18} * 1.2em);transform:translateX(-50%);pointer-events:none;",
+                                "{mark.number}"
+                            }
                         }
                     }
+                    GraphReadout { source: readout }
+                    crate::telemetry_dashboard::graph_zoom::GraphZoom { link: "", label: "Thrust curve", view: zoom, domain: (0.0, t_max) }
                 }
-                polyline { points: "{points}", fill: "none", stroke: "{theme.info_accent}", stroke_width: "2", clip_path: "{zoom.clip_url()}" }
-                text { x: "0", y: "{h + 18.0}", fill: "{theme.text_muted}", font_size: "12", "{tick(t0)} s" }
-                text { x: "{w}", y: "{h + 18.0}", fill: "{theme.text_muted}", font_size: "12", text_anchor: "end", "{tick(t1)} s" }
-                text { x: "-6", y: "10", fill: "{theme.text_muted}", font_size: "12", text_anchor: "end", "{f_max:.0} N" }
-            }
-            GraphReadout { source: readout }
-            crate::telemetry_dashboard::graph_zoom::GraphZoom { link: "", label: "Thrust curve", view: zoom, domain: (0.0, t_max) }
+                span {}
+                div { style: "display:flex;justify-content:space-between;gap:var(--gs-space-2);",
+                    span { "{tick(t0)} s" }
+                    span { "{tick(t1)} s" }
+                }
             }
             div { style: "text-align:center;", "Time (s)" }
             {review_details::markers::captions(&marks)}
@@ -1139,5 +1150,19 @@ mod tests {
             !page.contains("max-width:720px")
                 && !page.contains("grid-template-columns:max-content")
         );
+    }
+
+    // Text inside the SVG shrinks with the drawing on a phone; the numbers are page text.
+    #[test]
+    fn thrust_plot_numbers_are_page_text_outside_the_scaled_drawing() {
+        let r = report("final", false);
+        let page = render(List::default(), Some(r));
+        let axes = page.split_once("data-thrust-axes").unwrap().1;
+        let (before_svg, svg) = axes.split_once("<svg").unwrap();
+        let svg = svg.split_once("</svg>").unwrap().0;
+        assert!(!svg.contains("<text"), "{svg}");
+        assert!(before_svg.contains(" N</span>"), "{before_svg}");
+        assert!(axes.contains(">0 s</span>"));
+        assert_eq!(page.matches("Thrust (N)").count(), 1);
     }
 }

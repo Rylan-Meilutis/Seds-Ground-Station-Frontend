@@ -100,6 +100,14 @@ export function reportLayout(root) {
             return el.childElementCount===0 && /[a-z]{2,}\s*\([^()]+\)/i.test(value) && el.getClientRects().length;
         }).map(el=>(el.textContent||'').trim());
         if(new Set(axisNames).size<2 || !graph.getAttribute('aria-label'))add('plot-label-missing',panel,{axisNames});
+        // Numbers on and around the plot stay readable: text drawn inside a scaled SVG
+        // shrinks with it on a phone, so measure the size it is painted at.
+        const base=parseFloat(getComputedStyle(captions).fontSize),scale=graph.getScreenCTM()?.a||1;
+        for(const el of graph.matches('[data-thrust-plot]')?captions.querySelectorAll('text,span,div'):[]){
+            if(el.childElementCount||!(el.textContent||'').trim()||!el.getClientRects().length)continue;
+            const painted=parseFloat(getComputedStyle(el).fontSize)*(el.closest('svg')?scale:1);
+            if(painted<base*0.75)add('plot-text-small',el,{text:el.textContent.trim().slice(0,40),paintedPx:number(painted),basePx:number(base)});
+        }
     }
     for(const grid of root.querySelectorAll('.gs26-fire-grid')) {
         const rects=[...grid.querySelectorAll(':scope > [data-fire]')].filter(visible)
