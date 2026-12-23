@@ -52,7 +52,7 @@ const server=http.createServer(async(req,res)=>{
   if(pathname.startsWith('/api/calibration'))calibrationRequests.push({path:pathname,method:req.method});
   if(pathname==='/api/gse/config'){
     res.setHeader('Content-Type','application/json');
-    if(req.method==='POST'){let raw='';for await(const part of req)raw+=part;assert.equal(req.headers.authorization,'Bearer ui-token');gseConfig=JSON.parse(raw);configSaves.push(structuredClone(gseConfig));}
+    if(req.method==='POST'){let raw='';for await(const part of req)raw+=part;assert.equal(req.headers.authorization,'Bearer ui-token');gseConfig=JSON.parse(raw);delete gseConfig.actions_unlocked;/* a request flag the station removes (GroundStation26 gse/quiet_ground.rs take_actions_unlocked), not a setting */configSaves.push(structuredClone(gseConfig));}
     res.end(JSON.stringify(gseConfig));return;
   }
   if(pathname==='/test-camera') {res.setHeader('Content-Type','text/html');res.end('<p>Live camera fixture</p>');return;}
@@ -138,16 +138,17 @@ try{
   };
   assert.equal(await page.getByRole('navigation',{name:'Mission navigation'}).count(),0,'tab preference excludes sidebar');
   assert.equal(await page.getByRole('button',{name:'Admin',exact:true}).count(),0,'stream manager is not a user administrator');
-  assert.equal(await page.getByRole('button',{name:'Aim antenna',exact:true}).count(),0,'aiming is not a main-screen action');
-  await openSettings(page);await openSettingsSection(page,'general');
-  await page.getByRole('button',{name:'Aim antenna',exact:true}).click();
+  // Antenna aim lives in the closed Tools menu (since 0f53d0a2), not on the main screen or in Settings.
+  const tools=page.locator('details.gs26-utility-menu');
+  assert.equal(await page.getByRole('button',{name:'Antenna aim',exact:true}).count(),0,'aiming is not a main-screen action');
+  await tools.locator(':scope>summary').click();
+  await tools.getByRole('button',{name:'Antenna aim',exact:true}).click();
   await page.getByRole('heading',{name:'Find your alignment',exact:true}).waitFor();
   assert.equal(await page.locator('.gs26-dashboard-card').count(),0,'aiming unmounts ordinary data cards');
   assert.equal(await page.locator('#gs26-media, #gs26-crew-voice').count(),0,'aiming unmounts media views');
   await page.getByRole('button',{name:'Exit aiming',exact:true}).click();
-  await page.getByRole('button',{name:'Aim antenna',exact:true}).waitFor();
-  await page.getByRole('button',{name:'Close',exact:true}).click();
   await page.locator('.gs26-dashboard-card').first().waitFor();
+  assert.equal(await page.getByRole('button',{name:'Antenna aim',exact:true}).count(),0,'exit closes the Tools menu');
   await page.screenshot({path:'/tmp/gs-mission-overview-desktop.png',fullPage:true});
   assert.equal(await page.locator('.antenna-aim').count(),0,'exit restores the dashboard');
   await choose();await page.getByRole('button',{name:/^Detailed/}).click();
@@ -175,8 +176,9 @@ try{
   await page.getByText('Operation checks',{exact:true}).waitFor();
   // This isolated server deliberately has no command WebSocket. A click must
   // report failure rather than claiming dispatch or retaining a success pulse.
+  // ABORT reports this on its own button (abort_press.rs, since 5b71ecb1), not in the command alert.
   await page.getByRole('button',{name:'Abort',exact:true}).last().click();
-  await page.getByRole('alert').filter({hasText:'Command not sent:'}).waitFor();
+  await page.locator('button[data-abort-press]',{hasText:/ABORT not sent: no connection/}).last().waitFor();
   gseStatus.physical_panel={key_enabled:true,software_buttons_enabled:true,controls:[
     {physical:'Pilot',action:'Valve test',command:'ValveSelfTest',enabled:true,actuated:false,blink:'slow',brightness:.5},
     {physical:'Nitrous',action:'Start fill',command:'StartFill',enabled:false,actuated:null,blink:'none',brightness:.1}]};
@@ -356,7 +358,10 @@ try{
   // and removing or narrowing access asks once before saving.
   const account=name=>page.locator('.gs26-admin li.admin-user').filter({has:page.getByRole('heading',{name,exact:true})});
   const editor=async name=>{const card=account(name);const panel=card.locator('details.admin-editor');if(!await panel.evaluate(e=>e.open))await card.getByText('Edit '+name,{exact:true}).click();return card;};
-  const save=async name=>{await page.getByRole('button',{name:'Save '+name,exact:true}).click();const confirm=page.getByRole('dialog',{name:'Confirm account change'}).or(page.getByRole('alertdialog',{name:'Confirm account change'}));if(await confirm.count()&&await confirm.isVisible())await confirm.getByRole('button',{name:'Confirm and save',exact:true}).click();};
+  // Removing access asks first (admin_console.rs); then every account save is confirmed as a
+  // setting that matters (setting_confirm.rs, since 47a34471). Either dialog appears after the click.
+  const save=async name=>{await page.getByRole('button',{name:'Save '+name,exact:true}).click();const confirm=page.getByRole('dialog',{name:'Confirm account change'}).or(page.getByRole('alertdialog',{name:'Confirm account change'})),setting=page.getByTestId('setting-confirm-button');
+    for(let i=0;i<100;i++){if(await confirm.count()&&await confirm.isVisible())await confirm.getByRole('button',{name:'Confirm and save',exact:true}).click();else if(await setting.count()&&await setting.isVisible()){await setting.click();return;}await page.waitForTimeout(50);}};
   let card=await editor('test-admin');
   await card.getByRole('radio',{name:/^Custom access/}).check();
   await save('test-admin');
