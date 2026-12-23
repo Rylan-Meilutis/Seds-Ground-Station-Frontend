@@ -52,7 +52,7 @@ pub(crate) fn value_text(quantity: &str, v: f64, units: Units) -> String {
         "speed" => units.speed_text(v),
         "time" => super::sim_progress::duration_text(v),
         "impulse" => units.impulse_text(v),
-        "force" => format!("{:.0} {}", units.force(v), units.force_unit()),
+        "force" => units.force_text(v),
         _ => format!("{v:.2}"),
     }
 }

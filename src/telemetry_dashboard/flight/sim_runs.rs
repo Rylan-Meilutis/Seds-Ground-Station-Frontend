@@ -58,7 +58,11 @@ impl Units {
         if self.metric { m } else { m / 0.3048 }
     }
     pub(crate) fn alt_text(self, m: f64) -> String {
-        format!("{:.0} {}", self.alt(m), self.alt_unit())
+        format!(
+            "{} {}",
+            crate::telemetry_dashboard::number_text::grouped(self.alt(m), 0),
+            self.alt_unit()
+        )
     }
     /// A ground distance: m/km or ft/mi.
     pub(crate) fn dist_text(self, m: f64) -> String {
@@ -71,7 +75,11 @@ impl Units {
         if self.metric { mps } else { mps / 0.3048 }
     }
     pub(crate) fn speed_text(self, mps: f64) -> String {
-        format!("{:.0} {}", self.speed(mps), self.speed_unit())
+        format!(
+            "{} {}",
+            crate::telemetry_dashboard::number_text::grouped(self.speed(mps), 0),
+            self.speed_unit()
+        )
     }
     /// A wind speed: m/s or mph.
     pub(crate) fn wind_text(self, mps: f64) -> String {
@@ -104,11 +112,24 @@ impl Units {
     pub(crate) fn force(self, n: f64) -> f64 {
         if self.metric { n } else { n * 0.224_809 }
     }
+    pub(crate) fn force_text(self, n: f64) -> String {
+        format!(
+            "{} {}",
+            crate::telemetry_dashboard::number_text::grouped(self.force(n), 0),
+            self.force_unit()
+        )
+    }
     pub(crate) fn impulse_text(self, ns: f64) -> String {
         if self.metric {
-            format!("{ns:.0} N·s")
+            format!(
+                "{} N·s",
+                crate::telemetry_dashboard::number_text::grouped(ns, 0)
+            )
         } else {
-            format!("{:.0} lbf·s", ns * 0.224_809)
+            format!(
+                "{} lbf·s",
+                crate::telemetry_dashboard::number_text::grouped(ns * 0.224_809, 0)
+            )
         }
     }
 }

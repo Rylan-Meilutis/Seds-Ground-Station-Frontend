@@ -98,7 +98,13 @@ pub(in crate::telemetry_dashboard) fn live_ff_text(
         figures.push(("Apogee".to_owned(), altitude(&r["apogee_m"], unit)));
     }
     if let Some(v) = r["max_speed_m_s"].as_f64() {
-        figures.push(("Top speed".to_owned(), format!("{v:.0} m/s")));
+        figures.push((
+            "Top speed".to_owned(),
+            format!(
+                "{} m/s",
+                crate::telemetry_dashboard::number_text::grouped(v, 0)
+            ),
+        ));
     }
     if let (Some(d), Some(b)) = (
         r["landing"]["distance_m"].as_f64(),
@@ -106,7 +112,10 @@ pub(in crate::telemetry_dashboard) fn live_ff_text(
     ) {
         figures.push((
             "Lands".to_owned(),
-            format!("{d:.0} m at {b:.0}° from the pad"),
+            format!(
+                "{} m at {b:.0}° from the pad",
+                crate::telemetry_dashboard::number_text::grouped(d, 0)
+            ),
         ));
     }
     let c = &latest["comparison"];
@@ -121,14 +130,23 @@ pub(in crate::telemetry_dashboard) fn live_ff_text(
             let d = if unit == "ft" { d / 0.3048 } else { d };
             figures.push((
                 "FlightForge minus built-in".to_owned(),
-                format!("{d:+.0} {unit}"),
+                format!(
+                    "{} {unit}",
+                    crate::telemetry_dashboard::number_text::signed(d, 0)
+                ),
             ));
         }
         if let (Some(d), Some(b)) = (
             c["landing_apart"]["distance_m"].as_f64(),
             c["landing_apart"]["bearing_deg"].as_f64(),
         ) {
-            figures.push(("Landings apart".to_owned(), format!("{d:.0} m at {b:.0}°")));
+            figures.push((
+                "Landings apart".to_owned(),
+                format!(
+                    "{} m at {b:.0}°",
+                    crate::telemetry_dashboard::number_text::grouped(d, 0)
+                ),
+            ));
         }
     }
     let burn = (latest.is_object() && !measured).then(|| {
@@ -229,7 +247,7 @@ mod tests {
             t.inputs.as_deref(),
             Some("7.50 kg, 700 psig, 15.0 °C · Station weather (example)")
         );
-        assert_eq!(t.figures[0], ("Apogee".to_owned(), "3050 m".to_owned()));
+        assert_eq!(t.figures[0], ("Apogee".to_owned(), "3,050 m".to_owned()));
         assert!(t.figures.iter().any(|f| f.0 == "Lands"));
         assert_eq!(
             t.burn.as_deref(),
@@ -261,8 +279,8 @@ mod tests {
         assert_eq!(
             f,
             vec![
-                ("Apogee", "3100 m"),
-                ("Built-in predictor's apogee", "3000 m"),
+                ("Apogee", "3,100 m"),
+                ("Built-in predictor's apogee", "3,000 m"),
                 ("FlightForge minus built-in", "+100 m"),
                 ("Landings apart", "140 m at 75°")
             ]

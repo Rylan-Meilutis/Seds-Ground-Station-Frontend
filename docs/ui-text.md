@@ -157,6 +157,12 @@ label. Only the select is exposed to assistive technology. Separate the field
 label from the focus ring. The preset caption uses its name and the native
 option uses its id. Station defaults restores the same local form as Reset.
 
+FlightForge's New flight keeps its choice buttons, Fly and Close at the width
+of their words, side by side, and each card's lines at its top. Numbers on
+the FlightForge, live prediction and recovery cards group thousands
+("10,007 ft", "+1,200 m") with `number_text::grouped` and `signed`;
+`tests/ff-live-recovery-browser.mjs` checks the button widths.
+
 The export preview places date and time in separate fields so the native
 controls fit on a phone. Their combined timestamp and time zone are unchanged.
 When a date field is narrower than the browser’s preferred width, check each

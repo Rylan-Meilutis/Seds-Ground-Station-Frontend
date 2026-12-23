@@ -122,6 +122,7 @@ pub(crate) mod list_keys;
 mod live_activity;
 pub(crate) mod live_diagrams;
 pub(crate) mod local_station;
+pub(crate) mod number_text;
 pub(crate) mod prelude;
 mod saved_data_delete;
 pub(crate) mod tclock;

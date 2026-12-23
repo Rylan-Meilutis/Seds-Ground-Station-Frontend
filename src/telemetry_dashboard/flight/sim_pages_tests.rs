@@ -34,14 +34,14 @@ fn cards_show_a_fires_and_a_flights_key_numbers_in_the_users_units() {
     assert_eq!(
         card_figures(&fire, METRIC),
         vec![
-            ("Impulse", "9100 N·s".to_owned()),
-            ("Peak thrust", "2100 N".to_owned()),
+            ("Impulse", "9,100 N·s".to_owned()),
+            ("Peak thrust", "2,100 N".to_owned()),
             ("Burn", "5.4 s".to_owned())
         ]
     );
     let flight = json!({"kind": "flight", "headline": {"apogee_m": 3048.0, "max_speed_mps": 300.0, "drift_m": null}});
     let f = card_figures(&flight, IMPERIAL);
-    assert_eq!(f[0], ("Apogee", "10000 ft".to_owned()));
+    assert_eq!(f[0], ("Apogee", "10,000 ft".to_owned()));
     assert_eq!(f.len(), 2, "no row for a missing figure");
 }
 
@@ -80,12 +80,12 @@ fn the_compare_table_gives_value_delta_and_percent() {
     let run = json!({"series": "sim-1", "value": 3150.0, "delta": 150.0, "pct": 5.0});
     assert_eq!(
         cmp::cell(&row, &run, "rec", METRIC),
-        "3150 m (+150 m, +5.0 %)"
+        "3,150 m (+150 m, +5.0 %)"
     );
     let rec = json!({"series": "rec", "value": 3000.0, "delta": 0.0, "pct": 0.0});
     assert_eq!(
         cmp::cell(&row, &rec, "rec", METRIC),
-        "3000 m",
+        "3,000 m",
         "the reference has no delta"
     );
     let time = json!({"key": "burn_s", "quantity": "time"});
@@ -117,7 +117,7 @@ fn a_flight_setup_reads_as_planning_figures() {
     let tiles = plan::solution_tiles(&s, METRIC);
     assert_eq!(tiles[0], ("Fill mass", "8.40 kg".to_owned(), "fill"));
     assert_eq!(tiles[1].1, "700 psig");
-    assert_eq!(tiles[2].1, "2900 m (2800 m to 3000 m)");
+    assert_eq!(tiles[2].1, "2,900 m (2,800 m to 3,000 m)");
     assert!(tiles.iter().any(|t| t.1 == "26 s"));
     assert!(plan::status_note("unreachable_high").is_some());
     assert!(plan::status_note("ok").is_none());
@@ -169,10 +169,10 @@ fn a_coupled_flight_shows_both_impulses_and_whether_it_settled() {
         "coupled": {"passes": 3, "converged": true, "last_change_m": 0.2}}});
     let figures = ff::flight_figures(&rec, METRIC);
     assert!(
-        figures.contains(&("Impulse in flight", "5040 N·s".to_owned())),
+        figures.contains(&("Impulse in flight", "5,040 N·s".to_owned())),
         "{figures:?}"
     );
-    assert!(figures.contains(&("Impulse at the pad", "5000 N·s".to_owned())));
+    assert!(figures.contains(&("Impulse at the pad", "5,000 N·s".to_owned())));
     assert!(figures.contains(&("Gain in flight", "+40 N·s (+0.8 %)".to_owned())));
     assert!(figures.contains(&("Converged", "Yes, 3 passes".to_owned())));
     assert_eq!(ff::basis_note(&rec), None);
@@ -225,6 +225,6 @@ fn motor_factors_by_hand_send_only_typed_positive_numbers() {
     let r = json!({"comparison": {"measured": {"impulse_ns": 5000.0}, "before": {"impulse_ns": 5300.0}, "after": {"impulse_ns": 5050.0}}});
     assert_eq!(
         ff::comparison_text(&r, METRIC).unwrap(),
-        "Impulse 5300 N·s → 5050 N·s (fire 5000 N·s)"
+        "Impulse 5,300 N·s → 5,050 N·s (fire 5,000 N·s)"
     );
 }

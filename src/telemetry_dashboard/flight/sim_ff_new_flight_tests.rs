@@ -115,7 +115,7 @@ fn the_result_has_flightforge_s_flight_numbers_weather_and_inputs() {
     let titles: Vec<&str> = s.iter().map(|(t, _)| *t).collect();
     assert_eq!(titles, ["Flight numbers", "Weather flown", "Inputs"]);
     let numbers = &s[0].1;
-    assert_eq!(numbers[0], ("Apogee".to_owned(), "2300 m".to_owned()));
+    assert_eq!(numbers[0], ("Apogee".to_owned(), "2,300 m".to_owned()));
     let landing = numbers.iter().find(|(l, _)| l == "Landing").unwrap();
     assert!(landing.1.ends_with("from the pad"), "{}", landing.1);
     assert_eq!(

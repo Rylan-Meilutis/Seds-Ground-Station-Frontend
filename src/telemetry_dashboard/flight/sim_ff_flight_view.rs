@@ -251,7 +251,7 @@ pub(crate) fn result_sections(
                     let v = sr::f(&f["value"])?;
                     let unit = f["unit"].as_str().unwrap_or("");
                     let text = if v.abs() >= 100.0 {
-                        format!("{v:.0}")
+                        crate::telemetry_dashboard::number_text::grouped(v, 0)
                     } else {
                         format!("{v:.2}")
                     };
@@ -277,7 +277,12 @@ pub(crate) fn result_sections(
         }
         rows.push((
             "Nitrogen".into(),
-            sr::f(&a["nitrogen_to_psig"]).map_or("None".into(), |p| format!("{p:.0} psig")),
+            sr::f(&a["nitrogen_to_psig"]).map_or("None".into(), |p| {
+                format!(
+                    "{} psig",
+                    crate::telemetry_dashboard::number_text::grouped(p, 0)
+                )
+            }),
         ));
         if let Some(c) = sr::f(&a["tank_temperature_c"]) {
             rows.push(("Tank".into(), format!("{c:.1} °C")));

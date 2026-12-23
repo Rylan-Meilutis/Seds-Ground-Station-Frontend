@@ -878,7 +878,7 @@ mod tests {
             super::super::sim_runs::Units { metric: false },
         );
         let target = imperial.iter().find(|r| r.name == "Target apogee").unwrap();
-        assert_eq!(target.value, "10000 ft");
+        assert_eq!(target.value, "10,000 ft");
     }
 
     #[test]

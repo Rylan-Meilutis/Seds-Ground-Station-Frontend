@@ -70,7 +70,7 @@ fixture=fixture.replace("  if(pathname==='/api/checklists'||",String.raw`
   if(pathname==='/api/flightforge/worker'){json(workerDoc(ff.api));return;}
   if(pathname==='/api/flightforge/refines'){json({format:'gs26.flightforge_refines',label:'SIMULATION',refines:[],refined:null,limits:{}});return;}
   if(pathname==='/api/flightforge/refined'){json({format:'gs26.flightforge_refined',refined:null});return;}
-  if(pathname==='/api/flightforge/flight_form'){json(contract('sim/flightforge-flight-form'));return;}
+  if(pathname==='/api/flightforge/flight_form'){json(contract('sim/ff-new-flight-form'));return;}
   if(pathname==='/api/flightforge/flights'&&req.method==='POST'){const r=await body();ff.posts.push(r);json({...coupledFlight,state:'running',result:null},202);return;}
   if(pathname==='/api/flightforge/flights'){json({format:'gs26.flightforge_flights',label:'SIMULATION',flights:ff.flights.map(f=>({...f,result:f.result&&{...f.result,curves:undefined,track:undefined}}))});return;}
   if(pathname.startsWith('/api/flightforge/flights/')){const f=ff.flights.find(x=>x.id===pathname.split('/')[4]);json(f||{error:'No such FlightForge flight.'},f?200:404);return;}
@@ -138,6 +138,19 @@ fixture+=String.raw`try {
    await noScroll(page,'new flight '+tag);
    const off=form.locator('[data-ff-option][disabled]');
    assert((await off.count())>0,'an off choice is shown disabled');
+   // UI-STYLE §9: buttons are as wide as their words, never stretched across a column.
+   const widths=await form.evaluate(f=>{const card=f.getBoundingClientRect().width;
+     const btn=[...f.querySelectorAll('[data-ff-submit],[data-ff-new-close],[data-ff-option]')].map(b=>{const r=b.getBoundingClientRect(),col=b.closest('[data-ff-card]')||f;
+       const s=getComputedStyle(b),range=document.createRange();range.selectNodeContents(b);
+       const words=range.getBoundingClientRect().width,edge=parseFloat(s.paddingLeft)+parseFloat(s.paddingRight)+parseFloat(s.borderLeftWidth)+parseFloat(s.borderRightWidth);
+       return {id:b.dataset.ffOption||(b.hasAttribute('data-ff-submit')?'fly':'close'),w:r.width,col:col.getBoundingClientRect().width,words,edge};});
+     // The Motor card holds its few lines at the top: no row stretched to the card's height.
+     const motor=f.querySelector('[data-ff-card="motor"]'),kids=[...motor.children].map(k=>k.getBoundingClientRect());
+     const gaps=kids.slice(1).map((k,i)=>k.top-kids[i].bottom);
+     return {card,btn,gaps};});
+   // As wide as its words and padding (a 44 px touch minimum aside), never the column.
+   for(const b of widths.btn)assert(b.w<=Math.max(b.words+b.edge+4,48),tag+' '+b.id+' button is content width: '+JSON.stringify(b));
+   assert(Math.max(...widths.gaps)<40,tag+' no empty gap in the Motor card: '+JSON.stringify(widths.gaps));
    await shot(form,'ff-new-flight-'+tag+'.png');
    await form.locator('[data-ff-new-close]').click();
    // The Map tab's recovery card.

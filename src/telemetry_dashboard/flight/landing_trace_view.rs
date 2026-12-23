@@ -22,7 +22,12 @@ pub(in crate::telemetry_dashboard) fn trace_rows(
                 .as_f64()
                 .or_else(|| Some((e["t_ms"].as_i64()? - first?) as f64 / 1000.0));
             let time = t
-                .map(|t| format!("{t:+.0} s"))
+                .map(|t| {
+                    format!(
+                        "{} s",
+                        crate::telemetry_dashboard::number_text::signed(t, 0)
+                    )
+                })
                 .unwrap_or_else(|| "—".into());
             let label = e["label"]
                 .as_str()
@@ -35,7 +40,12 @@ pub(in crate::telemetry_dashboard) fn trace_rows(
             };
             let err = e["error_m"]
                 .as_f64()
-                .map(|m| format!("{m:.0} m"))
+                .map(|m| {
+                    format!(
+                        "{} m",
+                        crate::telemetry_dashboard::number_text::grouped(m, 0)
+                    )
+                })
                 .unwrap_or_else(|| "—".into());
             (time, label, pos, err)
         })
@@ -95,7 +105,7 @@ mod tests {
         let s = crate::backend_contract::fixture("live-prediction/status");
         let rows = trace_rows(&s["recovery"]["landing_trace"]);
         assert_eq!(rows.len(), 4);
-        assert_eq!(rows[0].0, "+0 s");
+        assert_eq!(rows[0].0, "0 s");
         assert_eq!(rows[3].0, "+770 s");
         assert_eq!(rows[0].1, "Live estimate (measured winds)");
         assert_eq!(rows[0].3, "701 m");

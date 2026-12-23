@@ -67,7 +67,7 @@ fixture=fixture.replace("  if(pathname==='/api/checklists'||",String.raw`
   if(pathname==='/api/flightforge/worker'){json(workerDoc(ff.api));return;}
   if(pathname==='/api/flightforge/refines'){json({format:'gs26.flightforge_refines',label:'SIMULATION',refines:[],refined:null,limits:{}});return;}
   if(pathname==='/api/flightforge/refined'){json({format:'gs26.flightforge_refined',refined:null});return;}
-  if(pathname==='/api/flightforge/flight_form'){json(contract('sim/flightforge-flight-form'));return;}
+  if(pathname==='/api/flightforge/flight_form'){json(contract('sim/ff-new-flight-form'));return;}
   if(pathname==='/api/flightforge/flights'&&req.method==='POST'){const r=await body();ff.posts.push(r);json({...coupledFlight,state:'running',result:null},202);return;}
   if(pathname==='/api/flightforge/flights'){json({format:'gs26.flightforge_flights',label:'SIMULATION',flights:ff.flights.map(f=>({...f,result:f.result&&{...f.result,curves:undefined,track:undefined}}))});return;}
   if(pathname.startsWith('/api/flightforge/flights/')){const f=ff.flights.find(x=>x.id===pathname.split('/')[4]);json(f||{error:'No such FlightForge flight.'},f?200:404);return;}
@@ -113,7 +113,7 @@ fixture+=String.raw`try {
    const part=page.locator('[data-ff-flight-part="'+flightRun.id+'"]');
    await part.locator('[data-ff-basis="coupled"]').waitFor();
    const text=await part.innerText();
-   for(const want of ['Impulse in flight','5040 N·s','Impulse at the pad','5000 N·s','+40 N·s (+0.8 %)','Converged','Yes, 3 passes'])assert(text.includes(want),'card shows '+want+': '+text);
+   for(const want of ['Impulse in flight','5,040 N·s','Impulse at the pad','5,000 N·s','+40 N·s (+0.8 %)','Converged','Yes, 3 passes'])assert(text.includes(want),'card shows '+want+': '+text);
    assert.equal(await part.locator('[data-ff-fallback]').count(),0,'no fallback note with a coupled worker');
    assert(await part.locator('[data-ff-fly]').isVisible(),'an editor may fly the run');
    await shot(page,'ff-flight-cards-coupled.png');
@@ -138,7 +138,7 @@ fixture+=String.raw`try {
    const hand=page.locator('[data-sim-motor-by-hand]');
    await hand.locator('[data-sim-motor-chip="test-motor-a"]').waitFor();
    assert.equal(await hand.locator('select').count(),0,'two motors are chips');
-   assert(await hand.locator('[data-sim-motor-record]').first().innerText().then(t=>t.includes('5300 N·s → 5050 N·s')));
+   assert(await hand.locator('[data-sim-motor-record]').first().innerText().then(t=>t.includes('5,300 N·s → 5,050 N·s')));
    await hand.locator('[data-sim-motor-chip="test-motor-b"]').click();
    await hand.locator('[data-sim-motor-factor="cstar_efficiency"]').fill('0.92');
    await shot(page,'ff-refine-motor-by-hand.png');

@@ -37,8 +37,10 @@ pub(in crate::telemetry_dashboard) struct LiveApogeeText {
 /// Signed metres in the unit ("+48 ft").
 fn delta(m: f64, unit: &str) -> String {
     let v = if unit == "ft" { m / 0.3048 } else { m };
-    let v = if v.round() == 0.0 { 0.0 } else { v };
-    format!("{v:+.0} {unit}")
+    format!(
+        "{} {unit}",
+        crate::telemetry_dashboard::number_text::signed(v, 0)
+    )
 }
 
 /// The station's `moved` block as text.
@@ -289,12 +291,12 @@ mod tests {
             t.basis,
             "Motor burning: predicted motor for the loaded fill, scaled to the measured acceleration"
         );
-        assert_eq!(t.measured.as_deref(), Some("3001 m"));
+        assert_eq!(t.measured.as_deref(), Some("3,001 m"));
         // Moved and why, in the station's unit.
         assert_eq!(
             t.moved.as_deref(),
             Some(
-                "+3 m since the last update (Thrust factor 1.018 → 1.024), -62 m against the pre-flight estimate"
+                "+3 m since the last update (Thrust factor 1.018 → 1.024), −62 m against the pre-flight estimate"
             )
         );
         assert_eq!(t.causes[0], "The measured thrust (accelerometer): +48 m");

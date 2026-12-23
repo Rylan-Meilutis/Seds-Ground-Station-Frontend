@@ -89,8 +89,8 @@ pub(crate) const COVERED: &[&str] = &[
     "sim/catalog",
     "sim/catalog-refused",
     // flight/sim_ff_new_flight_tests.rs: FlightForge's New flight form and a flight's full result.
-    "sim/flightforge-flight",
-    "sim/flightforge-flight-form",
+    "sim/ff-new-flight",
+    "sim/ff-new-flight-form",
     // flight/sim_progress.rs: the live progress of the station's simulations.
     "sim/progress",
     "sim/run-flight",

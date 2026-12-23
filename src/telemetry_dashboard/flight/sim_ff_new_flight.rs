@@ -109,7 +109,7 @@ pub(crate) fn value_text(field: &Value) -> Option<String> {
     let v = sr::f(&field["value"])?;
     let unit = field["unit"].as_str().unwrap_or("");
     let n = if v.abs() >= 100.0 {
-        format!("{v:.0}")
+        crate::telemetry_dashboard::number_text::grouped(v, 0)
     } else {
         format!("{v:.3}")
             .trim_end_matches('0')
@@ -163,14 +163,14 @@ fn ChoiceRow(
     rsx! {
         div { style: "display:grid;gap:2px;min-width:0;",
             span { "{label}" }
-            div { class: "gs-btn-row", role: "group", "aria-label": "{label}", "data-ff-choice": "{id}", style: "justify-content:flex-start;flex-wrap:wrap;",
+            div { class: "gs-btn-row", role: "group", "aria-label": "{label}", "data-ff-choice": "{id}", style: "display:flex;justify-content:flex-start;flex-wrap:wrap;",
                 for c in choices {
                     {
                         let cid = c["id"].as_str().unwrap_or("").to_owned();
                         let on = cid == now;
                         let off = c["available"] == false;
                         rsx! {
-                            button { r#type: "button", class: if on { "gs-btn gs-btn--primary" } else { "gs-btn" },
+                            button { r#type: "button", class: if on { "gs-btn gs-btn--primary" } else { "gs-btn" }, style: "width:auto;",
                                 "aria-pressed": if on { "true" } else { "false" }, disabled: off, "data-ff-option": "{cid}",
                                 onclick: move |_| on_pick.call(cid.clone()),
                                 {c["label"].as_str().unwrap_or("").to_owned()} }
@@ -310,20 +310,20 @@ pub(crate) fn NewFlightForm(run_id: String) -> Element {
                         oninput: move |e| choices.write().name = e.value() }
                 }
             }
-            div { class: "gs-btn-row", style: "justify-content:flex-start;",
-                button { r#type: "button", class: "gs-btn gs-btn--primary", disabled: busy(), "data-ff-submit": "", onclick: submit, "{primary}" }
-                button { r#type: "button", class: "gs-btn gs-btn--ghost", "data-ff-new-close": "", onclick: close, "Close" }
+            div { class: "gs-btn-row", style: "display:flex;justify-content:flex-start;flex-wrap:wrap;",
+                button { r#type: "button", class: "gs-btn gs-btn--primary", style: "width:auto;", disabled: busy(), "data-ff-submit": "", onclick: submit, "{primary}" }
+                button { r#type: "button", class: "gs-btn gs-btn--ghost", style: "width:auto;", "data-ff-new-close": "", onclick: close, "Close" }
             }
             if let Some((ok, text)) = message() { p { class: if ok { "gs-lead" } else { "gs-notice gs-notice--warn" }, style: "margin:0;", "{text}" } }
             div { style: "display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,30ch),1fr));gap:var(--gs-space-3);min-width:0;",
                 if goal == "target" {
-                    div { class: "gs-card", "data-ff-card": "target", style: "display:grid;gap:var(--gs-space-2);min-width:0;",
+                    div { class: "gs-card", "data-ff-card": "target", style: "display:grid;gap:var(--gs-space-2);align-content:start;min-width:0;",
                         h5 { style: "margin:0;", "Target apogee" }
                         Fields { fields: form["target"]["fields"].clone(), group: "target", choices, editable: true }
                         ChoiceRow { group: form["target"]["solve_for"].clone(), id: "solve_for", picked: c.solve_for.clone(), on_pick: move |v| choices.write().solve_for = Some(v) }
                     }
                 }
-                div { class: "gs-card", "data-ff-card": "motor", style: "display:grid;gap:var(--gs-space-2);min-width:0;",
+                div { class: "gs-card", "data-ff-card": "motor", style: "display:grid;gap:var(--gs-space-2);align-content:start;min-width:0;",
                     h5 { style: "margin:0;", "Motor" }
                     if thrust == "motor_package" {
                         p { style: "margin:0;overflow-wrap:anywhere;", {format!("Motor package {}, burnt in flight with the run's inputs.", form["run"]["motor"].as_str().unwrap_or("of the run"))} }
@@ -332,7 +332,7 @@ pub(crate) fn NewFlightForm(run_id: String) -> Element {
                         p { style: "margin:0;", "Motor run: this run's thrust curve, burnt at the pad's pressure." }
                     }
                 }
-                div { class: "gs-card", "data-ff-card": "vehicle", style: "display:grid;gap:var(--gs-space-2);min-width:0;",
+                div { class: "gs-card", "data-ff-card": "vehicle", style: "display:grid;gap:var(--gs-space-2);align-content:start;min-width:0;",
                     h5 { style: "margin:0;", "Vehicle" }
                     ChoiceRow { group: form["vehicle"]["refined"].clone(), id: "refined_vehicle", picked: c.refined_vehicle.clone(), on_pick: move |v| choices.write().refined_vehicle = Some(v) }
                     label { style: "display:flex;gap:var(--gs-space-2);align-items:center;",
@@ -342,13 +342,13 @@ pub(crate) fn NewFlightForm(run_id: String) -> Element {
                     Fields { fields: vehicle_fields, group: "vehicle", choices, editable: c.edit_vehicle }
                     if c.edit_vehicle {
                         p { style: "margin:0;font-size:var(--gs-text-sm);", {form["vehicle"]["blank"].as_str().unwrap_or("").to_owned()} }
-                        div { class: "gs-btn-row", style: "justify-content:flex-start;",
-                            button { r#type: "button", class: "gs-btn gs-btn--ghost", "data-ff-reset-vehicle": "",
+                        div { class: "gs-btn-row", style: "display:flex;justify-content:flex-start;flex-wrap:wrap;",
+                            button { r#type: "button", class: "gs-btn gs-btn--ghost", style: "width:auto;", "data-ff-reset-vehicle": "",
                                 onclick: move |_| choices.write().typed.retain(|k, _| !k.starts_with("vehicle.")), "Reset to the rocket's values" }
                         }
                     }
                 }
-                div { class: "gs-card", "data-ff-card": "launch", style: "display:grid;gap:var(--gs-space-2);min-width:0;",
+                div { class: "gs-card", "data-ff-card": "launch", style: "display:grid;gap:var(--gs-space-2);align-content:start;min-width:0;",
                     h5 { style: "margin:0;", "Launch" }
                     ChoiceRow { group: form["launch"]["weather"].clone(), id: "weather", picked: c.weather.clone(), on_pick: move |v| choices.write().weather = Some(v) }
                     if let Some(d) = weather["label_detail"].as_str() { p { style: "margin:0;font-size:var(--gs-text-sm);overflow-wrap:anywhere;", "data-ff-weather-label": "", "{d}" } }

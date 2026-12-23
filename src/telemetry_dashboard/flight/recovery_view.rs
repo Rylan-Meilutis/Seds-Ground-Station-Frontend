@@ -15,7 +15,7 @@ pub(in crate::telemetry_dashboard) fn leg_text(v: &Value) -> Option<String> {
     let d = if d >= 1000.0 {
         format!("{:.1} km", d / 1000.0)
     } else {
-        format!("{d:.0} m")
+        crate::telemetry_dashboard::number_text::grouped(d, 0) + " m"
     };
     Some(format!("{d} at {b:.0}°"))
 }
@@ -34,7 +34,12 @@ pub(in crate::telemetry_dashboard) fn recovery_rows(
     ) {
         let within = r["landed"]["radius_m"]
             .as_f64()
-            .map(|m| format!(" (within {m:.0} m)"))
+            .map(|m| {
+                format!(
+                    " (within {} m)",
+                    crate::telemetry_dashboard::number_text::grouped(m, 0)
+                )
+            })
             .unwrap_or_default();
         rows.push((
             "Came down at".into(),

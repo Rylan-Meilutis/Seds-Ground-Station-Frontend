@@ -155,10 +155,7 @@ pub(crate) fn card_figures(row: &Value, units: Units) -> Vec<(&'static str, Stri
             out.push(("Impulse", units.impulse_text(v)));
         }
         if let Some(v) = sr::f(&h["peak_thrust_n"]) {
-            out.push((
-                "Peak thrust",
-                format!("{:.0} {}", units.force(v), units.force_unit()),
-            ));
+            out.push(("Peak thrust", units.force_text(v)));
         }
         if let Some(v) = sr::f(&h["burn_s"]) {
             out.push(("Burn", sim_progress::duration_text(v)));

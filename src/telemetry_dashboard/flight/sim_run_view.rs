@@ -56,7 +56,7 @@ fn stat_tiles(run: &Value, units: Units) -> Vec<(String, String, &'static str)> 
         );
         add(
             "Peak thrust",
-            f(&s["peak_thrust_n"]).map(|v| format!("{:.0} {}", units.force(v), units.force_unit())),
+            f(&s["peak_thrust_n"]).map(|v| units.force_text(v)),
             "peak-thrust",
         );
         add(

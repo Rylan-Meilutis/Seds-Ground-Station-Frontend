@@ -26,17 +26,23 @@ pub(in crate::telemetry_dashboard) fn altitude(v: &Value, unit: &str) -> String 
 
 fn altitude_m(m: f64, unit: &str) -> String {
     if unit == "ft" {
-        format!("{:.0} ft", m / M_PER_FT)
+        format!(
+            "{} ft",
+            crate::telemetry_dashboard::number_text::grouped(m / M_PER_FT, 0)
+        )
     } else {
-        format!("{m:.0} m")
+        format!(
+            "{} m",
+            crate::telemetry_dashboard::number_text::grouped(m, 0)
+        )
     }
 }
 
 fn number(m: f64, unit: &str) -> String {
     if unit == "ft" {
-        format!("{:.0}", m / M_PER_FT)
+        crate::telemetry_dashboard::number_text::grouped(m / M_PER_FT, 0)
     } else {
-        format!("{m:.0}")
+        crate::telemetry_dashboard::number_text::grouped(m, 0)
     }
 }
 
@@ -143,22 +149,22 @@ mod tests {
     #[test]
     fn the_band_states_its_confidence_in_the_served_unit() {
         let f = flight();
-        assert_eq!(band_suffix(&f, "m"), " (2244–3770 m, 90 %)");
-        assert_eq!(band_suffix(&f, "ft"), " (7362–12369 ft, 90 %)");
+        assert_eq!(band_suffix(&f, "m"), " (2,244–3,770 m, 90 %)");
+        assert_eq!(band_suffix(&f, "ft"), " (7,362–12,369 ft, 90 %)");
         let mut old = f.clone();
         old["apogee_band"] = Value::Null;
-        assert_eq!(band_suffix(&old, "m"), " (2244–3770 m)");
+        assert_eq!(band_suffix(&old, "m"), " (2,244–3,770 m)");
         assert_eq!(band_suffix(&json!({}), "m"), "");
         assert_eq!(unit_of(&json!({"display_unit": "ft"})), "ft");
         assert_eq!(unit_of(&json!({})), "m");
-        assert_eq!(altitude(&json!(3048.0), "ft"), "10000 ft");
+        assert_eq!(altitude(&json!(3048.0), "ft"), "10,000 ft");
     }
 
     #[test]
     fn the_info_lists_the_inputs_with_their_shares_and_sources() {
         let text = band_info(&flight(), "m").unwrap();
         assert!(
-            text.starts_with("90 % interval: 2244 m to 3770 m."),
+            text.starts_with("90 % interval: 2,244 m to 3,770 m."),
             "{text}"
         );
         assert!(
