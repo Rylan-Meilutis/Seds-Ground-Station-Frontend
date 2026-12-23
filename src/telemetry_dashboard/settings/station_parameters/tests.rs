@@ -10,7 +10,20 @@ fn the_station_list_decodes_and_groups_into_cards() {
     let list = operator();
     assert_eq!(list.version, 1);
     let cards = groups(&list, "mission");
-    assert_eq!(cards.len(), 1, "one card per group");
+    assert_eq!(cards.len(), 2, "one card per group");
+    // The fill and dump test's thresholds are their own group (station 487).
+    let (test_name, test_items) = &cards[1];
+    assert_eq!(test_name, "Fill and dump test");
+    let test_ids: Vec<&str> = test_items.iter().map(|p| p.id.as_str()).collect();
+    assert_eq!(
+        test_ids,
+        [
+            "fill_dump_empty_mass_kg",
+            "fill_dump_empty_pressure_psi",
+            "fill_dump_empty_hold_s",
+            "fill_dump_fault_mass_kg"
+        ]
+    );
     let (name, items) = &cards[0];
     assert_eq!(name, "Fill system supply");
     let ids: Vec<&str> = items.iter().map(|p| p.id.as_str()).collect();

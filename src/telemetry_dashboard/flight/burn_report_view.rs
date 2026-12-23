@@ -540,7 +540,7 @@ pub(super) fn ThrustPlot(
                 text { x: "-6", y: "10", fill: "{theme.text_muted}", font_size: "12", text_anchor: "end", "{f_max:.0} N" }
             }
             GraphReadout { source: readout }
-            crate::telemetry_dashboard::graph_zoom::GraphZoom { link: "", label: "Thrust over time", view: zoom, domain: (0.0, t_max) }
+            crate::telemetry_dashboard::graph_zoom::GraphZoom { link: "", label: "Thrust curve", view: zoom, domain: (0.0, t_max) }
             }
             div { style: "text-align:center;", "Time (s)" }
             {review_details::markers::captions(&marks)}
