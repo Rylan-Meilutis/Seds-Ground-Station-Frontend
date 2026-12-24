@@ -144,6 +144,9 @@ export async function desk(browser,{theme,width,height,publishedBase=false,saved
             '/api/action_policy':{controls:[],key_enabled:false,software_buttons_enabled:false},
             '/api/network_time':{timestamp_ms:1893456000000},'/api/system/time':{utc_ms:1893456000000},
             '/api/recording_status':{always_on:false,captures:[]},'/api/recordings/flights':{flights:[]},
+            // The Dashboard's live predicted apogee card reads the predictor's status. An archive
+            // desk has no prediction: every section absent, so no card and no map layers.
+            '/api/live_prediction':{},
         };
         if(Object.hasOwn(common,p))return route.fulfill({json:common[p]});
         if(state.allowArchiveEntry && p==='/api/flight_review/live')return route.fulfill({json:{}});
