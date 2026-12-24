@@ -144,15 +144,21 @@ fixture+=`try {
  // General: the theme preset.
  {
   const {context,page,errors}=await open('general');
-  const theme=page.getByLabel('Theme Preset',{exact:true});await theme.waitFor();
-  assert.equal(await theme.evaluate(e=>e.tagName),'SELECT');
-  const options=await theme.locator('option').allTextContents();
-  assert(options.length>3&&options[0]==='Ground Station Theme','station theme first: '+options);
-  await theme.selectOption('light');
+  // A named visual picker (the exception to the select rule): one radio card per theme.
+  const theme=page.getByRole('radiogroup',{name:'Theme',exact:true});await theme.waitFor();
+  const options=await theme.getByRole('radio').evaluateAll(rs=>rs.map(r=>r.querySelector(':scope > span:not([aria-hidden])').textContent));
+  assert(options.length>3&&options[0].startsWith('Ground Station theme'),'station theme first: '+options);
+  await theme.getByRole('radio',{name:/^Light/}).click();
   await page.waitForFunction(()=>localStorage.getItem('gs_theme_preset')==='light');
+  assert.equal(await theme.getByRole('radio',{name:/^Light/}).getAttribute('aria-checked'),'true');
+  // Keyboard: one tab stop on the checked card; arrows move and choose.
+  await theme.getByRole('radio',{name:/^Light/}).focus();await page.keyboard.press('ArrowRight');
+  await page.waitForFunction(()=>localStorage.getItem('gs_theme_preset')==='sunset');
+  assert.equal(await page.evaluate(()=>document.activeElement?.dataset.themeChoice),'sunset');
+  assert.equal(await theme.locator('[tabindex="0"]').count(),1);
   if(shots)await page.screenshot({path:shots+'/after-general-1280.png',fullPage:true});
   assert.deepEqual(errors,[]);await context.close();
  }
- console.log('PASS settings selects: one filter select per data group with one unambiguous choice and its parameters, history selects with Custom… and a clamped chart window, theme select, phone and desktop widths');
+ console.log('PASS settings selects: one filter select per data group with one unambiguous choice and its parameters, history selects with Custom… and a clamped chart window, theme picker (radio cards, arrow keys), phone and desktop widths');
 }finally{await browser.close();server.close();}`;
 try{await import('data:text/javascript;base64,'+Buffer.from(fixture).toString('base64'));}catch(error){console.error(error.name+': '+error.message);process.exitCode=1;}

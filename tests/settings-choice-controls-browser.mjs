@@ -41,8 +41,9 @@ fixture+=`try {
    const out=[];
    for(const parent of [root,...root.querySelectorAll('*')]){
     if(skip(parent))continue;
-    // The six native artwork buttons have a dedicated grid accessibility and layout audit.
-    if(parent.matches('[data-app-icon-picker] > .gs26-settings-icon-grid'))continue;
+    // Named visual pickers (each choice is a picture: App icon artwork, Theme colour
+    // previews) are the exception to the rule; each has its own accessibility and layout audit.
+    if(parent.matches('[data-visual-picker="app-icon"],[data-visual-picker="theme"]'))continue;
     const kids=[...parent.children].filter(c=>isChoice(c)&&!skip(c));
     if(kids.length>max)out.push({kind:'buttons',options:kids.map(text),near:text(parent.closest('[data-settings-card],[aria-label],section,fieldset')||parent)});
    }

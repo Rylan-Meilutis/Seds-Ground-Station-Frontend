@@ -2,7 +2,9 @@
 //!
 //! Choice rule (README, "Settings, Cache, And Map Prefetch"): a choice with more than
 //! [`MAX_BUTTON_CHOICES`] options is a drop-down [`SettingSelect`]; three or
-//! fewer may be a button group whose buttons carry `aria-pressed`.
+//! fewer may be a button group whose buttons carry `aria-pressed`. Named visual
+//! pickers, where each choice is its own picture (the App icon artwork, the
+//! Theme colour previews, `data-visual-picker`), are the one exception.
 //! `tests/settings-choice-controls-browser.mjs` walks every settings page and
 //! fails on a larger button group.
 use dioxus::prelude::*;

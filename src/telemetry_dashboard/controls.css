@@ -168,11 +168,18 @@
 }
 .gs26-settings-icon-tile > span:not([aria-hidden]) {line-height:1.5}
 .gs26-settings-icon-tile img {border-radius:var(--gs-radius-sm,6px)}
-.gs26-settings-icon-tile[aria-pressed=true] {box-shadow:inset 0 0 0 2px currentColor}
+.gs26-settings-icon-tile:is([aria-pressed=true],[aria-checked=true]) {box-shadow:inset 0 0 0 2px currentColor}
+.gs26-settings-theme-tile {cursor:pointer}
+.gs26-settings-theme-tile > span:not(.gs26-theme-swatch):not([aria-hidden]) {font-size:var(--gs-text-sm,13px);font-weight:600}
+/* Theme cards: a small preview built from the theme's own colours. */
+.gs26-theme-swatch {display:block;box-sizing:border-box;width:3.25em;height:2.5em;padding:5px;border:1px solid;border-radius:var(--gs-radius-sm,6px)}
+.gs26-theme-swatch-card {display:grid;grid-template-columns:1fr auto;align-items:center;gap:3px;box-sizing:border-box;height:100%;padding:2px 4px;border:1px solid;border-radius:4px;font:700 0.7em/1 var(--gs-font,inherit)}
+.gs26-theme-swatch-bar {grid-column:1;height:3px;border-radius:2px}
+.gs26-theme-swatch-dot {grid-column:2;grid-row:1 / span 2;width:6px;height:6px;border-radius:50%}
 .gs26-settings-icon-tile:focus-visible {outline:2px solid currentColor;outline-offset:2px}
 .gs26-settings-icon-check {position:absolute;inset-block-start:2px;inset-inline-end:5px;font-weight:bold}
 @media(forced-colors:active){
-  .gs26-settings-icon-tile[aria-pressed=true] {outline:2px solid SelectedItem;outline-offset:-3px}
+  .gs26-settings-icon-tile:is([aria-pressed=true],[aria-checked=true]) {outline:2px solid SelectedItem;outline-offset:-3px}
 }
 /* Time controls for sampled Data and connection-history charts. */
 /* Numeric values need their own space on the card. Sharing the plot's

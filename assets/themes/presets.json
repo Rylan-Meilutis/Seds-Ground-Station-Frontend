@@ -3,9 +3,9 @@
     {
       "id": "default",
       "label": {
-        "en": "Default Theme",
+        "en": "Default theme",
         "es": "Tema por defecto",
-        "fr": "Theme par defaut"
+        "fr": "Thème par défaut"
       },
       "theme": {
         "app_background": "#030712",
@@ -161,7 +161,7 @@
       "label": {
         "en": "Forest",
         "es": "Bosque",
-        "fr": "Foret"
+        "fr": "Forêt"
       },
       "theme": {
         "app_background": "#0b1412",
@@ -211,7 +211,7 @@
     {
       "id": "high_contrast",
       "label": {
-        "en": "High Contrast",
+        "en": "High contrast",
         "es": "Alto contraste",
         "fr": "Contraste fort"
       },

@@ -3122,6 +3122,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                             storage_breakdown: cache_storage_stats_rows(),
                             measured_cache_bytes: cache_storage_measured_bytes(),
                             theme: theme.clone(),
+                            station_theme: Some(base_theme.clone()),
                             on_clear_data_cache: move |_| {
                                 debug_log::append("[settings] clear_data_cache requested");
                                 clear_data_caches_and_reseed();

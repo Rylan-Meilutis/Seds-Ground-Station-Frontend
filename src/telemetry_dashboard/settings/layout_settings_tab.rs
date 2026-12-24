@@ -1,7 +1,4 @@
-use super::{
-    builtin_theme_presets, js_eval, layout::ThemeConfig, localized_copy, persist,
-    set_preferred_language,
-};
+use super::{js_eval, layout::ThemeConfig, localized_copy, persist, set_preferred_language};
 use crate::debug_log;
 use dioxus::prelude::*;
 use dioxus_signals::Signal;
@@ -33,14 +30,6 @@ const SETTINGS_LIST_CSS: &str = r#"
   .gs26-settings:has(:is(.gs26-settings-sections,[data-testid="account-settings"],.gs26-settings-appearance,.gs26-settings-layout)){padding-inline:var(--gs-space-1)!important}
   .gs26-settings .gs26-settings-sections button{flex-wrap:nowrap;gap:var(--gs-space-1);padding-inline:var(--gs-space-1)!important}
   .gs26-settings :is([data-testid="account-settings"],.gs26-settings-appearance){padding-inline:var(--gs-space-1)!important}
-}
-/* Match the closed native menu to the app palette even when the OS uses the opposite theme. */
-.gs26-settings-appearance .gs26-setting-field:has(> [data-setting-select="theme"]){position:relative;width:min(100%,22rem)}
-.gs26-settings-appearance select[data-setting-select="theme"]{appearance:none;padding-inline:var(--gs-space-1) calc(var(--gs-space-4) + var(--gs-space-1))!important;color:var(--gs-field-text,var(--gs-text));background:var(--gs-field-bg,var(--gs-surface-2))}
-.gs26-settings-appearance .gs26-setting-field:has(> [data-setting-select="theme"])::after{content:"";pointer-events:none;position:absolute;inset-inline-end:var(--gs-space-1);top:50%;width:var(--gs-space-2);height:var(--gs-space-2);border:solid var(--gs-field-text,var(--gs-text));border-width:0 2px 2px 0;transform:translateY(-70%) rotate(45deg)}
-@media(forced-colors:active){
-  .gs26-settings-appearance select[data-setting-select="theme"]{appearance:auto}
-  .gs26-settings-appearance .gs26-setting-field:has(> [data-setting-select="theme"])::after{display:none}
 }
 .gs26-settings-chevron{font-size:22px;color:var(--gs26-text-muted,#94a3b8)}
 .gs26-settings-subhead{display:flex;align-items:center;gap:12px;margin:0 0 12px;flex-wrap:wrap}
@@ -81,6 +70,10 @@ pub fn SettingsPage(
     storage_breakdown: Vec<(String, String)>,
     measured_cache_bytes: u64,
     theme: ThemeConfig,
+    /// The station's own theme, for the "Ground Station theme" preview
+    /// (None: the app's built-in default stands in, as when it is applied).
+    #[props(default)]
+    station_theme: Option<ThemeConfig>,
     #[props(default)] station_chooser: Option<Element>,
     on_clear_data_cache: EventHandler<()>,
     on_clear_current_data: EventHandler<()>,
@@ -383,12 +376,12 @@ pub fn SettingsPage(
         "Localiza las pestanas, los textos de ajustes y partes clave de la interfaz.",
         "Localise les onglets, les textes de configuration et les elements principaux.",
     );
-    let theme_title = localized_copy(&language, "Theme Preset", "Tema", "Theme");
+    let theme_title = localized_copy(&language, "Theme", "Tema", "Thème");
     let theme_desc = localized_copy(
         &language,
-        "Choose between the built-in default theme, the Ground Station theme, or local overrides.",
-        "Elige entre el tema predeterminado integrado, el tema de la Estacion terrestre o variantes locales.",
-        "Choisissez entre le theme integre par defaut, le theme de la Station au sol ou des variantes locales.",
+        "The colours of this app on this device: the Ground Station's own theme or one of the built-in themes. Each card previews its background, cards, text, accent and status colour.",
+        "Los colores de esta app en este dispositivo: el tema de la Estación terrestre o uno de los temas integrados. Cada tarjeta muestra su fondo, tarjetas, texto, acento y color de estado.",
+        "Les couleurs de cette app sur cet appareil : le thème de la Station au sol ou l’un des thèmes intégrés. Chaque carte montre son fond, ses cartes, son texte, son accent et sa couleur d’état.",
     );
     let units_title = localized_copy(
         &language,
@@ -398,7 +391,7 @@ pub fn SettingsPage(
     );
     let time_format_title = localized_copy(
         &language,
-        "Time Format",
+        "Time format",
         "Formato de hora",
         "Format d'heure",
     );
@@ -408,8 +401,8 @@ pub fn SettingsPage(
         "Muestra la hora de red en la zona horaria local del dispositivo usando formato de 12 o 24 horas.",
         "Affiche l'heure reseau dans le fuseau local de l'appareil avec un format 12 heures ou 24 heures.",
     );
-    let time_format_12h = localized_copy(&language, "12 Hour", "12 horas", "12 heures");
-    let time_format_24h = localized_copy(&language, "24 Hour", "24 horas", "24 heures");
+    let time_format_12h = localized_copy(&language, "12-hour", "12 horas", "12 heures");
+    let time_format_24h = localized_copy(&language, "24-hour", "24 horas", "24 heures");
     let units_desc = localized_copy(
         &language,
         "Controls the rocket distance label and the live guide line readout on the map.",
@@ -771,11 +764,15 @@ pub fn SettingsPage(
     let french_label = "Français".to_string();
     let backend_theme_label = localized_copy(
         &language,
-        "Ground Station Theme",
+        "Ground Station theme",
         "Tema de la Estacion terrestre",
         "Theme de la Station au sol",
     );
-    let theme_presets = builtin_theme_presets();
+    let theme_choices = super::theme_picker::choices(
+        &language,
+        &station_theme.clone().unwrap_or_default(),
+        backend_theme_label.clone(),
+    );
     let can_manual_prefetch = map_tile_cache_enabled_value && map_prefetch_enabled_value;
     let manual_location_valid =
         super::parse_manual_user_coords_strings(&manual_user_lat_value, &manual_user_lon_value)
@@ -1069,14 +1066,10 @@ pub fn SettingsPage(
                 div { class: "gs26-settings-appearance", style: "{card_style}",
                     div { style: "font-size:15px; color:{theme.text_primary}; font-weight:700;", "{section_appearance}" }
                     div { style: "font-size:13px; color:{theme.text_muted}; display:flex; align-items:center; gap:2px;", span { "{theme_title}" } super::info_modal::InfoButton { title: format!("{theme_title}"), body: format!("{theme_desc}") } }
-                    super::form_controls::SettingSelect {
-                        label: String::new(),
-                        aria_label: theme_title.clone(),
-                        test_id: "theme".to_string(),
+                    super::theme_picker::ThemePicker {
+                        title: theme_title.clone(),
                         value: selected_theme.clone(),
-                        options: std::iter::once(super::form_controls::SelectOption::new("backend", backend_theme_label.clone()))
-                            .chain(theme_presets.iter().map(|preset| super::form_controls::SelectOption::new(preset.id.clone(), preset.label.localized(&language, &preset.id))))
-                            .collect::<Vec<_>>(),
+                        choices: theme_choices.clone(),
                         onchange: move |value: String| theme_preset.set(value),
                     }
                     super::app_icon_settings::AppIconSetting { language: language.clone() }

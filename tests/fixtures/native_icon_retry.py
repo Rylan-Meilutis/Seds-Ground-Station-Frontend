@@ -3,59 +3,11 @@
 The GTK accessibility harness supplies navigation, keyboard selection and screenshots.
 The fixture launches the normal installed app with loopback-only networking.
 """
-from collections import Counter
 import json
 import os
 from pathlib import Path
 import subprocess
 import time
-
-
-def field_pixels(picture, crop):
-    raw = subprocess.check_output([
-        "ffmpeg", "-v", "error", "-i", str(picture), "-vf", crop, "-frames:v", "1",
-        "-f", "rawvideo", "-pix_fmt", "rgb24", "-threads", "1", "-",
-    ])
-    return list(zip(raw[0::3], raw[1::3], raw[2::3]))
-
-
-def theme_arrow_gap(short_label, long_label):
-    """Use the short label to locate the arrow in both equal-width fields."""
-    def ink_columns(sample):
-        picture, (x, y, width, height), foreground = sample
-        inner_width = width - 6
-        pixels = field_pixels(picture, f"crop={inner_width}:{height - 12}:{x + 3}:{y + 6}")
-        return {i % inner_width for i, pixel in enumerate(pixels)
-                if sum(abs(channel - target) for channel, target in zip(pixel, foreground)) < 120}
-
-    assert short_label[1][2] == long_label[1][2]
-    short_ink = ink_columns(short_label)
-    arrow_start = max(short_ink)
-    while arrow_start - 1 in short_ink:
-        arrow_start -= 1
-    long_ink = ink_columns(long_label)
-    assert any(abs(col - arrow_start) <= 1 for col in long_ink)
-    text_end = max(col for col in long_ink if col < arrow_start - 1)
-    gap = arrow_start - text_end - 1
-    assert gap >= 4, f"Theme label needs space before the arrow, measured {gap} pixels"
-    return gap
-
-
-def theme_select_contrast(picture, box, foreground):
-    x, y, width, height = box
-    # Omit the frame, outline and the arrow at the far end of the field.
-    crop = f"crop={width - 32}:{height - 12}:{x + 6}:{y + 6}"
-    colors = Counter(field_pixels(picture, crop))
-    background = colors.most_common(1)[0][0]
-    assert colors[foreground] >= 5, f"Theme text {foreground} missing from the captured field"
-    def luminance(rgb):
-        values = [v / 255 for v in rgb]
-        linear = [v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4 for v in values]
-        return sum(w * value for w, value in zip((.2126, .7152, .0722), linear))
-    a, b = sorted((luminance(foreground), luminance(background)))
-    ratio = (b + .05) / (a + .05)
-    assert ratio >= 4.5, f"Theme select contrast {ratio:.2f}:1 from {foreground} on {background}"
-    return ratio
 
 
 def verify(access):
@@ -156,15 +108,17 @@ def verify(access):
         assert access.icon_hash(window) == receipt["initial_window"]
         record("restored_default", True)
         screenshot(window, "restored")
-        theme_fields = {}
         for theme in ("default", "light"):
             if theme == "light":
-                preset = access.find(["Theme preset", "Theme Preset"], ["combo box"])
-                preset.get_component_iface().scroll_to(access.Atspi.ScrollType.TOP_EDGE)
+                # Theme is a group of named cards (radio buttons): focus Light and choose it.
+                light = access.find(["Light"], ["radio button"])
+                light.get_component_iface().scroll_to(access.Atspi.ScrollType.TOP_EDGE)
+                light.get_component_iface().grab_focus()
                 time.sleep(.3)
-                access.pick(preset, "Down Down")
+                keys("space")
                 store = profile / "gs26/storage.json"
                 access.wait_until(lambda: str(json.loads(store.read_text()).get("gs_theme_preset", "")).strip('"') == "light")
+                assert light.get_state_set().contains(access.Atspi.StateType.CHECKED)
             for width, height in ((320, 568), (375, 812), (430, 932), (1280, 800)):
                 subprocess.run(["xdotool", "windowsize", "--sync", window, str(width), str(height)], check=True)
                 time.sleep(.3)
@@ -174,16 +128,10 @@ def verify(access):
                 time.sleep(.35)
                 access.screenshot(output / f"grid-{theme}-{width}.png", width, height, window)
                 if width == 320:
-                    field = access.find(["Theme preset", "Theme Preset"], ["combo box"]).get_component_iface()
-                    field.scroll_to(access.Atspi.ScrollType.TOP_EDGE)
+                    cards = access.find(["Light"], ["radio button"]).get_component_iface()
+                    cards.scroll_to(access.Atspi.ScrollType.TOP_EDGE)
                     time.sleep(.3)
-                    box = field.get_extents(access.Atspi.CoordType.SCREEN)
-                    photo = output / f"theme-{theme}-{width}.png"
-                    access.screenshot(photo, width, height, window)
-                    foreground = (15, 23, 42) if theme == "light" else (237, 243, 255)
-                    theme_fields[theme] = (photo, (box.x, box.y, box.width, box.height), foreground)
-                    record(f"theme_contrast_{theme}", theme_select_contrast(*theme_fields[theme]))
-        record("theme_arrow_gap", theme_arrow_gap(theme_fields["light"], theme_fields["default"]))
+                    access.screenshot(output / f"theme-{theme}-{width}.png", width, height, window)
 
 
     run("initial", retry)

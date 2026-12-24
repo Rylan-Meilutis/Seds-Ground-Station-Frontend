@@ -7,8 +7,12 @@ and Ground Station settings sources honest so that walk sees every toggle:
 * every chip-styled toggle (style switches on ``chip_selected``) says whether
   it is pressed (``aria_pressed`` / ``"aria-pressed"``);
 * a ``for`` loop that renders chip toggles iterates a literal list of at most
-  three entries (a longer or open-ended list is a select). The native icon
-  artwork grid has its own one-button-per-image accessibility and layout tests.
+  three entries (a longer or open-ended list is a select).
+
+Named visual pickers are the exception: a grid whose every choice is its own
+picture (the App icon artwork, the Theme colour previews). They are listed in
+``VISUAL_PICKERS`` and carry ``data-visual-picker``, and each has its own
+accessibility and layout tests.
 """
 import re
 import unittest
@@ -60,6 +64,12 @@ REPLAY_DIAGRAM_SOURCES = [
     "src/telemetry_dashboard/replay/workspace/player.rs",
     "src/telemetry_dashboard/replay/workspace/panes.rs",
 ]
+# Named visual pickers (file, the loop's iterable): each choice is a picture.
+VISUAL_PICKERS = {
+    "src/telemetry_dashboard/settings/app_icon_settings.rs": "ICONS.iter().zip(PICTURES.iter())",  # inside keyed(...)
+    "src/telemetry_dashboard/settings/theme_picker.rs": "choices.into_iter().enumerate()",
+}
+CLIENT_SETTINGS.append("src/telemetry_dashboard/settings/theme_picker.rs")
 SETTINGS_SOURCES = REPLAY_DIAGRAM_SOURCES + CLIENT_SETTINGS + STATION_SETTINGS + FLIGHTFORGE_SOURCES + CHECKLIST_SOURCES
 # Literal iterables known to have at most three entries.
 SHORT_CONSTANTS = {"Mode::ALL": 3}
@@ -103,6 +113,15 @@ class SettingsChoiceControlsTest(unittest.TestCase):
         self.assertTrue((ROOT / "tests/settings-choice-controls-browser.mjs").exists())
         self.assertIn("const MAX=3", (ROOT / "tests/settings-choice-controls-browser.mjs").read_text())
 
+    def test_visual_pickers_are_named_and_marked(self):
+        for rel, iterable in VISUAL_PICKERS.items():
+            text = (ROOT / rel).read_text()
+            self.assertIn(iterable, text, rel)
+            self.assertIn("gs26-settings-icon-grid", text, rel)
+        browser = (ROOT / "tests/settings-choice-controls-browser.mjs").read_text()
+        self.assertIn('[data-visual-picker="app-icon"],[data-visual-picker="theme"]', browser)
+        self.assertIn('"data-visual-picker": "theme"', (ROOT / "src/telemetry_dashboard/settings/theme_picker.rs").read_text())
+
     def test_chip_toggles_say_whether_they_are_pressed(self):
         missing = []
         for rel in SETTINGS_SOURCES:
@@ -122,10 +141,8 @@ class SettingsChoiceControlsTest(unittest.TestCase):
                 body = text[start:start + 600]
                 if "aria_pressed" not in body and '"aria-pressed"' not in body:
                     continue
-                if (rel.endswith("/app_icon_settings.rs")
-                        and 'class: "gs26-settings-icon-tile"' in body
-                        and "ICONS.iter().zip(PICTURES.iter())" in loop.group(1)):
-                    # Each button is the artwork choice itself, not a text chip.
+                if rel in VISUAL_PICKERS and VISUAL_PICKERS[rel] in loop.group(1):
+                    # Each choice is a picture (artwork, colour preview), not a text chip.
                     continue
                 length = literal_len(loop.group(1))
                 if length is None or length > MAX_BUTTON_CHOICES:

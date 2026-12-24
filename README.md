@@ -40,7 +40,7 @@ Installed apps offer **Change station** under **Settings → Client → Station*
 new target in the connection screen. **Settings → Client → General → Appearance
 → App icon** selects the icon on this device. [App icons](docs/app-icons.md)
 
-Client category descriptions, Layout buttons and app icon names wrap when you enlarge the text. The theme selector keeps space between the selected name and its arrow.
+Layout buttons, theme names and app icon names wrap when you enlarge the text. **Theme** is a grid of cards, one per theme (the Ground Station's own theme and the built-in themes). Each card previews that theme's background, card, text, accent and status colours, taken from the theme definitions themselves. The current theme is checked. The grid is a radio group: arrow keys move and choose, and Enter or Space chooses. **App icon** shows only where the system can change the app icon: never in a browser, and not on a device that reports it cannot.
 
 Settings has two scopes. **Client** contains presentation, units, navigation,
 maps, local history and cache preferences; existing user-account synchronization
@@ -798,7 +798,7 @@ The History tab includes two operator-facing telemetry timeline controls:
 
 Number fields (settings, fill targets, station parameters, calibration, GSE and sequence limits, flight and launch site values, positions, history minutes, filter parameters and the other numeric inputs) keep exactly what is typed: a field can be emptied with select-all and Delete and retyped, and partial text such as `-`, `.` or `1.` is never replaced while typing. The value is checked on Enter, on leaving the field or on Save: an empty required field says `Required`, an out-of-range one says the range (`Enter 5 to 60`), and its Save stays disabled with that reason; nothing is written to this device or the station until the value is valid. Fields whose empty value has a meaning say so in their label or hint (for example `blank = default`, a data filter parameter returning to the station's value, an optional GSE limit disabling its feature). A value changed elsewhere (another client, the station) replaces the field only while it is not being edited. Shared control: `NumberWithUnit` (`src/telemetry_dashboard/settings/number_field.rs`) with its checks in `settings/numeric_draft.rs`; `tests/numeric-fields-browser.mjs` covers it in the browser.
 
-Choice controls: a setting with more than three options is a drop-down; three or fewer may be a row of buttons, each marked pressed or not (`aria-pressed`). `tests/settings-choice-controls-browser.mjs` walks every Client and Ground Station settings page and fails on a larger button group; `tests/test_settings_choice_controls.py` checks the Client sources.
+Choice controls: a setting with more than three options is a drop-down; three or fewer may be a row of buttons, each marked pressed or not (`aria-pressed`). The one exception is a named visual picker, where each choice is its own picture: the App icon artwork and the Theme cards, which preview each theme's colours (`data-visual-picker`, listed in `tests/test_settings_choice_controls.py`). `tests/settings-choice-controls-browser.mjs` walks every Client and Ground Station settings page and fails on a larger button group; `tests/test_settings_choice_controls.py` checks the Client sources.
 
 WebSocket connection handling:
 
