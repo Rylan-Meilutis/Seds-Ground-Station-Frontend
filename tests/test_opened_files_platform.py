@@ -133,7 +133,14 @@ class AndroidContract(unittest.TestCase):
         self.assertEqual(self.filters("android.intent.action.MAIN"), [])
         defaults = [alias for alias in self.aliases if alias.get(ANDROID + "enabled") == "true"]
         self.assertEqual(len(defaults), 1)
-        self.assertEqual(defaults[0].get(ANDROID + "targetActivity"), self.activity.get(ANDROID + "name"))
+        # The alias opens LauncherEntry, which starts the activity named in its meta-data.
+        self.assertEqual(defaults[0].get(ANDROID + "targetActivity"), "com.ubseds.gs26.icons.LauncherEntry")
+        manifest = ET.parse(ROOT / "platform/android/AndroidManifest.xml").getroot()
+        entry = next(a for a in manifest.iter("activity")
+                     if a.get(ANDROID + "name") == "com.ubseds.gs26.icons.LauncherEntry")
+        opens = [m.get(ANDROID + "value") for m in entry.iter("meta-data")
+                 if m.get(ANDROID + "name") == "com.ubseds.gs26.app_activity"]
+        self.assertEqual(opens, [self.activity.get(ANDROID + "name")])
         self.assertEqual([a.get(ANDROID + "name") for a in defaults[0].iter("action")], ["android.intent.action.MAIN"])
         self.assertEqual([c.get(ANDROID + "name") for c in defaults[0].iter("category")], ["android.intent.category.LAUNCHER"])
 

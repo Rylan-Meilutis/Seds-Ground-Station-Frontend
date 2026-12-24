@@ -195,7 +195,12 @@ class ActivityAndStart(unittest.TestCase):
             defaults = [alias for alias in manifest.iter("activity-alias") if alias.get(ns + "enabled") == "true"
                         and any(c.get(ns + "name") == "android.intent.category.LAUNCHER"
                                 for c in alias.iter("category"))]
-            self.assertEqual([alias.get(ns + "targetActivity") for alias in defaults], [target])
+            entry = "com.ubseds.gs26.icons.LauncherEntry"
+            self.assertEqual([alias.get(ns + "targetActivity") for alias in defaults], [entry])
+            # LauncherEntry opens the real activity named in its meta-data.
+            opens = [m.get(ns + "value") for a in manifest.iter("activity") if a.get(ns + "name") == entry
+                     for m in a.iter("meta-data") if m.get(ns + "name") == "com.ubseds.gs26.app_activity"]
+            self.assertEqual(opens, [target if target != ".MainActivity" else WEAR.split("/")[1]])
         self.assertIn('namespace = "com.ubseds.gs26.wear"', (ROOT / "watch/wear/app/build.gradle.kts").read_text())
         for workflow in ["platforms.yml", "release.yml"]:
             text = (ROOT / ".github/workflows" / workflow).read_text()

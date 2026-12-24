@@ -13,7 +13,14 @@ ATTR = "{http://schemas.android.com/apk/res/android}"
 ET.register_namespace("android", ATTR[1:-1])
 
 
-def fixture_manifest(retired):
+ENTRY = "com.ubseds.gs26.icons.LauncherEntry"
+
+
+def fixture_manifest(updated):
+    """The prior build has the earlier layout: its aliases open the real activity directly.
+
+    The updated build has the current one, with the aliases opening LauncherEntry, and retires Former.
+    """
     manifest = ET.Element("manifest")
     application = ET.SubElement(manifest, "application", {ATTR + "label": "Launcher upgrade fixture"})
     ET.SubElement(application, "activity", {
@@ -22,17 +29,22 @@ def fixture_manifest(retired):
         ATTR + "launchMode": "singleTask",
     })
     installed = ET.parse(ANDROID / "AndroidManifest.xml").getroot().find("application")
+    if updated:
+        application.append(copy.deepcopy(next(node for node in installed.findall("activity")
+                                              if node.get(ATTR + "name") == ENTRY)))
     for source in installed.findall("activity-alias"):
         alias = copy.deepcopy(source)
         del alias.attrib[ATTR + "icon"]
         del alias.attrib[ATTR + "label"]
+        if not updated:
+            alias.set(ATTR + "targetActivity", "dev.dioxus.main.MainActivity")
         application.append(alias)
     old = copy.deepcopy(next(alias for alias in application.findall("activity-alias")
                              if alias.get(ATTR + "name") == "com.ubseds.gs26.launcher.Station"))
     old.set(ATTR + "name", "com.ubseds.gs26.launcher.Former")
     old.set(ATTR + "enabled", "false")
     application.append(old)
-    if retired:
+    if updated:
         ET.SubElement(old, "meta-data", {ATTR + "name": "com.ubseds.gs26.retired", ATTR + "value": "true"})
     return ET.tostring(manifest, encoding="unicode")
 

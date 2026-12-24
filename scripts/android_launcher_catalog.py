@@ -7,8 +7,10 @@ from xml.etree import ElementTree
 
 CATALOG = Path("icons/app-icons.json")
 JAVA = Path("platform/android/launcher/java/com/ubseds/gs26/icons/LauncherCatalog.java")
+# Real app activity of each package. The aliases open it through ENTRY (LauncherEntry.java).
 MANIFESTS = {"platform/android/AndroidManifest.xml": "dev.dioxus.main.MainActivity",
-             "watch/wear/app/src/main/AndroidManifest.xml": ".MainActivity"}
+             "watch/wear/app/src/main/AndroidManifest.xml": "com.ubseds.gs26.wear.MainActivity"}
+ENTRY = "com.ubseds.gs26.icons.LauncherEntry"
 START = "        <!-- Begin generated launcher aliases (scripts/android_launcher_catalog.py). -->"
 END = "        <!-- End generated launcher aliases. -->"
 
@@ -57,6 +59,20 @@ public final class LauncherCatalog {{
 """
 
 
+def entry_xml(app):
+    # Own empty affinity: the alias's task is never the app's task, so disabling an alias
+    # does not close the app.
+    return f'''        <activity
+            android:name="{ENTRY}"
+            android:exported="true"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.NoDisplay">
+            <meta-data android:name="com.ubseds.gs26.app_activity" android:value="{app}" />
+        </activity>'''
+
+
 def alias_xml(item, target, default, retired):
     artwork = "ic_launcher" if default or retired else "ic_launcher_" + item
     marker = ('            <meta-data android:name="com.ubseds.gs26.retired" android:value="true" />\n'
@@ -78,16 +94,17 @@ def alias_xml(item, target, default, retired):
 def sync(root, write=False):
     icons, retired = load(root)
     expected = {JAVA: java_source(icons)}
-    for manifest, target in MANIFESTS.items():
+    for manifest, app_activity in MANIFESTS.items():
         path = root / manifest
         source = path.read_text(encoding="utf-8")
         if source.count(START) != 1 or source.count(END) != 1:
             raise ValueError(f"Missing launcher alias boundaries in {manifest}")
         beginning, rest = source.split(START)
         _, ending = rest.split(END)
-        aliases = [alias_xml(icon["id"], target, i == 0, False) for i, icon in enumerate(icons)]
-        aliases += [alias_xml(item, target, False, True) for item in retired]
-        rendered = beginning + START + "\n" + "\n\n".join(aliases) + "\n" + END + ending
+        aliases = [alias_xml(icon["id"], ENTRY, i == 0, False) for i, icon in enumerate(icons)]
+        aliases += [alias_xml(item, ENTRY, False, True) for item in retired]
+        rendered = (beginning + START + "\n" + "\n\n".join([entry_xml(app_activity)] + aliases)
+                    + "\n" + END + ending)
         app = ElementTree.fromstring(rendered).find("application")
         category = "{http://schemas.android.com/apk/res/android}name"
         launchers = [node for node in app if any(item.get(category) == "android.intent.category.LAUNCHER"

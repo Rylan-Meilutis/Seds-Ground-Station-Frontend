@@ -91,9 +91,19 @@
         </activity>
 
         <!-- Begin generated launcher aliases (scripts/android_launcher_catalog.py). -->
+        <activity
+            android:name="com.ubseds.gs26.icons.LauncherEntry"
+            android:exported="true"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.NoDisplay">
+            <meta-data android:name="com.ubseds.gs26.app_activity" android:value="dev.dioxus.main.MainActivity" />
+        </activity>
+
         <activity-alias
             android:name="com.ubseds.gs26.launcher.Station"
-            android:targetActivity="dev.dioxus.main.MainActivity"
+            android:targetActivity="com.ubseds.gs26.icons.LauncherEntry"
             android:exported="true"
             android:enabled="true"
             android:icon="@mipmap/ic_launcher"
@@ -106,7 +116,7 @@
 
         <activity-alias
             android:name="com.ubseds.gs26.launcher.Light"
-            android:targetActivity="dev.dioxus.main.MainActivity"
+            android:targetActivity="com.ubseds.gs26.icons.LauncherEntry"
             android:exported="true"
             android:enabled="false"
             android:icon="@mipmap/ic_launcher_light"
@@ -119,7 +129,7 @@
 
         <activity-alias
             android:name="com.ubseds.gs26.launcher.Dish"
-            android:targetActivity="dev.dioxus.main.MainActivity"
+            android:targetActivity="com.ubseds.gs26.icons.LauncherEntry"
             android:exported="true"
             android:enabled="false"
             android:icon="@mipmap/ic_launcher_dish"
@@ -132,7 +142,7 @@
 
         <activity-alias
             android:name="com.ubseds.gs26.launcher.Pad"
-            android:targetActivity="dev.dioxus.main.MainActivity"
+            android:targetActivity="com.ubseds.gs26.icons.LauncherEntry"
             android:exported="true"
             android:enabled="false"
             android:icon="@mipmap/ic_launcher_pad"
@@ -145,7 +155,7 @@
 
         <activity-alias
             android:name="com.ubseds.gs26.launcher.Mono"
-            android:targetActivity="dev.dioxus.main.MainActivity"
+            android:targetActivity="com.ubseds.gs26.icons.LauncherEntry"
             android:exported="true"
             android:enabled="false"
             android:icon="@mipmap/ic_launcher_mono"
@@ -158,7 +168,7 @@
 
         <activity-alias
             android:name="com.ubseds.gs26.launcher.Ubseds"
-            android:targetActivity="dev.dioxus.main.MainActivity"
+            android:targetActivity="com.ubseds.gs26.icons.LauncherEntry"
             android:exported="true"
             android:enabled="false"
             android:icon="@mipmap/ic_launcher_ubseds"

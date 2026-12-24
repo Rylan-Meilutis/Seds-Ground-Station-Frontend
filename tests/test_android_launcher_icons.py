@@ -8,6 +8,8 @@ import xml.etree.ElementTree as ET
 ROOT = Path(__file__).resolve().parents[1]
 A = '{http://schemas.android.com/apk/res/android}'
 RETIRED = 'com.ubseds.gs26.retired'
+ENTRY = 'com.ubseds.gs26.icons.LauncherEntry'
+APP_ACTIVITY = 'com.ubseds.gs26.app_activity'
 PHONE = 'platform/android/AndroidManifest.xml'
 WATCH = 'watch/wear/app/src/main/AndroidManifest.xml'
 
@@ -21,6 +23,10 @@ class LauncherIconManifestTest(unittest.TestCase):
         self.assertEqual(on_create.count(start), 1)
         self.assertLess(on_create.index(start), on_create.index("if (savedInstanceState == null)"))
         self.assertNotIn("Wearable.", on_create)
+        # The task starts at the real activity, so it sets the chosen Recents icon itself.
+        describe = "com.ubseds.gs26.icons.LauncherIcons.describeTask(this)"
+        self.assertEqual(on_create.count(describe), 1)
+        self.assertLess(on_create.index(start), on_create.index(describe))
 
     def test_incremental_android_package_adds_missing_startup_once(self):
         import build
@@ -31,6 +37,10 @@ class LauncherIconManifestTest(unittest.TestCase):
         self.assertIn("OpenedFileBridge.accept", previous)
         upgraded = build._forward_opened_files(previous)
         self.assertEqual(upgraded.count(hook), 1)
+        describe = "        com.ubseds.gs26.icons.LauncherIcons.describeTask(this)\n"
+        self.assertEqual(upgraded.count(describe), 1)
+        # An activity that already has the startup hook but no Recents description gets it once.
+        self.assertEqual(build._forward_opened_files(current.replace(describe, "")).count(describe), 1)
         self.assertIn("// Local overlay", upgraded)
         self.assertEqual(build._forward_opened_files(upgraded), upgraded)
 
@@ -43,8 +53,17 @@ class LauncherIconManifestTest(unittest.TestCase):
         self.assertLess(handler.index("val newPeer ="), handler.index("watchNodeIds = nodes"))
         self.assertIn("if (newPeer) AppIconBridge.publishCurrent(ctx)", handler)
 
-    def check_manifest(self, app, activity, active, retired):
+    def check_manifest(self, app, activity, active, retired, launches=None):
         real = next(node for node in app.findall('activity') if node.get(A+'name') == activity)
+        entry = next(node for node in app.findall('activity') if node.get(A+'name') == ENTRY)
+        # Aliases open the real activity through LauncherEntry in a task of its own, so a disabled
+        # alias never finishes the app's task.
+        self.assertEqual(entry.get(A+'taskAffinity'), '')
+        self.assertEqual(entry.get(A+'theme'), '@android:style/Theme.NoDisplay')
+        self.assertEqual(entry.get(A+'excludeFromRecents'), 'true')
+        self.assertEqual(entry.findall('intent-filter'), [])
+        self.assertEqual([n.get(A+'value') for n in entry.findall('meta-data') if n.get(A+'name') == APP_ACTIVITY],
+                         [launches or activity])
         aliases = app.findall('activity-alias')
         expected = {f'com.ubseds.gs26.launcher.{choice.capitalize()}': choice for choice in (*active, *retired)}
         self.assertEqual(active[0], 'station')
@@ -52,8 +71,8 @@ class LauncherIconManifestTest(unittest.TestCase):
         self.assertCountEqual([alias.get(A+'name') for alias in aliases], expected.keys())
         for alias in aliases:
             choice = expected[alias.get(A+'name')]
-            self.assertLess(list(app).index(real), list(app).index(alias))
-            self.assertEqual(alias.get(A+'targetActivity'), activity)
+            self.assertLess(list(app).index(entry), list(app).index(alias))
+            self.assertEqual(alias.get(A+'targetActivity'), ENTRY)
             self.assertEqual(alias.get(A+'enabled'), str(choice == 'station').lower())
             self.assertEqual(alias.get(A+'exported'), 'true')
             suffix = '' if choice == 'station' or choice in retired else '_' + choice
@@ -69,15 +88,18 @@ class LauncherIconManifestTest(unittest.TestCase):
         data = json.loads(catalog.read_text())
         active = [icon["id"] for icon in data["icons"]]
         retired = data["retired"]
-        for manifest, activity in [(PHONE, 'dev.dioxus.main.MainActivity'), (WATCH, '.MainActivity')]:
+        for manifest, activity, launches in [(PHONE, 'dev.dioxus.main.MainActivity', None),
+                                             (WATCH, '.MainActivity', 'com.ubseds.gs26.wear.MainActivity')]:
             with self.subTest(manifest=manifest):
-                self.check_manifest(ET.parse(ROOT / manifest).getroot().find('application'), activity, active, retired)
+                self.check_manifest(ET.parse(ROOT / manifest).getroot().find('application'), activity, active, retired,
+                                    launches)
 
     def test_retiring_a_synthetic_choice_requires_its_default_artwork_and_marker(self):
         manifest = ET.parse(ROOT / PHONE).getroot().find('application')
         app = ET.Element('application')
         activity = 'dev.dioxus.main.MainActivity'
         app.append(ET.Element('activity', {A+'name': activity}))
+        app.append(copy.deepcopy(next(node for node in manifest.findall('activity') if node.get(A+'name') == ENTRY)))
         default = copy.deepcopy(next(node for node in manifest.findall('activity-alias')
                                      if node.get(A+'name') == 'com.ubseds.gs26.launcher.Station'))
         app.append(default)

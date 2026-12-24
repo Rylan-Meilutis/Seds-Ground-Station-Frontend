@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.wear.ambient.AmbientLifecycleObserver
+import com.ubseds.gs26.icons.LauncherIcons
 import com.ubseds.gs26.wear.ui.WatchApp
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -44,6 +45,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WatchAppIconListener.restore(applicationContext)
+        LauncherIcons.describeTask(this)
         lifecycle.addObserver(ambientObserver)
         takeOpenPage(intent)
         setContent {

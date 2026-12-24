@@ -40,6 +40,8 @@ class WatchIconInstrumentation : LauncherIconInstrumentation() {
             Bundle().apply { putBoolean("unconfirmed_display", unconfirmed) })
     }
 
+    override fun appActivity(): String = MainActivity::class.java.name
+
     override fun verifyCompanion(ctx: Context, report: Bundle) {
         val prefs = WatchAppIcons.prefs(ctx)
         val saved = prefs.all.mapValues { it.value as String }

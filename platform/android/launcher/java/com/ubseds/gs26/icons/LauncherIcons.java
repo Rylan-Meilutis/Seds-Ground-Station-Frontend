@@ -1,5 +1,7 @@
 package com.ubseds.gs26.icons;
 
+import android.app.Activity;
+import android.app.ActivityManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -7,6 +9,10 @@ import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.drawable.AdaptiveIconDrawable;
+import android.graphics.drawable.Drawable;
 import android.os.Build;
 
 import java.util.ArrayList;
@@ -67,11 +73,62 @@ public final class LauncherIcons {
     }
 
     public static synchronized int apply(Context ctx, int desired) {
+        int actual;
         try {
-            return LauncherTransition.apply(new AndroidStore(ctx), desired);
+            actual = LauncherTransition.apply(new AndroidStore(ctx), desired);
         } catch (RuntimeException unavailable) {
             return -1;
         }
+        if (actual >= 0 && ctx instanceof Activity) describeTask((Activity) ctx, actual);
+        return actual;
+    }
+
+    /**
+     * Recents shows the chosen artwork. The app's task starts at its real activity (see
+     * LauncherEntry), so without this it would show the default icon. Pixel's Recents ignores
+     * icon resources in a task description, so the artwork is drawn into a bitmap.
+     */
+    public static void describeTask(Activity activity) {
+        describeTask(activity, current(activity));
+    }
+
+    @SuppressWarnings("deprecation")
+    private static void describeTask(Activity activity, int choice) {
+        if (!LauncherTransition.valid(choice)) return;
+        int icon = artwork(activity, id(choice));
+        if (icon == 0) return;
+        activity.runOnUiThread(() -> {
+            try {
+                Drawable art = activity.getDrawable(icon);
+                ActivityManager manager = (ActivityManager) activity.getSystemService(Context.ACTIVITY_SERVICE);
+                if (art == null || manager == null) return;
+                int size = manager.getLauncherLargeIconSize();
+                Bitmap bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+                Canvas canvas = new Canvas(bitmap);
+                if (Build.VERSION.SDK_INT >= 26 && art instanceof AdaptiveIconDrawable) {
+                    // A full square, unmasked; Recents applies its own shape. The visible part is
+                    // 72 of the layers' 108 dp.
+                    AdaptiveIconDrawable adaptive = (AdaptiveIconDrawable) art;
+                    int bleed = size / 4;
+                    for (Drawable layer : new Drawable[] {adaptive.getBackground(), adaptive.getForeground()}) {
+                        if (layer == null) continue;
+                        layer.setBounds(-bleed, -bleed, size + bleed, size + bleed);
+                        layer.draw(canvas);
+                    }
+                } else {
+                    art.setBounds(0, 0, size, size);
+                    art.draw(canvas);
+                }
+                // Pixel's Recents puts a bitmap icon on a plate of the task's primary colour (white if
+                // unset). Using the artwork's own background (its corner) makes it look like the launcher icon.
+                int background = bitmap.getPixel(0, 0);
+                activity.setTaskDescription(background >>> 24 == 0xFF
+                        ? new ActivityManager.TaskDescription(null, bitmap, background)
+                        : new ActivityManager.TaskDescription(null, bitmap));
+            } catch (RuntimeException ignored) {
+                // Recents keeps the default icon.
+            }
+        });
     }
 
     private static class AndroidStore implements LauncherTransition.Store {

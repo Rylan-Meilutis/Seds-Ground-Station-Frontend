@@ -27,7 +27,7 @@ In the installed app, open **Settings → Client → General → Appearance → 
 Choose one of the six named icon tiles. A check marks the choice confirmed by the device. With a keyboard, use Tab or Shift+Tab to reach a tile and Enter or Space to choose it.
 An unsuccessful change shows the device’s reason. Reopen Settings to read the current choice again.
 
-The device keeps its setting across launches, app updates and account changes. If an update removes the selected design, it returns to the default. On Android a Home Screen shortcut may move when the launcher switches icons. A browser keeps its packaged tab icon.
+The device keeps its setting across launches, app updates and account changes. If an update removes the selected design, it returns to the default. On Android the app stays open while the icon changes, and a Home Screen shortcut may move when the launcher switches icons. A browser keeps its packaged tab icon.
 The list of names and IDs used for Settings and the image generator is `icons/app-icons.json`. Windows applies the choice to its window and taskbar. Linux applies it to the window and to the installed app’s launcher entry where available. [Desktop icon choice](desktop-icon-choice.md)
 
 Wear OS Settings offers **Follow phone** by default and the same six icons as independent choices. A paired watch in Follow phone mode uses the last delivered choice, including after a reconnect. Apple Watch uses its bundled icon. [Android and Wear OS launcher icons](android-launcher-icons.md)

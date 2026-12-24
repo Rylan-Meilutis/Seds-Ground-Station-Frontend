@@ -2955,12 +2955,16 @@ def _forward_opened_files(raw: str) -> str:
         raw = raw.replace(ANDROID_MAIN_ACTIVITY_DECLARATION, ANDROID_MAIN_ACTIVITY_OPENED_FILES, 1)
     # Incremental Android builds can reuse an activity with the earlier file-opening overlay.
     publish = "        com.ubseds.gs26.AppIconBridge.publishCurrent(applicationContext)\n"
-    if publish in raw:
-        return raw
-    start = "        super.onCreate(savedInstanceState)\n"
-    if raw.count(start) != 1:
-        raise RuntimeError("MainActivity.kt has no unique onCreate hook for the launcher icon")
-    return raw.replace(start, start + publish, 1)
+    if publish not in raw:
+        start = "        super.onCreate(savedInstanceState)\n"
+        if raw.count(start) != 1:
+            raise RuntimeError("MainActivity.kt has no unique onCreate hook for the launcher icon")
+        raw = raw.replace(start, start + publish, 1)
+    # The task starts at this activity, not at the launcher alias: show the chosen icon in Recents.
+    describe = "        com.ubseds.gs26.icons.LauncherIcons.describeTask(this)\n"
+    if describe not in raw:
+        raw = raw.replace(publish, publish + describe, 1)
+    return raw
 
 
 ANDROID_MIXED_CONTENT_LINE = "        settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW\n"

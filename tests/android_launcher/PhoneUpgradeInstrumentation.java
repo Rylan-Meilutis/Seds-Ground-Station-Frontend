@@ -24,6 +24,35 @@ public class PhoneUpgradeInstrumentation extends Instrumentation {
         if (!value) throw new AssertionError(message);
     }
 
+    /** Opened from the launcher, the app stays open while its icon changes twice. */
+    private void checkStaysOpen(Context ctx) throws InterruptedException {
+        Intent launcher = ctx.getPackageManager().getLaunchIntentForPackage(ctx.getPackageName());
+        check(launcher != null, "No launcher entry");
+        int first = LauncherIcons.current(ctx) == 4 ? 2 : 4;
+        ActivityMonitor monitor = addMonitor("dev.dioxus.main.MainActivity", null, false);
+        Activity opened;
+        try {
+            ctx.startActivity(launcher.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            opened = waitForMonitorWithTimeout(monitor, 10000);
+        } finally {
+            removeMonitor(monitor);
+        }
+        check(opened != null, "The launcher entry did not open the real activity");
+        try {
+            for (int choice : new int[] {first, 0}) {
+                // The application context: the activity would also get a Recents description, which on
+                // Android 16 happens to keep an alias-started task open too and would hide a regression.
+                check(LauncherIcons.apply(ctx.getApplicationContext(), choice) == choice,
+                        "Could not change the icon to " + choice);
+                Thread.sleep(3000);
+                waitForIdleSync();
+                check(!opened.isFinishing() && !opened.isDestroyed(), "An icon change closed the app (" + choice + ")");
+            }
+        } finally {
+            runOnMainSync(opened::finish);
+        }
+    }
+
     @Override public void onStart() {
         Context ctx = getTargetContext();
         Bundle result = new Bundle();
@@ -33,6 +62,13 @@ public class PhoneUpgradeInstrumentation extends Instrumentation {
                 if ("keep".equals(stage)) check(LauncherIcons.apply(ctx, 2) == 2, "Could not select Dish");
                 check(LauncherIcons.current(ctx) == 2, "Surviving choice was lost");
                 result.putString("checks", "Existing Dish selection confirmed");
+                finish(code, result);
+                return;
+            }
+            if ("stays-open".equals(stage)) {
+                // Also run against the prior APK: there the app closes, which shows the check can fail.
+                checkStaysOpen(ctx);
+                result.putString("checks", "Stayed open across two icon changes");
                 finish(code, result);
                 return;
             }
@@ -71,7 +107,9 @@ public class PhoneUpgradeInstrumentation extends Instrumentation {
             } finally {
                 removeMonitor(monitor);
             }
-            result.putString("checks", "Upgrade, retired and unknown metadata, disabled alias, and pre-switch notification tap passed");
+            checkStaysOpen(ctx);
+            result.putString("checks", "Upgrade, retired and unknown metadata, disabled alias, pre-switch notification tap"
+                    + " and staying open across an icon change passed");
         } catch (Throwable failure) {
             code = Activity.RESULT_CANCELED;
             result.putString("failure", failure.toString());
