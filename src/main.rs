@@ -1,4 +1,5 @@
 mod app;
+mod app_stopped;
 #[cfg(not(target_arch = "wasm32"))]
 mod app_visibility;
 mod auth;

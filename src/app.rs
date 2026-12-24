@@ -130,6 +130,8 @@ pub(crate) const APP_RENDERED_LOG_LINE: &str = "[startup] app rendered";
 #[component]
 /// Top-level app component that installs global CSS and mounts the router.
 pub fn App() -> Element {
+    // Shows a notice if this app's code stops; it never sends anything.
+    crate::app_stopped::use_app_stopped_notice();
     #[cfg(target_os = "ios")]
     crate::startup_diagnostics::mark(crate::startup_diagnostics::Stage::AppRendered);
     #[cfg(not(target_arch = "wasm32"))]
