@@ -14,7 +14,7 @@ async fn request(action: &str, id: Option<&str>) -> Result<String, String> {
         const request = await dioxus.recv();
         try {
             const handler = window.webkit?.messageHandlers?.gs26AppIcon;
-            if (!handler) throw new Error("The app icon control is unavailable.");
+            if (!handler) throw new Error("This app has no app icon control.");
             const id = await handler.postMessage(request);
             dioxus.send({id});
         } catch (error) {

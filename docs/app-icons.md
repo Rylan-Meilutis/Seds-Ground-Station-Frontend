@@ -25,7 +25,7 @@ The first icon in `icons/app-icons.json` is the default.
 
 In the installed app, open **Settings → Client → General → Appearance → App icon**.
 Choose one of the six named icon tiles. A check marks the choice confirmed by the device. With a keyboard, use Tab or Shift+Tab to reach a tile and Enter or Space to choose it.
-An unsuccessful change shows the device’s reason. Reopen Settings to read the current choice again.
+An unsuccessful change shows the device’s reason. Reopen Settings to read the current choice again. The (i) next to App icon says what changes on this platform. App icon is not shown in a browser, or where the system reports that it has no icon control (`native_app_icon::UNSUPPORTED`).
 
 The device keeps its setting across launches, app updates and account changes. If an update removes the selected design, it returns to the default. On Android the app stays open while the icon changes, and a Home Screen shortcut may move when the launcher switches icons. A browser keeps its packaged tab icon.
 The list of names and IDs used for Settings and the image generator is `icons/app-icons.json`. Windows applies the choice to its window and taskbar. Linux applies it to the window and to the installed app’s launcher entry where available. [Desktop icon choice](desktop-icon-choice.md)

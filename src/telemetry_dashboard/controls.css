@@ -150,6 +150,8 @@
 
 .gs26-settings-app-icon {display:grid;gap:var(--gs-space-2);min-width:0}
 .gs26-settings-app-icon .gs-btn {justify-self:start}
+/* The same label row as Theme above it: muted text and its (i). */
+.gs26-settings-app-icon-label {display:flex;align-items:center;gap:2px;font-size:var(--gs-text-sm);color:var(--gs-text-muted)}
 /* These buttons are the choices themselves. Keep tiles narrow in a wide row,
    and allow long translated names to wrap at spaces when text is enlarged. */
 .gs26-settings-icon-grid {

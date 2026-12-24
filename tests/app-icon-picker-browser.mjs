@@ -42,6 +42,18 @@ try {
           }
           return Promise.all([...document.images].map(img=>img.decode()));
         }, {theme:themes.find(row=>row.id===theme).theme, scale});
+        // The label row matches Theme above it: muted text with its (i).
+        assert.equal(await page.getByRole('button',{name:'About App icon',exact:true}).count(),1);
+        if (state==='unavailable') {
+          // No dead tiles: only the reason and Try again.
+          assert.equal(await page.locator('[data-icon-choice]').count(),0);
+          await page.getByRole('button',{name:'Try again',exact:true}).waitFor();
+          assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+          if(artifact) await page.screenshot({path:path.join(artifact,[state,width,theme,scale].join('-')+'.png'), fullPage:true});
+          await page.close();
+          cases++;
+          continue;
+        }
         const group = page.getByRole('group',{name:'App icon',exact:true});
         const tiles = group.getByRole('button');
         assert.equal(await page.locator('select,[data-current-icon]').count(),0);
@@ -51,10 +63,13 @@ try {
         for(const icon of list){
           const tile = group.getByRole('button',{name:icon.name.en,exact:true});
           assert.equal(await tile.count(),1);
-          assert.equal(await tile.isDisabled(),['loading','applying','unavailable'].includes(state));
+          assert.equal(await tile.isDisabled(),['loading','applying'].includes(state));
           assert.equal(await tile.locator('img').evaluate(img=>img.naturalWidth),256);
         }
         if (state==='current'){
+          // The label's (i) comes first, then the tiles.
+          await page.keyboard.press('Tab');
+          assert.equal(await page.locator(':focus').getAttribute('aria-label'),'About App icon');
           await page.keyboard.press('Tab');
           assert.equal(await page.locator(':focus').getAttribute('data-icon-choice'),'station');
           await page.keyboard.press('Tab');

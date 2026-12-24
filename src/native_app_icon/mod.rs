@@ -11,6 +11,20 @@ mod android;
 #[cfg(any(target_os = "ios", target_os = "macos"))]
 mod apple;
 
+/// What the system says when it has no icon control at all (as opposed to a
+/// read or a change that failed): the picker is hidden there.
+pub(crate) const UNSUPPORTED: &[&str] = &[
+    "This system does not provide an app icon control.",
+    // iOS without alternate icons (AppIconShim.m).
+    "This device cannot change the Home Screen icon.",
+    // A WebView without the native bridge (apple.rs).
+    "This app has no app icon control.",
+];
+
+pub(crate) fn unsupported(reason: &str) -> bool {
+    UNSUPPORTED.contains(&reason)
+}
+
 pub(crate) fn find(id: &str) -> Option<&'static Icon> {
     ICONS.iter().find(|icon| icon.id == id)
 }
@@ -29,8 +43,7 @@ async fn reported_id() -> Result<String, String> {
         target_os = "linux",
         target_os = "windows"
     )))]
-    let result: Result<String, String> =
-        Err("This system does not provide an app icon control.".into());
+    let result: Result<String, String> = Err(UNSUPPORTED[0].into());
     result
 }
 

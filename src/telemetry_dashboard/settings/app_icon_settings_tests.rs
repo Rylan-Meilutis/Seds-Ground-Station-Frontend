@@ -63,10 +63,22 @@ fn an_unknown_device_icon_is_never_shown_as_station_default() {
             reason: "The device could not read the app icon.".into(),
         },
     );
-    assert!(html.contains("Unknown") && html.contains("Try again"));
+    assert!(html.contains("Try again"));
     assert!(html.contains("The device could not read the app icon."));
-    assert!(html.contains("gs-disabled-reason") && html.contains("disabled"));
+    assert!(html.contains("gs-disabled-reason"));
+    // No dead tiles: an unreadable device shows the reason and Try again only.
+    assert!(!html.contains("data-icon-choice"));
     assert!(!html.contains("aria-pressed=\"true\""));
+}
+
+#[test]
+fn the_label_reads_like_theme_and_explains_the_platform_behind_its_info() {
+    let html = markup("en", State::Ready("station".into()));
+    assert!(html.contains("gs26-settings-app-icon-label"));
+    assert!(html.contains("About App icon"));
+    // The platform line is in the explanation, not on the page.
+    assert!(!html.contains("gs-lead"));
+    assert!(!html.contains("<strong"));
 }
 
 #[test]
@@ -110,7 +122,8 @@ fn native_picker_states_render_for_the_browser_audit() {
     ];
     for (state, data) in states {
         let body = markup("en", data);
-        assert!(body.contains("App icon") && body.contains("data-icon-choice"));
+        assert!(body.contains("App icon"));
+        assert_eq!(body.contains("data-icon-choice"), state != "unavailable");
         if let Some(folder) = std::env::var_os("GS_NATIVE_ICON_FIXTURES") {
             let page = format!(
                 "<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>App icon</title><style>{}{}{}</style></head><body class='gs26-settings'><main class='gs-card gs-fit'>{body}</main></body></html>",
