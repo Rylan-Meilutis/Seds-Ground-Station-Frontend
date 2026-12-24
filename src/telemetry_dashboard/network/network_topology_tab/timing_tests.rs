@@ -107,3 +107,11 @@ fn topology_timing_survives_cached_layout_and_old_servers() {
             .is_none()
     );
 }
+
+#[test]
+fn graph_animations_pause_while_the_page_is_hidden() {
+    let source = include_str!("../network_topology_tab.rs");
+    assert!(source.contains("[data-animations-paused=true] * {\n                animation-play-state: paused !important;"));
+    assert!(source.contains("\"data-animations-paused\": \"{animations_paused}\","));
+    assert!(source.contains("animations_paused.set(true);\n                crate::telemetry_dashboard::live_diagrams::pace::until_visible().await;\n                animations_paused.set(false);"));
+}

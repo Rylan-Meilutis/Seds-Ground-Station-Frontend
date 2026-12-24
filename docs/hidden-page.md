@@ -35,12 +35,15 @@ that changes. So the same code pauses everywhere:
 - the network metrics shown under Detailed (read again when the page shows);
 - the 2D and 3D maps, map station markers, LOS prediction, IGT view, raw
   streams and network topology redraws;
+- the network topology's link flow and packet pulse CSS animations (paused,
+  so the hidden graph is not restyled every frame);
 - the map tile pre-cache ([map-tile-precache.md](map-tile-precache.md));
 - translation polling (slower, not stopped).
 
 So a hidden dashboard leaves the DOM alone: the perf smoke's hidden ceilings
-allow about one DOM mutation per second (`scripts/perf/baseline.json`, the
-same in the CI runner's `baseline-ci.json`). What still reaches the page while
+allow about one DOM mutation and one style recalculation per second
+(`scripts/perf/baseline.json`, the same in the CI runner's
+`baseline-ci.json`). What still reaches the page while
 hidden is state that arrives as its own message (flight state, aborts, warnings
 and errors, notifications, the action policy, the T-clock): it is applied at
 once, so the views showing it update too.

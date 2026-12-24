@@ -26,14 +26,16 @@
    "gl": 2,
    "canvas2d": 2,
    "timers": 75,
-   "mutations": 1
+   "mutations": 1,
+   "styles": 1
   },
   "hidden-idle": {
    "raf": 0.5,
    "gl": 2,
    "canvas2d": 2,
    "timers": 40,
-   "mutations": 1
+   "mutations": 1,
+   "styles": 1
   }
  },
  "scenarios": {
@@ -317,7 +319,7 @@
      "gl": 0,
      "canvas2d": 0,
      "layouts": 0.1,
-     "styles": 13.09,
+     "styles": 1,
      "longTasks": 0,
      "taskMs": 19.06,
      "scriptMs": 5.52,

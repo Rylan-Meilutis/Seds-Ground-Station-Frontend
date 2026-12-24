@@ -173,21 +173,30 @@ pub fn NetworkTopologyTab(
     let snapshot = topology.read();
     // Advance age labels between topology updates without rebuilding layout.
     let mut age_tick = use_signal(|| 0_u64);
+    // The link flow and packet pulse CSS animations stop while the page is
+    // hidden: a running one restyles the graph every frame the webview draws,
+    // and the native apps' webviews may keep drawing a page the app reports
+    // hidden (docs/hidden-page.md).
+    let mut animations_paused = use_signal(|| false);
     use_future(move || async move {
         loop {
             #[cfg(target_arch = "wasm32")]
             gloo_timers::future::TimeoutFuture::new(1_000).await;
             #[cfg(not(target_arch = "wasm32"))]
             tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-            // Hidden, the labels wait for the first visible second.
+            // Hidden, the animations pause and the labels wait, with no timer
+            // in the browser, until the page shows; then they update at once.
             if !super::dashboard_page_visible() {
-                continue;
+                animations_paused.set(true);
+                crate::telemetry_dashboard::live_diagrams::pace::until_visible().await;
+                animations_paused.set(false);
             }
             let next = age_tick.peek().wrapping_add(1);
             age_tick.set(next);
         }
     });
     let _age_tick = *age_tick.read();
+    let animations_paused = *animations_paused.read();
     let expanded_node_id = use_signal(|| None::<String>);
     let mut is_fullscreen = use_signal(|| false);
     let title = layout
@@ -302,6 +311,9 @@ pub fn NetworkTopologyTab(
                     box-shadow: 0 0 8px rgba(56, 189, 248, 0), inset 0 0 6px rgba(14, 165, 233, 0);
                 }
             }
+            [data-animations-paused=true] * {
+                animation-play-state: paused !important;
+            }
             @keyframes gs26-network-flow-forward {
                 from {
                     stroke-dashoffset: 0;
@@ -362,7 +374,7 @@ pub fn NetworkTopologyTab(
                 div {
                     style: "{graph_viewport_style(&theme, EMBEDDED_GRAPH_MIN_HEIGHT, None, true)}",
                     id: "{viewport_id}",
-                    {render_graph_surface(&theme, surface_id, canvas_id, derived.render_width, derived.render_height, &derived.graph_links, &derived.graph_nodes, &derived.node_labels, &derived.neighbor_labels_by_id, &derived.render_placements, &packet_stats, &packet_pulses, flow_animation_enabled, expanded_node_id)}
+                    {render_graph_surface(&theme, surface_id, canvas_id, derived.render_width, derived.render_height, &derived.graph_links, &derived.graph_nodes, &derived.node_labels, &derived.neighbor_labels_by_id, &derived.render_placements, &packet_stats, &packet_pulses, flow_animation_enabled, animations_paused, expanded_node_id)}
                 }
             }
         } else {
@@ -414,7 +426,7 @@ pub fn NetworkTopologyTab(
                 div {
                     id: "{viewport_id}",
                     style: "padding:8px; {graph_viewport_style(&theme, EMBEDDED_GRAPH_MIN_HEIGHT, None, false)}",
-                    {render_graph_surface(&theme, surface_id, canvas_id, derived.render_width, derived.render_height, &derived.graph_links, &derived.graph_nodes, &derived.node_labels, &derived.neighbor_labels_by_id, &derived.render_placements, &packet_stats, &packet_pulses, flow_animation_enabled, expanded_node_id)}
+                    {render_graph_surface(&theme, surface_id, canvas_id, derived.render_width, derived.render_height, &derived.graph_links, &derived.graph_nodes, &derived.node_labels, &derived.neighbor_labels_by_id, &derived.render_placements, &packet_stats, &packet_pulses, flow_animation_enabled, animations_paused, expanded_node_id)}
                 }
             }
         }
@@ -436,11 +448,13 @@ fn render_graph_surface(
     packet_stats: &HashMap<String, NodePacketStats>,
     packet_pulses: &HashMap<String, u64>,
     flow_animation_enabled: bool,
+    animations_paused: bool,
     expanded_node_id: Signal<Option<String>>,
 ) -> Element {
     rsx! {
         div {
             id: "{surface_id}",
+            "data-animations-paused": "{animations_paused}",
             style: "position:relative; width:{render_width}px; height:{render_height}px; min-width:{render_width}px; min-height:{render_height}px;",
             div {
                 id: "{canvas_id}",
