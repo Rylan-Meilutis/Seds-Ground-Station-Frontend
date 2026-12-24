@@ -162,7 +162,8 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
     /// `WatchSetup`); nil once synced: the shown data (phone or direct) is
     /// at most `link_timeout_s` old, or the app is just back on screen.
     func setup(nowMs: Int64) -> WatchSetup? {
-        WatchSetup.of(snapshot: snapshot, ageMs: elapsedMs(nowMs: nowMs), resuming: resuming(nowMs: nowMs))
+        WatchSetup.of(snapshot: snapshot, ageMs: elapsedMs(nowMs: nowMs), phoneReachable: phoneReachable,
+                      resuming: resuming(nowMs: nowMs))
     }
 
     func connectionStatus(nowMs: Int64) -> ConnectionStatus {

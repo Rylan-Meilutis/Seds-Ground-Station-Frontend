@@ -149,6 +149,7 @@ fun WatchApp(link: PhoneLink, ambient: Boolean = false) {
     val setup = WatchSetup.of(
         view.snapshot,
         view.elapsedMs(now),
+        phoneReachable,
         resuming = Resume.active(resumedAt, now, view.snapshot != null, phoneReachable || direct.configured),
     )
     val actions = PageActions(view, now, direct, link, actionsUnlocked)

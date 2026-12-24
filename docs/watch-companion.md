@@ -1032,21 +1032,29 @@ using only what the phone already sends (`mode`, `station.link`,
 
 | Watch state | Message | Line under it |
 | --- | --- | --- |
-| no data, or the shown data (phone or direct link) older than `link_timeout_s` | "Open the GS app on your phone" | the path line with the age ("Phone not reachable · last update 2m 05s ago"), once data has arrived |
+| no data and the phone not reachable, or the shown data (phone or direct link) older than `link_timeout_s` | "Open the GS app on your phone" | the path line with the age ("Phone not reachable · last update 2m 05s ago"), once data has arrived |
+| no data yet, phone reachable (Apple: `WCSession.isReachable`; Wear: a reachable node with `gs26_phone`) | "Waiting for the phone app" | "Phone in range · no data yet" |
 | `no_station`, `station.link` `offline` (Connect screen, or the station could not be reached) | "Connect the phone app to a ground station" | "Can't reach gs.local:3000" when an address is known |
 | `no_station`, `sign_in` | "Sign in on your phone" | the address |
 | `no_station` or `live`, `connecting` (checking the session, first connection) | "Waiting for the ground station" | "Connecting to gs.local:3000…" |
 
-Any direct-link line follows, then, when the last data had any, its
-`alert`-level items (the safety-relevant ones; `warn` items are left out),
-muted, under "Last known alerts · 18s ago" with the live age, so old values
-never look current (WatchCore `lastKnownAlerts`, Wear core the same). Synced means:
+Any direct-link line follows. Only when the data is genuinely old ("Open
+the GS app on your phone") and came from a station (`live`), its
+`alert`-level items follow (the safety-relevant ones; `warn` items and the
+`station_link` item, which restates the connection, are left out), muted,
+under "Last known alerts · 18s ago" with the live age, so old values never
+look current (WatchCore `lastKnownAlerts`, Wear core the same). The
+`no_station` items are the phone's current state, never shown as last
+known. Synced means:
 the shown data is at most `link_timeout_s` old (the rule that marks the link
 lost), or the app is within the 10 s resume grace after coming back on
 screen, and the mode is `live` past its first connection or `demo`. The tabs
 appear as soon as that holds and always start on the Dashboard; when it stops
-holding, whatever tab was open, the watch is back on the single page. Wear
-OS: touch and hold the page for the watch settings, as on the other tabs.
+holding, whatever tab was open, the watch is back on the single page. A
+Settings button at the bottom opens the watch settings (e.g. "Use direct
+link"; Wear OS: touch and hold works too). A tab that disappears while the
+tabs are shown (Actions on the phone's offline data, Search ending) falls
+back to the Dashboard (WatchCore `keptSelection`).
 The Wear tile shows the same message instead of the state and T-clock (from
 the phone's last snapshot; the "data … old" line covers the age).
 

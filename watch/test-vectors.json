@@ -1077,7 +1077,7 @@
    "expect": []
   }
  ],
- "_comment_watch_setup": "watch_setup: the one page the watch shows before it is synced (WatchCore WatchSetup, Wear core WatchSetup). Inputs as connection_status (phone route, no direct link) plus resuming (just back on screen within the grace period). setup null = synced: the shown data is at most link_timeout_s old (or resuming), and live past its first connection or demo (the phone's offline data). details = the lines under the message.",
+ "_comment_watch_setup": "watch_setup: the one page the watch shows before it is synced (WatchCore WatchSetup, Wear core WatchSetup). Inputs as connection_status (phone route, no direct link; reachable also decides open_phone_app vs waiting_for_phone without data) plus resuming (just back on screen within the grace period). setup null = synced: the shown data is at most link_timeout_s old (or resuming), and live past its first connection or demo (the phone's offline data). details = the lines under the message.",
  "watch_setup": [
   {
    "name": "never_received",
@@ -1094,8 +1094,13 @@
    "age_ms": 0,
    "reachable": true,
    "resuming": false,
-   "setup": "open_phone_app",
-   "details": []
+   "setup": "waiting_for_phone",
+   "details": [
+    {
+     "text": "Phone in range · no data yet",
+     "tone": "waiting"
+    }
+   ]
   },
   {
    "name": "stale_live_unreachable",

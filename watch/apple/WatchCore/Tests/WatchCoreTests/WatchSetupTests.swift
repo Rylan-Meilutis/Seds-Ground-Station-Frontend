@@ -38,7 +38,7 @@ final class WatchSetupTests: XCTestCase {
         var seen = Set<String>()
         for c in v.watch_setup {
             let snapshot = try c.snapshot.map { try XCTUnwrap(Snapshot.parse($0.json), c.name) }
-            let setup = WatchSetup.of(snapshot: snapshot, ageMs: c.age_ms, resuming: c.resuming)
+            let setup = WatchSetup.of(snapshot: snapshot, ageMs: c.age_ms, phoneReachable: c.reachable, resuming: c.resuming)
             XCTAssertEqual(setup?.rawValue, c.setup, c.name)
             seen.insert(setup?.rawValue ?? "synced")
             if let setup {
@@ -59,21 +59,22 @@ final class WatchSetupTests: XCTestCase {
         XCTAssertEqual(WatchSetup.connectStation.text, "Connect the phone app to a ground station")
         XCTAssertEqual(WatchSetup.signIn.text, "Sign in on your phone")
         XCTAssertEqual(WatchSetup.waitingForStation.text, "Waiting for the ground station")
+        XCTAssertEqual(WatchSetup.waitingForPhone.text, "Waiting for the phone app")
     }
 
     /// Not synced, synced when fresh data arrives, back to one page once it
     /// is older than the link timeout (unless just back on screen).
     func testTransitionFromSingleToFullAndBack() throws {
-        XCTAssertEqual(WatchSetup.of(snapshot: nil, ageMs: 0), .openPhoneApp)
+        XCTAssertEqual(WatchSetup.of(snapshot: nil, ageMs: 0, phoneReachable: false), .openPhoneApp)
         let noStation = try snap(#"{"v":1,"mode":"no_station","station":{"link":"offline"}}"#)
-        XCTAssertEqual(WatchSetup.of(snapshot: noStation, ageMs: 1_000), .connectStation)
+        XCTAssertEqual(WatchSetup.of(snapshot: noStation, ageMs: 1_000, phoneReachable: false), .connectStation)
         let live = try snap(#"{"v":1,"mode":"live","link_timeout_s":15,"station":{"link":"connected"}}"#)
-        XCTAssertNil(WatchSetup.of(snapshot: live, ageMs: 0))
-        XCTAssertNil(WatchSetup.of(snapshot: live, ageMs: 15_000))
-        XCTAssertEqual(WatchSetup.of(snapshot: live, ageMs: 15_001), .openPhoneApp)
-        XCTAssertNil(WatchSetup.of(snapshot: live, ageMs: 15_001, resuming: true))
+        XCTAssertNil(WatchSetup.of(snapshot: live, ageMs: 0, phoneReachable: false))
+        XCTAssertNil(WatchSetup.of(snapshot: live, ageMs: 15_000, phoneReachable: false))
+        XCTAssertEqual(WatchSetup.of(snapshot: live, ageMs: 15_001, phoneReachable: false), .openPhoneApp)
+        XCTAssertNil(WatchSetup.of(snapshot: live, ageMs: 15_001, phoneReachable: false, resuming: true))
         // A new snapshot syncs it again.
-        XCTAssertNil(WatchSetup.of(snapshot: live, ageMs: 500))
+        XCTAssertNil(WatchSetup.of(snapshot: live, ageMs: 500, phoneReachable: false))
     }
 
     private let pagesJSON = #"""
@@ -118,9 +119,12 @@ final class WatchSetupTests: XCTestCase {
          "av_batt":{"label":"AV battery","text":"8.17","level":"warn"},
          "alt":{"label":"Altitude","text":"0","level":"normal"}}}
         """#)
-        XCTAssertEqual(lastKnownAlerts(s).map(\.text), ["ABORTED"])
+        XCTAssertEqual(lastKnownAlerts(s, setup: .openPhoneApp).map(\.text), ["ABORTED"])
         XCTAssertEqual(alertRows(s).count, 2)
-        XCTAssertTrue(lastKnownAlerts(nil).isEmpty)
+        XCTAssertTrue(lastKnownAlerts(nil, setup: .openPhoneApp).isEmpty)
+        // Only from genuinely old data: not while synced or waiting for the station.
+        XCTAssertTrue(lastKnownAlerts(s, setup: nil).isEmpty)
+        XCTAssertTrue(lastKnownAlerts(s, setup: .waitingForStation).isEmpty)
         XCTAssertEqual(lastKnownAlertsTitle(ageMs: 18_000), "Last known alerts · 18s ago")
         XCTAssertEqual(lastKnownAlertsTitle(ageMs: -5), "Last known alerts · 0s ago")
     }
@@ -132,5 +136,46 @@ final class WatchSetupTests: XCTestCase {
         XCTAssertFalse(searchSectionShown(active: false, pending: false, recording: false, offline: false))
         XCTAssertFalse(searchSectionShown(active: true, pending: true, recording: false, offline: true))
         XCTAssertTrue(searchSectionShown(active: true, pending: false, recording: true, offline: true))
+    }
+
+    /// Phone app open, no data yet: never "Open the GS app on your phone".
+    func testReachablePhoneWithoutDataIsWaitingNotOpenTheApp() {
+        XCTAssertEqual(WatchSetup.of(snapshot: nil, ageMs: 0, phoneReachable: true), .waitingForPhone)
+        XCTAssertEqual(WatchSetup.of(snapshot: nil, ageMs: 0, phoneReachable: false), .openPhoneApp)
+        let status = ConnectionStatus(snapshot: nil, ageMs: 0, phoneReachable: true)
+        let details = WatchSetup.waitingForPhone.details(snapshot: nil, status: status)
+        XCTAssertEqual(details, [StatusLine("Phone in range · no data yet", .waiting)])
+        XCTAssertFalse(details.contains { $0.text == ConnectionStatus.openPhoneAppText })
+    }
+
+    /// Connect screen: the phone's own no_station items (station link offline)
+    /// are current state that the message already says, never "last known".
+    func testNoStationItemsAreNotLastKnownAlerts() throws {
+        let noStation = try snap(#"""
+        {"v":1,"mode":"no_station","station":{"link":"offline"},
+         "items":{"station_link":{"label":"Station link","text":"Offline","level":"alert"}}}
+        """#)
+        let setup = WatchSetup.of(snapshot: noStation, ageMs: 0, phoneReachable: true)
+        XCTAssertEqual(setup, .connectStation)
+        XCTAssertTrue(lastKnownAlerts(noStation, setup: setup).isEmpty)
+        // Old live data: its station link item restates the connection and is left out too.
+        let live = try snap(#"""
+        {"v":1,"mode":"live","station":{"link":"connected"},"items":{
+         "station_link":{"label":"Station link","text":"Offline","level":"alert"},
+         "abort":{"label":"Abort","text":"ABORTED","level":"alert"}}}
+        """#)
+        let stale = WatchSetup.of(snapshot: live, ageMs: 60_000, phoneReachable: false)
+        XCTAssertEqual(stale, .openPhoneApp)
+        XCTAssertEqual(lastKnownAlerts(live, setup: stale).map(\.id), ["abort"])
+    }
+
+    /// A tab that disappeared (Actions on offline data) falls back to the Dashboard.
+    func testSelectionFallsBackWhenItsTabIsGone() {
+        let live = ["__status", "__data", "actions", "compass", "__settings"]
+        let offline = ["__status", "__data", "compass", "__settings"]
+        XCTAssertEqual(keptSelection("actions", shown: live, home: "__status"), "actions")
+        XCTAssertEqual(keptSelection("actions", shown: offline, home: "__status"), "__status")
+        XCTAssertEqual(keptSelection("compass", shown: offline, home: "__status"), "compass")
+        XCTAssertEqual(keptSelection("__search", shown: offline, home: "__status"), "__status")
     }
 }

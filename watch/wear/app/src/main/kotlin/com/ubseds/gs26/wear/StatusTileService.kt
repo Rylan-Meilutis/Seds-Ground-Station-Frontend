@@ -39,12 +39,14 @@ import java.time.Instant
 class StatusTileService : TileService() {
     override fun onTileRequest(requestParams: RequestBuilders.TileRequest): ListenableFuture<TileBuilders.Tile> =
         CallbackToFutureAdapter.getFuture { completer ->
-            val state = PhoneLink.get(this).state.value
+            val link = PhoneLink.get(this)
+            val state = link.state.value
+            val reachable = link.phoneReachable.value
             completer.set(
                 TileBuilders.Tile.Builder()
                     .setResourcesVersion(RESOURCES_VERSION)
                     .setFreshnessIntervalMillis(FRESHNESS_MS)
-                    .setTileTimeline(TimelineBuilders.Timeline.fromLayoutElement(layout(state, System.currentTimeMillis())))
+                    .setTileTimeline(TimelineBuilders.Timeline.fromLayoutElement(layout(state, reachable, System.currentTimeMillis())))
                     .build(),
             )
             "status tile"
@@ -56,7 +58,7 @@ class StatusTileService : TileService() {
             "status tile resources"
         }
 
-    private fun layout(state: WatchState, now: Long): LayoutElementBuilders.LayoutElement {
+    private fun layout(state: WatchState, reachable: Boolean, now: Long): LayoutElementBuilders.LayoutElement {
         val open = ActionBuilders.LaunchAction.Builder()
             .setAndroidActivity(
                 ActionBuilders.AndroidActivity.Builder()
@@ -71,9 +73,10 @@ class StatusTileService : TileService() {
         val snap = state.snapshot
         // Not set up (core WatchSetup, the app's one page): that message only,
         // once. The data age line below says when the data is old.
-        val setup = WatchSetup.of(snap, ageMs = 0)
+        val setup = WatchSetup.of(snap, ageMs = 0, phoneReachable = reachable)
+        // (No snapshot always has a setup state; the null check is for the compiler.)
         if (snap == null || setup != null) {
-            column.addContent(text(setup?.text ?: WatchSetup.OPEN_PHONE_APP.text, 13f, GREY))
+            column.addContent(text((setup ?: WatchSetup.OPEN_PHONE_APP).text, 13f, GREY))
             return centered(column.build(), open)
         }
         if (isOfflineData(snap)) column.addContent(text(ConnectionStatus.OFFLINE_DATA, 10f, AMBER))

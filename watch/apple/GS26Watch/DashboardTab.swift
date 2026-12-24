@@ -150,12 +150,15 @@ struct AlertsCard: View {
 /// The only page before the watch is synced (WatchCore `WatchSetup`): what
 /// is missing, said once ("Open the GS app on your phone", "Connect the
 /// phone app to a ground station", "Sign in on your phone", "Waiting for the
-/// ground station"), its details, and the last data's alert-level items as
-/// "Last known alerts · 18s ago" (muted, never shown as current).
+/// ground station"), its details, the last data's alert-level items as
+/// "Last known alerts · 18s ago" (muted, never shown as current) and a
+/// Settings button (no Settings tab while unsynced).
 struct SetupPage: View {
     let setup: WatchSetup
 
     @EnvironmentObject private var link: PhoneLink
+    /// The watch settings (e.g. "Use direct link"), like Wear OS's touch and hold.
+    @State private var settingsOpen = false
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -173,10 +176,17 @@ struct SetupPage: View {
                         }
                     }
                     LastKnownAlertsCard(nowMs: now)
+                    Button {
+                        settingsOpen = true
+                    } label: {
+                        Label("Settings", systemImage: "gearshape")
+                    }
+                    .font(.footnote)
                 }
             }
             .fullScreenList(pageDots: false)
         }
+        .sheet(isPresented: $settingsOpen) { SettingsView() }
     }
 }
 
@@ -189,7 +199,7 @@ struct LastKnownAlertsCard: View {
     @EnvironmentObject private var link: PhoneLink
 
     var body: some View {
-        let rows = lastKnownAlerts(link.snapshot)
+        let rows = lastKnownAlerts(link.snapshot, setup: link.setup(nowMs: nowMs))
         if !rows.isEmpty {
             Card(lastKnownAlertsTitle(ageMs: link.elapsedMs(nowMs: nowMs))) {
                 ForEach(rows) { row in
@@ -211,6 +221,7 @@ extension WatchSetup {
     var systemImage: String {
         switch self {
         case .openPhoneApp: return "iphone"
+        case .waitingForPhone: return "iphone.radiowaves.left.and.right"
         case .connectStation: return "antenna.radiowaves.left.and.right"
         case .signIn: return "person.crop.circle"
         case .waitingForStation: return "hourglass"

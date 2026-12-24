@@ -47,7 +47,7 @@ class WatchSetupTest {
                 ?.let { Protocol.json.decodeFromJsonElement(Snapshot.serializer(), it) }
             val age = c["age_ms"]!!.jsonPrimitive.long
             val reachable = c["reachable"]!!.jsonPrimitive.boolean
-            val setup = WatchSetup.of(snapshot, age, resuming = c["resuming"]!!.jsonPrimitive.boolean)
+            val setup = WatchSetup.of(snapshot, age, reachable, resuming = c["resuming"]!!.jsonPrimitive.boolean)
             val want = c["setup"]!!.takeIf { it != JsonNull }?.jsonPrimitive?.content
             assertEquals(name, want, setup?.key)
             seen += setup
@@ -72,28 +72,29 @@ class WatchSetupTest {
         assertEquals("Connect the phone app to a ground station", WatchSetup.CONNECT_STATION.text)
         assertEquals("Sign in on your phone", WatchSetup.SIGN_IN.text)
         assertEquals("Waiting for the ground station", WatchSetup.WAITING_FOR_STATION.text)
+        assertEquals("Waiting for the phone app", WatchSetup.WAITING_FOR_PHONE.text)
     }
 
     /** Not synced, synced when a fresh snapshot arrives, back to one page once it is older than the link timeout. */
     @Test
     fun transitionFromSingleToFullAndBack() {
         var state = WatchState()
-        assertEquals(WatchSetup.OPEN_PHONE_APP, WatchSetup.of(state.snapshot, state.elapsedMs(0)))
+        assertEquals(WatchSetup.OPEN_PHONE_APP, WatchSetup.of(state.snapshot, phoneReachable = false, ageMs = state.elapsedMs(0)))
         state = state.onSnapshot(snap("""{"v":1,"mode":"no_station","station":{"link":"offline"}}"""), nowMs = 1_000)
-        assertEquals(WatchSetup.CONNECT_STATION, WatchSetup.of(state.snapshot, state.elapsedMs(2_000)))
+        assertEquals(WatchSetup.CONNECT_STATION, WatchSetup.of(state.snapshot, phoneReachable = false, ageMs = state.elapsedMs(2_000)))
         state = state.onSnapshot(snap("""{"v":1,"mode":"live","link_timeout_s":15,"station":{"link":"connected"}}"""), nowMs = 3_000)
-        assertNull(WatchSetup.of(state.snapshot, state.elapsedMs(3_000)))
-        assertNull(WatchSetup.of(state.snapshot, state.elapsedMs(18_000)))
-        assertEquals(WatchSetup.OPEN_PHONE_APP, WatchSetup.of(state.snapshot, state.elapsedMs(18_001)))
+        assertNull(WatchSetup.of(state.snapshot, phoneReachable = false, ageMs = state.elapsedMs(3_000)))
+        assertNull(WatchSetup.of(state.snapshot, phoneReachable = false, ageMs = state.elapsedMs(18_000)))
+        assertEquals(WatchSetup.OPEN_PHONE_APP, WatchSetup.of(state.snapshot, phoneReachable = false, ageMs = state.elapsedMs(18_001)))
         // Back on screen within the grace period: still synced while the update is on its way.
-        assertNull(WatchSetup.of(state.snapshot, state.elapsedMs(18_001), resuming = true))
+        assertNull(WatchSetup.of(state.snapshot, phoneReachable = false, ageMs = state.elapsedMs(18_001), resuming = true))
         assertTrue(Resume.active(resumedAtMs = 20_000, nowMs = 25_000, hasSnapshot = true, canAnswer = true))
         assertFalse(Resume.active(resumedAtMs = 20_000, nowMs = 30_000, hasSnapshot = true, canAnswer = true))
         assertFalse(Resume.active(resumedAtMs = 20_000, nowMs = 25_000, hasSnapshot = true, canAnswer = false))
         assertFalse(Resume.active(resumedAtMs = null, nowMs = 25_000, hasSnapshot = true, canAnswer = true))
         // A new snapshot syncs it again.
         state = state.onSnapshot(state.snapshot!!, nowMs = 40_000)
-        assertNull(WatchSetup.of(state.snapshot, state.elapsedMs(40_500)))
+        assertNull(WatchSetup.of(state.snapshot, phoneReachable = false, ageMs = state.elapsedMs(40_500)))
     }
 
     private val pagesJson = """
@@ -138,9 +139,13 @@ class WatchSetupTest {
                 "av_batt":{"label":"AV battery","text":"8.17","level":"warn"},
                 "alt":{"label":"Altitude","text":"0","level":"normal"}}}""",
         )
-        assertEquals(listOf("ABORTED"), lastKnownAlerts(snap).map { it.text })
+        val old = WatchSetup.OPEN_PHONE_APP
+        assertEquals(listOf("ABORTED"), lastKnownAlerts(snap, old).map { it.text })
         assertEquals(2, alertRows(snap).size)
-        assertTrue(lastKnownAlerts(null).isEmpty())
+        assertTrue(lastKnownAlerts(null, old).isEmpty())
+        // Only from genuinely old data: not while synced or waiting for the station.
+        assertTrue(lastKnownAlerts(snap, null).isEmpty())
+        assertTrue(lastKnownAlerts(snap, WatchSetup.WAITING_FOR_STATION).isEmpty())
         assertEquals("Last known alerts · 18s ago", lastKnownAlertsTitle(18_000))
         assertEquals("Last known alerts · 0s ago", lastKnownAlertsTitle(-5))
     }
@@ -153,5 +158,37 @@ class WatchSetupTest {
         assertFalse(searchSectionShown(active = false, pending = false, recording = false, offline = false))
         assertFalse(searchSectionShown(active = true, pending = true, recording = false, offline = true))
         assertTrue(searchSectionShown(active = true, pending = false, recording = true, offline = true))
+    }
+
+    /** Phone app open, no data yet: never "Open the GS app on your phone". */
+    @Test
+    fun reachablePhoneWithoutDataIsWaitingNotOpenTheApp() {
+        assertEquals(WatchSetup.WAITING_FOR_PHONE, WatchSetup.of(null, 0, phoneReachable = true))
+        assertEquals(WatchSetup.OPEN_PHONE_APP, WatchSetup.of(null, 0, phoneReachable = false))
+        val status = ConnectionStatus.of(null, 0, phoneReachable = true)
+        val details = WatchSetup.WAITING_FOR_PHONE.details(null, status)
+        assertEquals(listOf(StatusLine("Phone in range · no data yet", StatusTone.WAITING)), details)
+        assertFalse(details.any { it.text == ConnectionStatus.OPEN_PHONE_APP })
+    }
+
+    /** Connect screen: the phone's own no_station items (station link offline) are current state that the message already says, never "last known". */
+    @Test
+    fun noStationItemsAreNotLastKnownAlerts() {
+        val noStation = snap(
+            """{"v":1,"mode":"no_station","station":{"link":"offline"},
+                "items":{"station_link":{"label":"Station link","text":"Offline","level":"alert"}}}""",
+        )
+        val setup = WatchSetup.of(noStation, 0, phoneReachable = true)
+        assertEquals(WatchSetup.CONNECT_STATION, setup)
+        assertTrue(lastKnownAlerts(noStation, setup).isEmpty())
+        // Old live data: its station link item restates the connection and is left out too.
+        val live = snap(
+            """{"v":1,"mode":"live","station":{"link":"connected"},"items":{
+                "station_link":{"label":"Station link","text":"Offline","level":"alert"},
+                "abort":{"label":"Abort","text":"ABORTED","level":"alert"}}}""",
+        )
+        val stale = WatchSetup.of(live, 60_000, phoneReachable = false)
+        assertEquals(WatchSetup.OPEN_PHONE_APP, stale)
+        assertEquals(listOf("abort"), lastKnownAlerts(live, stale).map { it.id })
     }
 }

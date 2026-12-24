@@ -63,13 +63,11 @@ struct RootView: View {
             debugTab = nil
         }
         #endif
-        .onChange(of: link.pages.map(\.id)) {
-            // A page that disappeared (disabled in settings) falls back to
-            // Status, never to Settings.
-            let fixed = [Self.statusTag, Self.dataTag, Self.searchTag, Self.settingsTag]
-            if !fixed.contains(selection) && !tabPages.contains(where: { $0.id == selection }) {
-                selection = Self.statusTag
-            }
+        .onChange(of: tabOrder) {
+            // A tab that disappeared (disabled in settings, Actions on the
+            // phone's offline data, Search ending) falls back to the
+            // Dashboard, never to Settings (WatchCore `keptSelection`).
+            selection = keptSelection(selection, shown: tabOrder, home: Self.statusTag)
         }
         .onChange(of: scenePhase, initial: true) {
             // Going to the background locks the watch's actions (WatchCore `ActionsLock`).

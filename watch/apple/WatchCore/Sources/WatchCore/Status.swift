@@ -174,10 +174,13 @@ public struct ConnectionStatus: Equatable {
 /// holds, the watch shows one page only: this message, its details and any
 /// alert rows from the last data (never hidden). nil from `of`: synced.
 public enum WatchSetup: String, Equatable, CaseIterable {
-    /// No data, or the shown data is older than the snapshot's
-    /// `link_timeout_s` (the phone app is closed, suspended or out of range
-    /// and the direct link has nothing fresher).
+    /// No data with the phone out of reach, or the shown data is older than
+    /// the snapshot's `link_timeout_s` (the phone app is closed, suspended or
+    /// out of range and the direct link has nothing fresher).
     case openPhoneApp = "open_phone_app"
+    /// No data yet, but the phone is reachable (its app may already be open):
+    /// never "Open the GS app" then.
+    case waitingForPhone = "waiting_for_phone"
     /// The phone app runs but is not connected to a ground station (Connect
     /// screen, or the station could not be reached).
     case connectStation = "connect_station"
@@ -186,9 +189,13 @@ public enum WatchSetup: String, Equatable, CaseIterable {
     /// The phone is connecting to the station and has no data from it yet.
     case waitingForStation = "waiting_for_station"
 
+    /// The line under `waitingForPhone`.
+    public static let waitingForPhoneDetailText = "Phone in range · no data yet"
+
     public var text: String {
         switch self {
         case .openPhoneApp: return ConnectionStatus.openPhoneAppText
+        case .waitingForPhone: return "Waiting for the phone app"
         case .connectStation: return "Connect the phone app to a ground station"
         case .signIn: return "Sign in on your phone"
         case .waitingForStation: return "Waiting for the ground station"
@@ -199,7 +206,7 @@ public enum WatchSetup: String, Equatable, CaseIterable {
         switch self {
         case .openPhoneApp: return .alert
         case .connectStation, .signIn: return .warn
-        case .waitingForStation: return .waiting
+        case .waitingForPhone, .waitingForStation: return .waiting
         }
     }
 
@@ -208,9 +215,11 @@ public enum WatchSetup: String, Equatable, CaseIterable {
     /// `link_timeout_s` old (the same rule that marks the link lost), or any
     /// data while `resuming` (just back on screen, the first update is on its
     /// way), in `live` mode with the station past its first connection, or in
-    /// `demo` (the phone's offline data, marked on every page).
-    public static func of(snapshot: Snapshot?, ageMs: Int64, resuming: Bool = false) -> WatchSetup? {
-        guard let snap = snapshot else { return .openPhoneApp }
+    /// `demo` (the phone's offline data, marked on every page). Without any
+    /// data, `phoneReachable` (Apple: `WCSession.isReachable`; Wear: a
+    /// reachable node with the GS phone app) makes it `waitingForPhone`.
+    public static func of(snapshot: Snapshot?, ageMs: Int64, phoneReachable: Bool, resuming: Bool = false) -> WatchSetup? {
+        guard let snap = snapshot else { return phoneReachable ? .waitingForPhone : .openPhoneApp }
         let lost = max(0, ageMs) > Int64(max(1, snap.linkTimeoutS)) * 1000
         if lost && !resuming { return .openPhoneApp }
         let link = snap.station?.link ?? "offline"
@@ -237,6 +246,8 @@ public enum WatchSetup: String, Equatable, CaseIterable {
         switch self {
         case .openPhoneApp:
             if snapshot != nil && status.phone.text != text { lines.append(status.phone) }
+        case .waitingForPhone:
+            lines.append(StatusLine(Self.waitingForPhoneDetailText, .waiting))
         case .connectStation:
             if !address.isEmpty { lines.append(StatusLine("Can't reach \(address)", .alert)) }
         case .signIn:
@@ -249,11 +260,26 @@ public enum WatchSetup: String, Equatable, CaseIterable {
     }
 }
 
-/// The setup page's card of the last data's alerts: only `alert` level (the
-/// safety-relevant ones; `warn` items are dropped), shown muted under
+/// Items that restate the connection (the phone registry's station link),
+/// which the setup message already says.
+public let linkItemIds: Set<String> = ["station_link"]
+
+/// The setup page's card of the last data's alerts. Only when the data is
+/// genuinely old (`openPhoneApp`) and came from a station (`live`): the
+/// `no_station` items are made from the phone's current state, not last
+/// known values. Only `alert` level (the safety-relevant ones; `warn` items
+/// are dropped) and no link items (`linkItemIds`), shown muted under
 /// `lastKnownAlertsTitle` so old values never look current.
-public func lastKnownAlerts(_ snapshot: Snapshot?) -> [AlertRow] {
-    alertRows(snapshot).filter { $0.level == .alert }
+public func lastKnownAlerts(_ snapshot: Snapshot?, setup: WatchSetup?) -> [AlertRow] {
+    guard setup == .openPhoneApp, let snap = snapshot, snap.mode == .live else { return [] }
+    return alertRows(snap).filter { $0.level == .alert && !linkItemIds.contains($0.id) }
+}
+
+/// The tab to keep selected: `selection` while it is still shown, else
+/// `home` (a tab that disappeared, such as Actions on offline data, falls
+/// back to the Dashboard, never to Settings).
+public func keptSelection(_ selection: String, shown: [String], home: String) -> String {
+    shown.contains(selection) ? selection : home
 }
 
 /// "Last known alerts · 18s ago": the age of the data they come from.

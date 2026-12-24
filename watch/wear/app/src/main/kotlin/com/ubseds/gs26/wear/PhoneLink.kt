@@ -315,6 +315,8 @@ class PhoneLink private constructor(context: Context) :
         }.onSuccess {
             val reachable = it.isNotEmpty()
             if (reachable && !_phoneReachable.value) scheduleReport(2_000)
+            // Without data the tile's message follows reachability ("Waiting for the phone app").
+            if (reachable != _phoneReachable.value && _state.value.snapshot == null) StatusTileService.requestUpdate(app)
             _phoneReachable.value = reachable
         }
             .onFailure { Log.w(TAG, "phone reachability query failed", it) }

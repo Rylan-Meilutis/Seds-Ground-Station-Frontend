@@ -131,10 +131,14 @@ data class ConnectionStatus(
  * Same as WatchCore `WatchSetup`.
  */
 enum class WatchSetup(val key: String, val text: String, val tone: StatusTone) {
-    /** No data, or the shown data is older than the snapshot's `link_timeout_s`
-     *  (the phone app is closed, suspended or out of range and the direct
-     *  link has nothing fresher). */
+    /** No data with the phone out of reach, or the shown data is older than
+     *  the snapshot's `link_timeout_s` (the phone app is closed, suspended or
+     *  out of range and the direct link has nothing fresher). */
     OPEN_PHONE_APP("open_phone_app", ConnectionStatus.OPEN_PHONE_APP, StatusTone.ALERT),
+
+    /** No data yet, but the phone is reachable (its app may already be open):
+     *  never "Open the GS app" then. */
+    WAITING_FOR_PHONE("waiting_for_phone", "Waiting for the phone app", StatusTone.WAITING),
 
     /** The phone app runs but is not connected to a ground station (Connect
      *  screen, or the station could not be reached). */
@@ -156,6 +160,7 @@ enum class WatchSetup(val key: String, val text: String, val tone: StatusTone) {
         val address = snapshot?.station?.address.orEmpty()
         when (this@WatchSetup) {
             OPEN_PHONE_APP -> if (snapshot != null && status.phone.text != text) add(status.phone)
+            WAITING_FOR_PHONE -> add(StatusLine(WAITING_FOR_PHONE_DETAIL, StatusTone.WAITING))
             CONNECT_STATION -> if (address.isNotEmpty()) add(StatusLine("Can't reach $address", StatusTone.ALERT))
             SIGN_IN -> if (address.isNotEmpty()) add(StatusLine(address, StatusTone.WAITING))
             WAITING_FOR_STATION -> if (address.isNotEmpty()) add(StatusLine("Connecting to $address…", StatusTone.WAITING))
@@ -164,6 +169,9 @@ enum class WatchSetup(val key: String, val text: String, val tone: StatusTone) {
     }
 
     companion object {
+        /** The line under [WAITING_FOR_PHONE]. */
+        const val WAITING_FOR_PHONE_DETAIL = "Phone in range · no data yet"
+
         /**
          * [snapshot] and [ageMs] are the shown data's (phone, or the direct
          * link's merged status). Synced (null): fresh data, at most
@@ -171,10 +179,12 @@ enum class WatchSetup(val key: String, val text: String, val tone: StatusTone) {
          * any data while [resuming] (just back on screen, the first update is
          * on its way), in `live` mode with the station past its first
          * connection, or in `demo` (the phone's offline data, marked on every
-         * page).
+         * page). Without any data, [phoneReachable] (a reachable node with the
+         * GS phone app; Apple: `WCSession.isReachable`) makes it
+         * [WAITING_FOR_PHONE].
          */
-        fun of(snapshot: Snapshot?, ageMs: Long, resuming: Boolean = false): WatchSetup? {
-            val snap = snapshot ?: return OPEN_PHONE_APP
+        fun of(snapshot: Snapshot?, ageMs: Long, phoneReachable: Boolean, resuming: Boolean = false): WatchSetup? {
+            val snap = snapshot ?: return if (phoneReachable) WAITING_FOR_PHONE else OPEN_PHONE_APP
             val lost = ageMs.coerceAtLeast(0) > snap.linkTimeoutS.coerceAtLeast(1) * 1000
             if (lost && !resuming) return OPEN_PHONE_APP
             val link = snap.station?.link ?: "offline"
@@ -191,12 +201,21 @@ enum class WatchSetup(val key: String, val text: String, val tone: StatusTone) {
     }
 }
 
+/** Items that restate the connection (the phone registry's station link), which the setup message already says. */
+val LINK_ITEM_IDS = setOf("station_link")
+
 /**
- * The setup page's card of the last data's alerts: only `alert` level (the
- * safety-relevant ones; `warn` items are dropped), shown muted under
+ * The setup page's card of the last data's alerts. Only when the data is
+ * genuinely old ([WatchSetup.OPEN_PHONE_APP]) and came from a station
+ * (`live`): the `no_station` items are made from the phone's current state,
+ * not last known values. Only `alert` level (the safety-relevant ones; `warn`
+ * items are dropped) and no link items ([LINK_ITEM_IDS]), shown muted under
  * [lastKnownAlertsTitle] so old values never look current.
  */
-fun lastKnownAlerts(snapshot: Snapshot?): List<AlertRow> = alertRows(snapshot).filter { it.level == Level.ALERT }
+fun lastKnownAlerts(snapshot: Snapshot?, setup: WatchSetup?): List<AlertRow> {
+    if (setup != WatchSetup.OPEN_PHONE_APP || snapshot == null || snapshot.mode != Mode.LIVE) return emptyList()
+    return alertRows(snapshot).filter { it.level == Level.ALERT && it.id !in LINK_ITEM_IDS }
+}
 
 /** "Last known alerts · 18s ago": the age of the data they come from. */
 fun lastKnownAlertsTitle(ageMs: Long): String = "Last known alerts · ${Format.age(ageMs.coerceAtLeast(0))} ago"

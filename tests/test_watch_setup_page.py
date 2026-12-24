@@ -19,6 +19,7 @@ WEAR_APP = ROOT / "watch/wear/app/src/main/kotlin/com/ubseds/gs26/wear"
 WEAR_CORE = ROOT / "watch/wear/core/src/main/kotlin/com/ubseds/gs26/wear/core"
 MESSAGES = [
     "Open the GS app on your phone",
+    "Waiting for the phone app",
     "Connect the phone app to a ground station",
     "Sign in on your phone",
     "Waiting for the ground station",
@@ -51,7 +52,7 @@ class Messages(unittest.TestCase):
         states = {c["setup"] for c in cases}
         self.assertEqual(
             states,
-            {None, "open_phone_app", "connect_station", "sign_in", "waiting_for_station"},
+            {None, "open_phone_app", "waiting_for_phone", "connect_station", "sign_in", "waiting_for_station"},
         )
         # Explore offline / a replay file is synced (shown with the banner).
         fresh_demo = [c for c in cases if c["snapshot"] and c["snapshot"]["mode"] == "demo" and c["age_ms"] <= 15000]
@@ -90,8 +91,22 @@ class LastKnown(unittest.TestCase):
         card = block(read(APPLE / "DashboardTab.swift"), "struct LastKnownAlertsCard")
         self.assertIn("lastKnownAlertsTitle(ageMs:", card)
         wear = block(read(WEAR_APP / "ui/Dashboard.kt"), "fun SetupScreen")
-        self.assertIn("lastKnownAlertsCard(state, now)", wear)
+        self.assertIn("lastKnownAlertsCard(state, setup, now)", wear)
         self.assertNotIn("alertsCard(state)", wear)
+
+    def test_apple_setup_page_reaches_settings(self):
+        page = block(read(APPLE / "DashboardTab.swift"), "struct SetupPage")
+        self.assertIn(".sheet(isPresented: $settingsOpen) { SettingsView() }", page)
+
+    def test_apple_selection_follows_the_shown_tabs(self):
+        root = read(APPLE / "RootView.swift")
+        self.assertIn("selection = keptSelection(selection, shown: tabOrder, home: Self.statusTag)", root)
+        self.assertNotIn(".onChange(of: link.pages.map(\\.id))", root)
+
+    def test_reachability_reaches_the_setup_state(self):
+        self.assertIn("phoneReachable: phoneReachable", read(APPLE / "PhoneLink.swift"))
+        self.assertIn("phoneReachable,\n", read(WEAR_APP / "ui/WatchApp.kt"))
+        self.assertIn("phoneReachable = reachable", read(WEAR_APP / "StatusTileService.kt"))
 
     def test_search_hidden_on_offline_data(self):
         self.assertIn("searchSectionShown(", read(APPLE / "RootView.swift"))

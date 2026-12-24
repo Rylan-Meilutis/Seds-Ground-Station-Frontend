@@ -142,7 +142,8 @@ private fun ScalingLazyListScope.alertsCard(state: WatchState) {
  * missing, said once ("Open the GS app on your phone", "Connect the phone
  * app to a ground station", "Sign in on your phone", "Waiting for the
  * ground station"), its details, and the last data's alert-level items as
- * "Last known alerts · 18s ago" (muted, never shown as current). No page dots. Touch and hold opens the
+ * "Last known alerts · 18s ago" (muted, never shown as current) and a
+ * Settings chip. No page dots. Touch and hold opens the
  * settings, as on the other pages.
  */
 @Composable
@@ -174,7 +175,16 @@ fun SetupScreen(setup: WatchSetup, state: WatchState, status: ConnectionStatus, 
                 }
             }
         }
-        lastKnownAlertsCard(state, now)
+        lastKnownAlertsCard(state, setup, now)
+        // No Settings tab while unsynced: the way to the watch settings (e.g. direct link), like the Apple Watch.
+        item {
+            Chip(
+                onClick = onOpenSettings,
+                label = { Text("Settings", fontSize = 12.sp) },
+                colors = ChipDefaults.secondaryChipColors(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 }
 
@@ -183,8 +193,8 @@ fun SetupScreen(setup: WatchSetup, state: WatchState, status: ConnectionStatus, 
  * items dropped), muted, under "Last known alerts · 18s ago" with the live
  * age, so old values never look current. Nothing while there are none.
  */
-private fun ScalingLazyListScope.lastKnownAlertsCard(state: WatchState, now: Long) {
-    val rows = lastKnownAlerts(state.snapshot)
+private fun ScalingLazyListScope.lastKnownAlertsCard(state: WatchState, setup: WatchSetup, now: Long) {
+    val rows = lastKnownAlerts(state.snapshot, setup)
     if (rows.isEmpty()) return
     item {
         Card(lastKnownAlertsTitle(state.elapsedMs(now))) {
