@@ -38,14 +38,19 @@ pub(super) fn TimeAxis(
     let points = serde_json::to_string(&events).unwrap_or_default();
     let left_pct = plot_left / view_width * 100.0;
     let right_pct = (1.0 - plot_right / view_width) * 100.0;
-    let end_ms = end_ms.map(|ms| ms.to_string());
+    // The window's end moves with each sample too: it shares the one style attribute with the
+    // length, so a new sample is one attribute write, not two.
+    let end_ms = end_ms
+        .map(|ms| format!("--gs26-time-end:{ms};"))
+        .unwrap_or_default();
     rsx! {
         div {
-            // The window length is the only value that changes with each sample. It is one CSS
-            // variable: the tick positions follow it in CSS, and the script redraws ticks, events
-            // and slider values only when they change (no DOM writes per chart frame).
-            id:"{id}", class: "gs26-time-axis", style: "--gs26-time-duration:{duration_ms};", "data-events": points,
-            "data-plot-left": "{plot_left}", "data-plot-right": "{plot_right}", "data-end-ms": end_ms,
+            // The window length and end are the only values that change with each sample. They
+            // are CSS variables of one style attribute: the tick positions follow the length in
+            // CSS, and the script redraws ticks, events and slider values only when they change
+            // (no DOM writes per chart frame).
+            id:"{id}", class: "gs26-time-axis", style: "--gs26-time-duration:{duration_ms};{end_ms}", "data-events": points,
+            "data-plot-left": "{plot_left}", "data-plot-right": "{plot_right}",
             onmounted: move |_| {
                 let scripts = concat!(include_str!("../../assets/browser/time_axis.js"), "\n", include_str!("../../assets/browser/time_axis_view.js"));
                 super::js_eval(&format!("{scripts}\nwindow.gs26MountTimeAxis('{mount}');"));

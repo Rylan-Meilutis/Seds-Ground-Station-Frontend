@@ -32,7 +32,7 @@ async function ctrlWheel(page,x,y,dy){
 const liveView=drawing=>drawing.evaluate(d=>{
     const plot=d.closest('[data-time-plot]'), axis=plot.querySelector('.gs26-time-axis');
     const ticks=axis.querySelector('[data-time-ticks]');
-    const end=Number(axis.dataset.endMs), duration=Number(axis.style.getPropertyValue('--gs26-time-duration'));
+    const end=Number(axis.style.getPropertyValue('--gs26-time-end')), duration=Number(axis.style.getPropertyValue('--gs26-time-duration'));
     const low=parseFloat(ticks.style.getPropertyValue('--gs26-time-low')||'0'), high=parseFloat(ticks.style.getPropertyValue('--gs26-time-high')||'1');
     return {start:end-(1-low)*duration,end:end-(1-high)*duration,low,high,windowEnd:end};
 });
@@ -77,7 +77,7 @@ async function touchScroll(page,x,y,distance){
         desk.samples();
         const drawings=page.locator('.gs26-time-drawing').filter({has:page.locator('canvas')});
         await page.waitForFunction(()=>document.querySelectorAll('.gs26-time-drawing canvas').length>=2);
-        await page.waitForFunction(()=>[...document.querySelectorAll('.gs26-time-axis')].every(a=>Number(a.dataset.endMs)>0));
+        await page.waitForFunction(()=>[...document.querySelectorAll('.gs26-time-axis')].every(a=>Number(a.style.getPropertyValue('--gs26-time-end'))>0));
         const [one,two]=[drawings.nth(0),drawings.nth(1)];
         await one.scrollIntoViewIfNeeded();
         assert.ok(!await shown(one)&&!await shown(two),'no reset button at the default view');
@@ -131,7 +131,7 @@ async function touchScroll(page,x,y,distance){
         await page.mouse.move(c.x,c.y);await page.mouse.wheel(-200,0);
         await page.waitForFunction(([id,s])=>{
             const a=document.getElementById(id), t=a.querySelector('[data-time-ticks]');
-            return Number(a.dataset.endMs)-(1-parseFloat(t.style.getPropertyValue('--gs26-time-low')))*Number(a.style.getPropertyValue('--gs26-time-duration'))<s-50;
+            return Number(a.style.getPropertyValue('--gs26-time-end'))-(1-parseFloat(t.style.getPropertyValue('--gs26-time-low')))*Number(a.style.getPropertyValue('--gs26-time-duration'))<s-50;
         },[await one.locator('xpath=ancestor::*[@data-time-plot][1]').locator('.gs26-time-axis').getAttribute('id'),panned.start]);
 
         // Reset: both charts return to the whole window and follow the newest samples again.

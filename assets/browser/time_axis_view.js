@@ -1,7 +1,7 @@
 // One controller per mounted chart. Data stays in the existing SVG or canvas renderer.
 // The zoomed part of the window belongs to the graph's zoom (graph_zoom.js, shared by every
 // graph and linked across charts): this axis forwards its gestures there and draws the view it
-// is given, in network time when the chart says where its window ends (data-end-ms).
+// is given, in network time when the chart says where its window ends (--gs26-time-end in its style).
 (() => {
     if (window.gs26MountTimeAxis) return;
     const {ticks, zoom, selection, visibleEvents, label, units, clamp} = window.gs26TimeAxis;
@@ -31,7 +31,7 @@
         const stamp = f => Math.round((f-1) * duration);
         // The graph's zoom controls, once its zoom layer is mounted (graph_zoom.js).
         const zoomer = () => chart.gs26Zoom;
-        const windowEnd = () => {const end = Number(root.dataset.endMs); return root.dataset.endMs && Number.isFinite(end) ? end : 0;};
+        const windowEnd = () => {const raw = root.style.getPropertyValue('--gs26-time-end').trim(), end = Number(raw); return raw && Number.isFinite(end) ? end : 0;};
         root.gs26TimeDomain = () => duration > 0 ? [windowEnd()-duration, windowEnd()] : null;
         function syncWindow() {
             const math = window.gs26GraphZoomMath;
@@ -229,7 +229,7 @@
             update(true);
         });
         let plotKey=root.dataset.plotLeft+' '+root.dataset.plotRight;
-        attrs.observe(root,{attributes:true,attributeFilter:['style','data-events','data-plot-left','data-plot-right','data-end-ms']});
+        attrs.observe(root,{attributes:true,attributeFilter:['style','data-events','data-plot-left','data-plot-right']});
         mounts.set(id,()=>{listeners.abort();sizes.disconnect();attrs.disconnect();clearTimeout(ariaTimer);});
         measure();
         zoomView = zoomer()?.view?.() ?? null;
