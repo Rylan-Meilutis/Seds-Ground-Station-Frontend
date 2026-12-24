@@ -185,6 +185,18 @@ for(const width of [430,1280]){
         assert.ok(!await shown(one)&&!await shown(two));
         await page.waitForFunction(el=>el.getAttribute('role')==='group',await one.elementHandle());
         assert.match(await one.getAttribute('aria-label'),/Shelf depth, zoomable/);
+        // The zoom help is the graph's accessible description, read from a hidden element that
+        // takes no space (docs/ui-text.md).
+        {
+            const help=page.locator('[data-replay-chart="Shelf depth"] [data-zoom-help]');
+            assert.ok(await help.evaluate(el=>el.hidden&&el.getClientRects().length===0),'the zoom help takes no space');
+            const cdp=await page.context().newCDPSession(page);
+            try{
+                const {result}=await cdp.send('Runtime.evaluate',{expression:'document.querySelector(\'[data-replay-chart="Shelf depth"] .gs26-readout-host\')'});
+                const {nodes}=await cdp.send('Accessibility.getPartialAXTree',{objectId:result.objectId,fetchRelatives:false});
+                assert.equal(nodes[0].description?.value,(await help.textContent()).trim(),'screen readers get the zoom help');
+            }finally{await cdp.detach();}
+        }
         let c=await center(one);
         if(width>768){
             await ctrlWheel(page,c.x,c.y,-300);

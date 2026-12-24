@@ -166,8 +166,11 @@ pub(crate) fn GraphZoom(
             },
             button { class: "gs-btn gs-btn--ghost gs26-zoom-reset", r#type: "button", "data-zoom-reset": "", hidden: true,
                 aria_label: "Reset zoom on {label}", "Reset zoom" }
-            span { id: "{id}-help", class: "gs26-zoom-help", "data-zoom-help": "",
-                "Pinch, or hold Ctrl or Command and scroll, to zoom; drag to pan. Keys: plus and minus zoom, left and right arrows pan, 0 resets."
+            // The graph's description (aria-describedby, set by the script). Hidden: screen
+            // readers still read a hidden element named by aria-describedby, and it takes no
+            // space, so it can never wrap into a wall of text or scroll sideways.
+            span { id: "{id}-help", class: "gs26-zoom-help", "data-zoom-help": "", hidden: true,
+                "Pinch, or Ctrl or Command and scroll, to zoom; drag to pan. Plus and minus zoom, arrows pan, 0 resets."
             }
         }
     }

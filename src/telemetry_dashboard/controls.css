@@ -234,8 +234,8 @@
 /* Over the plot lines the ghost button keeps the panel behind its label. */
 .gs-btn--ghost.gs26-zoom-reset {background:var(--gs-surface)}
 .gs26-zoom-reset[hidden] {display:none}
-/* The help text is read by screen readers (the host's aria-describedby) but never seen: clip-path hides it. It fills the zoom layer, whose words always fit, so the hidden box never scrolls sideways (a 1 px box did, by its longest word). */
-.gs26-zoom-help {position:absolute;inset:0;overflow:hidden;clip-path:inset(50%);pointer-events:none}
+/* The zoom help is the host's aria-describedby text, hidden: it takes no layout, so it never wraps or scrolls sideways. */
+.gs26-zoom-help[hidden] {display:none}
 .gs26-time-tools {display:flex;align-items:center;gap:var(--gs-space-2);flex-wrap:wrap}
 .gs26-data-graph-tools > button,
 .gs26-dashboard-shell button.gs26-network-fullscreen,

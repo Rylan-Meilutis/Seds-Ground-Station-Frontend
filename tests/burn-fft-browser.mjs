@@ -124,8 +124,6 @@ async function check(page,section,label){
   for(const scale of [1,2]){
    if(scale===2)await large(page,'[data-oscillation]',true,2);
    const fit=await measure(page,'[data-oscillation]');
-   // The graphs' zoom help is screen-reader text, one clipped pixel by design.
-   fit.out=fit.out.filter(o=>!o.includes('[data-zoom-help]'));
    assert.deepEqual(fit.out,[],label+' '+width+' px x'+scale+': '+fit.out.join('; '));
    assert(fit.doc<=1,label+' '+width+' px: the page scrolls sideways by '+fit.doc);
    const audit=await page.evaluate(auditText,{root:'[data-oscillation]'});

@@ -107,9 +107,13 @@ have no sample; the Data page shows the chart's empty state without a second
 - Durations read as time ("1 min 26 s", "1.6 s"), never raw milliseconds.
 - A zoomed graph shows one **Reset zoom** ghost button in its upper-right
   corner, normal width; it is hidden while the graph shows its default view
-  (`graph_zoom.rs`). Its zoom and pan help is screen-reader text only: it
-  fills the zoom layer and is clipped away (`.gs26-zoom-help`), so the hidden
-  text never makes anything scroll sideways.
+  (`graph_zoom.rs`). Its zoom and pan help is screen-reader text only, the
+  graph's description: "Pinch, or Ctrl or Command and scroll, to zoom; drag
+  to pan. Plus and minus zoom, arrows pan, 0 resets." It is a `hidden` element
+  named by the graph's `aria-describedby` (`.gs26-zoom-help`), so it takes no
+  space: it never wraps into a wall of text at phone widths or large text, and
+  never makes anything scroll sideways. The full gestures are in the README
+  ("Zoom and pan").
 
 ## Details and summaries
 
