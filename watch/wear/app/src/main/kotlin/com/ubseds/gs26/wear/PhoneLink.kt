@@ -467,7 +467,11 @@ class PhoneLink private constructor(context: Context) :
 
     /** What the status tile shows that a ticking clock does not cover. */
     private fun tileKey(s: Snapshot?): String? = s?.let {
-        listOf(it.items["flight_state"]?.text, it.items["flight_state"]?.level, it.items["t_clock"]?.clock?.kind, it.items["t_clock"]?.text).joinToString("|")
+        listOf(
+            it.items["flight_state"]?.text, it.items["flight_state"]?.level, it.items["t_clock"]?.clock?.kind, it.items["t_clock"]?.text,
+            // The tile's setup message and offline-data line follow these.
+            it.mode, it.station?.link,
+        ).joinToString("|")
     }
 
     private fun persist(s: WatchState) = prefs.edit {

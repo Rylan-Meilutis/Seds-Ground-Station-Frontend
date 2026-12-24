@@ -13,6 +13,11 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             List {
+                // The phone's offline data: marked on every page, here too.
+                if isOfflineData(link.snapshot) {
+                    Banner(text: ConnectionStatus.offlineDataText, color: .orange)
+                        .listRowBackground(Color.clear)
+                }
                 if let s = link.settings {
                     Section {
                         // Text, icon and tint from one state (WatchCore

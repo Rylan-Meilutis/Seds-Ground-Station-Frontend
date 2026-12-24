@@ -57,6 +57,7 @@ import com.ubseds.gs26.wear.core.WatchSettings.Companion.UNITS_IMPERIAL
 import com.ubseds.gs26.wear.core.WatchSettings.Companion.UNITS_METRIC
 import com.ubseds.gs26.wear.core.WatchState
 import com.ubseds.gs26.wear.core.actionsSettingsRows
+import com.ubseds.gs26.wear.core.isOfflineData
 
 /**
  * Every change is applied locally at once and sent to the phone, which
@@ -133,6 +134,8 @@ fun SettingsScreen(state: WatchState, link: PhoneLink, onIcon: () -> Unit, onEdi
             .rotaryScrollable(RotaryScrollableDefaults.behavior(listState), focusRequester = listFocus),
         rotaryScrollableBehavior = null,
     ) {
+        // The phone's offline data: marked on every page, here too.
+        if (isOfflineData(state.snapshot)) item { OfflineDataBadge() }
         item { ListHeader { Text("Watch settings") } }
         item { AppIconSettingsEntry(onIcon) }
         item {

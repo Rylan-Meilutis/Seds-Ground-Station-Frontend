@@ -25,13 +25,16 @@ Wear OS watch ──Wear Data Layer──┘                                    
   the watch app is in front and the phone's data is not fresh, the watch
   polls `GET /api/watch/status` itself (see "Direct link" below).
 * **Mode follows the phone.** `live` (real station), `demo` (the phone's
-  offline preview; every watch page carries a DEMO banner) or `no_station`
-  (phone app open on the Connect screen, checking the session, waiting for a
-  sign-in or unable to reach the station; `station.link` and
-  `station.address` say which, so the watch shows "Connecting to
-  gs.local:3000…" rather than nothing). When neither the phone nor the
-  station answers, the watch keeps the last data, marks it with its age and
-  keeps the compass running from the last known target fixes.
+  offline data: Explore offline or a replay file; the watch shows it on its
+  usual pages with a "No ground station · offline data" banner on every page,
+  no Actions tab and no buttons) or `no_station` (phone app open on the
+  Connect screen, checking the session, waiting for a sign-in or unable to
+  reach the station; `station.link` and `station.address` say which).
+* **One page until synced.** Before the watch is synced it shows a single
+  page (no other tab, no page dots) that says what is missing, once (see
+  "Before the watch is synced"). When neither the phone nor the station
+  answers for longer than `link_timeout_s`, the watch is back on that page,
+  with the last data's age and any alert rows of the last data.
 * **No command path through the phone.** The watch may send the phone seven
   message types (`hello`, `activity`, `settings`, `tiles`,
   `direct_rejected`, and the recovery search's `search_share` and
@@ -936,20 +939,19 @@ Both watches use the same pages and the same logic, checked against the
 `watch/test-vectors.json` (`WatchCore/Status.swift`, `core/.../Status.kt`):
 
 * Both watches: Status and Alerts are the Dashboard's first cards; see
-  "Watch tabs" below.
+  "Watch tabs" below. The link lines (path, station, direct link) are only
+  in the Status card; the Alerts card holds only the items flagged `alert`
+  or `warn` and is not shown while there are none.
 * Path line: "Via phone · updated 3s ago" or "Direct to GS · updated 2s
   ago"; on the phone path with no data for longer
   than `link_timeout_s`, "Open GS on the phone · no update for 2m 05s"
   (the phone is in range but its app is suspended, closed or lost its
   watch link; it does not wake by itself) or "Phone
-  not reachable · last update 2m 05s ago". "Open the GS app on your phone"
-  appears only when the phone is not reachable and there is no fresh data
-  (Apple: `WCSession.isReachable`; Wear: a reachable node with `gs26_phone`).
-  With the phone reachable but no snapshot yet: "Phone app open · waiting
-  for data".
+  not reachable · last update 2m 05s ago" (shown under the message on the
+  setup page once the data is that old; see "Before the watch is synced").
 * Station line: "Connecting to gs.local:3000…", "Connected to GroundStation",
   "Reconnecting to …", "Sign in on the phone (…)", "Can't reach …", "Phone
-  not connected to a station", "Demo data (offline preview)".
+  not connected to a station", "No ground station · offline data".
 * The cycle page (opt-in: off by default, turned on in the watch's
   Settings → Auto-cycle or the phone's Settings → Watch) is a vertical pager
   (watchOS `.verticalPage`, Wear `VerticalPager`) that advances every
@@ -1016,6 +1018,34 @@ fading).
   own edge scaling and fading dims the rows passing under the time and the
   dots; `TimeText` and the page dots draw over it.
 
+## Before the watch is synced
+
+Until it is synced the watch shows one page and nothing else: no other tab,
+no page dots (Apple: `RootView` shows `SetupPage` instead of the
+`TabView`; Wear OS: `WatchApp.kt` shows `SetupScreen` instead of the
+pager). The page says what is missing, once, from WatchCore `WatchSetup` /
+Wear core `WatchSetup` (vectors `watch_setup` in `watch/test-vectors.json`),
+using only what the phone already sends (`mode`, `station.link`,
+`station.address`):
+
+| Watch state | Message | Line under it |
+| --- | --- | --- |
+| no data, or the shown data (phone or direct link) older than `link_timeout_s` | "Open the GS app on your phone" | the path line with the age ("Phone not reachable · last update 2m 05s ago"), once data has arrived |
+| `no_station`, `station.link` `offline` (Connect screen, or the station could not be reached) | "Connect the phone app to a ground station" | "Can't reach gs.local:3000" when an address is known |
+| `no_station`, `sign_in` | "Sign in on your phone" | the address |
+| `no_station` or `live`, `connecting` (checking the session, first connection) | "Waiting for the ground station" | "Connecting to gs.local:3000…" |
+
+Any direct-link line follows, and the Alerts card of the last data's
+flagged items when there are any (alerts are never hidden). Synced means:
+the shown data is at most `link_timeout_s` old (the rule that marks the link
+lost), or the app is within the 10 s resume grace after coming back on
+screen, and the mode is `live` past its first connection or `demo`. The tabs
+appear as soon as that holds and always start on the Dashboard; when it stops
+holding, whatever tab was open, the watch is back on the single page. Wear
+OS: touch and hold the page for the watch settings, as on the other tabs.
+The Wear tile shows the same message instead of the state and T-clock (from
+the phone's last snapshot; the "data … old" line covers the age).
+
 ## Watch tabs
 
 A few horizontal tabs (Apple: `RootView`, `.tabViewStyle(.page)`; Wear OS:
@@ -1024,9 +1054,9 @@ or paging vertically:
 
 | Tab | Content |
 | --- | --- |
-| Dashboard (always first, the landing tab) | cards: flight state, T-clock and the link; alerts (only when there are any); highlighted data; highlighted actions |
+| Dashboard (always first, the landing tab) | cards: flight state, T-clock and the link; alerts (only the flagged items, only when there are any); highlighted data; highlighted actions |
 | Data | every enabled items page as a card (its rows and buttons) |
-| Actions, Cycle, Recovery, Voice | the other enabled pages, in settings order |
+| Actions, Cycle, Recovery, Voice | the other enabled pages, in settings order (no Actions tab on the phone's offline data) |
 | Search | while the recovery search runs |
 | Settings | always last |
 

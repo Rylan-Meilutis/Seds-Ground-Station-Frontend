@@ -67,14 +67,22 @@ data class WatchState(
     }
 
     /**
+     * Pages as the tabs show them: [pages], without the Actions tab and every
+     * button while the data is the phone's offline data ([isOfflineData]).
+     * The layout editors use [pages].
+     */
+    fun shownPages(): List<Page> = if (isOfflineData(snapshot)) commandFreePages(pages()) else pages()
+
+    /**
      * Pages with a tab of their own: everything but the dashboard and the
      * items pages (the Dashboard and Data tabs). The Actions tab is always
-     * there unless the user switched it off: before the phone's first
-     * snapshot, or from a phone that sent none, it is a placeholder that
-     * fills in when the actions arrive.
+     * there unless the user switched it off or the data is the phone's
+     * offline data: before the phone's first snapshot, or from a phone that
+     * sent none, it is a placeholder that fills in when the actions arrive.
      */
     fun tabPages(): List<Page> {
-        val tabs = pages().filter { it.kind != PageKind.ITEMS && it.kind != PageKind.DASHBOARD }
+        val tabs = shownPages().filter { it.kind != PageKind.ITEMS && it.kind != PageKind.DASHBOARD }
+        if (isOfflineData(snapshot)) return tabs
         return if (settings.pageEnabled(WatchSettings.ACTIONS_PAGE_ID) && tabs.none { it.kind == PageKind.ACTIONS }) {
             listOf(Page.PLACEHOLDER_ACTIONS) + tabs
         } else {

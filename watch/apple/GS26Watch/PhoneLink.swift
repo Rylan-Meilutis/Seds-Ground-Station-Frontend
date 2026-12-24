@@ -151,6 +151,20 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
         return snap.pages
     }
 
+    /// Pages as the tabs show them: `pages`, without the Actions tab and
+    /// every button while the data is the phone's offline data (WatchCore
+    /// `commandFreePages`). The layout editors use `pages`.
+    var shownPages: [Page] {
+        isOfflineData(snapshot) ? commandFreePages(pages) : pages
+    }
+
+    /// What the watch still needs before it shows its pages (WatchCore
+    /// `WatchSetup`); nil once synced: the shown data (phone or direct) is
+    /// at most `link_timeout_s` old, or the app is just back on screen.
+    func setup(nowMs: Int64) -> WatchSetup? {
+        WatchSetup.of(snapshot: snapshot, ageMs: elapsedMs(nowMs: nowMs), resuming: resuming(nowMs: nowMs))
+    }
+
     func connectionStatus(nowMs: Int64) -> ConnectionStatus {
         let current = route(nowMs: nowMs)
         let info = DirectInfo(configured: direct.configured, polling: direct.polling, error: direct.lastError)

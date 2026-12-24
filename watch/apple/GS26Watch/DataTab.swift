@@ -13,7 +13,7 @@ struct DataTab: View {
     @State private var editing = false
 
     var body: some View {
-        let cards = link.pages.filter { $0.pageKind == .items }
+        let cards = link.shownPages.filter { $0.pageKind == .items }
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let elapsed = link.elapsedMs(nowMs: currentTimeMs(context.date))
             ScrollView {

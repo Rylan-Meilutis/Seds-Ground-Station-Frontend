@@ -2,8 +2,9 @@ import SwiftUI
 import WatchCore
 
 /// The landing tab, scrolling vertically through cards: flight state,
-/// T-clock and the link; alerts (only when there are any); the highlighted
-/// data and actions. The highlights are the user's (watch settings
+/// T-clock and the link; alerts (only when there are any, and only the
+/// flagged items: the link lines are the first card's); the highlighted
+/// data and actions (no actions on the phone's offline data). The highlights are the user's (watch settings
 /// `dashboard` page) or, until they arrange their own, the station's
 /// defaults. Touch and hold (or "Edit dashboard") to rearrange.
 struct DashboardTab: View {
@@ -14,14 +15,14 @@ struct DashboardTab: View {
     @State private var editing = false
 
     var body: some View {
-        let page = link.pages.first { $0.pageKind == .dashboard }
+        let page = link.shownPages.first { $0.pageKind == .dashboard }
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let now = currentTimeMs(context.date)
             let elapsed = link.elapsedMs(nowMs: now)
             ScrollView {
                 VStack(spacing: 6) {
                     StatusCard(nowMs: now)
-                    AlertsCard(nowMs: now)
+                    AlertsCard()
                     if let page, !page.items.isEmpty {
                         Card("Highlights") {
                             ForEach(page.items, id: \.self) { id in
@@ -91,8 +92,8 @@ struct StatusCard: View {
         let status = link.connectionStatus(nowMs: nowMs)
         let elapsed = link.elapsedMs(nowMs: nowMs)
         Card {
-            if link.snapshot?.mode == .demo {
-                Banner(text: "DEMO", color: .orange)
+            if isOfflineData(link.snapshot) {
+                Banner(text: ConnectionStatus.offlineDataText, color: .orange)
             }
             if let snap = link.snapshot {
                 ForEach(["flight_state", "t_clock"], id: \.self) { id in
@@ -102,7 +103,13 @@ struct StatusCard: View {
                 }
             }
             StatusLineView(line: status.phone, systemImage: link.route(nowMs: nowMs) == .direct ? "wifi" : "iphone")
-            if let station = status.station {
+            if isOfflineData(link.snapshot) {
+                // The banner above says "No ground station · offline data";
+                // here what to do about it, not the same line again.
+                Text(WatchSetup.connectStation.text)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            } else if let station = status.station {
                 StatusLineView(line: station, systemImage: "antenna.radiowaves.left.and.right")
             }
             if let direct = status.direct {
@@ -111,39 +118,20 @@ struct StatusCard: View {
                 StatusLineView(line: direct,
                                systemImage: direct.tone == .alert || direct.tone == .warn ? "wifi.exclamationmark" : "wifi")
             }
-            if status.openPhoneApp && status.phone.text != ConnectionStatus.openPhoneAppText {
-                Text(ConnectionStatus.openPhoneAppText)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
         }
     }
 }
 
-/// Items the phone flags at alert or warn level, plus link problems.
-/// Nothing at all while there are none.
+/// Items the phone flags at alert or warn level. Nothing at all while there
+/// are none. The link lines are the status card's (or the setup page's),
+/// never repeated here.
 struct AlertsCard: View {
-    let nowMs: Int64
-
     @EnvironmentObject private var link: PhoneLink
 
     var body: some View {
-        let status = link.connectionStatus(nowMs: nowMs)
         let rows = alertRows(link.snapshot)
-        let phone = status.phone.tone == .alert || status.phone.tone == .warn
-        let station = status.station.flatMap { $0.tone == .alert || $0.tone == .warn ? $0 : nil }
-        let direct = status.direct.flatMap { $0.tone == .alert ? $0 : nil }
-        if !rows.isEmpty || phone || station != nil || direct != nil {
+        if !rows.isEmpty {
             Card("Alerts") {
-                if phone {
-                    StatusLineView(line: status.phone, systemImage: "iphone")
-                }
-                if let station {
-                    StatusLineView(line: station, systemImage: "antenna.radiowaves.left.and.right")
-                }
-                if let direct {
-                    StatusLineView(line: direct, systemImage: "wifi.exclamationmark")
-                }
                 ForEach(rows) { row in
                     VStack(alignment: .leading, spacing: 0) {
                         Text(row.label).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
@@ -155,6 +143,50 @@ struct AlertsCard: View {
                     }
                 }
             }
+        }
+    }
+}
+
+/// The only page before the watch is synced (WatchCore `WatchSetup`): what
+/// is missing, said once ("Open the GS app on your phone", "Connect the
+/// phone app to a ground station", "Sign in on your phone", "Waiting for the
+/// ground station"), its details, and the alert rows of the last data if
+/// there are any (never hidden).
+struct SetupPage: View {
+    let setup: WatchSetup
+
+    @EnvironmentObject private var link: PhoneLink
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let now = currentTimeMs(context.date)
+            let status = link.connectionStatus(nowMs: now)
+            ScrollView {
+                VStack(spacing: 6) {
+                    Card {
+                        StatusLineView(line: StatusLine(setup.text, setup.tone), systemImage: setup.systemImage)
+                        ForEach(Array(setup.details(snapshot: link.snapshot, status: status).enumerated()), id: \.offset) { _, line in
+                            Text(line.text)
+                                .font(.caption2)
+                                .foregroundStyle(line.tone == .alert || line.tone == .warn ? line.tone.color : .secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    AlertsCard()
+                }
+            }
+            .fullScreenList(pageDots: false)
+        }
+    }
+}
+
+extension WatchSetup {
+    var systemImage: String {
+        switch self {
+        case .openPhoneApp: return "iphone"
+        case .connectStation: return "antenna.radiowaves.left.and.right"
+        case .signIn: return "person.crop.circle"
+        case .waitingForStation: return "hourglass"
         }
     }
 }

@@ -207,7 +207,9 @@ sent.").
 - A file replay draws its track against the map data included in the file.
   Missing ground coverage shows a labelled wireframe. The demo dashboard’s
   native tile handler stays on the device.
-- The watch companion marks local data as demo.
+- The watch companion shows local data as the phone's offline data: "No
+  ground station · offline data" on every watch page, no Actions tab and no
+  buttons (docs/watch-companion.md).
 - Leaving the route drops the selection, the station, its rows and the
   overlay. With a station connected nothing of this runs: one thread-local
   read per HTTP request, nothing per row. The dashboard route asserts in

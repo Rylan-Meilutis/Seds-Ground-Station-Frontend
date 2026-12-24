@@ -84,6 +84,9 @@ struct SearchPage: View {
         let info = link.phoneSnapshot?.search
         ScrollView {
             VStack(alignment: .leading, spacing: 6) {
+                if isOfflineData(link.snapshot) {
+                    Banner(text: ConnectionStatus.offlineDataText, color: .orange)
+                }
                 Text("Recovery search").font(.headline)
                 if let p = info?.percent {
                     Text(String(format: "Covered %.0f%%", p)).font(.title3).bold()

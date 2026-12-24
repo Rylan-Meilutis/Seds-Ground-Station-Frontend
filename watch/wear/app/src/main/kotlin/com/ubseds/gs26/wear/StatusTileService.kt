@@ -19,9 +19,12 @@ import androidx.wear.tiles.RequestBuilders
 import androidx.wear.tiles.TileBuilders
 import androidx.wear.tiles.TileService
 import com.google.common.util.concurrent.ListenableFuture
+import com.ubseds.gs26.wear.core.ConnectionStatus
 import com.ubseds.gs26.wear.core.Format
 import com.ubseds.gs26.wear.core.Level
 import com.ubseds.gs26.wear.core.WatchState
+import com.ubseds.gs26.wear.core.WatchSetup
+import com.ubseds.gs26.wear.core.isOfflineData
 import java.time.Instant
 
 /**
@@ -66,10 +69,14 @@ class StatusTileService : TileService() {
             .setWidth(expand())
             .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
         val snap = state.snapshot
-        if (snap == null) {
-            column.addContent(text("Open the GS app on your phone", 13f, GREY))
+        // Not set up (core WatchSetup, the app's one page): that message only,
+        // once. The data age line below says when the data is old.
+        val setup = WatchSetup.of(snap, ageMs = 0)
+        if (snap == null || setup != null) {
+            column.addContent(text(setup?.text ?: WatchSetup.OPEN_PHONE_APP.text, 13f, GREY))
             return centered(column.build(), open)
         }
+        if (isOfflineData(snap)) column.addContent(text(ConnectionStatus.OFFLINE_DATA, 10f, AMBER))
         val flight = snap.items["flight_state"]
         column.addContent(text(flight?.label?.ifBlank { null } ?: "State", 11f, GREY))
         column.addContent(

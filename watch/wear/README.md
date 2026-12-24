@@ -77,10 +77,11 @@ phone app's key (`ANDROID_KEYSTORE_PATH`, `ANDROID_KEY_ALIAS`,
    (or, from the frontend root, `python3 build.py wearos_deploy debug`, which
    builds, picks the watch from `adb devices` and installs it (open GS26 from the app list);
    `wearos_sim_deploy debug` for a running Wear OS emulator)
-3. Open the GS app on the paired phone. The watch opens on its Status page,
-   which shows the phone link and what the phone is doing ("Connecting to
-   gs.local:3000…"); "Open the GS app on your phone" appears only while no
-   phone with the GS app is reachable.
+3. Open the GS app on the paired phone. Until the watch is synced it shows
+   one page with what is missing ("Open the GS app on your phone", "Connect
+   the phone app to a ground station", "Sign in on your phone", "Waiting for
+   the ground station"; `docs/watch-companion.md`, "Before the watch is
+   synced"); then its tabs, starting on the Dashboard.
 
 ## Data Layer pairing rules
 

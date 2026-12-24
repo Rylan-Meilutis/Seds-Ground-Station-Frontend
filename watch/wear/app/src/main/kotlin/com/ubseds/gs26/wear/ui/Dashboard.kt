@@ -1,6 +1,7 @@
 package com.ubseds.gs26.wear.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -29,11 +31,12 @@ import androidx.wear.compose.material.Text
 import com.ubseds.gs26.wear.PhoneLink
 import com.ubseds.gs26.wear.core.ConnectionStatus
 import com.ubseds.gs26.wear.core.LinkRoute
-import com.ubseds.gs26.wear.core.Mode
 import com.ubseds.gs26.wear.core.PageKind
 import com.ubseds.gs26.wear.core.StatusTone
+import com.ubseds.gs26.wear.core.WatchSetup
 import com.ubseds.gs26.wear.core.WatchState
 import com.ubseds.gs26.wear.core.alertRows
+import com.ubseds.gs26.wear.core.isOfflineData
 
 private val CardGrey = Color(0xFF1C1F22)
 
@@ -54,8 +57,9 @@ fun Card(title: String? = null, content: @Composable ColumnScope.() -> Unit) {
 
 /**
  * The landing tab, scrolling vertically through cards: flight state,
- * T-clock and the link; alerts (only when there are any); the highlighted
- * data and actions. The highlights are the user's (watch settings
+ * T-clock and the link; alerts (only when there are any, and only the
+ * flagged items: the link lines are the first card's); the highlighted
+ * data and actions (no actions on the phone's offline data). The highlights are the user's (watch settings
  * `dashboard` page) or, until they arrange their own, the station's
  * defaults. Touch and hold (or "Edit dashboard") to rearrange.
  */
@@ -73,25 +77,24 @@ fun DashboardTab(
     val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
     val search by link.search.collectAsStateWithLifecycle()
     val searchInfo = state.snapshot?.search
-    val page = state.pages().firstOrNull { it.kind == PageKind.DASHBOARD }
+    val page = state.shownPages().firstOrNull { it.kind == PageKind.DASHBOARD }
     ScalingLazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = fullScreenListPadding(pageDots = true)) {
         if (searchInfo?.active == true || search.pending.isNotEmpty()) item { SearchSection(link, searchInfo, search) }
         item {
             Card {
-                if (state.snapshot?.mode == Mode.DEMO) Text("DEMO", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Amber)
+                if (isOfflineData(state.snapshot)) OfflineDataBadge()
                 for (id in listOf("flight_state", "t_clock")) {
                     if (state.snapshot?.items?.containsKey(id) == true) StatusItem(state.item(id, now))
                 }
                 StatusText(status.phone)
-                status.station?.let { StatusText(it) }
+                // Offline data: the badge above says it; here what to do about it, not the same line again.
+                if (isOfflineData(state.snapshot)) Text(WatchSetup.CONNECT_STATION.text, fontSize = 11.sp, lineHeight = 13.sp, color = Dim, textAlign = TextAlign.Center)
+                else status.station?.let { StatusText(it) }
                 status.direct?.let { StatusText(it) }
                 if (route == LinkRoute.DIRECT) Text("Phone app not needed right now", fontSize = 10.sp, color = Dim)
-                if (status.openPhoneApp && status.phone.text != ConnectionStatus.OPEN_PHONE_APP) {
-                    Text(ConnectionStatus.OPEN_PHONE_APP, fontSize = 11.sp, color = Dim, textAlign = TextAlign.Center)
-                }
             }
         }
-        alertsCard(state, status)
+        alertsCard(state)
         if (page != null && page.items.isNotEmpty()) {
             item {
                 Card("Highlights") {
@@ -110,23 +113,62 @@ fun DashboardTab(
     }
 }
 
-/** Items the phone flags at alert or warn level, plus link problems. Nothing at all while there are none. */
-private fun ScalingLazyListScope.alertsCard(state: WatchState, status: ConnectionStatus) {
+/**
+ * Items the phone flags at alert or warn level. Nothing at all while there
+ * are none. The link lines are the status card's (or the setup screen's),
+ * never repeated here.
+ */
+private fun ScalingLazyListScope.alertsCard(state: WatchState) {
     val rows = alertRows(state.snapshot)
-    val phone = status.phone.tone == StatusTone.ALERT || status.phone.tone == StatusTone.WARN
-    val station = status.station?.takeIf { it.tone == StatusTone.ALERT || it.tone == StatusTone.WARN }
-    val direct = status.direct?.takeIf { it.tone == StatusTone.ALERT }
-    if (rows.isEmpty() && !phone && station == null && direct == null) return
+    if (rows.isEmpty()) return
     item {
         Card("Alerts") {
-            if (phone) StatusText(status.phone)
-            station?.let { StatusText(it) }
-            direct?.let { StatusText(it) }
             for (row in rows) {
                 Text(row.label, fontSize = 10.sp, color = Dim, maxLines = 1)
                 Text(row.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = levelColor(row.level), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
+    }
+}
+
+/**
+ * The only page before the watch is synced (core [WatchSetup]): what is
+ * missing, said once ("Open the GS app on your phone", "Connect the phone
+ * app to a ground station", "Sign in on your phone", "Waiting for the
+ * ground station"), its details, and the alert rows of the last data if
+ * there are any (never hidden). No page dots. Touch and hold opens the
+ * settings, as on the other pages.
+ */
+@Composable
+fun SetupScreen(setup: WatchSetup, state: WatchState, status: ConnectionStatus, onOpenSettings: () -> Unit) {
+    val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
+    ScalingLazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onLongPress = { onOpenSettings() }) },
+        contentPadding = fullScreenListPadding(pageDots = false),
+    ) {
+        item {
+            Card {
+                Text(
+                    setup.text,
+                    fontSize = 14.sp,
+                    lineHeight = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (setup.tone == StatusTone.WAITING) Color.White else toneColor(setup.tone),
+                    textAlign = TextAlign.Center,
+                )
+                for (line in setup.details(state.snapshot, status)) {
+                    Text(
+                        line.text,
+                        fontSize = 11.sp,
+                        lineHeight = 13.sp,
+                        color = if (line.tone == StatusTone.ALERT || line.tone == StatusTone.WARN) toneColor(line.tone) else Dim,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
+        }
+        alertsCard(state)
     }
 }
 
@@ -139,11 +181,11 @@ private fun ScalingLazyListScope.alertsCard(state: WatchState, status: Connectio
 @Composable
 fun DataTab(state: WatchState, status: ConnectionStatus, now: Long, actions: PageActions, visible: Boolean) {
     val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
-    val cards = state.pages().filter { it.kind == PageKind.ITEMS }
+    val cards = state.shownPages().filter { it.kind == PageKind.ITEMS }
     ScalingLazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = fullScreenListPadding(pageDots = true)) {
         item { Text("Data", fontSize = 11.sp, color = Dim) }
         val station = status.station
-        if (state.snapshot?.mode == Mode.DEMO) item { Text("DEMO", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Amber) }
+        if (isOfflineData(state.snapshot)) item { OfflineDataBadge() }
         else if (station != null && station.tone != StatusTone.OK) item { StatusText(station) }
         if (status.phone.tone == StatusTone.WARN || status.phone.tone == StatusTone.ALERT) item { StatusText(status.phone) }
         if (cards.isEmpty()) {
@@ -158,6 +200,19 @@ fun DataTab(state: WatchState, status: ConnectionStatus, now: Long, actions: Pag
             }
         }
     }
+}
+
+/** The phone's offline data: "No ground station · offline data", always shown, never dismissed. */
+@Composable
+fun OfflineDataBadge() {
+    Text(
+        ConnectionStatus.OFFLINE_DATA,
+        color = Color.Black,
+        fontSize = 10.sp,
+        fontWeight = FontWeight.Bold,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.background(Amber, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
+    )
 }
 
 @Composable

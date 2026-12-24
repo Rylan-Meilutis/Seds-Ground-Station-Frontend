@@ -265,11 +265,11 @@ data class CompassLayout(
 
         /**
          * The one banner the compass page has room for, the first of the
-         * banners the other pages stack: DEMO, the station when not fine, the
+         * banners the other pages stack: the offline-data banner, the station when not fine, the
          * phone link when warning, direct-link trouble.
          */
         fun banner(status: ConnectionStatus, demo: Boolean): StatusLine? {
-            if (demo) return StatusLine("DEMO", StatusTone.WARN)
+            if (demo) return StatusLine(ConnectionStatus.OFFLINE_DATA, StatusTone.WARN)
             status.station?.takeIf { it.tone != StatusTone.OK }?.let { return it }
             if (status.phone.tone == StatusTone.ALERT || status.phone.tone == StatusTone.WARN) return status.phone
             return status.direct?.takeIf { it.tone == StatusTone.ALERT }

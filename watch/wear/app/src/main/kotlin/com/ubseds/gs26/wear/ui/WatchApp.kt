@@ -62,14 +62,15 @@ import com.ubseds.gs26.wear.core.Direct
 import com.ubseds.gs26.wear.core.DirectInfo
 import com.ubseds.gs26.wear.core.LinkRoute
 import com.ubseds.gs26.wear.core.ItemDisplay
-import com.ubseds.gs26.wear.core.Mode
 import com.ubseds.gs26.wear.core.Page
 import com.ubseds.gs26.wear.core.PageKind
 import com.ubseds.gs26.wear.core.StatusLine
 import com.ubseds.gs26.wear.core.StatusTone
 import com.ubseds.gs26.wear.core.Resume
+import com.ubseds.gs26.wear.core.WatchSetup
 import com.ubseds.gs26.wear.core.WatchState
 import com.ubseds.gs26.wear.core.alertRows
+import com.ubseds.gs26.wear.core.isOfflineData
 import kotlinx.coroutines.delay
 
 val Amber = Color(0xFFFFB300)
@@ -143,6 +144,13 @@ fun WatchApp(link: PhoneLink, ambient: Boolean = false) {
         canAnswer = phoneReachable || direct.configured,
         ageMs = view.elapsedMs(now),
     )
+    // Not synced yet (core WatchSetup): one page saying what is missing,
+    // no other tab. The pager comes back on the Dashboard once synced.
+    val setup = WatchSetup.of(
+        view.snapshot,
+        view.elapsedMs(now),
+        resuming = Resume.active(resumedAt, now, view.snapshot != null, phoneReachable || direct.configured),
+    )
     val actions = PageActions(view, now, direct, link, actionsUnlocked)
     // The tile / notification asks for the voice page (and to join).
     val openPage by MainActivity.openPage.collectAsStateWithLifecycle()
@@ -182,6 +190,7 @@ fun WatchApp(link: PhoneLink, ambient: Boolean = false) {
                     BackHandler { showSettings = false }
                     SettingsScreen(state, link, onIcon = { showAppIcon = true }, onEdit = { editor = it }, onDone = { showSettings = false })
                 }
+                setup != null -> SetupScreen(setup, view, status, onOpenSettings = { showSettings = true })
                 else -> MainPager(
                     view, status, route, now, link, watchFix, actions, joinRequest,
                     onOpenSettings = { showSettings = true },
@@ -199,6 +208,7 @@ fun WatchApp(link: PhoneLink, ambient: Boolean = false) {
  * a card), then the other pages chosen in the watch settings in their order
  * (Actions, Cycle, Recovery, Voice), Settings last. Touch and hold the
  * Dashboard or Data tab to rearrange it; elsewhere it opens the settings.
+ * Only once synced: before that [SetupScreen] is the one page.
  */
 @Composable
 private fun MainPager(
@@ -275,6 +285,8 @@ private fun MainPager(
                 // The Actions tab has no banners: its six buttons fill the
                 // screen and each says when the link or the station stops it.
                 if (page != null && page.kind != PageKind.ACTIONS) Banners(bannerLines(state, status))
+                // The Settings tab: the offline-data banner too (every page shows it).
+                else if (page == null && index > DATA_TAB && isOfflineData(state.snapshot)) Banners(listOf(ConnectionStatus.OFFLINE_DATA to Amber))
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     when {
                         index == DASHBOARD_TAB -> DashboardTab(state, status, route, now, link, actions, visible, onEdit = { onEdit(EDIT_DASHBOARD) })
@@ -311,10 +323,10 @@ fun toneColor(tone: StatusTone): Color = when (tone) {
     StatusTone.ALERT -> AlertRed
 }
 
-/** DEMO / station / phone-link banner texts and colours for the configured pages. */
+/** Offline-data / station / phone-link banner texts and colours for the configured pages. */
 fun bannerLines(state: WatchState, status: ConnectionStatus): List<Pair<String, Color>> = buildList {
     val station = status.station
-    if (state.snapshot?.mode == Mode.DEMO) add("DEMO" to Amber)
+    if (isOfflineData(state.snapshot)) add(ConnectionStatus.OFFLINE_DATA to Amber)
     else if (station != null && station.tone != StatusTone.OK) add(station.text to toneColor(station.tone))
     if (status.phone.tone == StatusTone.WARN || status.phone.tone == StatusTone.ALERT) {
         add(status.phone.text to toneColor(status.phone.tone))

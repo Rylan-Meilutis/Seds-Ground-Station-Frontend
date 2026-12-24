@@ -6,7 +6,8 @@ import WatchCore
 /// highlighted data and actions), Data (every items page as a card), then
 /// the other pages chosen in the watch settings in their order (Actions,
 /// Cycle, Recovery, Voice), Search while it runs, Settings last. Settings
-/// is never selected automatically.
+/// is never selected automatically. Until the watch is synced (WatchCore
+/// `WatchSetup`) none of these: one page that says what is missing.
 struct RootView: View {
     static let statusTag = "__status"
     static let dataTag = "__data"
@@ -25,19 +26,21 @@ struct RootView: View {
     /// (`DebugLaunch`); always nil in a release build.
     @State private var debugTab = DebugLaunch.tab
 
+    /// Not synced yet (WatchCore `WatchSetup`): the one page saying what is
+    /// missing, no other tab and no page dots. Rechecked every second and
+    /// whenever data arrives.
+    @State private var setup: WatchSetup? = .openPhoneApp
+
     var body: some View {
-        TabView(selection: $selection) {
-            DashboardTab(visible: selection == Self.statusTag).tag(Self.statusTag)
-            DataTab(visible: selection == Self.dataTag).tag(Self.dataTag)
-            ForEach(tabPages) { page in
-                PageContainer(page: page, visible: selection == page.id, turnPage: turnPage).tag(page.id)
-            }
-            if searchShown {
-                SearchPage().tag(Self.searchTag)
-            }
-            SettingsView().tag(Self.settingsTag)
+        content
+        .onAppear(perform: refreshSetup)
+        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in refreshSetup() }
+        .onChange(of: link.phoneReceivedAtMs) { refreshSetup() }
+        .onChange(of: setup) {
+            // Sync lost: the next time the tabs appear they start on the
+            // Dashboard, whatever tab was open (never on Settings).
+            if setup != nil { selection = Self.statusTag }
         }
-        .tabViewStyle(.page)
         // Complication / Smart Stack widget: gs26://voice opens push-to-talk and joins.
         .onOpenURL { url in
             guard url.scheme == "gs26", url.host == "voice" else { return }
@@ -105,6 +108,30 @@ struct RootView: View {
         }
     }
 
+    @ViewBuilder private var content: some View {
+        if let setup {
+            SetupPage(setup: setup)
+        } else {
+            TabView(selection: $selection) {
+                DashboardTab(visible: selection == Self.statusTag).tag(Self.statusTag)
+                DataTab(visible: selection == Self.dataTag).tag(Self.dataTag)
+                ForEach(tabPages) { page in
+                    PageContainer(page: page, visible: selection == page.id, turnPage: turnPage).tag(page.id)
+                }
+                if searchShown {
+                    SearchPage().tag(Self.searchTag)
+                }
+                SettingsView().tag(Self.settingsTag)
+            }
+            .tabViewStyle(.page)
+        }
+    }
+
+    private func refreshSetup() {
+        let next = link.setup(nowMs: currentTimeMs())
+        if next != setup { setup = next }
+    }
+
     /// The Search tab is there while the recovery search runs or this watch
     /// still has track points to hand over.
     private var searchShown: Bool {
@@ -126,18 +153,15 @@ struct RootView: View {
         withAnimation { selection = next }
     }
 
-    /// Pages with a tab of their own: everything but the dashboard and the
-    /// items pages (those are the Dashboard and Data tabs). The Actions tab
-    /// is always there unless the user switched it off: before the phone's
-    /// first snapshot, or from a phone that sent none, it is a placeholder
-    /// that fills in when the actions arrive.
+    /// Pages with a tab of their own (WatchCore `tabPages`): everything but
+    /// the dashboard and the items pages (those are the Dashboard and Data
+    /// tabs). The Actions tab is always there unless the user switched it off
+    /// or the data is the phone's offline data: before the phone's first
+    /// snapshot, or from a phone that sent none, it is a placeholder that
+    /// fills in when the actions arrive.
     private var tabPages: [Page] {
-        var pages = link.pages.filter { $0.pageKind != .items && $0.pageKind != .dashboard }
-        let wanted = link.settings?.pageEnabled(actionsPageId) ?? true
-        if wanted && !pages.contains(where: { $0.pageKind == .actions }) {
-            pages.insert(.placeholderActions, at: 0)
-        }
-        return pages
+        WatchCore.tabPages(link.pages, actionsWanted: link.settings?.pageEnabled(actionsPageId) ?? true,
+                           offline: isOfflineData(link.snapshot))
     }
 
     /// Keeps the link up on screen (also wrist down, Always On) and while a
@@ -242,8 +266,8 @@ struct StatusBanners: View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let status = link.connectionStatus(nowMs: currentTimeMs(context.date))
             VStack(spacing: 2) {
-                if link.snapshot?.mode == .demo {
-                    Banner(text: "DEMO", color: .orange)
+                if isOfflineData(link.snapshot) {
+                    Banner(text: ConnectionStatus.offlineDataText, color: .orange)
                 } else if let station = status.station, station.tone != .ok {
                     Banner(text: station.text, color: station.tone.color)
                 }

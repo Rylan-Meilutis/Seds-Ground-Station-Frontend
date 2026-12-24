@@ -97,7 +97,7 @@ class CompassLayoutVectorsTest {
             direct = null,
         )
         assertEquals("Phone reachable · no update for 6m 36s", CompassLayout.banner(status, demo = false)?.text)
-        assertEquals("DEMO", CompassLayout.banner(status, demo = true)?.text)
+        assertEquals("No ground station · offline data", CompassLayout.banner(status, demo = true)?.text)
         assertEquals(null, CompassLayout.banner(status.copy(phone = StatusLine("Via phone", StatusTone.OK)), demo = false))
     }
 

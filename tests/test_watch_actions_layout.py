@@ -48,7 +48,7 @@ class Tabs(unittest.TestCase):
         self.assertNotIn("AlertsPage", root)
         self.assertNotIn("StatusPage", root)
         # Items pages are Data cards and the dashboard its own tab.
-        self.assertRegex(root, r"pageKind != \.items && \$0\.pageKind != \.dashboard")
+        self.assertRegex(read(CORE / "Status.swift"), r"pageKind != \.items && \$0\.pageKind != \.dashboard")
         self.assertIn("ActionsPage(page: page, visible: visible)", root)
 
     def test_dashboard_and_data_tabs_scroll_cards_and_open_their_editors(self):
@@ -220,7 +220,9 @@ class ActionsTabAlwaysThere(unittest.TestCase):
         for source in [read(CORE / "Settings.swift"), read(self.WEAR_CORE / "Settings.kt")]:
             self.assertNotIn("actions.isEmpty { return nil }", source)
             self.assertNotIn("actions.isEmpty()) return@mapNotNull null", source)
-        self.assertIn("placeholderActions", read(APP / "RootView.swift"))
+        # RootView takes its tabs from WatchCore `tabPages`, which adds the placeholder.
+        self.assertIn("WatchCore.tabPages(", read(APP / "RootView.swift"))
+        self.assertIn("tabs.insert(.placeholderActions, at: 0)", read(CORE / "Status.swift"))
         self.assertIn("PLACEHOLDER_ACTIONS", read(self.WEAR_CORE / "WatchState.kt"))
         self.assertIn("state.tabPages()", read(self.WEAR / "WatchApp.kt"))
 

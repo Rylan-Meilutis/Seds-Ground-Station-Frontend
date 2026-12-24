@@ -262,10 +262,10 @@ public struct CompassLayout: Equatable {
     }
 
     /// The one banner the compass page has room for, the first of the
-    /// banners the other pages stack: DEMO, the station when not fine, the
+    /// banners the other pages stack: the offline-data banner, the station when not fine, the
     /// phone link when warning, direct-link trouble.
     public static func banner(_ status: ConnectionStatus, demo: Bool) -> StatusLine? {
-        if demo { return StatusLine("DEMO", .warn) }
+        if demo { return StatusLine(ConnectionStatus.offlineDataText, .warn) }
         if let station = status.station, station.tone != .ok { return station }
         if status.phone.tone == .alert || status.phone.tone == .warn { return status.phone }
         if let direct = status.direct, direct.tone == .alert { return direct }

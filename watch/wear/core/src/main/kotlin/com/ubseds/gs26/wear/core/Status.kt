@@ -62,6 +62,10 @@ data class ConnectionStatus(
     companion object {
         const val OPEN_PHONE_APP = "Open the GS app on your phone"
 
+        /** The phone shows its own offline data (Explore offline or a replay
+         *  file): the banner on every page and the station line. */
+        const val OFFLINE_DATA = "No ground station · offline data"
+
         /** [snapshot] and [ageMs] belong to [route] (for DIRECT, the merged direct status). */
         fun of(
             snapshot: Snapshot?,
@@ -101,7 +105,7 @@ data class ConnectionStatus(
         }
 
         private fun stationLine(snap: Snapshot): StatusLine {
-            if (snap.mode == Mode.DEMO) return StatusLine("Demo data (offline preview)", StatusTone.WARN)
+            if (snap.mode == Mode.DEMO) return StatusLine(OFFLINE_DATA, StatusTone.WARN)
             val name = snap.station?.name.orEmpty()
             val address = snap.station?.address.orEmpty()
             val label = name.ifEmpty { address.ifEmpty { "the station" } }
@@ -119,6 +123,84 @@ data class ConnectionStatus(
         }
     }
 }
+
+/**
+ * What the watch still needs before it shows its pages. While one of these
+ * holds, the watch shows one page only: this message, its details and any
+ * alert rows from the last data (never hidden). Null from [of]: synced.
+ * Same as WatchCore `WatchSetup`.
+ */
+enum class WatchSetup(val key: String, val text: String, val tone: StatusTone) {
+    /** No data, or the shown data is older than the snapshot's `link_timeout_s`
+     *  (the phone app is closed, suspended or out of range and the direct
+     *  link has nothing fresher). */
+    OPEN_PHONE_APP("open_phone_app", ConnectionStatus.OPEN_PHONE_APP, StatusTone.ALERT),
+
+    /** The phone app runs but is not connected to a ground station (Connect
+     *  screen, or the station could not be reached). */
+    CONNECT_STATION("connect_station", "Connect the phone app to a ground station", StatusTone.WARN),
+
+    /** The station needs a sign-in on the phone. */
+    SIGN_IN("sign_in", "Sign in on your phone", StatusTone.WARN),
+
+    /** The phone is connecting to the station and has no data from it yet. */
+    WAITING_FOR_STATION("waiting_for_station", "Waiting for the ground station", StatusTone.WAITING),
+    ;
+
+    /**
+     * The lines under the message: for [OPEN_PHONE_APP] the path line with the
+     * data age (only once data arrived, and never the message again), else
+     * the station address; then any direct-link line.
+     */
+    fun details(snapshot: Snapshot?, status: ConnectionStatus): List<StatusLine> = buildList {
+        val address = snapshot?.station?.address.orEmpty()
+        when (this@WatchSetup) {
+            OPEN_PHONE_APP -> if (snapshot != null && status.phone.text != text) add(status.phone)
+            CONNECT_STATION -> if (address.isNotEmpty()) add(StatusLine("Can't reach $address", StatusTone.ALERT))
+            SIGN_IN -> if (address.isNotEmpty()) add(StatusLine(address, StatusTone.WAITING))
+            WAITING_FOR_STATION -> if (address.isNotEmpty()) add(StatusLine("Connecting to $address…", StatusTone.WAITING))
+        }
+        status.direct?.let { add(it) }
+    }
+
+    companion object {
+        /**
+         * [snapshot] and [ageMs] are the shown data's (phone, or the direct
+         * link's merged status). Synced (null): fresh data, at most
+         * `link_timeout_s` old (the same rule that marks the link lost), or
+         * any data while [resuming] (just back on screen, the first update is
+         * on its way), in `live` mode with the station past its first
+         * connection, or in `demo` (the phone's offline data, marked on every
+         * page).
+         */
+        fun of(snapshot: Snapshot?, ageMs: Long, resuming: Boolean = false): WatchSetup? {
+            val snap = snapshot ?: return OPEN_PHONE_APP
+            val lost = ageMs.coerceAtLeast(0) > snap.linkTimeoutS.coerceAtLeast(1) * 1000
+            if (lost && !resuming) return OPEN_PHONE_APP
+            val link = snap.station?.link ?: "offline"
+            return when (snap.mode) {
+                Mode.DEMO -> null
+                Mode.NO_STATION -> when (link) {
+                    "connecting" -> WAITING_FOR_STATION
+                    "sign_in" -> SIGN_IN
+                    else -> CONNECT_STATION
+                }
+                else -> if (link == "connecting") WAITING_FOR_STATION else null
+            }
+        }
+    }
+}
+
+/** The phone's offline data (Explore offline, a replay file): no ground station, so nothing can be sent from the watch. */
+fun isOfflineData(snapshot: Snapshot?): Boolean = snapshot?.mode == Mode.DEMO
+
+/**
+ * Pages as shown while the data is the phone's offline data: no Actions tab
+ * and no buttons on any page (controls nobody can use are hidden). The
+ * layout editors keep the full pages.
+ */
+fun commandFreePages(pages: List<Page>): List<Page> =
+    pages.filter { it.kind != PageKind.ACTIONS }.map { if (it.actions.isEmpty()) it else it.copy(actions = emptyList()) }
 
 data class AlertRow(val id: String, val label: String, val text: String, val level: String)
 
@@ -197,6 +279,15 @@ object Resume {
      * launch). [canAnswer]: the phone is reachable or the direct link is set
      * up. [ageMs]: the shown data's age.
      */
+    /**
+     * Within the grace period after coming back on screen, with data shown
+     * and the phone or the station able to answer (Apple: `PhoneLink.resuming`).
+     */
+    fun active(resumedAtMs: Long?, nowMs: Long, hasSnapshot: Boolean, canAnswer: Boolean): Boolean {
+        val at = resumedAtMs ?: return false
+        return nowMs - at < GRACE_MS && canAnswer && hasSnapshot
+    }
+
     fun status(
         status: ConnectionStatus,
         resumedAtMs: Long?,
@@ -205,8 +296,7 @@ object Resume {
         canAnswer: Boolean,
         ageMs: Long,
     ): ConnectionStatus {
-        val at = resumedAtMs ?: return status
-        if (nowMs - at >= GRACE_MS || !canAnswer || !hasSnapshot) return status
+        if (!active(resumedAtMs, nowMs, hasSnapshot, canAnswer)) return status
         if (status.phone.tone != StatusTone.ALERT && status.phone.tone != StatusTone.WARN) return status
         return status.copy(
             phone = StatusLine("Updating · last data ${Format.age(ageMs.coerceAtLeast(0))} ago", StatusTone.WAITING),

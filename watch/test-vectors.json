@@ -666,7 +666,7 @@
     "tone": "ok"
    },
    "station": {
-    "text": "Demo data (offline preview)",
+    "text": "No ground station · offline data",
     "tone": "warn"
    },
    "open_phone_app": false,
@@ -1075,6 +1075,271 @@
     }
    },
    "expect": []
+  }
+ ],
+ "_comment_watch_setup": "watch_setup: the one page the watch shows before it is synced (WatchCore WatchSetup, Wear core WatchSetup). Inputs as connection_status (phone route, no direct link) plus resuming (just back on screen within the grace period). setup null = synced: the shown data is at most link_timeout_s old (or resuming), and live past its first connection or demo (the phone's offline data). details = the lines under the message.",
+ "watch_setup": [
+  {
+   "name": "never_received",
+   "snapshot": null,
+   "age_ms": 0,
+   "reachable": false,
+   "resuming": false,
+   "setup": "open_phone_app",
+   "details": []
+  },
+  {
+   "name": "never_received_phone_in_range",
+   "snapshot": null,
+   "age_ms": 0,
+   "reachable": true,
+   "resuming": false,
+   "setup": "open_phone_app",
+   "details": []
+  },
+  {
+   "name": "stale_live_unreachable",
+   "snapshot": {
+    "mode": "live",
+    "station": {
+     "name": "",
+     "link": "connected",
+     "address": ""
+    }
+   },
+   "age_ms": 125000,
+   "reachable": false,
+   "resuming": false,
+   "setup": "open_phone_app",
+   "details": [
+    {
+     "text": "Phone not reachable · last update 2m 05s ago",
+     "tone": "alert"
+    }
+   ]
+  },
+  {
+   "name": "stale_live_in_range",
+   "snapshot": {
+    "mode": "live",
+    "station": {
+     "name": "",
+     "link": "connected",
+     "address": ""
+    }
+   },
+   "age_ms": 125000,
+   "reachable": true,
+   "resuming": false,
+   "setup": "open_phone_app",
+   "details": [
+    {
+     "text": "Open GS on the phone · no update for 2m 05s",
+     "tone": "warn"
+    }
+   ]
+  },
+  {
+   "name": "stale_live_resuming",
+   "snapshot": {
+    "mode": "live",
+    "station": {
+     "name": "",
+     "link": "connected",
+     "address": ""
+    }
+   },
+   "age_ms": 125000,
+   "reachable": true,
+   "resuming": true,
+   "setup": null,
+   "details": []
+  },
+  {
+   "name": "stale_demo",
+   "snapshot": {
+    "mode": "demo",
+    "station": {
+     "name": "",
+     "link": "connected",
+     "address": ""
+    }
+   },
+   "age_ms": 16000,
+   "reachable": false,
+   "resuming": false,
+   "setup": "open_phone_app",
+   "details": [
+    {
+     "text": "Phone not reachable · last update 16s ago",
+     "tone": "alert"
+    }
+   ]
+  },
+  {
+   "name": "connect_screen",
+   "snapshot": {
+    "mode": "no_station",
+    "station": {
+     "name": "",
+     "link": "offline",
+     "address": ""
+    }
+   },
+   "age_ms": 1000,
+   "reachable": true,
+   "resuming": false,
+   "setup": "connect_station",
+   "details": []
+  },
+  {
+   "name": "station_unreachable",
+   "snapshot": {
+    "mode": "no_station",
+    "station": {
+     "name": "",
+     "link": "offline",
+     "address": "gs.local:3000"
+    }
+   },
+   "age_ms": 1000,
+   "reachable": true,
+   "resuming": false,
+   "setup": "connect_station",
+   "details": [
+    {
+     "text": "Can't reach gs.local:3000",
+     "tone": "alert"
+    }
+   ]
+  },
+  {
+   "name": "sign_in",
+   "snapshot": {
+    "mode": "no_station",
+    "station": {
+     "name": "",
+     "link": "sign_in",
+     "address": "gs.local:3000"
+    }
+   },
+   "age_ms": 1000,
+   "reachable": true,
+   "resuming": false,
+   "setup": "sign_in",
+   "details": [
+    {
+     "text": "gs.local:3000",
+     "tone": "waiting"
+    }
+   ]
+  },
+  {
+   "name": "checking_session",
+   "snapshot": {
+    "mode": "no_station",
+    "station": {
+     "name": "",
+     "link": "connecting",
+     "address": "gs.local:3000"
+    }
+   },
+   "age_ms": 1000,
+   "reachable": true,
+   "resuming": false,
+   "setup": "waiting_for_station",
+   "details": [
+    {
+     "text": "Connecting to gs.local:3000…",
+     "tone": "waiting"
+    }
+   ]
+  },
+  {
+   "name": "dashboard_first_connection",
+   "snapshot": {
+    "mode": "live",
+    "station": {
+     "name": "",
+     "link": "connecting",
+     "address": "gs.local:3000"
+    }
+   },
+   "age_ms": 1000,
+   "reachable": true,
+   "resuming": false,
+   "setup": "waiting_for_station",
+   "details": [
+    {
+     "text": "Connecting to gs.local:3000…",
+     "tone": "waiting"
+    }
+   ]
+  },
+  {
+   "name": "live_connected",
+   "snapshot": {
+    "mode": "live",
+    "station": {
+     "name": "",
+     "link": "connected",
+     "address": "gs.local:3000"
+    }
+   },
+   "age_ms": 1000,
+   "reachable": true,
+   "resuming": false,
+   "setup": null,
+   "details": []
+  },
+  {
+   "name": "live_reconnecting",
+   "snapshot": {
+    "mode": "live",
+    "station": {
+     "name": "",
+     "link": "reconnecting",
+     "address": "gs.local:3000"
+    }
+   },
+   "age_ms": 1000,
+   "reachable": false,
+   "resuming": false,
+   "setup": null,
+   "details": []
+  },
+  {
+   "name": "explore_offline",
+   "snapshot": {
+    "mode": "demo",
+    "station": {
+     "name": "",
+     "link": "connected",
+     "address": ""
+    }
+   },
+   "age_ms": 1000,
+   "reachable": true,
+   "resuming": false,
+   "setup": null,
+   "details": []
+  },
+  {
+   "name": "timeout_edge_still_synced",
+   "snapshot": {
+    "mode": "live",
+    "link_timeout_s": 15,
+    "station": {
+     "name": "",
+     "link": "connected",
+     "address": ""
+    }
+   },
+   "age_ms": 15000,
+   "reachable": false,
+   "resuming": false,
+   "setup": null,
+   "details": []
   }
  ],
  "_comment_direct": "Direct link. connection_status: optional route (phone|direct|none, default phone), direct_configured, direct_polling, direct_error; the snapshot is the route's (direct: merged with the phone's pages), direct = the direct-link line or null. link_route: phone fresh = phone snapshot age <= fresh_ms and mode != no_station; route phone when fresh, else direct when its age <= fresh_ms, else the newer of the two, else none; poll = foreground && configured && !phone fresh. action_outcome: HTTP status/body/network error of POST /api/command -> accepted|refused|unknown and the text shown. action_button: what a page action button shows. page_layout: pages the watch renders from settings (items, at most 2 actions per page truncated first, then only actions the phone published on any page). provision: phone -> watch direct-link message. direct_status.item_ids: GS /api/watch/status items (GS watch.rs mirrors the phone registry).",

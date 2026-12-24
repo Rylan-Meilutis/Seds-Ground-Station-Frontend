@@ -104,6 +104,9 @@ public struct ConnectionStatus: Equatable {
     public var openPhoneApp: Bool
 
     public static let openPhoneAppText = "Open the GS app on your phone"
+    /// The phone shows its own offline data (Explore offline or a replay
+    /// file): the banner on every page and the station line.
+    public static let offlineDataText = "No ground station · offline data"
 
     /// `snapshot` and `ageMs` belong to `route` (for `.direct`, the merged
     /// direct status).
@@ -147,7 +150,7 @@ public struct ConnectionStatus: Equatable {
     }
 
     static func stationLine(_ snap: Snapshot) -> StatusLine {
-        if snap.mode == .demo { return StatusLine("Demo data (offline preview)", .warn) }
+        if snap.mode == .demo { return StatusLine(offlineDataText, .warn) }
         let name = snap.station?.name ?? ""
         let address = snap.station?.address ?? ""
         let label = !name.isEmpty ? name : !address.isEmpty ? address : "the station"
@@ -165,6 +168,116 @@ public struct ConnectionStatus: Equatable {
             return StatusLine("Phone not connected to a station", .warn)
         }
     }
+}
+
+/// What the watch still needs before it shows its pages. While one of these
+/// holds, the watch shows one page only: this message, its details and any
+/// alert rows from the last data (never hidden). nil from `of`: synced.
+public enum WatchSetup: String, Equatable, CaseIterable {
+    /// No data, or the shown data is older than the snapshot's
+    /// `link_timeout_s` (the phone app is closed, suspended or out of range
+    /// and the direct link has nothing fresher).
+    case openPhoneApp = "open_phone_app"
+    /// The phone app runs but is not connected to a ground station (Connect
+    /// screen, or the station could not be reached).
+    case connectStation = "connect_station"
+    /// The station needs a sign-in on the phone.
+    case signIn = "sign_in"
+    /// The phone is connecting to the station and has no data from it yet.
+    case waitingForStation = "waiting_for_station"
+
+    public var text: String {
+        switch self {
+        case .openPhoneApp: return ConnectionStatus.openPhoneAppText
+        case .connectStation: return "Connect the phone app to a ground station"
+        case .signIn: return "Sign in on your phone"
+        case .waitingForStation: return "Waiting for the ground station"
+        }
+    }
+
+    public var tone: StatusTone {
+        switch self {
+        case .openPhoneApp: return .alert
+        case .connectStation, .signIn: return .warn
+        case .waitingForStation: return .waiting
+        }
+    }
+
+    /// `snapshot` and `ageMs` are the shown data's (phone, or the direct
+    /// link's merged status). Synced (nil): fresh data, at most
+    /// `link_timeout_s` old (the same rule that marks the link lost), or any
+    /// data while `resuming` (just back on screen, the first update is on its
+    /// way), in `live` mode with the station past its first connection, or in
+    /// `demo` (the phone's offline data, marked on every page).
+    public static func of(snapshot: Snapshot?, ageMs: Int64, resuming: Bool = false) -> WatchSetup? {
+        guard let snap = snapshot else { return .openPhoneApp }
+        let lost = max(0, ageMs) > Int64(max(1, snap.linkTimeoutS)) * 1000
+        if lost && !resuming { return .openPhoneApp }
+        let link = snap.station?.link ?? "offline"
+        switch snap.mode {
+        case .demo:
+            return nil
+        case .live:
+            return link == "connecting" ? .waitingForStation : nil
+        case .noStation:
+            switch link {
+            case "connecting": return .waitingForStation
+            case "sign_in": return .signIn
+            default: return .connectStation
+            }
+        }
+    }
+
+    /// The lines under the message: for `openPhoneApp` the path line with
+    /// the data age (only once data arrived, and never the message again),
+    /// else the station address; then any direct-link line.
+    public func details(snapshot: Snapshot?, status: ConnectionStatus) -> [StatusLine] {
+        var lines: [StatusLine] = []
+        let address = snapshot?.station?.address ?? ""
+        switch self {
+        case .openPhoneApp:
+            if snapshot != nil && status.phone.text != text { lines.append(status.phone) }
+        case .connectStation:
+            if !address.isEmpty { lines.append(StatusLine("Can't reach \(address)", .alert)) }
+        case .signIn:
+            if !address.isEmpty { lines.append(StatusLine(address, .waiting)) }
+        case .waitingForStation:
+            if !address.isEmpty { lines.append(StatusLine("Connecting to \(address)…", .waiting)) }
+        }
+        if let direct = status.direct { lines.append(direct) }
+        return lines
+    }
+}
+
+/// The phone's offline data (Explore offline, a replay file): no ground
+/// station, so nothing can be sent from the watch.
+public func isOfflineData(_ snapshot: Snapshot?) -> Bool {
+    snapshot?.mode == .demo
+}
+
+/// Pages as shown while the data is the phone's offline data: no Actions
+/// tab and no buttons on any page (controls nobody can use are hidden).
+/// The layout editors keep the full pages.
+public func commandFreePages(_ pages: [Page]) -> [Page] {
+    pages.filter { $0.pageKind != .actions }.map { page in
+        var page = page
+        page.actions = []
+        return page
+    }
+}
+
+/// Pages with a tab of their own: everything but the dashboard and the items
+/// pages (those are the Dashboard and Data tabs). The Actions tab is always
+/// there when `actionsWanted` unless `offline`: before the phone's first
+/// snapshot, or from a phone that sent none, it is a placeholder that fills
+/// in when the actions arrive.
+public func tabPages(_ pages: [Page], actionsWanted: Bool, offline: Bool) -> [Page] {
+    var tabs = pages.filter { $0.pageKind != .items && $0.pageKind != .dashboard }
+    if offline { return commandFreePages(tabs) }
+    if actionsWanted && !tabs.contains(where: { $0.pageKind == .actions }) {
+        tabs.insert(.placeholderActions, at: 0)
+    }
+    return tabs
 }
 
 public struct AlertRow: Equatable, Identifiable {
