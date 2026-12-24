@@ -46,8 +46,8 @@ fixture+=`try {
  async function account(page){
   // The Client / Ground Station choice is the first page: go back up to it.
   for(let i=0;i<3&&await page.getByRole('navigation',{name:'Settings scope'}).count()===0;i++){
-   const up=page.locator('[data-settings-to-choice]');
-   if(await up.isVisible())await up.click();else await page.locator('[data-settings-header] nav button').first().click();
+   // "Settings" in the path.
+   await page.locator('[data-settings-header] nav button').first().click();
    await page.waitForTimeout(200);
   }
   await page.getByRole('navigation',{name:'Settings scope'}).getByRole('button',{name:'Client',exact:true}).click();

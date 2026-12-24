@@ -271,6 +271,8 @@ pub(super) enum Leave {
     Root,
     /// The open side's list.
     Side,
+    /// Another Ground Station category (its row in the list beside the page).
+    Section(StationSection),
     Close,
 }
 /// A leave waiting for the user's answer about unsaved changes.
@@ -278,6 +280,29 @@ pub(super) static LEAVE_REQUEST: GlobalSignal<Option<Leave>> = Signal::global(||
 /// Whether a form in Settings holds unsaved changes.
 pub(in crate::telemetry_dashboard) fn has_unsaved() -> bool {
     !UNSAVED.peek().is_empty()
+}
+/// Whether the header (which asks about unsaved changes) is shown.
+pub(super) static HEADER_SHOWN: GlobalSignal<bool> = Signal::global(|| false);
+/// A way out from outside the header (a row in the list beside the page):
+/// with unsaved changes it asks first, through the header, and returns
+/// false; otherwise the caller goes ahead.
+pub(super) fn may_leave(leave: Leave) -> bool {
+    if has_unsaved() && *HEADER_SHOWN.peek() {
+        *LEAVE_REQUEST.write() = Some(leave);
+        false
+    } else {
+        true
+    }
+}
+/// Opens another Ground Station category, asking first about unsaved changes.
+pub(super) fn leave_to_section(section: StationSection) -> bool {
+    // The open page itself (a part of it): nothing is left.
+    let here = *SECTION_OPEN.peek() && *SECTION.peek() == section;
+    let go = here || may_leave(Leave::Section(section));
+    if go {
+        select_section(section);
+    }
+    go
 }
 /// Closing Settings from outside its header (the backdrop): asks first when a
 /// form holds unsaved changes. Returns true when Settings may close now.
@@ -974,6 +999,28 @@ mod station_pairing_link_tests {
             assert!(at_choice());
             *WIDE.write() = false;
             *NAV_CONNECTED.write() = false;
+        });
+    }
+    #[test]
+    fn rows_beside_the_page_ask_before_dropping_unsaved_changes() {
+        fn dirty_form() -> Element {
+            use_unsaved_changes("Motor".into(), true);
+            rsx! {}
+        }
+        let mut dom = VirtualDom::new(dirty_form);
+        dom.rebuild_in_place();
+        dom.render_immediate_to_vec();
+        dom.in_runtime(|| {
+            *HEADER_SHOWN.write() = true;
+            select_section(StationSection::Motor);
+            assert!(!leave_to_section(StationSection::Safety));
+            assert_eq!(*SECTION.peek(), StationSection::Motor);
+            assert_eq!(
+                *LEAVE_REQUEST.peek(),
+                Some(Leave::Section(StationSection::Safety))
+            );
+            *LEAVE_REQUEST.write() = None;
+            *HEADER_SHOWN.write() = false;
         });
     }
     #[test]

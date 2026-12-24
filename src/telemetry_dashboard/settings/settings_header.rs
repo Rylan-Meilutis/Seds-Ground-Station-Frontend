@@ -17,8 +17,9 @@ if (!window.__gs26SettingsEscape) {
     if (!header) return;
     const inner = '[role=dialog],[aria-modal=true],.gs26-info-backdrop,.gs26-setting-confirm-backdrop,.paired-modal-shade';
     if (e.target?.closest?.(inner) || document.querySelector('.gs26-settings ' + inner)) return;
-    // One level up: Back (phone), the list's "‹ Settings" (wide), or Close at the first page.
-    (header.querySelector('[data-settings-back]') || document.querySelector('[data-settings-to-choice]') || header.querySelector('[data-settings-close]'))?.click();
+    // One level up through Back (hidden on a wide window but still there), or
+    // Close at the first page. Back asks first about unsaved changes.
+    (header.querySelector('[data-settings-back]') || header.querySelector('[data-settings-close]'))?.click();
   });
 }
 "#;
@@ -38,6 +39,7 @@ const HEADER_CSS: &str = r#"
 .gs26-settings .gs26-settings-header>button{flex:none;width:auto}
 .gs26-settings-header>h1{flex:1 1 auto;min-width:0;margin:0;font:600 var(--gs-text-base,15px)/1.3 var(--gs-font)}
 .gs26-settings .gs26-settings-header>[data-settings-back]{display:inline-flex;align-items:center;justify-content:center;min-width:44px;padding:4px 10px!important}
+.gs26-settings .gs26-settings-header>[data-settings-back][hidden]{display:none!important}
 .gs26-settings-header>[data-settings-back] svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
 .gs26-settings .gs26-settings-header>[data-settings-close]{min-height:36px;padding:4px 12px!important}
 .gs26-settings-path{flex:1 1 auto;min-width:0}
@@ -74,7 +76,7 @@ const onPop = () => {
   if (ours() || !document.querySelector('[data-settings-header]')) return;
   push();
   if (document.querySelector('[data-settings-unsaved],[data-setting-confirm],.gs26-modal[role=dialog]')) return;
-  (document.querySelector('[data-settings-back]') || document.querySelector('[data-settings-to-choice]') || document.querySelector('[data-settings-close]'))?.click();
+  (document.querySelector('[data-settings-back]') || document.querySelector('[data-settings-close]'))?.click();
 };
 push();
 addEventListener('popstate', onPop);
@@ -154,18 +156,27 @@ pub(super) fn SettingsHeader(
     crumbs: Vec<Crumb>,
     current: Option<String>,
     show_back: bool,
+    /// Back is there for Escape and the system Back but not shown (a wide
+    /// window, where the list beside the page replaces it).
+    #[props(default)]
+    back_hidden: bool,
     back_label: String,
     close_label: String,
     on_close: EventHandler<()>,
 ) -> Element {
     use_hook(|| js_eval(ESCAPE_JS));
     use_hook(|| js_eval(SYSTEM_BACK_JS));
-    use_drop(|| js_eval("window.__gs26SettingsBackEnd?.();"));
+    use_hook(|| *settings_navigation::HEADER_SHOWN.write() = true);
+    use_drop(|| {
+        js_eval("window.__gs26SettingsBackEnd?.();");
+        *settings_navigation::HEADER_SHOWN.write() = false;
+    });
     use_effect(use_reactive((&current,), |_| js_eval(SCROLL_TOP_JS)));
     let go = move |leave: Leave| match leave {
         Leave::Back => settings_navigation::go_back(),
         Leave::Root => settings_navigation::go_to_root(),
         Leave::Side => settings_navigation::go_to_side(),
+        Leave::Section(section) => settings_navigation::select_section(section),
         Leave::Close => on_close.call(()),
     };
     // With unsaved changes, every way out asks first.
@@ -182,6 +193,7 @@ pub(super) fn SettingsHeader(
         div { class: "gs26-settings-header", "data-settings-header": "",
             if show_back {
                 button { r#type: "button", class: "gs-btn gs-btn--ghost", "data-settings-back": "",
+                    hidden: back_hidden,
                     "aria-label": "{back_label}", title: "Back", onclick: move |_| leave(Leave::Back),
                     svg { view_box: "0 0 24 24", width: "20", height: "20", "aria-hidden": "true", path { d: "M15 18l-6-6 6-6" } }
                 }

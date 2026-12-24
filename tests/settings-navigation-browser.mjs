@@ -77,7 +77,7 @@ fixture+=\`try {
   for(const heading of ['Device','Data and telemetry','App'])await page.locator('.gs26-settings-group-title').filter({hasText:heading}).first().waitFor();
   const rowHeights=await page.locator('[data-settings-tab]').evaluateAll(rows=>rows.map(r=>r.getBoundingClientRect().height));
   assert(rowHeights.every(h=>h<=56),'single-line rows: '+rowHeights);
-  if(wide){await current(page).filter({hasText:'General'}).waitFor();assert.equal(await header(page).locator('[data-settings-back]').count(),0,'wide: no Back, the list is beside the page');}
+  if(wide){await current(page).filter({hasText:'General'}).waitFor();assert.equal(await header(page).locator('[data-settings-back]').isVisible(),false,'wide: Back is not shown, the list is beside the page');}
   else{await current(page).filter({hasText:'Client'}).waitFor();assert.equal(await header(page).locator('[data-settings-back]').count(),1);}
   // A caret lists a row's parts in place; a part opens its page.
   await page.locator('[data-settings-tab=general] + .gs26-settings-row-caret').click();
@@ -95,7 +95,10 @@ fixture+=\`try {
    await page.keyboard.press('Escape');
    await scope(page).waitFor();
   }else{
-   await page.locator('[data-settings-to-choice]').click();
+   // Wide: no "‹ Settings" link beside the list (the path's "Settings" does
+   // that); Escape still goes up one level, to the choice.
+   assert.equal(await page.locator('[data-settings-to-choice],.gs26-settings-sidebar-up').count(),0,'no second way to the choice');
+   await page.keyboard.press('Escape');
    await scope(page).waitFor();
   }
   await page.keyboard.press('Escape');
@@ -149,6 +152,50 @@ fixture+=\`try {
   await page.locator('[data-settings-reopen] input').uncheck();
   await context.close();
  }
+ // Wide window with a typed value not saved: every way off the page asks
+ // first (a row in the list beside it, a part of another row, the path,
+ // Escape and the browser's or Android's Back). Keep editing keeps the value.
+ {
+  const {context,page}=await open();
+  await page.setViewportSize({width:1280,height:900});
+  await openSettings(page);
+  await scope(page).getByRole('button',{name:'Ground Station',exact:true}).click();
+  const list=page.getByRole('navigation',{name:'Ground Station settings sections'});
+  await list.getByRole('button',{name:'Fill & launch',exact:true}).click();
+  const card=page.locator('[data-station-parameters-group="Fill system supply"]');await card.waitFor({timeout:30000});
+  const param=card.locator('#gs26-station-parameter-n2o_regulator_set_psi');
+  await param.fill('613');
+  const ask=page.locator('[data-settings-unsaved]');
+  const keep=async how=>{
+   await ask.waitFor({timeout:5000}).catch(()=>{throw new Error('no unsaved-changes prompt for '+how);});
+   if(artifacts&&how==='a row in the list')await page.screenshot({path:artifacts+'/settings-navigation-wide-unsaved-row.png'});
+   await page.keyboard.press('Enter');
+   await ask.waitFor({state:'detached'});
+   await current(page).filter({hasText:'Fill & launch'}).waitFor();
+   assert.equal(await param.inputValue(),'613',how+': the typed value is kept');
+  };
+  await list.getByRole('button',{name:'Safety',exact:true}).click();
+  await keep('a row in the list');
+  const caret=list.locator('[data-station-section=loadcells] + .gs26-settings-row-caret');
+  if(await caret.getAttribute('aria-expanded')!=='true')await caret.click();
+  await list.locator('[data-settings-subitem]').first().click();
+  await keep('a part of another row');
+  await header(page).locator('nav button').first().click();
+  await keep('the path');
+  await page.keyboard.press('Escape');
+  await keep('Escape');
+  await page.goBack();
+  await keep('the system Back');
+  assert.equal(await page.locator('[data-settings-to-choice],.gs26-settings-sidebar-up').count(),0,'no "‹ Settings" beside the list');
+  if(artifacts)await page.screenshot({path:artifacts+'/settings-navigation-wide-side-list.png'});
+  // Discard: the row goes ahead.
+  await list.getByRole('button',{name:'Safety',exact:true}).click();
+  await ask.waitFor();
+  await page.getByTestId('settings-discard').click();
+  await current(page).filter({hasText:'Safety'}).waitFor();
+  assert.equal(globalThis.parameterPuts.length,0,'nothing was saved');
+  await context.close();
+ }
  // Every part a caret lists is on that page: the list never names what is not there.
  {
   const {context,page}=await open();
@@ -177,7 +224,7 @@ fixture+=\`try {
      if(!text.includes(part.toLowerCase())&&!words.some(w=>text.includes(w)))missing.push(side+' > '+name+' > '+part);
     }
    }
-   await page.locator('[data-settings-to-choice]').click();
+   await header(page).locator('nav button').first().click();
    await scope(page).waitFor();
   }
   assert.deepEqual(missing,[],'parts named in the list that are not on their page');

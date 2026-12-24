@@ -51,7 +51,6 @@ const SETTINGS_LIST_CSS: &str = r#"
 .gs26-settings[data-wide=true] .gs26-settings-row .gs26-settings-chevron{visibility:hidden}
 .gs26-settings-subitems{list-style:none;margin:0 0 4px;padding:0 0 0 38px}
 .gs26-settings .gs26-settings-subitems button{width:100%;min-height:36px;height:auto!important;margin:0;padding:4px 8px!important;border:0!important;border-radius:6px!important;background:transparent!important;color:var(--gs-text-muted);text-align:left;font-weight:500!important;font-size:var(--gs-text-sm,13px)!important;white-space:normal}
-.gs26-settings .gs26-settings-sidebar-up{display:block;width:auto;min-height:36px;height:auto!important;margin:0 0 4px;padding:4px 8px!important;border:0!important;background:transparent!important;color:var(--gs-text-muted);font-weight:600!important}
 .gs26-settings .gs26-settings-subitems button:hover{color:inherit;background:var(--gs-control-bg,var(--gs-surface-2))!important}
 /* Wide: the list on the left, the open page on the right. */
 .gs26-settings[data-wide=true]{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:24px;align-items:start}
@@ -940,7 +939,9 @@ pub fn SettingsPage(
             title.clone(),
             crumbs,
             Some(page),
-            !wide_now,
+            // Wide: Back stays for Escape and the system Back, hidden; away
+            // from a station there is nothing above the Client list.
+            !wide_now || nav_connected,
             back.to_string(),
         )
     } else if nav_connected {
@@ -948,7 +949,7 @@ pub fn SettingsPage(
             title.clone(),
             vec![settings_crumb()],
             Some(side_label.to_string()),
-            !wide_now,
+            true,
             format!("Back to {title}"),
         )
     } else {
@@ -971,6 +972,7 @@ pub fn SettingsPage(
                     crumbs: header_crumbs.clone(),
                     current: header_current.clone(),
                     show_back: header_back,
+                    back_hidden: wide_now,
                     back_label: back_label.clone(),
                     close_label: close_label.clone(),
                     on_close: move |_| { confirm_reset.set(false); on_close.call(()) },
@@ -1043,11 +1045,6 @@ pub fn SettingsPage(
                 if current.is_empty() || wide() {
                     rsx! {
                         div { class: "gs26-settings-sidebar",
-                        // On a station's dashboard on a wide window: back to the choice.
-                        if side_by_side && nav_connected {
-                            button { r#type: "button", class: "gs26-settings-sidebar-up", "data-settings-to-choice": "",
-                                onclick: move |_| super::settings_navigation::go_to_choice(), "‹ {title}" }
-                        }
                         nav { class: "gs26-settings-nav", "aria-label": "Settings sections",
                             for (group_key, (heading, keys)) in crate::telemetry_dashboard::list_keys::keyed(groups, |(h, _)| h.unwrap_or("main").to_string()) {
                                 {

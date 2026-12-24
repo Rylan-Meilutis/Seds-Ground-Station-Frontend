@@ -71,8 +71,8 @@ fixture+=`try {
   await page.locator('[data-settings-tab]').first().waitFor();
  }
  // Ground Station: back to the first page (the Client / Ground Station choice).
- const up=page.locator('[data-settings-to-choice]');
- if(await up.count())await up.click();else await page.getByRole('button',{name:'Back to Settings',exact:true}).click();
+ // "Settings" in the path.
+ await page.locator('[data-settings-header] nav button').first().click();
  await scope.waitFor();
  assert(await scope.count(),'connected: Ground Station settings shown');
  await scope.getByRole('button',{name:'Ground Station',exact:true}).click();

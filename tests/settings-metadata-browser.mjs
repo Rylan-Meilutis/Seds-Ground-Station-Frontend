@@ -89,8 +89,8 @@ try {
             assert(await group('Build').getByRole('definition').count()>0);
 
             // The Client / Ground Station choice is at the root.
-            const up=settings.locator('[data-settings-to-choice]');
-            if(await up.isVisible())await up.click();else await settings.locator('[data-settings-header] nav button').first().click();
+            // "Settings" in the path.
+            await settings.locator('[data-settings-header] nav button').first().click();
             await settings.getByRole('navigation',{name:'Settings scope'}).getByRole('button',{name:'Ground Station',exact:true}).click();
             await settings.locator('[data-station-section="network"]').click();
             const versions=settings.locator('.paired-versions .paired-version');

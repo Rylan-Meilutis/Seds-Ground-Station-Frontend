@@ -162,10 +162,6 @@ pub(in crate::telemetry_dashboard) fn GroundStationSettings(
     let current_section = open.then_some(section);
     // The list of categories, in groups; a caret opens a category's parts.
     let station_list = rsx! {
-        if wide && *settings_navigation::NAV_CONNECTED.read() {
-            button { r#type: "button", class: "gs26-settings-sidebar-up", "data-settings-to-choice": "",
-                onclick: move |_| settings_navigation::go_to_choice(), "‹ Settings" }
-        }
         nav {class:"gs26-settings-nav gs26-station-sections",aria_label:"Ground Station settings sections",
             for (group_key, (heading, items)) in crate::telemetry_dashboard::list_keys::keyed(grouped, |(h, _)| h.unwrap_or("main").to_string()) {
                 div { class: "gs26-settings-group", key: "{group_key}",
@@ -180,7 +176,7 @@ pub(in crate::telemetry_dashboard) fn GroundStationSettings(
                                 div { class: "gs26-settings-row", key: "{row_key}",
                                     button {r#type:"button",class:"gs26-settings-row-open","data-station-section":item.key(),"aria-label":item.label(),title:"{item.summary()}",
                                         "aria-current": if current_section == Some(item) { "page" } else { "false" },
-                                        onclick:move |_|settings_navigation::select_section(item),
+                                        onclick:move |_| { settings_navigation::leave_to_section(item); },
                                         svg {view_box:"0 0 24 24","aria-hidden":"true",path {d:item.icon()}}
                                         span {"aria-hidden":"true","{item.label()}"}
                                     }
@@ -202,8 +198,11 @@ pub(in crate::telemetry_dashboard) fn GroundStationSettings(
                                                     onclick: {
                                                         let part = part.clone();
                                                         move |_| {
-                                                            settings_navigation::select_section(item);
-                                                            super::js_eval(&super::settings_header::scroll_to_part_js(&part));
+                                                            // Unsaved changes on another page ask first; the
+                                                            // page then opens at its top.
+                                                            if settings_navigation::leave_to_section(item) {
+                                                                super::js_eval(&super::settings_header::scroll_to_part_js(&part));
+                                                            }
                                                         }
                                                     },
                                                     "{part}"

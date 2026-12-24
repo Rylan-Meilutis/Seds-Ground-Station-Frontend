@@ -161,8 +161,8 @@ try {
             // Up to the first page (the Client / Ground Station choice), then into Client.
             const toChoice=async()=>{
                 for(let i=0;i<3&&!(await scope.isVisible());i++){
-                    const up=page.locator('[data-settings-to-choice]');
-                    if(await up.isVisible())await up.click();else await page.locator('[data-settings-header] nav button').first().click();
+                    // "Settings" in the path.
+                    await page.locator('[data-settings-header] nav button').first().click();
                     await page.waitForTimeout(150);
                 }
             };
