@@ -259,22 +259,20 @@ class PlatformCI(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 ci.resolved_tool_versions()
 
-    def test_bootstrap_resolves_lock_and_installs_exact_cargo_and_release_tools(self):
+    def test_bootstrap_uses_committed_lock_and_installs_exact_cargo_and_release_tools(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(ci, "ROOT", Path(directory)), \
              patch.object(ci, "validate_host", return_value=("Linux", "x86_64")), \
              patch.object(ci.shutil, "which", return_value="fixture-tool"), \
              patch.object(ci, "install_binaryen"), \
              patch.object(ci, "install_wasm_bindgen") as wasm:
             calls = []
-            def checked(argv, _env, label):
-                calls.append(argv)
-                if label == "resolve-application-lock":
-                    (Path(directory) / "Cargo.lock").write_text(
-                        '[[package]]\nname = "dioxus"\nversion = "0.7.10"\n'
-                        '[[package]]\nname = "wasm-bindgen"\nversion = "0.2.130"\n')
-            with patch.object(ci, "checked", side_effect=checked):
+            with patch.object(ci, "checked", side_effect=lambda argv, _env, _label: calls.append(argv)):
+                (Path(directory) / "Cargo.lock").write_text(
+                    '[[package]]\nname = "dioxus"\nversion = "0.7.10"\n'
+                    '[[package]]\nname = "wasm-bindgen"\nversion = "0.2.130"\n')
                 ci.bootstrap("web")
-                self.assertIn(["cargo", "generate-lockfile"], calls)
+                self.assertFalse(any(argv[:2] in (["cargo", "generate-lockfile"], ["cargo", "update"]) for argv in calls))
+                self.assertIn(["cargo", "fetch", "--locked"], calls)
                 self.assertIn(["cargo", "+" + ci.RUST, "install", "dioxus-cli", "--version", "=0.7.10",
                                "--root", str(Path(directory) / ".ci-tools/dx")], calls)
                 wasm.assert_called_once_with(("Linux", "x86_64"), "0.2.130", unittest.mock.ANY)
@@ -282,9 +280,18 @@ class PlatformCI(unittest.TestCase):
                 self.assertFalse(any("--locked" in argv for argv in calls if argv[:3] == ["cargo", "+" + ci.RUST, "install"]))
                 receipt = json.loads((Path(directory) / "ci-results/resolved-tools.json").read_text())
                 self.assertEqual(receipt["lock_sha256"], ci.file_sha256(Path(directory) / "Cargo.lock"))
-                calls.clear()
-                ci.bootstrap("web")
-                self.assertNotIn(["cargo", "generate-lockfile"], calls)
+
+    def test_committed_lock_is_tracked_and_its_wasm_bindgen_has_pins_for_every_host(self):
+        # Every job builds the committed lock, so its wasm-bindgen must have a
+        # reviewed official CLI archive for each runner host.
+        self.assertNotIn("Cargo.lock", (ROOT / ".gitignore").read_text().split())
+        with patch.object(ci, "ROOT", ROOT):
+            versions = ci.resolved_tool_versions()
+        for row in ci.PLATFORMS:
+            suffix, digest = ci.wasm_bindgen_asset((row["host"], row["arch"]), versions["wasm-bindgen"])
+            self.assertEqual(len(digest), 64)
+        dockerfile = (ROOT / "Dockerfile.builder").read_text()
+        self.assertIn(f"ARG WASM_BINDGEN_VERSION={versions['wasm-bindgen']}\n", dockerfile)
 
     def test_cached_dx_is_used_only_at_the_resolved_version(self):
         def fake_dx(directory, reported):

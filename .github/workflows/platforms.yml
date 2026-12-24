@@ -250,8 +250,8 @@ jobs:
       id: bootstrap
       run: python scripts/ci/frontend.py bootstrap
     # Compiled dependencies, not the app's own crates; after bootstrap, which
-    # resolves Cargo.lock and installs the pinned toolchain. Only release rows
-    # of the targets where it saved 2.5+ minutes (platforms.json "deps_cache"),
+    # checks the committed Cargo.lock and installs the pinned toolchain. Only
+    # release rows of the targets where it saved 2.5+ minutes (platforms.json "deps_cache"),
     # so the repository's 10 GB of caches holds them, dx and Gradle without
     # evicting anything. Saved by dev pushes only; main keeps just dx and Gradle.
     - name: Cached compiled dependencies

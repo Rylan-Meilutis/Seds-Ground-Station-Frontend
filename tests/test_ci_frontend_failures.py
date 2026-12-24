@@ -378,6 +378,22 @@ class PlatformPrerequisites(unittest.TestCase):
         for config in [".github/workflows/platforms.yml", ".gitlab-ci.yml"]:
             self.assertIn("-p 'test_ci*.py'", (ROOT / config).read_text())
 
+    def test_bootstrap_refuses_a_checkout_without_the_committed_lock(self):
+        # A fresh resolve per job let one job of hosted run 51666504836 pick up
+        # wasm-bindgen 0.2.131 minutes after its release; CI never resolves one.
+        with tempfile.TemporaryDirectory() as directory, patch.object(ci, "ROOT", Path(directory)), \
+             patch.object(ci, "validate_host", return_value=("Linux", "x86_64")), \
+             patch.object(ci.shutil, "which", return_value="/fixture/tool"), \
+             patch.object(ci, "install_wasm_bindgen") as wasm, patch.object(ci, "install_dioxus_cli") as dx:
+            calls = []
+            with patch.object(ci, "checked", side_effect=lambda argv, _env, _label: calls.append(argv)):
+                with self.assertRaisesRegex(RuntimeError, "Missing committed Cargo.lock"):
+                    ci.bootstrap("web")
+            self.assertFalse(any(argv[:2] in (["cargo", "generate-lockfile"], ["cargo", "update"]) for argv in calls))
+            self.assertFalse((Path(directory) / "Cargo.lock").exists())
+            wasm.assert_not_called()
+            dx.assert_not_called()
+
     def test_linux_bootstrap_refuses_missing_bsdtar_before_packager_install(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(ci, "ROOT", Path(directory)), \
              patch.object(ci, "validate_host", return_value=("Linux", "x86_64")), \

@@ -323,10 +323,13 @@ def bootstrap(name):
         if not shutil.which(tool):
             raise RuntimeError(f"Missing runner prerequisite: {tool}; see CI-RUNNERS.md")
     checked(["rustup", "toolchain", "install", RUST, "--profile", "minimal", "--component", "clippy"], env, "rust-toolchain")
-    # Cargo.lock is ignored by this application repository. Resolve it in each
-    # fresh CI checkout, then pin host CLI versions to the resulting crate ABIs.
-    if not (ROOT / "Cargo.lock").exists():
-        checked(["cargo", "generate-lockfile"], env, "resolve-application-lock")
+    # The committed Cargo.lock is the only source of crate versions: every job
+    # of a run builds the same lock, and host CLI versions follow its crate
+    # ABIs. Never resolve a fresh lock here: one job that resolved minutes after
+    # wasm-bindgen 0.2.131 was published (hosted run 51666504836) wanted a CLI
+    # with no reviewed pins while the jobs before it used 0.2.130.
+    if not (ROOT / "Cargo.lock").is_file():
+        raise RuntimeError("Missing committed Cargo.lock; CI builds only the locked dependency versions")
     # GitLab's Docker jobs run as root, and pip warns about that on every install.
     checked([sys.executable, "-m", "pip", "install", "--root-user-action=ignore", "--disable-pip-version-check",
              "Pillow==13.0.0"], env, "pillow")
