@@ -191,6 +191,25 @@ enum class WatchSetup(val key: String, val text: String, val tone: StatusTone) {
     }
 }
 
+/**
+ * The setup page's card of the last data's alerts: only `alert` level (the
+ * safety-relevant ones; `warn` items are dropped), shown muted under
+ * [lastKnownAlertsTitle] so old values never look current.
+ */
+fun lastKnownAlerts(snapshot: Snapshot?): List<AlertRow> = alertRows(snapshot).filter { it.level == Level.ALERT }
+
+/** "Last known alerts · 18s ago": the age of the data they come from. */
+fun lastKnownAlertsTitle(ageMs: Long): String = "Last known alerts · ${Format.age(ageMs.coerceAtLeast(0))} ago"
+
+/**
+ * The recovery-search section is shown: while a search runs or track points
+ * wait for the phone, but not on the phone's offline data (no ground station
+ * to share with) unless this watch is sharing right now (so it can always be
+ * stopped).
+ */
+fun searchSectionShown(active: Boolean, pending: Boolean, recording: Boolean, offline: Boolean): Boolean =
+    recording || (!offline && (active || pending))
+
 /** The phone's offline data (Explore offline, a replay file): no ground station, so nothing can be sent from the watch. */
 fun isOfflineData(snapshot: Snapshot?): Boolean = snapshot?.mode == Mode.DEMO
 

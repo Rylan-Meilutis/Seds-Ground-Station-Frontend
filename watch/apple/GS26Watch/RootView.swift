@@ -134,8 +134,13 @@ struct RootView: View {
 
     /// The Search tab is there while the recovery search runs or this watch
     /// still has track points to hand over.
+    /// Not on the phone's offline data (no ground station to share with)
+    /// unless this watch is sharing right now (WatchCore `searchSectionShown`).
     private var searchShown: Bool {
-        link.phoneSnapshot?.search?.active == true || !search.recorder.pending.isEmpty
+        searchSectionShown(active: link.phoneSnapshot?.search?.active == true,
+                           pending: !search.recorder.pending.isEmpty,
+                           recording: search.recording(link),
+                           offline: isOfflineData(link.snapshot))
     }
 
     /// Every tab's tag in pager order.

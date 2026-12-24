@@ -128,4 +128,30 @@ class WatchSetupTest {
         assertEquals(StatusLine("No ground station · offline data", StatusTone.WARN), status.station)
         assertEquals("No ground station · offline data", CompassLayout.banner(status, demo = true)?.text)
     }
+
+    /** The setup page keeps only alert-level items of the last data, titled with their age (WatchSetupTests.swift checks the same). */
+    @Test
+    fun lastKnownAlertsAreAlertLevelOnlyAndAged() {
+        val snap = snap(
+            """{"v":1,"mode":"live","items":{
+                "abort":{"label":"Abort","text":"ABORTED","level":"alert"},
+                "av_batt":{"label":"AV battery","text":"8.17","level":"warn"},
+                "alt":{"label":"Altitude","text":"0","level":"normal"}}}""",
+        )
+        assertEquals(listOf("ABORTED"), lastKnownAlerts(snap).map { it.text })
+        assertEquals(2, alertRows(snap).size)
+        assertTrue(lastKnownAlerts(null).isEmpty())
+        assertEquals("Last known alerts · 18s ago", lastKnownAlertsTitle(18_000))
+        assertEquals("Last known alerts · 0s ago", lastKnownAlertsTitle(-5))
+    }
+
+    /** No recovery-search section on offline data, except while this watch is sharing (so it can be stopped). */
+    @Test
+    fun searchSectionHiddenOnOfflineData() {
+        assertTrue(searchSectionShown(active = true, pending = false, recording = false, offline = false))
+        assertTrue(searchSectionShown(active = false, pending = true, recording = false, offline = false))
+        assertFalse(searchSectionShown(active = false, pending = false, recording = false, offline = false))
+        assertFalse(searchSectionShown(active = true, pending = true, recording = false, offline = true))
+        assertTrue(searchSectionShown(active = true, pending = false, recording = true, offline = true))
+    }
 }

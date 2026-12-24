@@ -82,6 +82,22 @@ class SinglePage(unittest.TestCase):
         self.assertIn("fullScreenListPadding(pageDots = false)", block(wear, "fun SetupScreen"))
 
 
+class LastKnown(unittest.TestCase):
+    def test_setup_page_shows_only_aged_alert_level_items(self):
+        apple = block(read(APPLE / "DashboardTab.swift"), "struct SetupPage")
+        self.assertIn("LastKnownAlertsCard(nowMs: now)", apple)
+        self.assertNotIn("AlertsCard()", apple)
+        card = block(read(APPLE / "DashboardTab.swift"), "struct LastKnownAlertsCard")
+        self.assertIn("lastKnownAlertsTitle(ageMs:", card)
+        wear = block(read(WEAR_APP / "ui/Dashboard.kt"), "fun SetupScreen")
+        self.assertIn("lastKnownAlertsCard(state, now)", wear)
+        self.assertNotIn("alertsCard(state)", wear)
+
+    def test_search_hidden_on_offline_data(self):
+        self.assertIn("searchSectionShown(", read(APPLE / "RootView.swift"))
+        self.assertIn("searchSectionShown(", read(WEAR_APP / "ui/Dashboard.kt"))
+
+
 class NoRepeats(unittest.TestCase):
     def test_alerts_card_has_only_flagged_items(self):
         apple = block(read(APPLE / "DashboardTab.swift"), "struct AlertsCard")

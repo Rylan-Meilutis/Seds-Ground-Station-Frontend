@@ -249,6 +249,27 @@ public enum WatchSetup: String, Equatable, CaseIterable {
     }
 }
 
+/// The setup page's card of the last data's alerts: only `alert` level (the
+/// safety-relevant ones; `warn` items are dropped), shown muted under
+/// `lastKnownAlertsTitle` so old values never look current.
+public func lastKnownAlerts(_ snapshot: Snapshot?) -> [AlertRow] {
+    alertRows(snapshot).filter { $0.level == .alert }
+}
+
+/// "Last known alerts · 18s ago": the age of the data they come from.
+public func lastKnownAlertsTitle(ageMs: Int64) -> String {
+    "Last known alerts · \(formatAge(max(0, ageMs))) ago"
+}
+
+/// The recovery-search section is shown: while a search runs or track
+/// points wait for the phone, but not on the phone's offline data (no ground
+/// station to share with) unless this watch is sharing right now (so it can
+/// always be stopped).
+public func searchSectionShown(active: Bool, pending: Bool, recording: Bool, offline: Bool) -> Bool {
+    if recording { return true }
+    return !offline && (active || pending)
+}
+
 /// The phone's offline data (Explore offline, a replay file): no ground
 /// station, so nothing can be sent from the watch.
 public func isOfflineData(_ snapshot: Snapshot?) -> Bool {

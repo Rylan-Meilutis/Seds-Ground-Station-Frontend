@@ -26,8 +26,10 @@ Wear OS watch ──Wear Data Layer──┘                                    
   polls `GET /api/watch/status` itself (see "Direct link" below).
 * **Mode follows the phone.** `live` (real station), `demo` (the phone's
   offline data: Explore offline or a replay file; the watch shows it on its
-  usual pages with a "No ground station · offline data" banner on every page,
-  no Actions tab and no buttons) or `no_station` (phone app open on the
+  usual pages with a "No ground station · offline data" banner first on every
+  page, "Connect the phone app to a ground station" under it on the Dashboard,
+  no Actions tab, no buttons and no recovery-search section unless this watch
+  is sharing its track right now, so it can be stopped) or `no_station` (phone app open on the
   Connect screen, checking the session, waiting for a sign-in or unable to
   reach the station; `station.link` and `station.address` say which).
 * **One page until synced.** Before the watch is synced it shows a single
@@ -1035,8 +1037,10 @@ using only what the phone already sends (`mode`, `station.link`,
 | `no_station`, `sign_in` | "Sign in on your phone" | the address |
 | `no_station` or `live`, `connecting` (checking the session, first connection) | "Waiting for the ground station" | "Connecting to gs.local:3000…" |
 
-Any direct-link line follows, and the Alerts card of the last data's
-flagged items when there are any (alerts are never hidden). Synced means:
+Any direct-link line follows, then, when the last data had any, its
+`alert`-level items (the safety-relevant ones; `warn` items are left out),
+muted, under "Last known alerts · 18s ago" with the live age, so old values
+never look current (WatchCore `lastKnownAlerts`, Wear core the same). Synced means:
 the shown data is at most `link_timeout_s` old (the rule that marks the link
 lost), or the app is within the 10 s resume grace after coming back on
 screen, and the mode is `live` past its first connection or `demo`. The tabs

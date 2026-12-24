@@ -109,4 +109,28 @@ final class WatchSetupTests: XCTestCase {
         XCTAssertEqual(status.station, StatusLine("No ground station · offline data", .warn))
         XCTAssertEqual(CompassLayout.banner(status, demo: true)?.text, "No ground station · offline data")
     }
+
+    /// The setup page keeps only alert-level items of the last data, titled with their age.
+    func testLastKnownAlertsAreAlertLevelOnlyAndAged() throws {
+        let s = try snap(#"""
+        {"v":1,"mode":"live","items":{
+         "abort":{"label":"Abort","text":"ABORTED","level":"alert"},
+         "av_batt":{"label":"AV battery","text":"8.17","level":"warn"},
+         "alt":{"label":"Altitude","text":"0","level":"normal"}}}
+        """#)
+        XCTAssertEqual(lastKnownAlerts(s).map(\.text), ["ABORTED"])
+        XCTAssertEqual(alertRows(s).count, 2)
+        XCTAssertTrue(lastKnownAlerts(nil).isEmpty)
+        XCTAssertEqual(lastKnownAlertsTitle(ageMs: 18_000), "Last known alerts · 18s ago")
+        XCTAssertEqual(lastKnownAlertsTitle(ageMs: -5), "Last known alerts · 0s ago")
+    }
+
+    /// No recovery-search section on offline data, except while this watch is sharing.
+    func testSearchSectionHiddenOnOfflineData() {
+        XCTAssertTrue(searchSectionShown(active: true, pending: false, recording: false, offline: false))
+        XCTAssertTrue(searchSectionShown(active: false, pending: true, recording: false, offline: false))
+        XCTAssertFalse(searchSectionShown(active: false, pending: false, recording: false, offline: false))
+        XCTAssertFalse(searchSectionShown(active: true, pending: true, recording: false, offline: true))
+        XCTAssertTrue(searchSectionShown(active: true, pending: false, recording: true, offline: true))
+    }
 }

@@ -190,7 +190,7 @@ fun WatchApp(link: PhoneLink, ambient: Boolean = false) {
                     BackHandler { showSettings = false }
                     SettingsScreen(state, link, onIcon = { showAppIcon = true }, onEdit = { editor = it }, onDone = { showSettings = false })
                 }
-                setup != null -> SetupScreen(setup, view, status, onOpenSettings = { showSettings = true })
+                setup != null -> SetupScreen(setup, view, status, now, onOpenSettings = { showSettings = true })
                 else -> MainPager(
                     view, status, route, now, link, watchFix, actions, joinRequest,
                     onOpenSettings = { showSettings = true },

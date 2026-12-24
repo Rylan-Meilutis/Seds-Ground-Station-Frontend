@@ -37,6 +37,9 @@ import com.ubseds.gs26.wear.core.WatchSetup
 import com.ubseds.gs26.wear.core.WatchState
 import com.ubseds.gs26.wear.core.alertRows
 import com.ubseds.gs26.wear.core.isOfflineData
+import com.ubseds.gs26.wear.core.lastKnownAlerts
+import com.ubseds.gs26.wear.core.lastKnownAlertsTitle
+import com.ubseds.gs26.wear.core.searchSectionShown
 
 private val CardGrey = Color(0xFF1C1F22)
 
@@ -79,17 +82,20 @@ fun DashboardTab(
     val searchInfo = state.snapshot?.search
     val page = state.shownPages().firstOrNull { it.kind == PageKind.DASHBOARD }
     ScalingLazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = fullScreenListPadding(pageDots = true)) {
-        if (searchInfo?.active == true || search.pending.isNotEmpty()) item { SearchSection(link, searchInfo, search) }
+        val offline = isOfflineData(state.snapshot)
+        // The phone's offline data: the banner first, above everything, with what to do about it.
+        if (offline) item { OfflineDataHeader() }
+        if (searchSectionShown(searchInfo?.active == true, search.pending.isNotEmpty(), search.recording(searchInfo), offline)) {
+            item { SearchSection(link, searchInfo, search) }
+        }
         item {
             Card {
-                if (isOfflineData(state.snapshot)) OfflineDataBadge()
                 for (id in listOf("flight_state", "t_clock")) {
                     if (state.snapshot?.items?.containsKey(id) == true) StatusItem(state.item(id, now))
                 }
                 StatusText(status.phone)
-                // Offline data: the badge above says it; here what to do about it, not the same line again.
-                if (isOfflineData(state.snapshot)) Text(WatchSetup.CONNECT_STATION.text, fontSize = 11.sp, lineHeight = 13.sp, color = Dim, textAlign = TextAlign.Center)
-                else status.station?.let { StatusText(it) }
+                // Offline data: the header above says it and what to do; not the same line again.
+                if (!offline) status.station?.let { StatusText(it) }
                 status.direct?.let { StatusText(it) }
                 if (route == LinkRoute.DIRECT) Text("Phone app not needed right now", fontSize = 10.sp, color = Dim)
             }
@@ -135,12 +141,12 @@ private fun ScalingLazyListScope.alertsCard(state: WatchState) {
  * The only page before the watch is synced (core [WatchSetup]): what is
  * missing, said once ("Open the GS app on your phone", "Connect the phone
  * app to a ground station", "Sign in on your phone", "Waiting for the
- * ground station"), its details, and the alert rows of the last data if
- * there are any (never hidden). No page dots. Touch and hold opens the
+ * ground station"), its details, and the last data's alert-level items as
+ * "Last known alerts · 18s ago" (muted, never shown as current). No page dots. Touch and hold opens the
  * settings, as on the other pages.
  */
 @Composable
-fun SetupScreen(setup: WatchSetup, state: WatchState, status: ConnectionStatus, onOpenSettings: () -> Unit) {
+fun SetupScreen(setup: WatchSetup, state: WatchState, status: ConnectionStatus, now: Long, onOpenSettings: () -> Unit) {
     val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
     ScalingLazyColumn(
         state = listState,
@@ -168,7 +174,25 @@ fun SetupScreen(setup: WatchSetup, state: WatchState, status: ConnectionStatus, 
                 }
             }
         }
-        alertsCard(state)
+        lastKnownAlertsCard(state, now)
+    }
+}
+
+/**
+ * The setup page's alerts: only the last data's `alert`-level items (warn
+ * items dropped), muted, under "Last known alerts · 18s ago" with the live
+ * age, so old values never look current. Nothing while there are none.
+ */
+private fun ScalingLazyListScope.lastKnownAlertsCard(state: WatchState, now: Long) {
+    val rows = lastKnownAlerts(state.snapshot)
+    if (rows.isEmpty()) return
+    item {
+        Card(lastKnownAlertsTitle(state.elapsedMs(now))) {
+            for (row in rows) {
+                Text(row.label, fontSize = 10.sp, color = Dim, maxLines = 1)
+                Text(row.text, fontSize = 13.sp, color = Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
     }
 }
 
@@ -183,10 +207,12 @@ fun DataTab(state: WatchState, status: ConnectionStatus, now: Long, actions: Pag
     val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
     val cards = state.shownPages().filter { it.kind == PageKind.ITEMS }
     ScalingLazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = fullScreenListPadding(pageDots = true)) {
-        item { Text("Data", fontSize = 11.sp, color = Dim) }
         val station = status.station
-        if (isOfflineData(state.snapshot)) item { OfflineDataBadge() }
-        else if (station != null && station.tone != StatusTone.OK) item { StatusText(station) }
+        val offline = isOfflineData(state.snapshot)
+        // The banner is the first thing on the page.
+        if (offline) item { OfflineDataBadge() }
+        item { Text("Data", fontSize = 11.sp, color = Dim) }
+        if (!offline && station != null && station.tone != StatusTone.OK) item { StatusText(station) }
         if (status.phone.tone == StatusTone.WARN || status.phone.tone == StatusTone.ALERT) item { StatusText(status.phone) }
         if (cards.isEmpty()) {
             item { Text(if (state.snapshot == null) "No data from the phone yet" else "No data cards", fontSize = 12.sp, color = Dim) }
@@ -199,6 +225,15 @@ fun DataTab(state: WatchState, status: ConnectionStatus, now: Long, actions: Pag
                 }
             }
         }
+    }
+}
+
+/** The Dashboard's first item on the phone's offline data: the banner and what to do about it. */
+@Composable
+fun OfflineDataHeader() {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        OfflineDataBadge()
+        Text(WatchSetup.CONNECT_STATION.text, fontSize = 11.sp, lineHeight = 13.sp, color = Dim, textAlign = TextAlign.Center)
     }
 }
 

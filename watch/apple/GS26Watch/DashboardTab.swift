@@ -93,7 +93,12 @@ struct StatusCard: View {
         let elapsed = link.elapsedMs(nowMs: nowMs)
         Card {
             if isOfflineData(link.snapshot) {
+                // First on the page: the banner and what to do about it.
                 Banner(text: ConnectionStatus.offlineDataText, color: .orange)
+                Text(WatchSetup.connectStation.text)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if let snap = link.snapshot {
                 ForEach(["flight_state", "t_clock"], id: \.self) { id in
@@ -103,13 +108,8 @@ struct StatusCard: View {
                 }
             }
             StatusLineView(line: status.phone, systemImage: link.route(nowMs: nowMs) == .direct ? "wifi" : "iphone")
-            if isOfflineData(link.snapshot) {
-                // The banner above says "No ground station · offline data";
-                // here what to do about it, not the same line again.
-                Text(WatchSetup.connectStation.text)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            } else if let station = status.station {
+            // Offline data: the banner above says it; not the same line again.
+            if !isOfflineData(link.snapshot), let station = status.station {
                 StatusLineView(line: station, systemImage: "antenna.radiowaves.left.and.right")
             }
             if let direct = status.direct {
@@ -150,8 +150,8 @@ struct AlertsCard: View {
 /// The only page before the watch is synced (WatchCore `WatchSetup`): what
 /// is missing, said once ("Open the GS app on your phone", "Connect the
 /// phone app to a ground station", "Sign in on your phone", "Waiting for the
-/// ground station"), its details, and the alert rows of the last data if
-/// there are any (never hidden).
+/// ground station"), its details, and the last data's alert-level items as
+/// "Last known alerts · 18s ago" (muted, never shown as current).
 struct SetupPage: View {
     let setup: WatchSetup
 
@@ -172,10 +172,37 @@ struct SetupPage: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                    AlertsCard()
+                    LastKnownAlertsCard(nowMs: now)
                 }
             }
             .fullScreenList(pageDots: false)
+        }
+    }
+}
+
+/// The setup page's alerts: only the last data's `alert`-level items (warn
+/// items dropped), muted, under "Last known alerts · 18s ago" with the live
+/// age, so old values never look current. Nothing while there are none.
+struct LastKnownAlertsCard: View {
+    let nowMs: Int64
+
+    @EnvironmentObject private var link: PhoneLink
+
+    var body: some View {
+        let rows = lastKnownAlerts(link.snapshot)
+        if !rows.isEmpty {
+            Card(lastKnownAlertsTitle(ageMs: link.elapsedMs(nowMs: nowMs))) {
+                ForEach(rows) { row in
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(row.label).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                        Text(row.text)
+                            .font(.footnote.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.6)
+                    }
+                }
+            }
         }
     }
 }
