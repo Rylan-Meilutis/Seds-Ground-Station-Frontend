@@ -68,6 +68,12 @@ pub(crate) const LOCAL: &[LocalSetting] = &[
         affects: DEVICE_ONLY,
     },
     LocalSetting {
+        id: "app:tools.menu",
+        label: "Tools menu: which tools show and their order",
+        level: Level::None,
+        affects: DEVICE_ONLY,
+    },
+    LocalSetting {
         id: "app:general.theme",
         label: "Theme, language and navigation style",
         level: Level::None,

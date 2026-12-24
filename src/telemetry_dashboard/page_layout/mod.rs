@@ -8,4 +8,5 @@ pub mod layout;
 pub(super) mod layout_editor;
 pub(super) mod layout_targets;
 pub(super) mod navigation_rail;
+pub(super) mod tools_menu;
 pub(super) mod workspace;

@@ -860,6 +860,7 @@ pub fn SettingsPage(
     let client_section_labels: Vec<(&'static str, String)> = vec![
         ("account", "Account".to_string()),
         ("layout", "Layout".to_string()),
+        ("tools", "Tools".to_string()),
         ("general", settings_tab_general.clone()),
         ("map", settings_tab_map.clone()),
         ("telemetry", settings_tab_telemetry.clone()),
@@ -1023,6 +1024,7 @@ pub fn SettingsPage(
                 let mut sections: Vec<(&'static str, String, String, &'static str)> = vec![
                     ("account", "Account".to_string(), super::section_descriptions::account(&account_summary, description_context), "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M4 21c0-4 4-6 8-6s8 2 8 6"),
                     ("layout", "Layout".to_string(), super::section_descriptions::client("layout", description_context), "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"),
+                    ("tools", "Tools".to_string(), super::section_descriptions::client("tools", description_context), "M4 7h10 M18 7h2 M4 17h4 M12 17h8 M16 5v4 M10 15v4"),
                     ("general", settings_tab_general.clone(), super::section_descriptions::client("general", description_context), "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1z"),
                     ("map", settings_tab_map.clone(), super::section_descriptions::client("map", description_context), "M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2z M9 3v16 M15 5v16"),
                     ("telemetry", settings_tab_telemetry.clone(), super::section_descriptions::client("telemetry", description_context), "M3 3v18h18 M5 16l4-7 4 5 6-9"),
@@ -1044,7 +1046,7 @@ pub fn SettingsPage(
                 // The list: the root page on a phone; beside the open page on a wide screen.
                 let groups: [(Option<&'static str>, &[&'static str]); 4] = [
                     (None, &["account", "general"]),
-                    (Some("Device"), &["layout", "map", "keyboard", "watch"]),
+                    (Some("Device"), &["layout", "tools", "map", "keyboard", "watch"]),
                     (Some("Data and telemetry"), &["telemetry", "data", "history"]),
                     (Some("App"), &["station", "maintenance", "about"]),
                 ];
@@ -1708,6 +1710,10 @@ pub fn SettingsPage(
                     },
                 }
             }
+            }
+
+            if active_settings_tab.read().as_str() == "tools" {
+                super::tools_settings::ToolsSettings { theme: theme.clone(), card_style: card_style.clone() }
             }
 
             if active_settings_tab.read().as_str() == "history" {

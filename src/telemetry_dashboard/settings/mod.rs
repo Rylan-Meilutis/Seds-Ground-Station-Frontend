@@ -24,3 +24,4 @@ pub(super) mod station_parameters;
 pub(super) mod station_settings;
 pub(super) mod station_settings_request;
 pub(super) mod theme_picker;
+pub(super) mod tools_settings;

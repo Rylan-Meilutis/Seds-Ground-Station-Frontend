@@ -35,6 +35,19 @@ login or retry cannot replace the current settings list.
 alignment. With voice access, **Tools → Mic controls** opens the existing voice
 panel below the header. Closing it keeps your voice connection.
 
+**Settings → Client → Tools** chooses which tools the Tools menu shows and in
+what order. Each tool has a switch and ↑/↓ buttons to move it; the row says
+what the tool uses while open (location, motion sensors, the microphone, a
+timer). A tool that is off is gone from the menu, and its view never opens, so
+it uses no sensor, location, microphone or timer. Switching off an open tool
+closes it; switching off Split view leaves one pane. **Reload** and, in the
+installed apps, **Change station** are always on; their switch is disabled and
+says why. Defaults depend on the device: phones start with Split view off
+(a phone is never wide enough for it), tablets and desktops with every tool
+on. The choice is kept on this device; **Reset to defaults** forgets it.
+Abort, launch controls and anything that sends a command or changes the
+station are never tools and cannot be switched off.
+
 **Settings → Client → About** shows version information and credits. The cards fit the available Settings width, including on phones with enlarged text.
 Installed apps offer **Change station** under **Settings → Client → Station**. Select the
 new target in the connection screen. **Settings → Client → General → Appearance
@@ -62,7 +75,7 @@ name show their positions in the list. The new value appears after the station
 accepts the change. A refusal keeps the last confirmed value. **Reload**
 reads the current list again.
 
-Settings is organised as pages, like a phone's own settings. On a station's dashboard the first page is the choice between **Client** and **Ground Station**. Away from a station, Settings opens straight on the Client list. Each side is a short list of single-line rows (icon and title) in groups with small headings. Client: Account and General; Device (Layout, Map, Keyboard, Watch); Data and telemetry (Telemetry, Data, History); App (Station, Maintenance, About). Ground Station: Fill & launch and Motor; Hardware; Flight and weather; Station; Administration. A row whose page has several parts has a caret (˅) that lists them in place; a part opens the page at that part. A row's tooltip names what the page holds.
+Settings is organised as pages, like a phone's own settings. On a station's dashboard the first page is the choice between **Client** and **Ground Station**. Away from a station, Settings opens straight on the Client list. Each side is a short list of single-line rows (icon and title) in groups with small headings. Client: Account and General; Device (Layout, Tools, Map, Keyboard, Watch); Data and telemetry (Telemetry, Data, History); App (Station, Maintenance, About). Ground Station: Fill & launch and Motor; Hardware; Flight and weather; Station; Administration. A row whose page has several parts has a caret (˅) that lists them in place; a part opens the page at that part. A row's tooltip names what the page holds.
 
 On a phone each row opens its page. One thin header row holds Back (‹), the path (for example Settings › Client › General) and Close. Back, Escape and the system Back (Android's back gesture, a browser's Back button) go up one level; on the first page they close Settings. On a wide window (900 px or more) the side's list stays on the left with the open page on the right. Entering a side opens no page by itself, on either side: the list shows nothing selected and the page area says "Pick a page" until a row is picked. There Back is not shown: "Settings" in the path returns to the choice, and Escape and the system Back still go up one level. A row in the list that leaves a page with typed values that are not saved asks first, like Back.
 

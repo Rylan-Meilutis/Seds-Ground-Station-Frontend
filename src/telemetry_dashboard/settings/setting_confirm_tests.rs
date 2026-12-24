@@ -3,9 +3,10 @@ use crate::telemetry_dashboard::settings::settings_access::{Access, Known};
 use std::path::Path;
 
 /// The Client settings sections (layout_settings_tab).
-const CLIENT_SECTIONS: [&str; 12] = [
+const CLIENT_SECTIONS: [&str; 13] = [
     "account",
     "layout",
+    "tools",
     "general",
     "map",
     "telemetry",

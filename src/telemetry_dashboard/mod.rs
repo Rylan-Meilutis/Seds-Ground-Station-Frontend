@@ -89,7 +89,9 @@ use network::radio_link_stats;
 use network::radio_modem_health;
 use network::{connection_status_tab, network_health, network_topology_tab, radio_reject_test};
 pub use page_layout::layout;
-use page_layout::{info_panels, layout_editor, layout_targets, navigation_rail, workspace};
+use page_layout::{
+    info_panels, layout_editor, layout_targets, navigation_rail, tools_menu, workspace,
+};
 use recording::{recording_download, recording_store_view};
 pub(crate) use recovery::recovery_search;
 use recovery::{recovery_marker, recovery_search_view, recovery_status, searched_area_view};

@@ -23,8 +23,12 @@ pub(in crate::telemetry_dashboard) static MIC_CONTROLS_OPEN: GlobalSignal<bool> 
 /// The slot the voice frame fills while the panel is open.
 pub(in crate::telemetry_dashboard) const SLOT_ID: &str = "gs26-voice-modal-slot";
 
+/// Open only while the Mic controls tool is on (Settings > Client > Tools).
 pub(in crate::telemetry_dashboard) fn is_open() -> bool {
-    *MIC_CONTROLS_OPEN.read() && crate::auth::can_join_voice()
+    super::tools_menu::open(
+        super::tools_menu::Tool::MicControls,
+        *MIC_CONTROLS_OPEN.read(),
+    ) && crate::auth::can_join_voice()
 }
 
 fn close() {
@@ -33,7 +37,10 @@ fn close() {
 
 /// The Tools entry. `on_open` closes the Tools menu.
 #[component]
-pub(in crate::telemetry_dashboard) fn MicControlsToolButton(on_open: EventHandler) -> Element {
+pub(in crate::telemetry_dashboard) fn MicControlsToolButton(
+    label: &'static str,
+    on_open: EventHandler,
+) -> Element {
     if !crate::auth::can_join_voice() {
         return rsx! {};
     }
@@ -46,7 +53,7 @@ pub(in crate::telemetry_dashboard) fn MicControlsToolButton(on_open: EventHandle
                 *MIC_CONTROLS_OPEN.write() = true;
                 on_open.call(());
             },
-            "Mic controls"
+            "{label}"
         }
     }
 }
@@ -71,6 +78,14 @@ if(panel && !panel.gs26Place){
 #[component]
 pub(in crate::telemetry_dashboard) fn MicControlsPanel() -> Element {
     use_drop(close);
+    // Switching the tool off closes the panel, so switching it on again does not reopen it.
+    use_effect(|| {
+        if !super::tools_menu::enabled(super::tools_menu::Tool::MicControls)
+            && *MIC_CONTROLS_OPEN.peek()
+        {
+            close();
+        }
+    });
     if !is_open() {
         return rsx! {};
     }

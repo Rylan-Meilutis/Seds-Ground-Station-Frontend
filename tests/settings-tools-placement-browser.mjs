@@ -241,7 +241,8 @@ async function verify(browser, origin, session) {
         await shell.getByRole('heading',{name:'Layout',exact:true}).waitFor();
         await shell.getByRole('combobox',{name:'Navigation',exact:true}).waitFor();
         assert.equal(await shell.locator('[data-tools-settings]').count(),0,'Layout has no tool ordering controls');
-        assert.equal(await shell.getByText('Tools',{exact:true}).count(),0,'Layout has no Tools section');
+        // The page itself; on a wide window the list beside it has its own Tools row.
+        assert.equal(await shell.locator('.gs26-settings-page').getByText('Tools',{exact:true}).count(),0,'Layout has no Tools section');
         await save('layout',shell);
         await (async b=>{if(await b.count()&&await b.isVisible())await b.click();})(shell.getByRole('button',{name:'Back to all settings'}));
       }

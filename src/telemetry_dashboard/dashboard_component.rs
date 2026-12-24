@@ -35,6 +35,13 @@ pub fn TelemetryDashboard() -> Element {
 pub(super) fn TelemetryDashboardInner() -> Element {
     // Always valid; becomes “real” once outer publishes it.
     let mut antenna_aiming = use_signal(|| false);
+    tools_menu::use_device_class();
+    // A tool switched off in Settings closes if it was open.
+    use_effect(move || {
+        if !tools_menu::enabled(tools_menu::Tool::AntennaAim) && *antenna_aiming.peek() {
+            antenna_aiming.set(false);
+        }
+    });
     let mut stream_camera_tool = use_signal(|| false);
     let alive = dashboard_alive();
     let _restored_cached_rows = use_signal(restore_cached_telemetry_rows_if_needed);
@@ -3240,17 +3247,19 @@ pub(super) fn TelemetryDashboardInner() -> Element {
         && !surface_viewer
         && !*streamer_mode.read()
         && *active_main_tab.read() == MainTab::StreamManager;
+    // Antenna aim mounts only while its tool is on; switching it off closes it.
+    let antenna_aim_open = tools_menu::open(tools_menu::Tool::AntennaAim, *antenna_aiming.read());
     let media_visible = (auth::can_publish_camera() || auth::can_manage_stream())
-        && !*antenna_aiming.read()
+        && !antenna_aim_open
         && ((surface_manager && *stream_camera_tool.read())
             || (!surface_stream && *active_main_tab.read() == MainTab::Media));
     let voice_visible = auth::can_join_voice()
-        && !*antenna_aiming.read()
+        && !antenna_aim_open
         && !surface_stream
         && *active_main_tab.read() == MainTab::VoiceChat;
     let view = (|| -> Element {
         // Keep hooks stable, but unmount all normal data views while aiming.
-        if *antenna_aiming.read() {
+        if antenna_aim_open {
             return rsx! { igt_view::IgtBanner {} proximity_lock_view::ProximityBanner {} antenna_aiming::AntennaAiming {on_register_retirement: move |(alive, reset): antenna_aiming::RetirementRegistration| { mode_live_view::register_antenna(alive, move || reset.call(())); }, on_exit: move |_| antenna_aiming.set(false)} };
         }
 
@@ -4064,43 +4073,27 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                 details {class:"gs26-utility-menu",open:*header_actions_expanded.read(),
                                     summary {"Tools"}
                                     div {
-                                        button {
-                                            r#type:"button",
-                                            title:"Clear every graph and exclude earlier data from future resyncs. Recordings are kept.",
-                                            onclick:move |_| { clear_current_dashboard_data_without_reseed(); },
-                                            "Clear all graphs"
-                                        }
-                                        if workspace.split_available() && !*streamer_mode.read() && !media_visible && !voice_visible {
-                                            button {
-                                                r#type:"button",
-                                                class:"gs26-split-toggle",
-                                                "aria-pressed":workspace.split_on().to_string(),
-                                                title:if workspace.split_on() { "Show one tab" } else { "Show two tabs side by side" },
-                                                onclick:{
-                                                    let mut header_actions_expanded=header_actions_expanded;
-                                                    move |_| {
-                                                        workspace.toggle_split();
-                                                        header_actions_expanded.set(false);
-                                                        // The desktop menu opens natively, so close it here
-                                                        // and hand keyboard focus back to its Tools summary.
-                                                        js_eval("for(const menu of document.querySelectorAll('.gs26-utility-menu[open]')){menu.open=false;const summary=menu.querySelector(':scope>summary');if(summary&&summary.offsetParent)summary.focus();}");
-                                                    }
-                                                },
-                                                span { class:"gs26-split-icon","aria-hidden":"true" }
-                                                "Split view"
-                                                span { class:"gs26-split-state","aria-hidden":"true", if workspace.split_on() { "On" } else { "Off" } }
-                                            }
-                                        }
-                                        button {
-                                            r#type: "button",
-                                            onclick: {let mut menu = header_actions_expanded; move |_| {
+                                        tools_menu::ToolsMenuItems {
+                                            split_shown: workspace.split_available() && !*streamer_mode.read() && !media_visible && !voice_visible,
+                                            split_on: workspace.split_on(),
+                                            on_split: {
+                                                let mut header_actions_expanded=header_actions_expanded;
+                                                move |_| {
+                                                    workspace.toggle_split();
+                                                    header_actions_expanded.set(false);
+                                                    // The desktop menu opens natively, so close it here
+                                                    // and hand keyboard focus back to its Tools summary.
+                                                    js_eval("for(const menu of document.querySelectorAll('.gs26-utility-menu[open]')){menu.open=false;const summary=menu.querySelector(':scope>summary');if(summary&&summary.offsetParent)summary.focus();}");
+                                                }
+                                            },
+                                            on_antenna_aim: {let mut menu = header_actions_expanded; move |_| {
                                                 menu.set(false);
                                                 antenna_aiming.set(true);
                                             }},
-                                            "Antenna aim"
+                                            on_mic_open: {let mut header_actions_expanded=header_actions_expanded;move |_| {header_actions_expanded.set(false);js_eval("for(const menu of document.querySelectorAll('.gs26-utility-menu[open]'))menu.open=false;");}},
+                                            reload_button: reload_button.clone(),
+                                            change_station_button: connect_button.clone(),
                                         }
-                                        mic_controls::MicControlsToolButton {on_open:{let mut header_actions_expanded=header_actions_expanded;move |_| {header_actions_expanded.set(false);js_eval("for(const menu of document.querySelectorAll('.gs26-utility-menu[open]'))menu.open=false;");}}}
-                                        {reload_button}
                                     }
                                 }
 
@@ -4747,7 +4740,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
             // simulator_page::LivePredictionRuntime {}
             sequence_progress_host::SequenceProgressHost {
                 state:sequence_progress,status:sequence_status,open_result:sequence_result_request,
-                on_actions:workspace.contains(MainTab::Actions) && !*antenna_aiming.read() && !*show_settings_overlay.read() && !*show_version_overlay.read() && !surface_stream,
+                on_actions:workspace.contains(MainTab::Actions) && !antenna_aim_open && !*show_settings_overlay.read() && !*show_version_overlay.read() && !surface_stream,
             }
         }
     }

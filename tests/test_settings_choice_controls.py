@@ -25,6 +25,7 @@ CLIENT_SETTINGS = [
     "src/telemetry_dashboard/settings/app_icon_settings.rs",
     "src/telemetry_dashboard/settings/data_filter_settings.rs",
     "src/telemetry_dashboard/settings/history_settings.rs",
+    "src/telemetry_dashboard/settings/tools_settings.rs",
     "src/telemetry_dashboard/settings/form_controls.rs",
     "src/telemetry_dashboard/live_activity/settings.rs",
     "src/telemetry_dashboard/watch_companion/settings_section.rs",

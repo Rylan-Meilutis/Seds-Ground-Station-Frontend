@@ -265,7 +265,10 @@ pub(in crate::telemetry_dashboard) fn use_workspace(
                     selected,
                     &secondary,
                     &available,
-                    *wide.read() && choice.enabled,
+                    // Split view switched off in Settings > Client > Tools leaves one pane.
+                    *wide.read()
+                        && choice.enabled
+                        && super::tools_menu::enabled(super::tools_menu::Tool::SplitView),
                 )
             };
             if *previous_tabs.borrow() != next {

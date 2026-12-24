@@ -90,6 +90,10 @@ pub(super) const CLIENT: &[(&str, &[Item])] = &[
         ],
     ),
     (
+        "tools",
+        &[item("Tools menu items and order", "ToolsSettings")],
+    ),
+    (
         "general",
         &[
             item("Viewing mode", "\"Viewing mode\""),
