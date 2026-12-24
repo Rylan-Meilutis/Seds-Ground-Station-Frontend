@@ -459,7 +459,9 @@ pub(super) fn TelemetryDashboardInner() -> Element {
             settings_navigation::forget_place();
         }
     });
-    use_drop(settings_navigation::forget_place);
+    // Leaving the station drops its Ground Station place even when Settings
+    // reopens where it was left.
+    use_drop(settings_navigation::forget_station_place);
     {
         use_effect(move || {
             log!(

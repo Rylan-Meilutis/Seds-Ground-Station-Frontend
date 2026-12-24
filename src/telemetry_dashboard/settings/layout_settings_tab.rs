@@ -878,7 +878,14 @@ pub fn SettingsPage(
     // list. The connection is taken when Settings opens: one that comes or
     // goes while it is open applies the next time it opens.
     let nav_connected = use_hook(|| station_connected);
-    use_hook(move || *super::settings_navigation::NAV_CONNECTED.write() = nav_connected);
+    use_hook(move || {
+        *super::settings_navigation::NAV_CONNECTED.write() = nav_connected;
+        // Away from a station only Client is shown: a Ground Station place
+        // kept for reopening is dropped so Back acts on what is shown.
+        if !nav_connected {
+            super::settings_navigation::settle_without_station();
+        }
+    });
     use_effect(move || {
         let now = wide();
         if *super::settings_navigation::WIDE.peek() != now {

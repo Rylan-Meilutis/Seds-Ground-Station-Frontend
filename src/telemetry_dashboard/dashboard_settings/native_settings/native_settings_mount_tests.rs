@@ -187,3 +187,46 @@ fn disconnected_settings_lists_station_and_about_and_keeps_chooser_in_station() 
     assert!(station.contains(">Change station</button>"));
     assert!(!station.contains("Settings scope"));
 }
+
+#[test]
+fn away_from_a_station_settings_opens_on_the_client_list_even_with_a_kept_station_place() {
+    if isolated(
+        "away_from_a_station_settings_opens_on_the_client_list_even_with_a_kept_station_place",
+    ) {
+        return;
+    }
+    let mut dom = VirtualDom::new(NativeSettingsPage);
+    dom.in_scope(ScopeId::ROOT, || {
+        // "Reopen Settings where I left off" kept a Ground Station page.
+        super::settings_navigation::set_reopen_where_left(true);
+        super::settings_navigation::select_scope("station");
+        super::settings_navigation::select_section(
+            super::settings_navigation::StationSection::Safety,
+        );
+    });
+    dom.rebuild_in_place();
+    let html = dioxus::ssr::render(&dom);
+    // The Client list, titled for its side: no choice page, no Back, no
+    // operating mode (there is no station to report one).
+    assert!(html.contains(">Client settings</h1>"), "{html}");
+    assert!(html.contains("data-settings-tab=\"general\""), "{html}");
+    assert!(!html.contains("Settings scope"), "{html}");
+    assert!(!html.contains("data-settings-back=\"\""), "{html}");
+    assert!(!html.contains("gs26-operating-mode"), "{html}");
+    dom.in_scope(ScopeId::ROOT, || {
+        // The kept Ground Station place is dropped, so Back acts on Client.
+        assert_eq!(&*super::settings_navigation::SCOPE.peek(), "client");
+        assert!(!*super::settings_navigation::SECTION_OPEN.peek());
+        super::settings_navigation::set_reopen_where_left(false);
+    });
+    if let Some(folder) = std::env::var_os("GS_SETTINGS_ROOT_FIXTURE") {
+        let page = format!(
+            "<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>Settings</title></head><body style='margin:0;background:#0f172a;color:#e5edf7;font-family:system-ui,sans-serif'>{html}</body></html>"
+        );
+        std::fs::write(
+            std::path::Path::new(&folder).join("disconnected-root.html"),
+            page,
+        )
+        .unwrap();
+    }
+}

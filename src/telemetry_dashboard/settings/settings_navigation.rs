@@ -138,7 +138,7 @@ fn forget_legacy_navigation() {
         }
     }
 }
-pub(super) static SCOPE: GlobalSignal<String> = Signal::global(|| {
+pub(in crate::telemetry_dashboard) static SCOPE: GlobalSignal<String> = Signal::global(|| {
     forget_legacy_navigation();
     "client".into()
 });
@@ -176,7 +176,8 @@ pub(super) fn at_choice() -> bool {
 }
 /// Whether a Ground Station category's page is open (false: the list of
 /// categories, like Client settings).
-pub(super) static SECTION_OPEN: GlobalSignal<bool> = Signal::global(|| false);
+pub(in crate::telemetry_dashboard) static SECTION_OPEN: GlobalSignal<bool> =
+    Signal::global(|| false);
 /// Opens a Ground Station category's page.
 pub(in crate::telemetry_dashboard) fn select_section(section: StationSection) {
     clear_file_details_focus();
@@ -304,6 +305,27 @@ pub(super) fn leave_to_section(section: StationSection) -> bool {
     }
     go
 }
+/// Away from a station Settings shows Client only: a Ground Station place
+/// kept by "Reopen Settings where I left off" is dropped, so Back, the path
+/// and Escape act on what is shown.
+pub(super) fn settle_without_station() {
+    if SCOPE.peek().as_str() != "client" {
+        *SCOPE.write() = "client".into();
+    }
+    if *SECTION_OPEN.peek() {
+        *SECTION_OPEN.write() = false;
+    }
+}
+/// Leaving a station's dashboard: its Ground Station place is never kept.
+pub(in crate::telemetry_dashboard) fn forget_station_place() {
+    forget_place();
+    if SCOPE.peek().as_str() == "station" {
+        settle_without_station();
+        if *CHOSEN.peek() {
+            *CHOSEN.write() = false;
+        }
+    }
+}
 /// Closing Settings from outside its header (the backdrop): asks first when a
 /// form holds unsaved changes. Returns true when Settings may close now.
 pub(in crate::telemetry_dashboard) fn may_close_now() -> bool {
@@ -325,7 +347,7 @@ pub(super) fn go_to_root() {
 pub(super) const REOPEN_WHERE_LEFT_KEY: &str = "settings-reopen-where-left";
 pub(super) static REOPEN_WHERE_LEFT: GlobalSignal<bool> =
     Signal::global(|| super::persist::get_string(REOPEN_WHERE_LEFT_KEY).as_deref() == Some("1"));
-pub(super) fn set_reopen_where_left(on: bool) {
+pub(in crate::telemetry_dashboard) fn set_reopen_where_left(on: bool) {
     *REOPEN_WHERE_LEFT.write() = on;
     super::persist::set_string(REOPEN_WHERE_LEFT_KEY, if on { "1" } else { "0" });
 }
@@ -999,6 +1021,35 @@ mod station_pairing_link_tests {
             assert!(at_choice());
             *WIDE.write() = false;
             *NAV_CONNECTED.write() = false;
+        });
+    }
+    #[test]
+    fn a_ground_station_place_kept_for_reopening_is_dropped_away_from_a_station() {
+        let mut dom = VirtualDom::new(|| rsx! {});
+        dom.rebuild_in_place();
+        dom.in_runtime(|| {
+            *REOPEN_WHERE_LEFT.write() = true;
+            *NAV_CONNECTED.write() = true;
+            select_scope("station");
+            select_section(StationSection::Safety);
+            // A close keeps the place (the toggle is on) ...
+            forget_place();
+            assert_eq!(&*SCOPE.peek(), "station");
+            // ... but leaving the station drops its Ground Station place.
+            forget_station_place();
+            assert_eq!(&*SCOPE.peek(), "client");
+            assert!(!*SECTION_OPEN.peek());
+            // Opened away from a station with a stale station place: Client
+            // only, and Back acts on the Client page that is shown.
+            select_scope("station");
+            select_section(StationSection::Safety);
+            *NAV_CONNECTED.write() = false;
+            settle_without_station();
+            open_client_section("map");
+            go_back();
+            assert!(CLIENT_SECTION.peek().is_empty(), "Back leaves Map");
+            assert!(!in_section());
+            *REOPEN_WHERE_LEFT.write() = false;
         });
     }
     #[test]
