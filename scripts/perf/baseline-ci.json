@@ -11,7 +11,7 @@
    "2026-11-30T05:33:08.158Z",
    "2026-11-30T08:35:13.136Z"
   ],
-  "note": "medians of 2 CI perf-smoke results (ubuntu-24.04, the runner's Google Chrome, software WebGL); ceilings copied from baseline.json; refresh with node scripts/perf/update-ci-baseline.mjs <downloaded perf-smoke artifacts>; mission-live-trajectory: a local run on 2 cores (taskset -c 0,1) until a CI run includes it"
+  "note": "medians of 2 CI perf-smoke results (ubuntu-24.04, the runner's Google Chrome, software WebGL); ceilings copied from baseline.json; refresh with node scripts/perf/update-ci-baseline.mjs <downloaded perf-smoke artifacts>; mission-live-trajectory: a local run on 2 cores (taskset -c 0,1) until a CI run includes it; map-2d live gl and network-topology live styles: medians of the 4 CI results of 2026-12-19..24 (runs 50431897019, 51488095896, 51594231551, 51666504836), frame-rate bound on the runner"
  },
  "ceilings": {
   "idle": {
@@ -172,7 +172,7 @@
      "raf": 22.77,
      "timers": 51.42,
      "mutations": 1,
-     "gl": 1469,
+     "gl": 1917,
      "canvas2d": 0,
      "layouts": 1,
      "styles": 14.38,
@@ -302,7 +302,7 @@
      "gl": 0,
      "canvas2d": 0,
      "layouts": 9.49,
-     "styles": 11.49,
+     "styles": 17.89,
      "longTasks": 0,
      "taskMs": 30.72,
      "scriptMs": 15.76,
