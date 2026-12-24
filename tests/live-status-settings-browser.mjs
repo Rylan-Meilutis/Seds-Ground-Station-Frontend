@@ -15,10 +15,10 @@ fixture+=`try {
  const shots=process.env.GS_SETTINGS_SELECT_SHOTS||process.env.GS_UI_ARTIFACTS;
  async function open(capability,mode){
   const context=await browser.newContext({viewport:{width:1280,height:1000}});
-  await context.addInitScript(({session,origin,capability,mode})=>{window.__gs26LiveStatusCapability=capability;localStorage.setItem('navigation-style','sidebar');localStorage.setItem('settings-client-section','general');if(mode)localStorage.setItem('gs_live_activity_mode',mode);localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'ui-token',session,remember_me:true}}]}));},{session,origin,capability,mode});
+  await context.addInitScript(({session,origin,capability,mode})=>{window.__gs26LiveStatusCapability=capability;localStorage.setItem('navigation-style','sidebar');if(mode)localStorage.setItem('gs_live_activity_mode',mode);localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'ui-token',session,remember_me:true}}]}));},{session,origin,capability,mode});
   await context.routeWebSocket(url=>url.pathname==='/_dioxus',()=>{});await context.routeWebSocket(url=>url.pathname==='/ws',s=>s.onMessage(()=>{}));
   const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
-  await page.goto(origin+'/dashboard');await page.getByRole('link',{name:'Settings',exact:true}).click();
+  await page.goto(origin+'/dashboard');await page.getByRole('link',{name:'Settings',exact:true}).click();await page.locator('[data-settings-scope=client],'+'[data-settings-tab=general]').first().waitFor();if(await page.locator('[data-settings-scope=client]').count())await page.locator('[data-settings-scope=client]').click();await page.locator('[data-settings-tab=general]').click();
   const card=page.locator('[data-settings-card="live-activity"]');await card.waitFor();
   return {context,page,errors,card};
  }
@@ -66,10 +66,10 @@ fixture+=`try {
  // Without a capability the web build shows no card (as before).
  {
   const context=await browser.newContext({viewport:{width:1280,height:1000}});
-  await context.addInitScript(({session,origin})=>{localStorage.setItem('navigation-style','sidebar');localStorage.setItem('settings-client-section','general');localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'ui-token',session,remember_me:true}}]}));},{session,origin});
+  await context.addInitScript(({session,origin})=>{localStorage.setItem('navigation-style','sidebar');localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'ui-token',session,remember_me:true}}]}));},{session,origin});
   await context.routeWebSocket(url=>url.pathname==='/_dioxus',()=>{});await context.routeWebSocket(url=>url.pathname==='/ws',s=>s.onMessage(()=>{}));
-  const page=await context.newPage();await page.goto(origin+'/dashboard');await page.getByRole('link',{name:'Settings',exact:true}).click();
-  await page.getByLabel('Theme Preset',{exact:true}).waitFor();
+  const page=await context.newPage();await page.goto(origin+'/dashboard');await page.getByRole('link',{name:'Settings',exact:true}).click();await page.locator('[data-settings-scope=client],'+'[data-settings-tab=general]').first().waitFor();if(await page.locator('[data-settings-scope=client]').count())await page.locator('[data-settings-scope=client]').click();await page.locator('[data-settings-tab=general]').click();
+  await page.getByLabel('Theme',{exact:true}).waitFor();
   assert.equal(await page.locator('[data-settings-card="live-activity"]').count(),0);
   await context.close();
  }

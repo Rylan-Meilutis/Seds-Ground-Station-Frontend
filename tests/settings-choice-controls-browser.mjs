@@ -57,33 +57,37 @@ fixture+=`try {
  }
  // Client.
  const scope=page.getByRole('navigation',{name:'Settings scope'});
+ await scope.or(page.locator('[data-settings-tab]').first()).first().waitFor();
  if(await scope.count())await scope.getByRole('button',{name:'Client',exact:true}).click();
  const back=page.getByRole('button',{name:'Back to all settings',exact:true});
  if(await back.count())await back.click();
  const sections=await page.locator('[data-settings-tab]').evaluateAll(els=>els.map(e=>e.dataset.settingsTab));
  assert(sections.length>=6,'client sections: '+sections);
  for(const key of sections){
-  await page.locator('[data-settings-tab="'+key+'"]').click();
-  await back.waitFor();
+  await page.locator('[data-settings-scope=client],'+'[data-settings-tab="'+key+'"]').first().waitFor();if(await page.locator('[data-settings-scope=client]').count())await page.locator('[data-settings-scope=client]').click();await page.locator('[data-settings-tab="'+key+'"]').click();
+  await page.locator('[data-settings-header] [aria-current=page]').waitFor();
   await check('Client > '+key);
-  await back.click();
+  if(await back.count()&&await back.isVisible())await back.click();
   await page.locator('[data-settings-tab]').first().waitFor();
  }
- // Ground Station.
+ // Ground Station: back to the first page (the Client / Ground Station choice).
+ const up=page.locator('[data-settings-to-choice]');
+ if(await up.count())await up.click();else await page.getByRole('button',{name:'Back to Settings',exact:true}).click();
+ await scope.waitFor();
  assert(await scope.count(),'connected: Ground Station settings shown');
  await scope.getByRole('button',{name:'Ground Station',exact:true}).click();
  await page.waitForTimeout(800);
  // A list of category rows (named by aria-label); each opens its own page with a way back.
  const stationNav=page.getByRole('navigation',{name:'Ground Station settings sections'});
  await stationNav.waitFor();
- const stationSections=await stationNav.getByRole('button').evaluateAll(els=>els.map(e=>e.getAttribute('aria-label')));
+ const stationSections=await stationNav.locator('[data-station-section]').evaluateAll(els=>els.map(e=>e.getAttribute('aria-label')));
  assert(stationSections.length>=7,'station sections: '+stationSections);
  const stationBack=page.getByRole('button',{name:'Back to all Ground Station settings',exact:true});
  for(const label of stationSections){
   await stationNav.getByRole('button',{name:label,exact:true}).click();
-  await stationBack.waitFor();
+  await page.locator('[data-settings-header] [aria-current=page]').filter({hasText:label}).waitFor();
   await check('Ground Station > '+label);
-  await stationBack.click();
+  if(await stationBack.count()&&await stationBack.isVisible())await stationBack.click();
   await stationNav.waitFor();
  }
  console.log('VISITED '+JSON.stringify(visited));

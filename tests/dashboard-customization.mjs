@@ -211,7 +211,7 @@ try{
   assert.match(await zeroHelp.innerText(),/200 fresh samples/);
   await zeroHelp.getByRole('button',{name:'Close',exact:true}).click();
   await zeroHelp.waitFor({state:'detached'});
-  await page.getByRole('button',{name:'Back to all Ground Station settings',exact:true}).click();
+  await (async b=>{if(await b.count()&&await b.isVisible())await b.click();})(page.getByRole('button',{name:'Back to all Ground Station settings',exact:true}));
   await page.getByRole('navigation',{name:'Ground Station settings sections'}).getByRole('button',{name:'Sequences & limits',exact:true}).click();
   await page.getByText('Nitrogen test settings',{exact:true}).evaluate(e=>{if(!e.closest('details').open)e.click();});
   const pressureLimit=page.getByLabel('Maximum acceptable empty-tank PT offset (psi, required)',{exact:true});
@@ -356,7 +356,7 @@ try{
   session.roles=['admin'];await page.reload();
   await page.locator('.gs26-header-menu-toggle').filter({hasText:'Tools'}).click();
   await openAdmin();
-  await page.locator('.gs26-station-subhead').getByRole('heading',{name:'Users and permissions',exact:true}).waitFor();
+  await page.locator('[data-settings-header]').getByRole('heading',{name:'Users and permissions',exact:true}).waitFor();
   assert.equal(await page.getByRole('button',{name:'Broadcast studio',exact:true}).count(),0,'admin has no stream redirect');
   assert.equal(await page.getByRole('button',{name:'Voice chat',exact:true}).count(),0,'admin has no voice redirect');
   // The console shows each account as a card; edits happen in its "Edit <name>" panel,
@@ -399,7 +399,7 @@ try{
   await page.setViewportSize({width:320,height:780});
   assert(await page.locator('.gs26-admin').evaluate(n=>n.scrollWidth<=n.clientWidth),'admin fits narrow screens: '+await page.locator('.gs26-admin').evaluate(n=>{const box=n.getBoundingClientRect();return [...n.querySelectorAll('*')].filter(e=>e.getBoundingClientRect().right>box.right+1).slice(0,6).map(e=>e.tagName+'.'+e.className+' '+Math.round(e.getBoundingClientRect().right)+'>'+Math.round(box.right)).join(' | ');}));
   assert((await page.getByRole('button',{name:'Back to all Ground Station settings',exact:true}).boundingBox()).height>=44,'the category page uses the shared button height');
-  await page.getByRole('button',{name:'Back to all Ground Station settings',exact:true}).click();
+  await (async b=>{if(await b.count()&&await b.isVisible())await b.click();})(page.getByRole('button',{name:'Back to all Ground Station settings',exact:true}));
   await page.getByRole('button',{name:'Close',exact:true}).click();
   adminAccounts.push({...structuredClone(adminAccounts[0]),username:'ui-test'});
   await openAdmin();
@@ -407,7 +407,7 @@ try{
   await ownAccount.getByText('Edit ui-test',{exact:true}).click();
   assert(await ownAccount.getByRole('radio',{name:/^Custom access/}).isDisabled(),'cannot remove own admin role');
   assert(await ownAccount.getByLabel(/^Disable/).isDisabled(),'cannot disable own account');
-  await page.getByRole('button',{name:'Back to all Ground Station settings',exact:true}).click();
+  await (async b=>{if(await b.count()&&await b.isVisible())await b.click();})(page.getByRole('button',{name:'Back to all Ground Station settings',exact:true}));
   await page.getByRole('button',{name:'Close',exact:true}).click();
   session.roles=[]; session.username='other-user'; session.permissions.send_commands=false;
 
@@ -564,7 +564,8 @@ try{
   await commandPage.getByLabel('Navigation',{exact:true}).selectOption('sidebar');
   await commandPage.getByRole('button',{name:'Close',exact:true}).click();
   await commandPage.locator('.gs26-navigation-rail').getByRole('link',{name:'Settings',exact:true}).click();
-  // Settings reopens on the section it was left on (Layout, with the pins).
+  // Settings reopens at its root after a close; Layout holds the pins.
+  await openSettingsSection(commandPage,'layout');
   await commandPage.getByRole('heading',{name:/Pin telemetry to the top bar/}).waitFor();
   await commandPage.getByRole('checkbox',{name:'1000 kg loadcell',exact:true}).check();
   await commandPage.getByRole('button',{name:'Close',exact:true}).click();

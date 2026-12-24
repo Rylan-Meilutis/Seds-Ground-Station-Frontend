@@ -82,8 +82,143 @@ pub(in crate::telemetry_dashboard) fn GroundStationSettings(
     let waiting_for_motor =
         motor_requested && can_read && matches!(&choice_read, select_readout::Read::Loading);
     let has_known_section = StationSection::ALL.iter().any(|item| has_section(*item));
+    // The header names the open page: follow a section this account cannot
+    // see to the one actually shown.
+    use_effect(use_reactive(
+        (
+            &open,
+            &selected,
+            &section,
+            &has_known_section,
+            &waiting_for_motor,
+        ),
+        |(open, selected, section, known, waiting)| {
+            if open && known && !waiting && selected != section {
+                *settings_navigation::SECTION.write() = section;
+            }
+        },
+    ));
     let access_pending_or_failed =
         !admin && !matches!(known, super::settings_access::Known::Loaded(_));
+    // Wide window: the list stays on the left beside the open page, and the
+    // first page opens when none is.
+    let wide = *settings_navigation::WIDE.read();
+    let first_shown = StationSection::ALL
+        .into_iter()
+        .find(|item| has_section(*item));
+    use_effect(use_reactive(
+        (&wide, &open, &first_shown),
+        |(wide, open, first)| {
+            if let (true, false, Some(first)) = (wide, open, first) {
+                settings_navigation::select_section(first);
+            }
+        },
+    ));
+    let mut expanded = use_signal(std::collections::BTreeSet::<&'static str>::new);
+    let groups: [(Option<&'static str>, &[StationSection]); 5] = [
+        (None, &[StationSection::Mission, StationSection::Motor]),
+        (
+            Some("Hardware"),
+            &[StationSection::Loadcells, StationSection::Sequences],
+        ),
+        (
+            Some("Flight and weather"),
+            &[StationSection::Flight, StationSection::Weather],
+        ),
+        (
+            Some("Station"),
+            &[
+                StationSection::Network,
+                StationSection::Safety,
+                StationSection::Mode,
+            ],
+        ),
+        (
+            Some("Administration"),
+            &[
+                StationSection::Users,
+                StationSection::Pairing,
+                StationSection::Locations,
+                StationSection::SequenceAccess,
+                StationSection::PhysicalPanel,
+                StationSection::Power,
+            ],
+        ),
+    ];
+    let grouped: Vec<(Option<&'static str>, Vec<StationSection>)> = groups
+        .iter()
+        .map(|(heading, items)| {
+            (
+                *heading,
+                items
+                    .iter()
+                    .copied()
+                    .filter(|item| has_section(*item))
+                    .collect::<Vec<_>>(),
+            )
+        })
+        .filter(|(_, items)| !items.is_empty())
+        .collect();
+    let current_section = open.then_some(section);
+    // The list of categories, in groups; a caret opens a category's parts.
+    let station_list = rsx! {
+        if wide && *settings_navigation::NAV_CONNECTED.read() {
+            button { r#type: "button", class: "gs26-settings-sidebar-up", "data-settings-to-choice": "",
+                onclick: move |_| settings_navigation::go_to_choice(), "‹ Settings" }
+        }
+        nav {class:"gs26-settings-nav gs26-station-sections",aria_label:"Ground Station settings sections",
+            for (group_key, (heading, items)) in crate::telemetry_dashboard::list_keys::keyed(grouped, |(h, _)| h.unwrap_or("main").to_string()) {
+                div { class: "gs26-settings-group", key: "{group_key}",
+                    if let Some(heading) = heading {
+                        h3 { class: "gs26-settings-group-title", "{heading}" }
+                    }
+                    for (row_key, item) in crate::telemetry_dashboard::list_keys::keyed(items, |i| i.key().to_string()) {
+                        {
+                            let parts = super::section_descriptions::station_items(item.key());
+                            let shown = expanded.read().contains(item.key());
+                            rsx! {
+                                div { class: "gs26-settings-row", key: "{row_key}",
+                                    button {r#type:"button",class:"gs26-settings-row-open","data-station-section":item.key(),"aria-label":item.label(),title:"{item.summary()}",
+                                        "aria-current": if current_section == Some(item) { "page" } else { "false" },
+                                        onclick:move |_|settings_navigation::select_section(item),
+                                        svg {view_box:"0 0 24 24","aria-hidden":"true",path {d:item.icon()}}
+                                        span {"aria-hidden":"true","{item.label()}"}
+                                    }
+                                    if parts.len() > 1 {
+                                        button { r#type: "button", class: "gs26-settings-row-caret", "aria-expanded": if shown { "true" } else { "false" },
+                                            "aria-label": "Show the parts of {item.label()}",
+                                            onclick: move |_| { let mut set = expanded.write(); if !set.remove(item.key()) { set.insert(item.key()); } },
+                                            svg { view_box: "0 0 24 24", "aria-hidden": "true", path { d: "M6 9l6 6 6-6" } }
+                                        }
+                                    } else {
+                                        span { class: "gs26-settings-chevron", "aria-hidden": "true", "›" }
+                                    }
+                                }
+                                if shown && parts.len() > 1 {
+                                    ul { class: "gs26-settings-subitems",
+                                        for (part_key, part) in crate::telemetry_dashboard::list_keys::keyed(parts, |p| p.clone()) {
+                                            li { key: "{part_key}",
+                                                button { r#type: "button", "data-settings-subitem": "{part}",
+                                                    onclick: {
+                                                        let part = part.clone();
+                                                        move |_| {
+                                                            settings_navigation::select_section(item);
+                                                            super::js_eval(&super::settings_header::scroll_to_part_js(&part));
+                                                        }
+                                                    },
+                                                    "{part}"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    };
     rsx! {super::station_mode_settings::ModeRequestNotice {theme:theme.clone()}
         style {{STATION_SETTINGS_CSS}}
         for (read_key, request_scope) in super::list_keys::keyed([access_key], String::clone) {
@@ -108,36 +243,21 @@ pub(in crate::telemetry_dashboard) fn GroundStationSettings(
             }
         }
         if waiting_for_motor {
-            button {r#type:"button",class:"gs-btn gs-btn--ghost","aria-label":"Back to all Ground Station settings",
-                onclick:move |_|settings_navigation::close_section(),"‹ All station settings"}
+            // The header's Back stays available while the Motor page loads.
         } else if access_pending_or_failed && choices.is_empty() {
             // The independent access status above remains visible.
         } else if !has_known_section && choices.is_empty() {
             p {role:"status","data-settings-access":"none","No editable settings."}
         } else if !open || !has_known_section || (motor_requested && !has_section(StationSection::Motor)) {
-            // One row per category, as in Client settings; each opens its
-            // own page.
-            if has_known_section { nav {class:"gs26-settings-sections gs26-station-sections",aria_label:"Ground Station settings sections",
-                for item in StationSection::ALL {
-                    // A section needs settings visible to this account.
-                    if has_section(item) {
-                        button {key:"{item.key()}",r#type:"button","data-station-section":item.key(),"aria-label":item.label(),
-                            onclick:move |_|settings_navigation::select_section(item),
-                            svg {view_box:"0 0 24 24","aria-hidden":"true",path {d:item.icon()}}
-                            span {class:"gs26-settings-section-text","aria-hidden":"true",b {"{item.label()}"} small {"{item.summary()}"}}
-                            span {"aria-hidden":"true",class:"gs26-settings-chevron","›"}
-                        }
-                    }
-                }
-            }}
+            // One row per category, in groups; each opens its own page.
+            if has_known_section { {station_list.clone()} }
             for (section_key, (_,name)) in super::list_keys::keyed(choices.extra_sections(),|(id,_)|id.to_string()) {
                 select_readout::Cards {key:"{section_key}",catalog:choices.clone(),section:name.to_owned(),result:choice_result,retired}
             }
         } else {
-            div {class:"gs26-settings-subhead gs26-station-subhead",
-                button {r#type:"button","aria-label":"Back to all Ground Station settings",onclick:move |_|settings_navigation::close_section(),"‹ All station settings"}
-                h2 {"{section.label()}"}
-            }
+            div { class: "gs26-station-split", "data-wide": if wide { "true" } else { "false" },
+            if wide { div { class: "gs26-settings-sidebar", {station_list} } }
+            div { class: "gs26-settings-page",
             if choices.contains(section.key()) {select_readout::Cards {catalog:choices.clone(),section:section.key().to_owned(),result:choice_result,retired}}
             if section==StationSection::Mode {
                 // A mode change is station configuration with its own server
@@ -165,6 +285,8 @@ pub(in crate::telemetry_dashboard) fn GroundStationSettings(
                     }
                 }
             }
+            } // gs26-settings-page
+            } // gs26-station-split
         }
     }
 }
@@ -366,7 +488,8 @@ fn AdminCard(children: Element) -> Element {
 /// Layout shared by the station settings sections: compact section chips,
 /// one card per block, buttons sized to their label.
 const STATION_SETTINGS_CSS: &str = r#"
-.gs26-settings .gs26-station-subhead>button{width:auto!important;height:auto!important;max-width:100%;white-space:normal;line-height:1.5!important}
+.gs26-station-split[data-wide=true]{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:24px;align-items:start}
+.gs26-station-split[data-wide=true]>.gs26-settings-sidebar{position:sticky;top:56px;min-width:220px;max-width:min(360px,40vw)}
 .gs26-settings .gs26-station-card h3{text-transform:none;letter-spacing:normal}
 .gs26-station-card label{text-transform:none!important;letter-spacing:normal!important}
 .gs26-station-card{gap:10px}

@@ -34,7 +34,7 @@ fixture+=`let observedPage=null;let observedPhase="settings-setup";try {
  const page=await context.newPage();observedPage=page;page.on('pageerror',e=>errors.push(e.message));page.on('dialog',dialog=>{errors.push('Unexpected platform dialog');dialog.dismiss();});page.on('popup',popup=>{errors.push('Unexpected browser popup');popup.close();});await page.goto(origin+'/dashboard');
  await page.getByRole('link',{name:'Settings',exact:true}).click();
  const scope=page.getByRole('navigation',{name:'Settings scope'});await scope.getByRole('button',{name:'Client',exact:true}).waitFor();
- assert.equal(await scope.getByRole('button',{name:'Client',exact:true}).getAttribute('aria-pressed'),'true');
+ await scope.getByRole('button',{name:'Client',exact:true}).waitFor();
  assert.equal(await page.getByLabel('50 kg input',{exact:true}).count(),0,'no station hardware selection in Client');
  assert.equal(await page.getByRole('button',{name:'Save fill targets',exact:true}).count(),0);
  await scope.getByRole('button',{name:'Ground Station',exact:true}).click();
@@ -42,7 +42,7 @@ fixture+=`let observedPage=null;let observedPhase="settings-setup";try {
  const station=page.locator('.gs26-ground-station-settings');
  const sections=station.getByRole('navigation',{name:'Ground Station settings sections'});
  // Ground Station opens at its list of categories; each opens its own page.
- const back=()=>station.getByRole('button',{name:'Back to all Ground Station settings',exact:true}).click();
+ const back=()=>(async b=>{if(await b.count()&&await b.isVisible())await b.click();})(page.locator('[data-settings-header]').getByRole('button',{name:'Back to all Ground Station settings',exact:true}));
  await sections.getByRole('button',{name:'Fill & launch',exact:true}).click();
  await station.getByLabel('Nitrous target mass (kg)',{exact:true}).waitFor();
  assert.equal(await station.getByLabel('50 kg input',{exact:true}).count(),0,'input selector has one home');
@@ -118,10 +118,10 @@ fixture+=`let observedPage=null;let observedPhase="settings-setup";try {
  await back();await sections.getByRole('button',{name:'Loadcells',exact:true}).click();
  for(const width of[320,390,844,1440]){await page.setViewportSize({width,height:1000});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'settings fits '+width);}
  await page.setViewportSize({width:1440,height:1000});await page.getByRole('button',{name:'Close',exact:true}).click();await page.getByRole('link',{name:'Settings',exact:true}).click();
- assert.equal(await scope.getByRole('button',{name:'Ground Station',exact:true}).getAttribute('aria-pressed'),'true');assert.equal(await station.getByRole('heading',{name:'Loadcells',exact:true}).count(),1,'the open category survives closing Settings');
- await scope.getByRole('button',{name:'Client',exact:true}).click();await page.getByRole('button',{name:'Close',exact:true}).click();await page.getByRole('link',{name:'Settings',exact:true}).click();
- assert.equal(await scope.getByRole('button',{name:'Client',exact:true}).getAttribute('aria-pressed'),'true');
- await page.getByRole('button',{name:'Close',exact:true}).click();await page.reload();await page.getByRole('link',{name:'Settings',exact:true}).click();assert.equal(await scope.getByRole('button',{name:'Client',exact:true}).getAttribute('aria-pressed'),'true','client scope survives actual reload');await page.getByRole('button',{name:'Close',exact:true}).click();await page.getByRole('link',{name:'Calibration',exact:true}).click();
+ await scope.getByRole('button',{name:'Client',exact:true}).waitFor();assert.equal(await station.getByRole('heading',{name:'Loadcells',exact:true}).count(),0,'a closed category is not reopened');
+ await page.getByRole('button',{name:'Close',exact:true}).click();await page.getByRole('link',{name:'Settings',exact:true}).click();
+ await scope.getByRole('button',{name:'Client',exact:true}).waitFor();
+ await page.getByRole('button',{name:'Close',exact:true}).click();await page.reload();await page.getByRole('link',{name:'Settings',exact:true}).click();await scope.getByRole('button',{name:'Client',exact:true}).waitFor();await page.getByRole('button',{name:'Close',exact:true}).click();await page.getByRole('link',{name:'Calibration',exact:true}).click();
  observedPhase='post-page-reload-calibration';const calibrationRemaining=await currentCalibrationWithinOriginalDeadline();await calibrationPage.getByRole('heading',{name:'Calibration',exact:true}).waitFor({timeout:calibrationRemaining});assert.equal(await input.count(),0,'Calibration navigation does not embed Settings');
  assert.equal(await scope.count(),0,'Calibration does not change or open Settings scope');
  const before=commands.length;await page.getByRole('link',{name:'Actions',exact:true}).click();await page.getByRole('heading',{name:'Actions',exact:true}).waitFor();

@@ -228,8 +228,11 @@ async function examine(browser, phase, provider, theme, subset) {
         await sections.getByRole('button', {name: 'Weather', exact: true}).click();
         const stationSettings = page.getByRole('region', {name: 'Ground Station settings', exact: true});
         await stationSettings.waitFor({state: 'visible'});
-        await stationSettings.getByRole('heading', {name: 'Weather', exact: true}).waitFor();
-        await stationSettings.getByRole('button', {name: 'Back to all Ground Station settings'}).waitFor();
+        const header = page.locator('[data-settings-header]');
+        await header.getByRole('heading', {name: 'Weather', exact: true}).waitFor();
+        // Back is in the header on a phone; a wide window keeps the list beside the page.
+        if (await page.evaluate(() => innerWidth < 900))
+            await header.getByRole('button', {name: 'Back to all Ground Station settings'}).waitFor();
         const content = provider === 'station' ? '[data-sim-weather-settings]' : 'section[aria-label="Simulator availability"]';
         const selector = `section[aria-label="Ground Station settings"] ${content}`;
         const heading = stationSettings.locator(content).getByRole('heading', {name: provider === 'station' ? 'Weather sources' : 'FlightForge', exact: true});

@@ -451,6 +451,15 @@ pub(super) fn TelemetryDashboardInner() -> Element {
             );
         });
     }
+    // A deliberate close (Close, the backdrop, a page change) forgets where
+    // Settings was; leaving this station does too. A trip to the background
+    // or a reconnect keeps it open where it was.
+    use_effect(move || {
+        if !*show_settings_overlay.read() {
+            settings_navigation::forget_place();
+        }
+    });
+    use_drop(settings_navigation::forget_place);
     {
         use_effect(move || {
             log!(
@@ -3012,7 +3021,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
             // dialogs, moving them off-screen with the Settings scroll offset.
             // Keep the opaque background without a backdrop-filter here.
             rsx! {
-                div {
+                div { class: "gs26-settings-overlay",
                     style: "
                         position:fixed;
                         inset:0;
@@ -3028,12 +3037,14 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                         overscroll-behavior:contain;
                         -webkit-overflow-scrolling:touch;
                     ",
+                    // The backdrop closes too, asking first about unsaved changes.
                     onclick: {
                         let mut show_settings_overlay = show_settings_overlay;
-                        move |_| show_settings_overlay.set(false)
+                        move |_| if settings_navigation::may_close_now() { show_settings_overlay.set(false) }
                     },
                     div { class: "gs26-settings-dialog",
                         style: "
+                            --gs26-settings-header-bg:{theme.tab_shell_background};
                             width:min(980px, 100%);
                             padding:24px;
                             color:{theme.text_primary};
@@ -3047,25 +3058,16 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                         ontouchend: move |evt| evt.stop_propagation(),
                         igt_view::IgtBanner {}
                         proximity_lock_view::ProximityBanner {}
-                        div {
-                            style: "display:flex; align-items:flex-start; justify-content:space-between; gap:12px; margin-bottom:12px; flex-wrap:wrap;",
-                            h1 { style: "margin:0; font-size:20px;", "{settings_title}" }
-                            button {
-                                style: "
-                                    padding:10px 14px;
-                                    border-radius:12px;
-                                    border:1px solid {theme.button_border};
-                                    background:{theme.button_background};
-                                    color:{theme.button_text};
-                                    font-family:{dashboard_font_stack};
-                                    font-weight:700;
-                                    cursor:pointer;
-                                ",
-                                onclick: {
-                                    let mut show_settings_overlay = show_settings_overlay;
-                                    move |_| show_settings_overlay.set(false)
-                                },
-                                "{close_button_label}"
+                        if surface_viewer {
+                            div { class: "gs-section-header", style: "margin-bottom:12px;",
+                                h1 { style: "margin:0; font-size:20px;", "{settings_title}" }
+                                button { r#type: "button", class: "gs-btn",
+                                    onclick: {
+                                        let mut show_settings_overlay = show_settings_overlay;
+                                        move |_| show_settings_overlay.set(false)
+                                    },
+                                    "{close_button_label}"
+                                }
                             }
                         }
                         if surface_viewer {
@@ -3212,6 +3214,10 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                 }
                             },
                             title: settings_title.clone(),
+                            on_close: {
+                                let mut show_settings_overlay = show_settings_overlay;
+                                move |_| show_settings_overlay.set(false)
+                            },
                         }
                         }
                     }

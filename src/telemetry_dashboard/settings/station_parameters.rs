@@ -445,6 +445,8 @@ fn ParameterGroup(
     let mut result = use_signal(|| None::<(bool, String)>);
     let refs: Vec<&Parameter> = parameters.iter().collect();
     let pending = changes(&refs, &drafts.read());
+    // Typed values not saved yet: leaving Settings asks first.
+    super::settings_navigation::use_unsaved_changes(name.clone(), !drafts.read().is_empty());
     let group_parameters = parameters.clone();
     let group_name = name.clone();
     let save = move |_| {

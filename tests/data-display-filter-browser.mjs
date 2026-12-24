@@ -19,7 +19,7 @@ fixture+=`try {
   {id:'OX_TANK_PRESSURE',label:'Ox tank',channels:['Tank pressure'],chart:{enabled:true}}
  ];
  const context=await browser.newContext({viewport:{width:1440,height:1000}});
- await context.addInitScript(({session,origin})=>{if(sessionStorage.getItem('gs-test-seeded'))return;sessionStorage.setItem('gs-test-seeded','1');localStorage.setItem('navigation-style','sidebar');localStorage.setItem('settings-client-section','data');localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'ui-token',session,remember_me:true}}]}));},{session,origin});
+ await context.addInitScript(({session,origin})=>{if(sessionStorage.getItem('gs-test-seeded'))return;sessionStorage.setItem('gs-test-seeded','1');localStorage.setItem('navigation-style','sidebar');localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'ui-token',session,remember_me:true}}]}));},{session,origin});
  let socket;const commands=[],errors=[];
  await context.routeWebSocket(url=>url.pathname==='/_dioxus',()=>{});
  await context.routeWebSocket(url=>url.pathname==='/ws',s=>{socket=s;s.onMessage(data=>commands.push(data));});
@@ -34,7 +34,7 @@ fixture+=`try {
  // a few hundred ms apart reads them to about 1e-4.
  const readoutShows=value=>page.waitForFunction(([v])=>[...document.querySelectorAll('*')].some(e=>e.childElementCount===0&&/^\\d+\\.\\d{4}$/.test(e.textContent.trim())&&Math.abs(parseFloat(e.textContent)-v)<0.001&&!e.closest('.gs26-settings,.gs26-dashboard-card')),[value],{timeout:10000});
  const telemetry=async()=>{await page.getByRole('link',{name:'Telemetry',exact:true}).click();await page.getByRole('button',{name:'Chamber',exact:true}).click();};
- const settings=async()=>{await page.getByRole('link',{name:'Settings',exact:true}).click();await page.locator('[data-filter-group="COMBUSTION_CHAMBER_PRESSURE"]').waitFor();};
+ const settings=async()=>{await page.getByRole('link',{name:'Settings',exact:true}).click();await page.locator('[data-settings-scope=client],'+'[data-settings-tab=data]').first().waitFor();if(await page.locator('[data-settings-scope=client]').count())await page.locator('[data-settings-scope=client]').click();await page.locator('[data-settings-tab=data]').click();await page.locator('[data-filter-group="COMBUSTION_CHAMBER_PRESSURE"]').waitFor();};
  const close=()=>page.getByRole('button',{name:'Close',exact:true}).first().click();
  const group=page.locator('[data-filter-group="COMBUSTION_CHAMBER_PRESSURE"]'),select=group.locator('select');
 

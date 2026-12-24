@@ -4,10 +4,10 @@
 //! No permanent badge: a problem (no pad set, no GPS fix, permission off,
 //! reports not arriving, inside the geofence, lock active or overridden) is a
 //! one-shot toast when it starts, from the reporter loop (which runs whether
-//! or not anything renders). The status, the override, this device's
-//! settings and the station's settings all live in Settings > Ground Station
-//! > Safety; a blocked control says why itself (the station's disabled
-//! reason).
+//! or not anything renders). The status, the override and the station's
+//! settings live in Settings > Ground Station > Safety, this device's choices
+//! in Settings > Client > Account; a blocked control says why itself (the
+//! station's disabled reason).
 use super::igt_view::ConfirmDialog;
 use super::layout::ThemeConfig;
 use super::proximity_lock::{self as model, *};
@@ -628,7 +628,7 @@ fn PermissionAsk(own: OwnView) -> Element {
                 if upgrade {
                     "Allow location \"Always\" / \"All the time\" so it keeps reporting while the app is in the background; otherwise it reports only while open."
                 } else {
-                    "{platform_note(platform())} You can opt out at any time in Settings > Ground Station > Safety; denying location counts as opting out."
+                    "{platform_note(platform())} You can opt out at any time in Settings > Client > Account; denying location counts as opting out."
                 }
             }
             div { style: "display:flex;gap:8px;flex-wrap:wrap;",

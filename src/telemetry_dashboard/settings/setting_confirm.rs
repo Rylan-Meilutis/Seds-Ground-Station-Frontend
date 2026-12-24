@@ -610,7 +610,7 @@ pub(crate) fn PointerConfirm(
     }
 }
 
-const DIALOG_CSS: &str = r#"
+pub(super) const DIALOG_CSS: &str = r#"
 .gs26-setting-confirm-backdrop{position:fixed;inset:0;z-index:200001;background:#000a;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box}
 .gs26-setting-confirm{width:min(100%,480px);max-height:90vh;overflow:auto;background:var(--gs26-panel-background,#142534);color:var(--gs26-app-text,#e5e7eb);border:1px solid var(--gs26-border,#526579);border-radius:14px;padding:20px;box-sizing:border-box;box-shadow:0 12px 60px #0008}
 .gs26-setting-confirm h2{margin:0 0 12px;font-size:19px;line-height:1.3;overflow-wrap:anywhere}

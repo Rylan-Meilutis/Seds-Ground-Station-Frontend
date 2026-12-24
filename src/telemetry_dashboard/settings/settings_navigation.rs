@@ -42,26 +42,6 @@ impl StationSection {
         Self::PhysicalPanel,
         Self::Power,
     ];
-    pub(super) fn parse(value: &str) -> Self {
-        match value {
-            "motor" => Self::Motor,
-            "flight" => Self::Flight,
-            "weather" => Self::Weather,
-            "loadcells" => Self::Loadcells,
-            "sequences" => Self::Sequences,
-            "network" => Self::Network,
-            "safety" => Self::Safety,
-            "mode" => Self::Mode,
-            // The former Administration page: its first category.
-            "users" | "administration" => Self::Users,
-            "pairing" => Self::Pairing,
-            "locations" => Self::Locations,
-            "sequence_access" => Self::SequenceAccess,
-            "physical_panel" => Self::PhysicalPanel,
-            "power" => Self::Power,
-            _ => Self::Mission,
-        }
-    }
     pub(super) fn key(self) -> &'static str {
         match self {
             Self::Mission => "mission",
@@ -141,30 +121,65 @@ pub(super) fn normalize_scope(value: &str) -> &'static str {
         "client"
     }
 }
+// Where Settings is open lives in memory only: it survives a trip to the
+// background, a reconnect and the layout editor, and a new start of the app
+// or a deliberate close always begins at the root on Client (msg122, msg167).
+// Older versions saved it; those keys are removed and never read.
+const LEGACY_NAVIGATION_KEYS: [&str; 4] = [
+    "settings-scope",
+    "station-settings-section",
+    "station-settings-open",
+    "settings-client-section",
+];
+fn forget_legacy_navigation() {
+    for key in LEGACY_NAVIGATION_KEYS {
+        if super::persist::get_string(key).is_some() {
+            super::persist::_remove(key);
+        }
+    }
+}
 pub(super) static SCOPE: GlobalSignal<String> = Signal::global(|| {
-    normalize_scope(&super::persist::get_string("settings-scope").unwrap_or_default()).into()
+    forget_legacy_navigation();
+    "client".into()
 });
-pub(super) static SECTION: GlobalSignal<StationSection> = Signal::global(|| {
-    StationSection::parse(
-        &super::persist::get_string("station-settings-section").unwrap_or_default(),
-    )
-});
+pub(super) static SECTION: GlobalSignal<StationSection> =
+    Signal::global(|| StationSection::Mission);
+/// The open Client section; empty for the list of sections.
+pub(super) static CLIENT_SECTION: GlobalSignal<String> = Signal::global(String::new);
 pub(in crate::telemetry_dashboard) static CALIBRATION_REQUEST: GlobalSignal<u64> =
     Signal::global(|| 0);
+/// Whether a side (Client or Ground Station) has been entered. False on a
+/// station's dashboard: the first page is the choice between the two.
+pub(super) static CHOSEN: GlobalSignal<bool> = Signal::global(|| false);
+/// Whether this Settings opened on a station's dashboard (the choice page
+/// exists). Captured when Settings opens: a connection that comes or goes
+/// while it is open applies the next time it opens.
+pub(super) static NAV_CONNECTED: GlobalSignal<bool> = Signal::global(|| false);
+/// A wide window: the side's list stays beside the open page.
+pub(in crate::telemetry_dashboard) static WIDE: GlobalSignal<bool> = Signal::global(|| false);
+/// Enters a side (Client or Ground Station).
 pub(in crate::telemetry_dashboard) fn select_scope(scope: &str) {
     let scope = normalize_scope(scope);
     clear_file_details_focus();
-    super::persist::set_string("settings-scope", scope);
-    *SCOPE.write() = scope.into();
+    if SCOPE.peek().as_str() != scope {
+        *SCOPE.write() = scope.into();
+    }
+    if !*CHOSEN.peek() {
+        *CHOSEN.write() = true;
+    }
+}
+/// The first page: the Client / Ground Station choice on a station's
+/// dashboard, otherwise the Client list.
+#[cfg(test)]
+pub(super) fn at_choice() -> bool {
+    *NAV_CONNECTED.read() && !*CHOSEN.read()
 }
 /// Whether a Ground Station category's page is open (false: the list of
 /// categories, like Client settings).
-pub(super) static SECTION_OPEN: GlobalSignal<bool> =
-    Signal::global(|| super::persist::get_string("station-settings-open").as_deref() == Some("1"));
+pub(super) static SECTION_OPEN: GlobalSignal<bool> = Signal::global(|| false);
 /// Opens a Ground Station category's page.
 pub(in crate::telemetry_dashboard) fn select_section(section: StationSection) {
     clear_file_details_focus();
-    super::persist::set_string("station-settings-section", section.key());
     *SECTION.write() = section;
     *SECTION_OPEN.write() = true;
 }
@@ -172,6 +187,143 @@ pub(in crate::telemetry_dashboard) fn select_section(section: StationSection) {
 pub(super) fn close_section() {
     clear_file_details_focus();
     *SECTION_OPEN.write() = false;
+}
+/// Opens one Client section (tests start on a section this way).
+#[cfg(test)]
+pub(in crate::telemetry_dashboard) fn open_client_section(section: &str) {
+    select_scope("client");
+    *CLIENT_SECTION.write() = section.to_owned();
+}
+/// Whether Settings shows a section page (false: a list).
+#[cfg(test)]
+pub(super) fn in_section() -> bool {
+    if SCOPE.read().as_str() == "station" {
+        *SECTION_OPEN.read()
+    } else {
+        !CLIENT_SECTION.read().is_empty()
+    }
+}
+/// Back: one level up. A page goes to its side's list; a side's list to
+/// the choice page (on a station's dashboard).
+pub(super) fn go_back() {
+    let in_page = if SCOPE.peek().as_str() == "station" {
+        *SECTION_OPEN.peek()
+    } else {
+        !CLIENT_SECTION.peek().is_empty()
+    };
+    if in_page && !*WIDE.peek() {
+        go_to_side();
+    } else if *NAV_CONNECTED.peek() {
+        go_to_choice();
+    }
+}
+/// The open side's list.
+pub(super) fn go_to_side() {
+    clear_file_details_focus();
+    if SCOPE.peek().as_str() == "station" {
+        close_section();
+    } else if !CLIENT_SECTION.peek().is_empty() {
+        *CLIENT_SECTION.write() = String::new();
+    }
+}
+/// The choice page (on a station's dashboard).
+pub(super) fn go_to_choice() {
+    go_to_side();
+    if SCOPE.peek().as_str() == "station" && *SECTION_OPEN.peek() {
+        *SECTION_OPEN.write() = false;
+    }
+    if *CHOSEN.peek() {
+        *CHOSEN.write() = false;
+    }
+}
+/// Forms in Settings with changes that are not saved yet, by name. Leaving
+/// the page with Back, the path or Close asks first, so nothing is lost
+/// silently (msg122).
+pub(super) static UNSAVED: GlobalSignal<std::collections::BTreeSet<String>> =
+    Signal::global(std::collections::BTreeSet::new);
+/// Marks a form as holding unsaved changes while `dirty` is true and while
+/// it is shown.
+pub(super) fn use_unsaved_changes(name: String, dirty: bool) {
+    let key = use_hook(|| name.clone());
+    use_effect(use_reactive((&dirty,), {
+        let key = key.clone();
+        move |(dirty,)| {
+            let held = UNSAVED.peek().contains(&key);
+            if dirty && !held {
+                UNSAVED.write().insert(key.clone());
+            } else if !dirty && held {
+                UNSAVED.write().remove(&key);
+            }
+        }
+    }));
+    use_drop(move || {
+        if UNSAVED.peek().contains(&key) {
+            UNSAVED.write().remove(&key);
+        }
+    });
+}
+/// Where a guarded leave goes once the user discards the changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Leave {
+    /// One level up (Back).
+    Back,
+    /// The choice page.
+    Root,
+    /// The open side's list.
+    Side,
+    Close,
+}
+/// A leave waiting for the user's answer about unsaved changes.
+pub(super) static LEAVE_REQUEST: GlobalSignal<Option<Leave>> = Signal::global(|| None);
+/// Whether a form in Settings holds unsaved changes.
+pub(in crate::telemetry_dashboard) fn has_unsaved() -> bool {
+    !UNSAVED.peek().is_empty()
+}
+/// Closing Settings from outside its header (the backdrop): asks first when a
+/// form holds unsaved changes. Returns true when Settings may close now.
+pub(in crate::telemetry_dashboard) fn may_close_now() -> bool {
+    if has_unsaved() {
+        *LEAVE_REQUEST.write() = Some(Leave::Close);
+        false
+    } else {
+        true
+    }
+}
+/// "Settings" in the path: the root on Client.
+pub(super) fn go_to_root() {
+    go_to_choice();
+}
+/// A deliberate close forgets the place: the next open starts at the root
+/// on Client. Direct links set their place just before they open Settings.
+/// Client > General > "Reopen Settings where I left off" (off by default):
+/// when on, a close keeps the open page for the next open.
+pub(super) const REOPEN_WHERE_LEFT_KEY: &str = "settings-reopen-where-left";
+pub(super) static REOPEN_WHERE_LEFT: GlobalSignal<bool> =
+    Signal::global(|| super::persist::get_string(REOPEN_WHERE_LEFT_KEY).as_deref() == Some("1"));
+pub(super) fn set_reopen_where_left(on: bool) {
+    *REOPEN_WHERE_LEFT.write() = on;
+    super::persist::set_string(REOPEN_WHERE_LEFT_KEY, if on { "1" } else { "0" });
+}
+pub(in crate::telemetry_dashboard) fn forget_place() {
+    clear_file_details_focus();
+    if LEAVE_REQUEST.peek().is_some() {
+        *LEAVE_REQUEST.write() = None;
+    }
+    if *REOPEN_WHERE_LEFT.peek() {
+        return;
+    }
+    if *CHOSEN.peek() {
+        *CHOSEN.write() = false;
+    }
+    if SCOPE.peek().as_str() != "client" {
+        *SCOPE.write() = "client".into();
+    }
+    if !CLIENT_SECTION.peek().is_empty() {
+        *CLIENT_SECTION.write() = String::new();
+    }
+    if *SECTION_OPEN.peek() {
+        *SECTION_OPEN.write() = false;
+    }
 }
 /// Open the procedure page without changing remembered settings preferences.
 pub(super) fn open_calibration() {
@@ -234,14 +386,6 @@ fn open_station_category(section: StationSection, scroll_pairing: bool) {
     let request = (*STATION_PAIRING_REQUEST.peek()).saturating_add(1);
     *STATION_PAIRING_SCROLL.write() = scroll_pairing;
     *STATION_PAIRING_REQUEST.write() = request;
-}
-/// The client settings tab that used to hold this device's proximity
-/// settings; a saved one now opens Ground Station > Safety.
-pub(super) const LEGACY_PROXIMITY_TAB: &str = "proximity";
-/// Opens Ground Station > Safety (the proximity lock's home).
-pub(in crate::telemetry_dashboard) fn open_safety_settings() {
-    select_scope("station");
-    select_section(StationSection::Safety);
 }
 static STATION_PAIRING_SCROLL: GlobalSignal<bool> = Signal::global(|| false);
 pub(super) fn open_station_pairing() {
@@ -671,13 +815,9 @@ mod tests {
         );
     }
     #[test]
-    fn unknown_preferences_fall_back_without_new_configuration() {
+    fn unknown_scopes_fall_back_and_section_labels_are_distinct() {
         assert_eq!(normalize_scope("unknown"), "client");
         assert_eq!(normalize_scope("station"), "station");
-        assert_eq!(StationSection::parse("unknown"), StationSection::Mission);
-        for section in StationSection::ALL {
-            assert_eq!(StationSection::parse(section.key()), section);
-        }
         let labels: std::collections::HashSet<_> =
             StationSection::ALL.iter().map(|s| s.label()).collect();
         assert_eq!(
@@ -781,13 +921,108 @@ mod station_pairing_link_tests {
         assert!(StationSection::Mission.offered(false, true));
     }
     #[test]
-    fn a_remembered_administration_page_opens_its_first_category() {
-        assert_eq!(
-            StationSection::parse("administration"),
-            StationSection::Users
-        );
-        for section in StationSection::ALL {
-            assert_eq!(StationSection::parse(section.key()), section);
+    fn back_goes_one_level_up_and_a_close_forgets_the_place() {
+        let mut dom = VirtualDom::new(|| rsx! {});
+        dom.rebuild_in_place();
+        dom.in_runtime(|| {
+            assert_eq!(&*SCOPE.peek(), "client");
+            assert!(!in_section());
+            open_client_section("layout");
+            assert!(in_section());
+            go_back();
+            assert!(!in_section());
+            assert_eq!(&*SCOPE.peek(), "client");
+            // A direct link lands on its page; Back returns to that scope's list.
+            open_station_positions();
+            assert!(in_section());
+            go_back();
+            assert_eq!(&*SCOPE.peek(), "station");
+            assert!(!*SECTION_OPEN.peek());
+            // Closing from a deep page: the next open starts at the root on Client.
+            select_section(StationSection::Safety);
+            forget_place();
+            assert_eq!(&*SCOPE.peek(), "client");
+            assert!(!*SECTION_OPEN.peek());
+            assert!(CLIENT_SECTION.peek().is_empty());
+            open_client_section("general");
+            go_to_root();
+            assert!(!in_section());
+            // On a station's dashboard the first page is the choice: Back
+            // from a side's list returns to it, and a close starts there.
+            *NAV_CONNECTED.write() = true;
+            forget_place();
+            assert!(at_choice());
+            select_scope("station");
+            assert!(!at_choice());
+            select_section(StationSection::Safety);
+            go_back();
+            assert!(
+                !*SECTION_OPEN.peek() && !at_choice(),
+                "a page goes to its list"
+            );
+            go_back();
+            assert!(at_choice(), "a list goes to the choice");
+            select_scope("client");
+            open_client_section("map");
+            go_to_root();
+            assert!(at_choice() && !in_section());
+            // A wide window keeps the list beside the page: Back goes to the choice.
+            select_scope("client");
+            open_client_section("map");
+            *WIDE.write() = true;
+            go_back();
+            assert!(at_choice());
+            *WIDE.write() = false;
+            *NAV_CONNECTED.write() = false;
+        });
+    }
+    #[test]
+    fn places_saved_by_older_versions_are_removed_and_never_read() {
+        for key in LEGACY_NAVIGATION_KEYS {
+            super::super::persist::set_string(key, "station");
         }
+        let mut dom = VirtualDom::new(|| rsx! {});
+        dom.rebuild_in_place();
+        dom.in_runtime(|| {
+            assert_eq!(&*SCOPE.peek(), "client");
+            assert!(!*SECTION_OPEN.peek());
+            assert!(CLIENT_SECTION.peek().is_empty());
+        });
+        for key in LEGACY_NAVIGATION_KEYS {
+            assert_eq!(super::super::persist::get_string(key), None, "{key}");
+        }
+    }
+    #[test]
+    fn a_form_with_unsaved_changes_holds_every_way_out_until_it_is_answered() {
+        fn dirty_form() -> Element {
+            use_unsaved_changes("Fill system supply".into(), true);
+            rsx! {}
+        }
+        fn clean_form() -> Element {
+            use_unsaved_changes("Fill system supply".into(), false);
+            rsx! {}
+        }
+        let mut dom = VirtualDom::new(dirty_form);
+        dom.rebuild_in_place();
+        dom.render_immediate_to_vec();
+        dom.in_runtime(|| {
+            assert!(has_unsaved());
+            assert!(UNSAVED.peek().contains("Fill system supply"));
+            // The backdrop asks instead of closing.
+            assert!(!may_close_now());
+            assert_eq!(*LEAVE_REQUEST.peek(), Some(Leave::Close));
+            // A deliberate close that went ahead clears the question.
+            forget_place();
+            assert_eq!(*LEAVE_REQUEST.peek(), None);
+        });
+        drop(dom);
+        let mut dom = VirtualDom::new(clean_form);
+        dom.rebuild_in_place();
+        dom.render_immediate_to_vec();
+        dom.in_runtime(|| {
+            assert!(!has_unsaved());
+            assert!(may_close_now());
+            assert_eq!(*LEAVE_REQUEST.peek(), None);
+        });
     }
 }

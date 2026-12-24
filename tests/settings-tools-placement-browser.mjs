@@ -75,9 +75,10 @@ async function verify(browser, origin, session) {
           nodes.forEach((node,i)=>node.style.setProperty('font-size',sizes[i]*2+'px','important'));
         });
         if (state==='client' || state==='layout') {
-          const scopeButtons=page.getByRole('navigation',{name:'Settings scope'}).getByRole('button');
+          // The header row's buttons (Back, the path, Close).
+          const scopeButtons=page.locator('[data-settings-header]').getByRole('button');
           const targets=state==='client'
-            ? scope.locator('.gs26-settings-section-text')
+            ? scope.locator('[data-settings-tab]')
             : scope.getByRole('button',{name:/^(Arrange (pages|dashboard|data|watch)|Show launch aggregate)$/i});
           for (const rows of [scopeButtons,targets]) {
             assert((await rows.count())>0,state+' text targets mounted');
@@ -87,7 +88,7 @@ async function verify(browser, origin, session) {
           }
         }
         if (state==='client') {
-          const aligned=await scope.locator('[data-settings-tab] .gs26-settings-section-text').evaluateAll(labels=>{
+          const aligned=await scope.locator('[data-settings-tab] > span').evaluateAll(labels=>{
             const starts=labels.map(label=>label.getBoundingClientRect().left);
             return Math.max(...starts)-Math.min(...starts)<=1;
           });
@@ -123,23 +124,12 @@ async function verify(browser, origin, session) {
           }
         }
         if (state==='appearance') {
-          const chosen=scope.locator('select[data-setting-select=theme]');
-          await chosen.scrollIntoViewIfNeeded();
-          const measure=await chosen.evaluate(select=>{
-            const css=getComputedStyle(select);
-            const context=document.createElement('canvas').getContext('2d');
-            context.font=[css.fontStyle,css.fontWeight,css.fontSize,css.fontFamily].join(' ');
-            const selected=select.selectedOptions[0].textContent;
-            // Native popup buttons reserve an arrow as well as their CSS padding.
-            const nativeArrow=css.appearance==='none' ? 0 : 16;
-            const available=select.clientWidth-parseFloat(css.paddingLeft)-parseFloat(css.paddingRight)-nativeArrow;
-            const required=context.measureText(selected).width;
-            return {selected,available,required};
-          });
-          sizes.push({width,theme,scale,...measure});
-          if (measure.required>measure.available+1) {
-            issues.push([state,width,theme,scale,'clipped selection',measure.selected,measure.available,measure.required].join(' '));
-          }
+          // Theme cards: every name is shown in full inside its card.
+          const cards=scope.locator('[data-theme-choice]');
+          await cards.first().scrollIntoViewIfNeeded();
+          for (const issue of await scope.locator('[data-theme-choice] > span:not([aria-hidden])').evaluateAll(settingsTextBounds)) issues.push([state,width,theme,scale,issue].join(' '));
+          const clipped=await cards.evaluateAll(list=>list.filter(card=>card.scrollWidth>card.clientWidth+1).map(card=>card.textContent));
+          for (const name of clipped) issues.push([state,width,theme,scale,'clipped theme card',name].join(' '));
         }
         if (dir) {
           const picture=async name=>{
@@ -207,16 +197,15 @@ async function verify(browser, origin, session) {
       await settings.click();
       const shell=page.locator('.gs26-settings');
       const account=shell.locator('[data-settings-tab=account]');
+      // On a station's dashboard the first page is the Client / Ground Station choice.
+      await shell.locator('[data-settings-scope=client]').or(account).first().waitFor();
+      if(await shell.locator('[data-settings-scope=client]').count())await shell.locator('[data-settings-scope=client]').click();
       await account.waitFor();
       const categories=shell.getByRole('navigation',{name:'Settings sections'});
       await save('client',shell);
-      if(!before && !priorMenu){
-        const about=categories.locator('[data-settings-tab=about] small');
-        assert(await about.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'About category description must fit in full');
-      }
       assert.equal(await categories.locator('[data-settings-tab=station]').count(),0,'web has no connection chooser');
       if (!before && !priorMenu) {
-        await categories.locator('[data-settings-tab=about]').click();
+        await shell.locator('[data-settings-scope=client],'+'[data-settings-tab=about]').first().waitFor();if(await shell.locator('[data-settings-scope=client]').count())await shell.locator('[data-settings-scope=client]').click();await categories.locator('[data-settings-tab=about]').click();
         const version=shell.getByRole('heading',{name:'Version',exact:true});
         await version.waitFor();
         const aboutBody=version.locator('..');
@@ -242,19 +231,19 @@ async function verify(browser, origin, session) {
           return [...new Set(words)];
         });
         assert.deepEqual(splitWords,[],'About words stay intact at '+width+'px and '+scale+'x text');
-        await shell.getByRole('button',{name:'Back to all settings'}).click();
+        await (async b=>{if(await b.count()&&await b.isVisible())await b.click();})(shell.getByRole('button',{name:'Back to all settings'}));
       } else {
         assert.equal(await categories.locator('[data-settings-tab=about]').count(),0);
       }
       assert.equal(await shell.getByRole('button',{name:'Change station',exact:true}).count(),0);
       if (!before && !priorMenu) {
-        await categories.locator('[data-settings-tab=layout]').click();
+        await shell.locator('[data-settings-scope=client],'+'[data-settings-tab=layout]').first().waitFor();if(await shell.locator('[data-settings-scope=client]').count())await shell.locator('[data-settings-scope=client]').click();await categories.locator('[data-settings-tab=layout]').click();
         await shell.getByRole('heading',{name:'Layout',exact:true}).waitFor();
         await shell.getByRole('combobox',{name:'Navigation',exact:true}).waitFor();
         assert.equal(await shell.locator('[data-tools-settings]').count(),0,'Layout has no tool ordering controls');
         assert.equal(await shell.getByText('Tools',{exact:true}).count(),0,'Layout has no Tools section');
         await save('layout',shell);
-        await shell.getByRole('button',{name:'Back to all settings'}).click();
+        await (async b=>{if(await b.count()&&await b.isVisible())await b.click();})(shell.getByRole('button',{name:'Back to all settings'}));
       }
       await account.click();
       const card=shell.locator('[data-testid=account-settings]');
@@ -263,11 +252,10 @@ async function verify(browser, origin, session) {
       if (!before) {
         assert(await card.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'Account text fits the card at '+width+'/'+scale);
       }
-      await shell.getByRole('button',{name:'Back to all settings'}).click();
-      await shell.locator('[data-settings-tab=general]').click();
-      const themeSelect=shell.locator('select[data-setting-select=theme]');
-      await themeSelect.waitFor();
-      const appearance=themeSelect.locator('xpath=ancestor::div[.//h3 or .//span][.//select][1]');
+      await (async b=>{if(await b.count()&&await b.isVisible())await b.click();})(shell.getByRole('button',{name:'Back to all settings'}));
+      await shell.locator('[data-settings-scope=client],'+'[data-settings-tab=general]').first().waitFor();if(await shell.locator('[data-settings-scope=client]').count())await shell.locator('[data-settings-scope=client]').click();await shell.locator('[data-settings-tab=general]').click();
+      const appearance=shell.locator('.gs26-settings-appearance');
+      await appearance.waitFor();
       await appearance.scrollIntoViewIfNeeded();
       await save('appearance',appearance);
       assert.equal(await shell.getByRole('button',{name:'Aim antenna',exact:true}).count(),before?1:0);

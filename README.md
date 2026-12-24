@@ -62,9 +62,13 @@ name show their positions in the list. The new value appears after the station
 accepts the change. A refusal keeps the last confirmed value. **Reload**
 reads the current list again.
 
-Both scopes open at a list of categories (icon, title, one-line summary), each
-opening its own page with **‹ All station settings** (or **‹ All settings**) to
-go back; choosing the Ground Station scope again returns to its list. The
+Settings is organised as pages, like a phone's own settings. On a station's dashboard the first page is the choice between **Client** and **Ground Station**. Away from a station, Settings opens straight on the Client list. Each side is a short list of single-line rows (icon and title) in groups with small headings. Client: Account and General; Device (Layout, Map, Keyboard, Watch); Data and telemetry (Telemetry, Data, History); App (Station, Maintenance, About). Ground Station: Fill & launch and Motor; Hardware; Flight and weather; Station; Administration. A row whose page has several parts has a caret (˅) that lists them in place; a part opens the page at that part. A row's tooltip names what the page holds.
+
+On a phone each row opens its page. One thin header row holds Back (‹), the path (for example Settings › Client › General) and Close. Back, Escape and the system Back (Android's back gesture, a browser's Back button) go up one level; on the first page they close Settings. On a wide window (900 px or more) the side's list stays on the left with the open page on the right (General, or the first Ground Station page, when nothing is open), and "‹ Settings" at the top of the list returns to the choice.
+
+Close returns to the page Settings was opened from. Settings opens on its first page every time, unless **Settings → Client → General → Reopen Settings where I left off** is on. That keeps the open page for the next open while the app runs, but not across a restart (off by default). Settings stays open while the app is in the background. A station connection that starts or ends while Settings is open applies the next time Settings opens. Typed values that are not saved are never dropped silently: Back, the path, Close and a tap outside Settings ask first ("Keep editing" is the default). Footnotes under the list say where settings are kept ("Saved on this device", "Shared by every client of this station") and show the station's operating mode.
+
+The
 Ground Station categories are **Fill & launch** (flight profile, fill targets,
 fill system supply), **Loadcells** (automatic zeroing, DAQ input,
 fill cutoff source, MCP3564R reference), **Sequences & limits**, **Flight**,
@@ -780,9 +784,9 @@ The Loadcells source picker can also use station-authored names and help. Older 
 
 ## Settings, Cache, And Map Prefetch
 
-The Settings overlay is split into tabs:
+The Settings pages (Client side):
 
-- `General` groups language, time format, theme (a drop-down of the Ground Station theme and the built-in presets) and, in the phone apps, lock screen status controls.
+- `General` groups viewing mode, language, time format, reopening Settings where you left off, Appearance (theme cards with colour previews and, in the installed apps, the app icon) and, in the phone apps, lock screen status controls.
 - `Map` groups map header, manual location/heading, and map tile prefetch controls.
 - `Telemetry` groups network, remote alert acknowledgement, chart, and calibration capture controls.
 - `Data` sets the display filter of each data group: one drop-down per group. Its first entry, "Groundstation default (Low-pass)", follows the station's filter for that group (named in brackets, its values shown read-only underneath; "Per view" when the group's views carry different ones); the other entries pick a filter on this device, with that filter's values (window, cutoff, alpha, deadband or rate) underneath. The line under each group's name always says what the station default is. The choice applies at once, without reload, wherever the group's data is shown: the Telemetry (Data) tab's charts, readouts and overviews and the dashboard's cards (value and trend); "Raw" turns the station's filter off. Min/max extremes, the launch aggregate, raw streams, calibration, alerts, exports and recordings stay unfiltered. How filters resolve: [docs/backend-api.md](docs/backend-api.md) ("Data display filters").

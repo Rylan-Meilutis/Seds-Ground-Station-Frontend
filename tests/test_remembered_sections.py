@@ -42,6 +42,11 @@ TOGGLES_NOT_SECTIONS = {
     # A floating notice's minimize holds only for the problem it was made for:
     # a new disconnect or lost location must show expanded, never remembered.
     "telemetry_dashboard/floating_notice.rs",
+    # Settings navigation: a list row's caret shows the parts of that page as
+    # links to it (navigation, not a section). Settings forgets its place on
+    # close unless "Reopen Settings where I left off" is on, and the carets with it.
+    "telemetry_dashboard/settings/layout_settings_tab.rs",
+    "telemetry_dashboard/settings/station_settings.rs",
 }
 
 # Sections that may hold an alert, with the reason.

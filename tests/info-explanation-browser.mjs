@@ -46,14 +46,14 @@ async function verify(browser, origin, session) {
           if(await toggle.isVisible())await toggle.click();
         }
         await settings.click();
-        await page.locator('[data-settings-tab=general]').click();
-        const field = page.locator('select[data-setting-select=theme]');
+        await page.locator('[data-settings-scope=client],'+'[data-settings-tab=general]').first().waitFor();if(await page.locator('[data-settings-scope=client]').count())await page.locator('[data-settings-scope=client]').click();await page.locator('[data-settings-tab=general]').click();
+        const field = page.getByRole('radiogroup',{name:'Theme',exact:true});
         await field.waitFor();
-        const trigger = page.getByRole('button',{name:/^About Theme preset$/i});
+        const trigger = page.getByRole('button',{name:/^About Theme$/i});
         await trigger.click();
-        const dialog = page.getByRole('dialog',{name:/^Theme preset$/i});
+        const dialog = page.getByRole('dialog',{name:/^Theme$/i});
         await dialog.waitFor();
-        const value = await field.inputValue();
+        const value = await field.locator('[aria-checked=true]').getAttribute('data-theme-choice');
         const markup = await dialog.evaluate(el => ({
           text: [...el.querySelectorAll('p')].map(p=>p.textContent.trim()),
           elements:[...el.querySelectorAll('*')].map(n=>n.localName),
@@ -77,7 +77,7 @@ async function verify(browser, origin, session) {
         await dialog.waitFor();
         await dialog.getByRole('button',{name:'Close'}).press('Escape');
         await dialog.waitFor({state:'hidden'});
-        assert.equal(await field.inputValue(),value);
+        assert.equal(await field.locator('[aria-checked=true]').getAttribute('data-theme-choice'),value);
         assert.deepEqual(writes,[]);
         console.log('PASS',width,theme,scale);
       } finally { await context.close(); }

@@ -198,7 +198,11 @@ fn button_with_text(dom: &VirtualDom, text: &str) -> ElementId {
 fn assert_settings(dom: &VirtualDom, original_base: &str, original_status: &serde_json::Value) {
     let html = dioxus::ssr::render(dom);
     assert!(
-        html.contains("Pages, dashboard cards, navigation") && html.contains("Back"),
+        // Before connecting, Settings opens on the Client list (no choice
+        // page) whose Layout row holds navigation only; the header offers Close.
+        html.contains(r#"data-settings-tab="layout""#)
+            && html.contains(r#"title="Navigation""#)
+            && html.contains("Close"),
         "actual route and the Settings section list"
     );
     assert!(
@@ -492,7 +496,7 @@ async fn actual_app_content_entry_connect_settings_back_settings_has_no_panic() 
     for _ in 0..2 {
         click_button(&mut dom, "Settings");
         assert_settings(&dom, &original_base, &original_status);
-        click_button(&mut dom, "Back");
+        click_button(&mut dom, "Close");
         assert!(
             component_names(&dom)
                 .iter()

@@ -171,11 +171,11 @@ on the phone.
   every manual valve command, opening or closing (Nitrogen, Nitrous, Pilot,
   NitrogenClose, NitrousClose). Manual valve controls are never disabled or
   badged for the lock; the station enforces it.
-- **Settings > Ground Station > Safety** is the lock's single home, in three
-  cards: the status (shown with the section), this device (signed-in
-  accounts) and the station's settings (administrators only; other accounts
-  do not see the card at all, see "Settings access" in
-  [backend-contract.md](backend-contract.md)):
+- **Settings > Ground Station > Safety** holds the lock's status and the
+  station's settings (administrators only; other accounts do not see that
+  card at all, see "Settings access" in
+  [backend-contract.md](backend-contract.md)); this device's choices are in
+  **Settings > Client > Account**:
   - **Proximity lock** (`ProximityStatusPanel`, always shown): off / on and
     clear / active with the station's reason / overridden (by whom, why,
     time left) / warning; the pad (its coordinates, or "not set", with "Set in
@@ -187,10 +187,12 @@ on the phone.
     crashed device (command permission, confirm dialog) and "Count it again"
     (command permission); the device list
     (administrators remove unknown devices).
-  - **This device** (`ProximityUserSettings`): see "Taking part".
+  - **This device** (`ProximityUserSettings`, in Settings > Client >
+    Account): see "Taking part".
   - **Proximity lock settings** (`ProximityAdminSettings`): below.
-  The former client settings tab "Proximity" is gone; a saved one opens
-  Ground Station > Safety. The Actions tab has no proximity block.
+  The former client settings tab "Proximity" is gone. The Actions tab has
+  no proximity block. The explanation shown before the location request
+  names Settings > Client > Account as the place to opt out.
 - **Controls**: the station disables gated controls with the reason (shown
   at the card when someone tries it, with the lock badge before that); the commands it always allows (Abort, Pause
   and Cancel fill and the other safing commands, the exemptions) stay enabled.

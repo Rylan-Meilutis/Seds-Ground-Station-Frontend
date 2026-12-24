@@ -267,7 +267,7 @@ try {
                 console.log('PASS', theme, 'shared acknowledge and dismiss on every client, keep-local stays local, recurrence alerts again, restart needs a fresh acknowledgement');
                 // The client setting: Settings → Client → Telemetry → alerts.
                 await a.tab('Settings');
-                await a.page.locator('[data-settings-tab="telemetry"]').click();
+                await a.page.locator('[data-settings-scope=client],'+'[data-settings-tab="telemetry"]').first().waitFor();if(await a.page.locator('[data-settings-scope=client]').count())await a.page.locator('[data-settings-scope=client]').click();await a.page.locator('[data-settings-tab="telemetry"]').click();
                 const setting = a.page.locator('.gs26-alert-review-setting');
                 await setting.waitFor();
                 const off = setting.getByRole('button', {name: 'Off', exact: true});

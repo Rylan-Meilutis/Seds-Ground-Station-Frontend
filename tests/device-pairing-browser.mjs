@@ -62,7 +62,7 @@ try {
  await list.getByRole('button',{name:'Station pairing',exact:true}).click();
  const panel=page.locator('[data-device-pairing]');await panel.waitFor();
  // Beside the RRLS pairing, in the same section.
- assert.equal(await page.locator('[aria-label="Station pairing"]').count(),1,'the RRLS pairing is still there');
+ assert.equal(await page.locator('[aria-label="Station pairing"]:not([data-station-section])').count(),1,'the RRLS pairing is still there');
  await panel.getByRole('heading',{name:'Pair extra hardware',exact:true}).waitFor();
  // The station's one kind: a pressed chip with its description (no select for one option).
  const chip=panel.getByRole('button',{name:kinds[0].label,exact:true});await chip.waitFor();

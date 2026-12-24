@@ -17,7 +17,7 @@ export async function openSettingsSection(page,key){
  if(await client.count())await client.click();
  const back=page.getByRole('button',{name:'Back to all settings',exact:true});
  if(await back.count())await back.click();
- await page.locator(`[data-settings-tab="${key}"]`).click();
+ await page.locator('[data-settings-scope=client],'+`[data-settings-tab="${key}"]`).first().waitFor();if(await page.locator('[data-settings-scope=client]').count())await page.locator('[data-settings-scope=client]').click();await page.locator(`[data-settings-tab="${key}"]`).click();
 }
 export async function closeSettings(page){await page.getByRole('button',{name:'Close',exact:true}).first().click();}
 const ARRANGE={pages:'Arrange pages',dashboard:'Arrange dashboard',data:'Arrange data',watch:'Arrange watch'};

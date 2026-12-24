@@ -6,12 +6,12 @@ use std::collections::HashMap;
 
 pub use super::data_filter_settings::DataFilterSettingsRow;
 
-/// The open client Settings section ("" = the list).
-pub(in crate::telemetry_dashboard) const SETTINGS_SECTION_KEY: &str = "settings-client-section";
-
 const SETTINGS_LIST_CSS: &str = r#"
-.gs26-settings-sections{display:flex;flex-direction:column;gap:6px;margin:0 0 12px}
-.gs26-settings .gs26-settings-sections button{display:flex!important;align-items:center;gap:12px;width:100%;height:auto!important;min-height:60px!important;padding:10px 14px!important;text-align:left;border-radius:12px!important}
+/* Grouped rows, as in the phone's own Settings: one rounded group, rows split by a hairline. */
+.gs26-settings-sections{display:flex;flex-direction:column;gap:0;margin:0 0 12px;border:1px solid var(--gs-control-border,var(--gs-line));border-radius:12px;overflow:hidden}
+.gs26-settings .gs26-settings-sections button{display:flex!important;align-items:center;gap:12px;width:100%;height:auto!important;min-height:52px!important;padding:6px 12px!important;text-align:left;border:0!important;border-radius:0!important;margin:0!important}
+.gs26-settings .gs26-settings-sections button+button{border-top:1px solid var(--gs-control-border,var(--gs-line))!important}
+.gs26-settings-sections .gs26-settings-section-text small{font-size:var(--gs-text-sm,13px);color:var(--gs-text-muted)}
 .gs26-settings-sections svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;opacity:.85}
 .gs26-settings-section-text{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0}
 .gs26-settings-section-text b{font-size:15px}
@@ -32,8 +32,33 @@ const SETTINGS_LIST_CSS: &str = r#"
   .gs26-settings :is([data-testid="account-settings"],.gs26-settings-appearance){padding-inline:var(--gs-space-1)!important}
 }
 .gs26-settings-chevron{font-size:22px;color:var(--gs26-text-muted,#94a3b8)}
-.gs26-settings-subhead{display:flex;align-items:center;gap:12px;margin:0 0 12px;flex-wrap:wrap}
-.gs26-settings-subhead h2{margin:0;font-size:18px}
+/* The list (Client): small muted group headings, thin dividers between
+   groups, single-line rows; a caret expands a row's parts in place. */
+.gs26-settings-nav{display:flex;flex-direction:column;margin:0 0 8px}
+.gs26-settings-group{display:flex;flex-direction:column;padding:4px 0}
+.gs26-settings-group+.gs26-settings-group{border-top:1px solid var(--gs-control-border,var(--gs-line));margin-top:4px;padding-top:8px}
+.gs26-settings-group-title{margin:4px 8px 2px;font:600 var(--gs-text-sm,13px)/1.4 var(--gs-font);color:var(--gs-text-muted)}
+.gs26-settings-row{display:flex;align-items:center;min-width:0;border-radius:8px}
+.gs26-settings .gs26-settings-row-open{flex:1 1 auto;display:flex!important;align-items:center;gap:10px;min-width:0;width:auto;min-height:44px;height:auto!important;margin:0;padding:6px 8px!important;border:0!important;border-radius:8px!important;background:transparent!important;color:inherit;text-align:left;font-weight:500!important;white-space:normal}
+.gs26-settings .gs26-settings-row-open>span{min-width:0;overflow-wrap:anywhere;hyphens:auto}
+.gs26-settings .gs26-settings-row-open:hover{background:var(--gs-control-bg,var(--gs-surface-2))!important}
+.gs26-settings .gs26-settings-row-open[aria-current=page]{background:var(--gs-control-bg,var(--gs-surface-2))!important;box-shadow:inset 3px 0 0 var(--gs-accent,currentColor)}
+.gs26-settings-row svg{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;opacity:.85}
+.gs26-settings .gs26-settings-row-caret{flex:none;width:44px;min-height:44px;height:auto!important;margin:0;padding:0!important;border:0!important;background:transparent!important;color:var(--gs-text-muted)}
+.gs26-settings-row-caret svg{transition:transform .15s}
+.gs26-settings-row-caret[aria-expanded=true] svg{transform:rotate(180deg)}
+.gs26-settings-row .gs26-settings-chevron{flex:none;width:44px;text-align:center}
+.gs26-settings[data-wide=true] .gs26-settings-row .gs26-settings-chevron{visibility:hidden}
+.gs26-settings-subitems{list-style:none;margin:0 0 4px;padding:0 0 0 38px}
+.gs26-settings .gs26-settings-subitems button{width:100%;min-height:36px;height:auto!important;margin:0;padding:4px 8px!important;border:0!important;border-radius:6px!important;background:transparent!important;color:var(--gs-text-muted);text-align:left;font-weight:500!important;font-size:var(--gs-text-sm,13px)!important;white-space:normal}
+.gs26-settings .gs26-settings-sidebar-up{display:block;width:auto;min-height:36px;height:auto!important;margin:0 0 4px;padding:4px 8px!important;border:0!important;background:transparent!important;color:var(--gs-text-muted);font-weight:600!important}
+.gs26-settings .gs26-settings-subitems button:hover{color:inherit;background:var(--gs-control-bg,var(--gs-surface-2))!important}
+/* Wide: the list on the left, the open page on the right. */
+.gs26-settings[data-wide=true]{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:24px;align-items:start}
+.gs26-settings[data-wide=true]>*{grid-column:1/-1}
+.gs26-settings[data-wide=true]>.gs26-settings-sidebar{grid-column:1;min-width:220px;max-width:min(360px,40vw);position:sticky;top:56px}
+.gs26-settings[data-wide=true]>.gs26-settings-page{grid-column:2;min-width:0}
+.gs26-settings-page{display:flex;flex-direction:column;gap:12px;min-width:0}
 "#;
 
 #[component]
@@ -87,46 +112,22 @@ pub fn SettingsPage(
     #[props(default)] on_reset_layout: EventHandler<()>,
     #[props(default)] title: Option<String>,
     #[props(default)] station_settings: Option<Element>,
+    /// Closes Settings from its header (the header's Close button).
+    #[props(default)]
+    on_close: Option<EventHandler<()>>,
 ) -> Element {
     let _access = crate::app::session_view::use_access_stamp();
     let settings_scope = &super::settings_navigation::SCOPE;
     let mut maintenance_status = use_signal(String::new);
     let mut confirm_reset = use_signal(|| false);
-    // Empty: the section list. Otherwise the open section.
-    // Reopens on the last section (also after the layout editor closes).
-    // The former "proximity" tab now lives in Ground Station > Safety.
+    // Empty: the section list. Otherwise the open section. In memory only
+    // (settings_navigation): a deliberate close or a new start opens the root.
     let can_choose_station = !cfg!(target_arch = "wasm32") && station_chooser.is_some();
-    let saved_tab = use_hook(|| {
-        let saved = persist::get_string(SETTINGS_SECTION_KEY).unwrap_or_default();
-        if saved == "keyboard"
-            && !cfg!(all(
-                not(target_arch = "wasm32"),
-                any(
-                    target_os = "macos",
-                    target_os = "linux",
-                    target_os = "windows"
-                )
-            ))
-        {
-            String::new()
-        } else {
-            saved
-        }
-    });
-    let legacy_proximity = saved_tab == super::settings_navigation::LEGACY_PROXIMITY_TAB;
-    let mut active_settings_tab = use_signal(|| {
-        if legacy_proximity || (saved_tab == "station" && !can_choose_station) {
-            String::new()
-        } else {
-            saved_tab.clone()
-        }
-    });
-    use_hook(move || {
-        if legacy_proximity {
-            spawn(async move { super::settings_navigation::open_safety_settings() });
-        }
-    });
-    use_effect(move || persist::set_string(SETTINGS_SECTION_KEY, &active_settings_tab.read()));
+    let mut active_settings_tab = super::settings_navigation::CLIENT_SECTION.signal();
+    // The root's Sign in opens Account with its form already open.
+    let mut sign_in_from_root = use_signal(|| false);
+    let can_sign_in =
+        use_hook(try_consume_context::<crate::app::session_view::SessionView>).is_some();
     // Watch settings: signed-in users of the native phone apps whose watch
     // has the companion app only. Leave the tab if eligibility goes away.
     let watch_settings_available = super::watch_companion::use_watch_settings_available();
@@ -216,7 +217,12 @@ pub fn SettingsPage(
         theme.button_border, theme.button_background, theme.button_text
     );
 
-    let section_general = localized_copy(&language, "General", "General", "General");
+    let section_general = localized_copy(
+        &language,
+        "Language and time",
+        "Idioma y hora",
+        "Langue et heure",
+    );
     let section_appearance = localized_copy(&language, "Appearance", "Apariencia", "Apparence");
     let section_map = localized_copy(&language, "Map", "Mapa", "Carte");
     let section_network = localized_copy(&language, "Network", "Red", "Reseau");
@@ -850,75 +856,281 @@ pub fn SettingsPage(
     });
 
     let station_connected = station_settings.is_some();
+    // The header's path names the open section as the section list does.
+    let client_section_labels: Vec<(&'static str, String)> = vec![
+        ("account", "Account".to_string()),
+        ("layout", "Layout".to_string()),
+        ("general", settings_tab_general.clone()),
+        ("map", settings_tab_map.clone()),
+        ("telemetry", settings_tab_telemetry.clone()),
+        ("data", settings_tab_data.clone()),
+        ("history", settings_tab_history.clone()),
+        ("maintenance", settings_tab_maintenance.clone()),
+        ("keyboard", "Keyboard".to_string()),
+        ("watch", "Watch".to_string()),
+        ("station", "Station".to_string()),
+        ("about", "About".to_string()),
+    ];
+    let close_label = localized_copy(&language, "Close", "Cerrar", "Fermer");
+    let wide = super::settings_header::use_wide();
+    let mut expanded = use_signal(std::collections::BTreeSet::<&'static str>::new);
+    // Where Settings is. On a station's dashboard the first page is the
+    // choice between Client and Ground Station; otherwise it is the Client
+    // list. The connection is taken when Settings opens: one that comes or
+    // goes while it is open applies the next time it opens.
+    let nav_connected = use_hook(|| station_connected);
+    use_hook(move || *super::settings_navigation::NAV_CONNECTED.write() = nav_connected);
+    use_effect(move || {
+        let now = wide();
+        if *super::settings_navigation::WIDE.peek() != now {
+            *super::settings_navigation::WIDE.write() = now;
+        }
+    });
+    let choosing = nav_connected && !*super::settings_navigation::CHOSEN.read();
+    let station_side = nav_connected && !choosing && settings_scope.read().as_str() == "station";
+    let side_label = if station_side {
+        "Ground Station"
+    } else {
+        "Client"
+    };
+    let page_label = if station_side {
+        super::settings_navigation::SECTION_OPEN.read().then(|| {
+            super::settings_navigation::SECTION
+                .read()
+                .label()
+                .to_string()
+        })
+    } else {
+        let current = active_settings_tab.read().clone();
+        client_section_labels
+            .iter()
+            .find(|(key, _)| *key == current)
+            .map(|(_, label)| label.clone())
+    };
+    // Wide window: the side's list stays on the left with the open page on
+    // the right (General, or the first Ground Station page, when nothing is
+    // open). Phone: the list is a page and each row opens its page.
+    let wide_now = wide() && !choosing && on_close.is_some();
+    let side_by_side = wide_now && !station_side;
+    use_effect(use_reactive((&side_by_side,), move |(side_by_side,)| {
+        if side_by_side && active_settings_tab.peek().is_empty() {
+            active_settings_tab.set("general".to_string());
+        }
+    }));
+    use super::settings_header::Crumb;
+    use super::settings_navigation::Leave;
+    let settings_crumb = || Crumb {
+        label: title.clone(),
+        to: Leave::Root,
+    };
+    let (header_title, header_crumbs, header_current, header_back, back_label) = if choosing {
+        (title.clone(), Vec::new(), None, false, String::new())
+    } else if let Some(page) = page_label.clone() {
+        let mut crumbs: Vec<Crumb> = nav_connected.then(settings_crumb).into_iter().collect();
+        crumbs.push(Crumb {
+            label: side_label.to_string(),
+            to: Leave::Side,
+        });
+        let back = if station_side {
+            "Back to all Ground Station settings"
+        } else {
+            "Back to all settings"
+        };
+        (
+            title.clone(),
+            crumbs,
+            Some(page),
+            !wide_now,
+            back.to_string(),
+        )
+    } else if nav_connected {
+        (
+            title.clone(),
+            vec![settings_crumb()],
+            Some(side_label.to_string()),
+            !wide_now,
+            format!("Back to {title}"),
+        )
+    } else {
+        (
+            format!("{side_label} settings"),
+            Vec::new(),
+            None,
+            false,
+            String::new(),
+        )
+    };
     rsx! {
         style { {include_str!("../controls.css")} }
         style { {SETTINGS_LIST_CSS} }
         style { {super::form_controls::SETTINGS_FORM_CSS} }
-        div { class:"gs26-settings", "aria-label": "{title}", style: "--gs-control-bg:{theme.button_background};--gs-control-border:{theme.button_border};--gs-control-text:{theme.button_text};--gs-field-bg:{theme.panel_background_alt};--gs-field-text:{theme.text_primary};padding:16px; overflow:visible; font-family:var(--gs-font); color:{theme.text_primary};",
+        div { class:"gs26-settings", "aria-label": "{title}", "data-wide": if side_by_side { "true" } else { "false" }, style: "--gs-control-bg:{theme.button_background};--gs-control-border:{theme.button_border};--gs-control-text:{theme.button_text};--gs-field-bg:{theme.panel_background_alt};--gs-field-text:{theme.text_primary};padding:16px; overflow:visible; font-family:var(--gs-font); color:{theme.text_primary};",
+            if let Some(on_close) = on_close {
+                super::settings_header::SettingsHeader {
+                    title: header_title.clone(),
+                    crumbs: header_crumbs.clone(),
+                    current: header_current.clone(),
+                    show_back: header_back,
+                    back_label: back_label.clone(),
+                    close_label: close_label.clone(),
+                    on_close: move |_| { confirm_reset.set(false); on_close.call(()) },
+                }
+            }
             // Station settings exist only while connected to a station's
-            // dashboard; disconnected, Settings shows client preferences only.
-            if station_connected {
-            nav { class: "gs26-settings-scope", aria_label: "Settings scope", style: "display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px;",
-                for (scope, label) in [("client", "Client"), ("station", "Ground Station")] {
-                    button { r#type: "button", aria_pressed: settings_scope.read().as_str() == scope,
-                        style: if settings_scope.read().as_str() == scope { chip_selected.clone() } else { chip_idle.clone() },
-                        onclick: move |_| { super::settings_navigation::select_scope(scope); if scope == "station" { super::settings_navigation::close_section(); } confirm_reset.set(false); }, "{label}" }
-                }
-            }
-            }
-            if !station_connected || settings_scope.read().as_str() == "client" {
-                p { style: "color:{theme.text_muted};margin:0 0 12px;font-size:13px;display:flex;align-items:center;gap:2px;",
-                    "Saved on this device."
-                    super::info_modal::InfoButton { title: "Where settings are saved".to_string(), body: if station_connected { "These settings are saved on this device. Page layout and split view are kept per account and station.\n\nShared station settings are under Ground Station.".to_string() } else { "These settings are saved on this device. Connect to a station for its shared settings.".to_string() } }
-                }
-            {
-                let account_summary = super::account_settings::AccountView::of(crate::auth::current_session().as_ref()).summary();
-                let mut sections: Vec<(&'static str, String, String, &'static str)> = vec![
-                    ("account", "Account".to_string(), super::section_descriptions::account(&account_summary), "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M4 21c0-4 4-6 8-6s8 2 8 6"),
-                    ("layout", "Layout".to_string(), super::section_descriptions::client("layout"), "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"),
-                    ("general", settings_tab_general.clone(), super::section_descriptions::client("general"), "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1z"),
-                    ("map", settings_tab_map.clone(), super::section_descriptions::client("map"), "M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2z M9 3v16 M15 5v16"),
-                    ("telemetry", settings_tab_telemetry.clone(), super::section_descriptions::client("telemetry"), "M3 3v18h18 M5 16l4-7 4 5 6-9"),
-                    ("data", settings_tab_data.clone(), super::section_descriptions::client("data"), "M4 6h16 M4 12h16 M4 18h10"),
-                    ("history", settings_tab_history.clone(), super::section_descriptions::client("history"), "M3 12a9 9 0 1 0 3-6.7 M3 4v5h5 M12 7v5l3 3"),
-                    ("maintenance", settings_tab_maintenance.clone(), super::section_descriptions::client("maintenance"), "M14 7l3-3 3 3-3 3 M4 20l9-9 M12 4l8 8"),
-                ];
-                #[cfg(all(not(target_arch="wasm32"),any(target_os="macos",target_os="linux",target_os="windows")))]
-                sections.push(("keyboard", "Keyboard".into(), super::section_descriptions::client("keyboard"), "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"));
-                if show_watch_settings {
-                    sections.push(("watch", "Watch".to_string(), super::section_descriptions::client("watch"), "M8 2h8l1 4H7z M7 18h10l-1 4H8z M6 6h12v12H6z"));
-                }
-                if can_choose_station {
-                    sections.push(("station", "Station".to_string(), super::section_descriptions::client("station"), super::settings_navigation::StationSection::Network.icon()));
-                }
-                sections.push(("about", "About".to_string(), super::section_descriptions::client("about"), "M12 3l9 5v8l-9 5-9-5V8z M12 11v6 M12 7v1"));
-                let current = active_settings_tab.read().clone();
-                let current_label = sections.iter().find(|section| section.0 == current).map(|section| section.1.clone()).unwrap_or_default();
-                if current.is_empty() {
-                    rsx! {
-                        if station_connected {
-                            p {role:"status",class:"gs26-operating-mode", {super::station_mode::description(&super::station_mode::OPERATING_MODE.read(), crate::auth::current_status().station_role.as_deref() == Some("rrls"))} }
+            // dashboard; disconnected, Settings opens on the Client list.
+            if choosing {
+                div { class: "gs26-settings-sidebar gs26-settings-choice",
+                    if station_connected && super::account_settings::AccountView::of(crate::auth::current_session().as_ref()).user.is_none() && can_sign_in {
+                        div { style: "margin:0 0 12px;",
+                            button { r#type: "button", class: "gs-btn gs-btn--primary", "data-settings-sign-in": "",
+                                onclick: move |_| { super::settings_navigation::select_scope("client"); sign_in_from_root.set(true); active_settings_tab.set("account".to_string()); },
+                                "Sign in" }
                         }
-                        nav { class: "gs26-settings-sections", "aria-label": "Settings sections",
-                            for (key, label, summary, icon) in sections {
-                                button { key: "{key}", r#type: "button", "data-settings-tab": key,
-                                    onclick: move |_| active_settings_tab.set(key.to_string()),
-                                    svg { view_box: "0 0 24 24", "aria-hidden": "true", path { d: icon } }
-                                    span { class: "gs26-settings-section-text", b { "{label}" } small { "{summary}" } }
-                                    span { "aria-hidden": "true", class: "gs26-settings-chevron", "›" }
+                    }
+                    nav { class: "gs26-settings-nav", "aria-label": "Settings scope",
+                        div { class: "gs26-settings-group",
+                            for (scope_key, (scope, label, icon)) in crate::telemetry_dashboard::list_keys::keyed([("client", "Client", "M4 5h16v10H4z M8 19h8 M12 15v4"), ("station", "Ground Station", "M12 13v8 M8 21h8 M5 9a7 7 0 0 1 14 0 M8.5 9a3.5 3.5 0 0 1 7 0 M12 9v.01")], |(s, _, _)| s.to_string()) {
+                                div { class: "gs26-settings-row", key: "{scope_key}",
+                                    button { r#type: "button", class: "gs26-settings-row-open", "data-settings-scope": scope,
+                                        onclick: move |_| { super::settings_navigation::select_scope(scope); if scope == "station" { super::settings_navigation::close_section(); } sign_in_from_root.set(false); confirm_reset.set(false); },
+                                        svg { view_box: "0 0 24 24", "aria-hidden": "true", path { d: icon } }
+                                        span { "{label}" }
+                                    }
+                                    span { class: "gs26-settings-chevron", "aria-hidden": "true", "›" }
                                 }
                             }
                         }
                     }
-                } else {
+                    p {role:"status",class:"gs26-operating-mode gs26-settings-footnote", {super::station_mode::description(&super::station_mode::OPERATING_MODE.read(), crate::auth::current_status().station_role.as_deref() == Some("rrls"))} }
+                    p { class: "gs26-settings-footnote", "data-settings-saved-note": "",
+                        "Client settings are saved on this device."
+                        super::info_modal::InfoButton { title: "Where settings are saved".to_string(), body: "Client settings are saved on this device. Page layout and split view are kept per account and station.\n\nGround Station settings are saved on the station and shared by every client.".to_string() }
+                    }
+                }
+            } else if !station_side {
+            {
+                let account_view = super::account_settings::AccountView::of(crate::auth::current_session().as_ref());
+                let account_summary = account_view.summary();
+                let description_context = super::section_descriptions::Context::here(station_connected);
+                let mut sections: Vec<(&'static str, String, String, &'static str)> = vec![
+                    ("account", "Account".to_string(), super::section_descriptions::account(&account_summary, description_context), "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M4 21c0-4 4-6 8-6s8 2 8 6"),
+                    ("layout", "Layout".to_string(), super::section_descriptions::client("layout", description_context), "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"),
+                    ("general", settings_tab_general.clone(), super::section_descriptions::client("general", description_context), "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1z"),
+                    ("map", settings_tab_map.clone(), super::section_descriptions::client("map", description_context), "M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2z M9 3v16 M15 5v16"),
+                    ("telemetry", settings_tab_telemetry.clone(), super::section_descriptions::client("telemetry", description_context), "M3 3v18h18 M5 16l4-7 4 5 6-9"),
+                    ("data", settings_tab_data.clone(), super::section_descriptions::client("data", description_context), "M4 6h16 M4 12h16 M4 18h10"),
+                    ("history", settings_tab_history.clone(), super::section_descriptions::client("history", description_context), "M3 12a9 9 0 1 0 3-6.7 M3 4v5h5 M12 7v5l3 3"),
+                    ("maintenance", settings_tab_maintenance.clone(), super::section_descriptions::client("maintenance", description_context), "M14 7l3-3 3 3-3 3 M4 20l9-9 M12 4l8 8"),
+                ];
+                #[cfg(all(not(target_arch="wasm32"),any(target_os="macos",target_os="linux",target_os="windows")))]
+                sections.push(("keyboard", "Keyboard".into(), super::section_descriptions::client("keyboard", description_context), "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"));
+                if show_watch_settings {
+                    sections.push(("watch", "Watch".to_string(), super::section_descriptions::client("watch", description_context), "M8 2h8l1 4H7z M7 18h10l-1 4H8z M6 6h12v12H6z"));
+                }
+                if can_choose_station {
+                    sections.push(("station", "Station".to_string(), super::section_descriptions::client("station", description_context), super::settings_navigation::StationSection::Network.icon()));
+                }
+                sections.push(("about", "About".to_string(), super::section_descriptions::client("about", description_context), "M12 3l9 5v8l-9 5-9-5V8z M12 11v6 M12 7v1"));
+                let current = active_settings_tab.read().clone();
+                let current_label = sections.iter().find(|section| section.0 == current).map(|section| section.1.clone()).unwrap_or_default();
+                // The list: the root page on a phone; beside the open page on a wide screen.
+                let groups: [(Option<&'static str>, &[&'static str]); 4] = [
+                    (None, &["account", "general"]),
+                    (Some("Device"), &["layout", "map", "keyboard", "watch"]),
+                    (Some("Data and telemetry"), &["telemetry", "data", "history"]),
+                    (Some("App"), &["station", "maintenance", "about"]),
+                ];
+                if current.is_empty() || wide() {
                     rsx! {
-                        div { class: "gs26-settings-subhead",
-                            button { r#type: "button", "aria-label": "Back to all settings", onclick: move |_| active_settings_tab.set(String::new()), "‹ All settings" }
+                        div { class: "gs26-settings-sidebar",
+                        // On a station's dashboard on a wide window: back to the choice.
+                        if side_by_side && nav_connected {
+                            button { r#type: "button", class: "gs26-settings-sidebar-up", "data-settings-to-choice": "",
+                                onclick: move |_| super::settings_navigation::go_to_choice(), "‹ {title}" }
+                        }
+                        nav { class: "gs26-settings-nav", "aria-label": "Settings sections",
+                            for (group_key, (heading, keys)) in crate::telemetry_dashboard::list_keys::keyed(groups, |(h, _)| h.unwrap_or("main").to_string()) {
+                                {
+                                    let rows: Vec<_> = keys.iter().filter_map(|key| sections.iter().find(|section| section.0 == *key).cloned()).collect();
+                                    rsx! {
+                                        if !rows.is_empty() {
+                                            div { class: "gs26-settings-group", key: "{group_key}",
+                                                if let Some(heading) = heading {
+                                                    h3 { class: "gs26-settings-group-title", "{heading}" }
+                                                }
+                                                for (row_key, (key, label, summary, icon)) in crate::telemetry_dashboard::list_keys::keyed(rows, |r| r.0.to_string()) {
+                                                    {
+                                                        let items = super::section_descriptions::client_items(key, description_context);
+                                                        let open = expanded.read().contains(key);
+                                                        let here = current == key;
+                                                        rsx! {
+                                                            div { class: "gs26-settings-row", key: "{row_key}",
+                                                                button { r#type: "button", class: "gs26-settings-row-open", "data-settings-tab": key, title: "{summary}",
+                                                                    "aria-current": if here { "page" } else { "false" },
+                                                                    onclick: move |_| { sign_in_from_root.set(false); active_settings_tab.set(key.to_string()); },
+                                                                    svg { view_box: "0 0 24 24", "aria-hidden": "true", path { d: icon } }
+                                                                    span { "{label}" }
+                                                                }
+                                                                if items.len() > 1 {
+                                                                    button { r#type: "button", class: "gs26-settings-row-caret", "aria-expanded": if open { "true" } else { "false" },
+                                                                        "aria-label": "Show the parts of {label}",
+                                                                        onclick: move |_| { let mut set = expanded.write(); if !set.remove(key) { set.insert(key); } },
+                                                                        svg { view_box: "0 0 24 24", "aria-hidden": "true", path { d: "M6 9l6 6 6-6" } }
+                                                                    }
+                                                                } else {
+                                                                    span { class: "gs26-settings-chevron", "aria-hidden": "true", "›" }
+                                                                }
+                                                            }
+                                                            if open && items.len() > 1 {
+                                                                ul { class: "gs26-settings-subitems",
+                                                                    for (item_key, item) in crate::telemetry_dashboard::list_keys::keyed(items, |i| i.clone()) {
+                                                                        li { key: "{item_key}",
+                                                                            button { r#type: "button", "data-settings-subitem": "{item}",
+                                                                                onclick: {
+                                                                                    let item = item.clone();
+                                                                                    move |_| {
+                                                                                        sign_in_from_root.set(false);
+                                                                                        active_settings_tab.set(key.to_string());
+                                                                                        super::js_eval(&super::settings_header::scroll_to_part_js(&item));
+                                                                                    }
+                                                                                },
+                                                                                "{item}"
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        // Footnote, below the list: where these settings are kept.
+                        p { class: "gs26-settings-footnote", "data-settings-saved-note": "",
+                            "Saved on this device."
+                            super::info_modal::InfoButton { title: "Where settings are saved".to_string(), body: if station_connected { "These settings are saved on this device. Page layout and split view are kept per account and station.\n\nShared station settings are under Ground Station.".to_string() } else { "These settings are saved on this device. Connect to a station for its shared settings.".to_string() } }
+                        }
+                        }
+                    }
+                } else if on_close.is_none() {
+                    // Without its own header (an embedded Settings), the
+                    // section still names itself and offers the way back.
+                    rsx! {
+                        div { class: "gs-section-header",
+                            button { r#type: "button", class: "gs-btn gs-btn--ghost", "aria-label": "Back to all settings", onclick: move |_| active_settings_tab.set(String::new()), "Back" }
                             h2 { "{current_label}" }
                         }
                     }
+                } else {
+                    rsx! {}
                 }
             }
+            // The open page: beside the list on a wide screen.
+            div { class: "gs26-settings-page",
             if active_settings_tab.read().as_str() == "keyboard" {
                 {desktop_keyboard_settings()}
             }
@@ -983,7 +1195,7 @@ pub fn SettingsPage(
                 div { class: "gs26-settings-about", super::super::version_page::VersionTab { theme: theme.clone() } }
             }
             if active_settings_tab.read().as_str() == "account" {
-                super::account_settings::AccountSettings { theme: theme.clone(), station_connected }
+                super::account_settings::AccountSettings { theme: theme.clone(), station_connected, expanded: sign_in_from_root() }
                 // Per user and per device: who takes part in the station's
                 // proximity lock from here. The lock's rules stay in Ground Station > Safety.
                 if station_connected {
@@ -1060,6 +1272,13 @@ pub fn SettingsPage(
                             onclick: move |_| clock_24h.set(true),
                             "{time_format_24h}"
                         }
+                    }
+                    label { style: "display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer;", "data-settings-reopen": "",
+                        input { r#type: "checkbox", style: "width:20px;height:20px;flex:none;margin:0;",
+                            checked: *super::settings_navigation::REOPEN_WHERE_LEFT.read(),
+                            onchange: move |event| super::settings_navigation::set_reopen_where_left(event.checked()) }
+                        span { "Reopen Settings where I left off" }
+                        super::info_modal::InfoButton { title: "Reopen Settings where I left off".to_string(), body: "Off: Settings always opens at its first page (Client or Ground Station and the list of pages). On: closing Settings keeps the page you had open for the next time you open it while the app runs.".to_string() }
                     }
                 }
 
@@ -1727,15 +1946,17 @@ pub fn SettingsPage(
             }
             }
 
+            } // gs26-settings-page
             } else {
                 section { class: "gs26-ground-station-settings", "aria-label": "Ground Station settings", style: "display:grid;gap:12px;min-width:0;",
-                    p { style: "color:{theme.text_muted};margin:0;font-size:13px;display:flex;align-items:center;gap:2px;",
-                        "Shared by every client of this station."
-                        super::info_modal::InfoButton { title: "Ground Station settings".to_string(), body: "These settings are saved on the connected ground station and apply to every client.\n\nChanging them needs the matching station permission, and the station's interlocks still apply.".to_string() }
-                    }
                     if let Some(content) = station_settings.clone() {
                     {content}
                     } else { p { "Connect to a station and open its dashboard to configure shared settings." } }
+                    // Footnote: where these settings are kept.
+                    p { class: "gs26-settings-footnote",
+                        "Shared by every client of this station."
+                        super::info_modal::InfoButton { title: "Ground Station settings".to_string(), body: "These settings are saved on the connected ground station and apply to every client.\n\nChanging them needs the matching station permission, and the station's interlocks still apply.".to_string() }
+                    }
                 }
             }
             if *confirm_reset.read() {

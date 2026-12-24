@@ -16,6 +16,8 @@ pub fn NativeSettingsPage() -> Element {
     // pin editor the same persisted card model without requiring a dashboard.
     let cards = use_signal(custom_dashboard::load_cards);
     use_context_provider(|| cards);
+    // Leaving this page closes Settings: the next open starts at the root.
+    use_drop(settings_navigation::forget_place);
     let distance_units_metric = use_signal(|| {
         persist::get_string(MAP_DISTANCE_UNITS_STORAGE_KEY)
             .map(|v| v == "metric")
@@ -549,6 +551,8 @@ pub fn NativeSettingsPage() -> Element {
             },
             on_reset_app_data,
             title,
+            // Close returns to the station chooser this page was opened from.
+            on_close: move |_| { let _ = dioxus_router::navigator().push(Route::Connect {}); },
         }
     }
 }

@@ -18,6 +18,7 @@ pub(super) mod paired_settings;
 pub(super) mod section_descriptions;
 pub(super) mod setting_confirm;
 pub(super) mod settings_access;
+pub(super) mod settings_header;
 pub(super) mod settings_navigation;
 pub(super) mod station_parameters;
 pub(super) mod station_settings;

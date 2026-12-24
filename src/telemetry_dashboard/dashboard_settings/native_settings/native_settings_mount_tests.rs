@@ -72,7 +72,7 @@ fn disconnected_native_settings_mounts_pin_preferences_without_dashboard_context
     // native Settings component directly, without a dashboard or WebView.
     let mut dom = VirtualDom::new(NativeSettingsPage);
     dom.in_scope(ScopeId::ROOT, || {
-        persist::set_string(super::layout_settings_tab::SETTINGS_SECTION_KEY, "layout")
+        super::settings_navigation::open_client_section("layout")
     });
     dom.rebuild_in_place();
     let html = dioxus::ssr::render(&dom);
@@ -109,7 +109,7 @@ fn saved_card_pin_edits_roundtrip_between_native_settings_and_dashboard() {
         let key = custom_dashboard::storage_key();
         persist::set_string(&key, &saved.to_string());
         persist::set_string(&format!("{key}_defaults_version"), "3");
-        persist::set_string(super::layout_settings_tab::SETTINGS_SECTION_KEY, "layout");
+        super::settings_navigation::open_client_section("layout");
         (key, saved)
     });
     native.rebuild_in_place();
@@ -148,7 +148,11 @@ fn saved_card_pin_edits_roundtrip_between_native_settings_and_dashboard() {
     assert_eq!(persisted, expected);
     drop(dashboard);
 
+    // Settings reopens at its root; go back to Layout, where the pins live.
     let mut reopened = VirtualDom::new(NativeSettingsPage);
+    reopened.in_scope(ScopeId::ROOT, || {
+        super::settings_navigation::open_client_section("layout")
+    });
     reopened.rebuild_in_place();
     let html = dioxus::ssr::render(&reopened);
     assert!(html.contains("Saved disconnected pin"), "{html}");
@@ -169,7 +173,7 @@ fn disconnected_settings_lists_station_and_about_and_keeps_chooser_in_station() 
     let render_section = |section: &str| {
         let mut dom = VirtualDom::new(NativeSettingsPage);
         dom.in_scope(ScopeId::ROOT, || {
-            persist::set_string(super::layout_settings_tab::SETTINGS_SECTION_KEY, section);
+            super::settings_navigation::open_client_section(section);
         });
         dom.rebuild_in_place();
         dioxus::ssr::render(&dom)

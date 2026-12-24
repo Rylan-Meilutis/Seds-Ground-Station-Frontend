@@ -4,16 +4,72 @@
 //! that the marker is inside that section. Moving a control out of a section
 //! fails the test until its description is updated.
 
+/// When an item is on screen. A description never names an item that the
+/// section does not show here: the app icon only in the installed apps, the
+/// station-bound items only on a station's dashboard.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Shown {
+    Always,
+    /// Installed apps only (the browser cannot change its icon).
+    Native,
+    /// Only while Settings is open on a station's dashboard.
+    Connected,
+}
+
 /// One thing a section holds: the words shown, and the code that shows it.
 pub(super) struct Item {
     pub text: &'static str,
     /// Read only by the test that checks the section's code.
     #[cfg_attr(not(test), allow(dead_code))]
     pub marker: &'static str,
+    pub shown: Shown,
 }
 
 const fn item(text: &'static str, marker: &'static str) -> Item {
-    Item { text, marker }
+    Item {
+        text,
+        marker,
+        shown: Shown::Always,
+    }
+}
+
+const fn native_item(text: &'static str, marker: &'static str) -> Item {
+    Item {
+        text,
+        marker,
+        shown: Shown::Native,
+    }
+}
+
+const fn connected_item(text: &'static str, marker: &'static str) -> Item {
+    Item {
+        text,
+        marker,
+        shown: Shown::Connected,
+    }
+}
+
+/// Where Settings is open: what decides which items are on screen.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) struct Context {
+    pub native: bool,
+    pub connected: bool,
+}
+
+impl Context {
+    pub(super) fn here(connected: bool) -> Self {
+        Self {
+            native: !cfg!(target_arch = "wasm32"),
+            connected,
+        }
+    }
+    fn shows(self, item: &Item) -> bool {
+        match item.shown {
+            Shown::Always => true,
+            Shown::Native => self.native,
+            Shown::Connected => self.connected,
+        }
+    }
 }
 
 /// Settings > Client, by section id (layout_settings_tab.rs).
@@ -22,14 +78,14 @@ pub(super) const CLIENT: &[(&str, &[Item])] = &[
         "account",
         &[
             item("sign in or out", "AccountSettings"),
-            item("proximity lock on this device", "ProximityUserSettings"),
+            connected_item("proximity lock on this device", "ProximityUserSettings"),
         ],
     ),
     (
         "layout",
         &[
-            item("Pages", "Arrange pages"),
-            item("dashboard cards", "Arrange dashboard"),
+            connected_item("Pages", "Arrange pages"),
+            connected_item("dashboard cards", "Arrange dashboard"),
             item("navigation", "\"Navigation\""),
         ],
     ),
@@ -40,7 +96,8 @@ pub(super) const CLIENT: &[(&str, &[Item])] = &[
             item("language", "language_title"),
             item("time", "time_format_title"),
             item("theme", "theme_title"),
-            item("app icon", "AppIconSetting"),
+            native_item("app icon", "AppIconSetting"),
+            item("reopening Settings", "Reopen Settings where I left off"),
         ],
     ),
     (
@@ -186,37 +243,79 @@ pub(super) const STATION: &[(&str, &[Item])] = &[
     ),
 ];
 
-fn join(items: &[Item]) -> String {
-    let mut text = items
-        .iter()
-        .map(|item| item.text)
-        .collect::<Vec<_>>()
-        .join(", ");
+fn join<'a>(items: impl Iterator<Item = &'a Item>) -> String {
+    let mut text = items.map(|item| item.text).collect::<Vec<_>>().join(", ");
     if let Some(first) = text.get(..1) {
         text.replace_range(..1, &first.to_uppercase());
     }
     text
 }
 
-fn find(table: &[(&str, &[Item])], id: &str) -> String {
+fn find(table: &[(&str, &[Item])], id: &str, context: Context) -> String {
     table
         .iter()
         .find(|(key, _)| *key == id)
-        .map(|(_, items)| join(items))
+        .map(|(_, items)| join(items.iter().filter(|item| context.shows(item))))
         .unwrap_or_default()
 }
 
-pub(super) fn client(id: &str) -> String {
-    find(CLIENT, id)
+/// The parts of a client section, each with a capital, for the list's
+/// expandable rows.
+pub(super) fn client_items(id: &str, context: Context) -> Vec<String> {
+    parts(CLIENT, id, context)
 }
 
+fn parts(table: &[(&str, &[Item])], id: &str, context: Context) -> Vec<String> {
+    table
+        .iter()
+        .find(|(key, _)| *key == id)
+        .map(|(_, items)| {
+            items
+                .iter()
+                .filter(|item| context.shows(item))
+                .map(|item| {
+                    let mut text = item.text.to_string();
+                    if let Some(first) = text.get(..1) {
+                        text.replace_range(..1, &first.to_uppercase());
+                    }
+                    text
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The parts of a Ground Station section (its expandable row).
+pub(super) fn station_items(key: &str) -> Vec<String> {
+    parts(
+        STATION,
+        key,
+        Context {
+            native: true,
+            connected: true,
+        },
+    )
+}
+
+pub(super) fn client(id: &str, context: Context) -> String {
+    find(CLIENT, id, context)
+}
+
+/// Station sections exist only on a station's dashboard.
 pub(super) fn station(key: &str) -> String {
-    find(STATION, key)
+    find(
+        STATION,
+        key,
+        Context {
+            native: true,
+            connected: true,
+        },
+    )
 }
 
 /// Account starts with who is signed in.
-pub(super) fn account(status: &str) -> String {
-    let items = client("account");
+pub(super) fn account(status: &str, context: Context) -> String {
+    let items = client("account", context);
     let mut lower = items.clone();
     if let Some(first) = lower.get(..1) {
         lower.replace_range(..1, &first.to_lowercase());
@@ -339,9 +438,57 @@ mod tests {
             "Apogee planner, signal loss",
             "no simulations under Flight"
         );
+        let everywhere = Context {
+            native: true,
+            connected: true,
+        };
         assert_eq!(
-            account("Signed in as ada"),
+            account("Signed in as ada", everywhere),
             "Signed in as ada · sign in or out, proximity lock on this device"
         );
+    }
+
+    #[test]
+    fn a_description_leaves_out_what_is_not_on_screen_here() {
+        let browser = Context {
+            native: false,
+            connected: true,
+        };
+        let app = Context {
+            native: true,
+            connected: true,
+        };
+        let chooser = Context {
+            native: true,
+            connected: false,
+        };
+        // The browser has no app icon picker.
+        assert_eq!(
+            client("general", browser),
+            "Viewing mode, language, time, theme, reopening Settings"
+        );
+        assert_eq!(
+            client("general", app),
+            "Viewing mode, language, time, theme, app icon, reopening Settings"
+        );
+        // Before connecting, Layout has only navigation and Account no
+        // proximity lock.
+        assert_eq!(client("layout", chooser), "Navigation");
+        assert_eq!(
+            account("Not signed in", chooser),
+            "Not signed in · sign in or out"
+        );
+        // Only station-bound and native-only items are conditional.
+        for (id, items) in CLIENT {
+            for item in *items {
+                match item.marker {
+                    "AppIconSetting" => assert_eq!(item.shown, Shown::Native),
+                    "ProximityUserSettings" | "Arrange pages" | "Arrange dashboard" => {
+                        assert_eq!(item.shown, Shown::Connected, "{id}")
+                    }
+                    _ => assert_eq!(item.shown, Shown::Always, "{id}: {}", item.text),
+                }
+            }
+        }
     }
 }

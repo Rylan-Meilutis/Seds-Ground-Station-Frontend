@@ -41,7 +41,8 @@ fixture+=`try {
   return list;
  }
  const station=page=>page.locator('.gs26-ground-station-settings');
- const back=page=>page.getByRole('button',{name:'Back to all Ground Station settings',exact:true});
+ // Back is in the header on a phone; a wide window keeps the list beside the page (no Back).
+ const back=page=>({click:async()=>{const b=page.getByRole('button',{name:'Back to all Ground Station settings',exact:true});if(await b.count()&&await b.isVisible())await b.click();},waitFor:()=>page.locator('[data-settings-header] [aria-current=page]').waitFor()});
  async function fits(page,label){
   const overflow=await page.evaluate(()=>document.scrollingElement.scrollWidth-window.innerWidth);
   assert(overflow<=1,label+': no horizontal page scroll ('+overflow+')');
@@ -54,7 +55,7 @@ fixture+=`try {
  // another screen ("Open …") fails.
  async function notOnlyOpenButtons(page,label){
   const report=await station(page).evaluate(root=>{
-   const body=[...root.querySelectorAll('*')].filter(e=>!e.closest('.gs26-station-subhead,.gs26-settings-sections'));
+   const body=[...root.querySelectorAll('*')].filter(e=>!e.closest('[data-settings-header],.gs26-settings-sections'));
    const visible=e=>!!(e.offsetWidth||e.offsetHeight||e.getClientRects().length);
    const fields=body.filter(e=>visible(e)&&e.matches('input,select,textarea,details,table,ul,ol,[role=switch],[data-proximity-status]')).length;
    const buttons=body.filter(e=>visible(e)&&e.matches('button')).map(b=>(b.getAttribute('aria-label')||b.textContent||'').trim());
@@ -73,16 +74,17 @@ fixture+=`try {
   session.roles=['admin'];session.permissions.send_commands=true;
   const {context,page,errors}=await open(width,height);
   const list=await settings(page);
-  // The list: one row per category with its summary and a chevron; no pill tabs.
-  const rows=list.getByRole('button');
+  // The list: one single-line row per category (icon and title, what it holds in
+  // its tooltip), in groups; a caret lists a category's parts, else a chevron.
+  const rows=list.locator('[data-station-section]');
   assert.equal(await rows.count(),categories.length);
   for(const [index,[title,summary]] of categories.entries()){
    const row=rows.nth(index);
    assert.equal(await row.getAttribute('aria-label'),title);
-   assert.equal(await row.locator('b').innerText(),title);
-   assert.equal(await row.locator('small').innerText(),summary);
+   assert.equal((await row.innerText()).trim(),title);
+   assert.equal(await row.getAttribute('title'),summary);
    assert.equal(await row.locator('svg').count(),1,'an icon');
-   assert.equal(await row.locator('.gs26-settings-chevron').innerText(),'›');
+   assert.equal(await row.locator('xpath=..').locator('.gs26-settings-chevron, .gs26-settings-row-caret').count(),1,'a chevron or a caret');
   }
   // Rows stack one per line at every width (no wrapped rows of pills).
   const tops=await rows.evaluateAll(n=>n.map(e=>e.getBoundingClientRect()).map(r=>[Math.round(r.left),Math.round(r.width)]));
@@ -93,8 +95,8 @@ fixture+=`try {
   // Every category opens its own page, titled, and Back returns to the list.
   for(const [title] of categories){
    await list.getByRole('button',{name:title,exact:true}).click();
-   await page.locator('.gs26-station-subhead').getByRole('heading',{name:title,exact:true}).waitFor();
-   assert.equal(await list.count(),0,'the list is replaced by the page');
+   await page.locator('[data-settings-header]').getByRole('heading',{name:title,exact:true}).waitFor();
+   if(width<900)assert.equal(await list.count(),0,'on a phone the list is replaced by the page');
    await page.waitForTimeout(400);
    await fits(page,tag+' '+title);await noUppercase(page,tag+' '+title);await noBigButtonGroups(page,tag+' '+title);
    await notOnlyOpenButtons(page,tag+' '+title);
@@ -144,8 +146,8 @@ fixture+=`try {
    await page.waitForFunction(()=>{const boxes=[...document.querySelectorAll('[data-loadcell-zero] input[type=checkbox]')];return boxes.length===2&&boxes.every(b=>!b.disabled);},null,{timeout:15000});
    await page.locator('[data-setting-select="fill-cutoff-loadcell"]').waitFor();
    assert.equal(await page.locator('[data-setting-select="fill-cutoff-loadcell"]').isDisabled(),false,'fill source is a setting');
-   // Choosing the Ground Station scope again returns to the list.
-   await page.getByRole('navigation',{name:'Settings scope'}).getByRole('button',{name:'Ground Station',exact:true}).click();
+   // "Ground Station" in the path returns to the list.
+   await page.locator('[data-settings-header]').getByRole('button',{name:'Ground Station',exact:true}).click();
    await list.waitFor();
   }
   assert.deepEqual(errors,[]);await context.close();
@@ -154,7 +156,7 @@ fixture+=`try {
  // Only what the account may change (the station's /api/station/settings/access): no
  // read-only, disabled or "needs permission" rows, and no category left empty.
  const readOnlyText=/Read only|Administrator required|administrator only|requires command permission|permission is required|access is required|cannot change|An administrator (changes|can pair)|need an administrator/i;
- async function sectionsOf(list){return list.getByRole('button').evaluateAll(b=>b.map(x=>x.getAttribute('aria-label')));}
+ async function sectionsOf(list){return list.locator('[data-station-section]').evaluateAll(b=>b.map(x=>x.getAttribute('aria-label')));}
  async function visit(page,list,name,label){
   await list.getByRole('button',{name,exact:true}).click();
   const body=station(page);await back(page).waitFor();await page.waitForTimeout(1200);
@@ -247,13 +249,16 @@ fixture+=`try {
   // Dashboard views (the console's other link) are arranged in Client settings > Layout.
   assert.deepEqual(errors,[]);await context.close();
  }
- // A remembered "administration" page (the old console's place) opens its first category.
+ // A place saved by an older version (the old console's page) is ignored and removed:
+ // Settings always opens at its root on Client.
  {
   const {context,page,errors}=await open(1280,1000);
   await page.evaluate(()=>{localStorage.setItem('settings-scope','station');localStorage.setItem('station-settings-section','administration');localStorage.setItem('station-settings-open','1');});
   await page.reload();
   const link=page.locator('a[aria-label="Settings"]').first();await link.waitFor({state:'attached',timeout:60000});await link.click();
-  try{await page.locator('.gs26-station-subhead').getByRole('heading',{name:'Users and permissions',exact:true}).waitFor({timeout:15000});}catch(e){console.error('PAGE',(await station(page).innerText()).slice(0,600));throw e;}
+  await page.getByRole('navigation',{name:'Settings scope'}).getByRole('button',{name:'Client',exact:true}).waitFor();
+  assert.equal(await page.locator('[data-settings-back]').count(),0,'the root has no Back');
+  assert.deepEqual(await page.evaluate(()=>['settings-scope','station-settings-section','station-settings-open'].map(k=>localStorage.getItem(k))),[null,null,null]);
   assert.deepEqual(errors,[]);await context.close();
  }
  // A non-administrator sees none of the administration categories.

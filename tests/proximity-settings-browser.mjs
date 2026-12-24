@@ -44,10 +44,14 @@ fixture+=`try {
 
  // This device's participation is a per-user, per-device setting: Client > Account.
  async function account(page){
+  // The Client / Ground Station choice is the first page: go back up to it.
+  for(let i=0;i<3&&await page.getByRole('navigation',{name:'Settings scope'}).count()===0;i++){
+   const up=page.locator('[data-settings-to-choice]');
+   if(await up.isVisible())await up.click();else await page.locator('[data-settings-header] nav button').first().click();
+   await page.waitForTimeout(200);
+  }
   await page.getByRole('navigation',{name:'Settings scope'}).getByRole('button',{name:'Client',exact:true}).click();
-  const sections=page.getByRole('navigation',{name:'Settings sections'});
-  if(await sections.count()===0)await page.getByRole('button',{name:/All settings|Back/}).first().click();
-  await page.locator('[data-settings-tab="account"]').click();
+  await page.locator('[data-settings-scope=client],'+'[data-settings-tab="account"]').first().waitFor();if(await page.locator('[data-settings-scope=client]').count())await page.locator('[data-settings-scope=client]').click();await page.locator('[data-settings-tab="account"]').click();
   const user=page.locator('[data-account-proximity] [data-proximity-user]');await user.waitFor();
   return user;
  }
@@ -77,15 +81,15 @@ fixture+=`try {
   assert.deepEqual(errors,[]);await context.close();
  }
 
- // An old saved "proximity" client tab opens Ground Station > Safety; the tab is gone.
+ // An old saved "proximity" client tab is ignored: Settings opens at the root on
+ // Client (it never remembers where it was), and the tab is gone.
  {
   const {context,page,errors}=await open('proximity');
   await page.getByRole('link',{name:'Settings',exact:true}).click();
-  await page.locator('[data-proximity-status]').waitFor();
-  await page.locator('.gs26-station-subhead').getByRole('heading',{name:'Safety',exact:true}).waitFor();
-  await page.getByRole('navigation',{name:'Settings scope'}).getByRole('button',{name:'Client',exact:true}).click();
-  await page.getByRole('navigation',{name:'Settings sections'}).waitFor();
+  await page.getByRole('navigation',{name:'Settings scope'}).getByRole('button',{name:'Client',exact:true}).waitFor();
+  assert.equal(await page.locator('[data-proximity-status]').count(),0);
   assert.equal(await page.locator('[data-settings-tab="proximity"]').count(),0,'no separate proximity tab');
+  assert.equal(await page.evaluate(()=>localStorage.getItem('settings-client-section')),null,'the old saved tab is removed');
   assert.deepEqual(errors,[]);await context.close();
  }
 
@@ -205,6 +209,6 @@ fixture+=`try {
   if(artifacts)await page.screenshot({path:artifacts+'/proximity-pad-map.png'});
   assert.deepEqual(errors,[]);await context.close();
  }
- console.log('PASS proximity lock in Settings > Ground Station > Safety (status, this device, settings; admin, command operator, view-only), silent until a refused command is tried (no toast, banner or line), old proximity tab redirect, pad badge on the 2D map');
+ console.log('PASS proximity lock in Settings > Ground Station > Safety (status, this device, settings; admin, command operator, view-only), silent until a refused command is tried (no toast, banner or line), old proximity tab ignored, pad badge on the 2D map');
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}`;
 try{await import('data:text/javascript;base64,'+Buffer.from(fixture).toString('base64'));}catch(error){console.error(error.name+': '+error.message);process.exitCode=1;}

@@ -505,10 +505,9 @@ include!("app_replay_launch.rs");
 #[component]
 pub fn Settings() -> Element {
     let theme = shell_theme();
-    let nav = use_navigator();
 
     rsx! {
-        div {
+        div { class: "gs26-settings-overlay",
             style: format!(
                 "min-height:var(--gs26-app-height); height:var(--gs26-app-height); overflow:hidden; display:flex; align-items:center; justify-content:center; padding:24px 16px; background:{}; color:{}; font-family:var(--gs-font);",
                 theme.app_background, theme.text_primary
@@ -518,22 +517,10 @@ pub fn Settings() -> Element {
                     "{} display:flex; flex-direction:column; width:min(980px, 94vw); height:min(900px, calc(var(--gs26-app-height) - 48px)); max-height:min(900px, calc(var(--gs26-app-height) - 48px)); overflow:hidden;",
                     shell_card_style(&theme, "min(980px, 94vw)")
                 ),
+                // Settings draws its own header (Back, path, Close) inside
+                // the scrolling area, where it stays on top.
                 div {
-                    style: format!(
-                        "display:flex; align-items:flex-start; justify-content:space-between; gap:12px; margin-bottom:12px; padding-bottom:12px; flex-wrap:wrap; border-bottom:1px solid {};",
-                        theme.border_soft
-                    ),
-                    h1 { style: "margin:0; font-size:20px;", "Settings" }
-                    button {
-                        style: shell_button_style(&theme),
-                        onclick: move |_| {
-                            let _ = nav.push(Route::Connect {});
-                        },
-                        "Back"
-                    }
-                }
-                div {
-                    style: "flex:1 1 auto; min-height:0; overflow:auto; padding-right:4px;",
+                    style: format!("--gs26-settings-header-bg:{}; flex:1 1 auto; min-height:0; overflow:auto; padding-right:4px;", theme.panel_background),
                     crate::telemetry_dashboard::NativeSettingsPage {}
                 }
             }

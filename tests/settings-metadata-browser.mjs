@@ -73,14 +73,14 @@ try {
             await navigate(page,'Settings');
             const settings=page.locator('.gs26-settings');
             const group=heading=>settings.locator('[data-review-details]').filter({has:page.getByRole('heading',{name:heading,exact:true})});
-            await settings.locator('[data-settings-tab="maintenance"]').click();
+            await settings.locator('[data-settings-scope=client],'+'[data-settings-tab="maintenance"]').first().waitFor();if(await settings.locator('[data-settings-scope=client]').count())await settings.locator('[data-settings-scope=client]').click();await settings.locator('[data-settings-tab="maintenance"]').click();
             const storage=group('Used Storage');
             await storage.getByText('Measured total',{exact:true}).waitFor();
             assert.match(await storage.innerText(),/\b\d+(?:\.\d+)? (?:B|KiB|MiB|GiB)\b/);
             await audit(page,storage,'settings-storage',theme);
 
-            await settings.getByRole('button',{name:'Back to all settings',exact:true}).click();
-            await settings.locator('[data-settings-tab="about"]').click();
+            await (async b=>{if(await b.count()&&await b.isVisible())await b.click();})(settings.getByRole('button',{name:'Back to all settings',exact:true}));
+            await settings.locator('[data-settings-scope=client],'+'[data-settings-tab="about"]').first().waitFor();if(await settings.locator('[data-settings-scope=client]').count())await settings.locator('[data-settings-scope=client]').click();await settings.locator('[data-settings-tab="about"]').click();
             const runtime=group('Runtime');
             await runtime.waitFor();
             assert.deepEqual(await runtime.locator('dd').allTextContents(),['Rust + Dioxus','MapLibre GL JS','Web']);
@@ -88,6 +88,9 @@ try {
             assert(await group('Critical Package Info').getByRole('term').count()>0);
             assert(await group('Build').getByRole('definition').count()>0);
 
+            // The Client / Ground Station choice is at the root.
+            const up=settings.locator('[data-settings-to-choice]');
+            if(await up.isVisible())await up.click();else await settings.locator('[data-settings-header] nav button').first().click();
             await settings.getByRole('navigation',{name:'Settings scope'}).getByRole('button',{name:'Ground Station',exact:true}).click();
             await settings.locator('[data-station-section="network"]').click();
             const versions=settings.locator('.paired-versions .paired-version');

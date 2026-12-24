@@ -125,8 +125,9 @@ fixture+=\`try {
   }
   // History: the custom "Keep recent data" minutes.
   {
-   const {context,page}=await open({'settings-client-section':'history'});
+   const {context,page}=await open();
    await page.getByRole('link',{name:'Settings',exact:true}).click();
+   await page.locator('[data-settings-scope=client],'+'[data-settings-tab=history]').first().waitFor();if(await page.locator('[data-settings-scope=client]').count())await page.locator('[data-settings-scope=client]').click();await page.locator('[data-settings-tab=history]').click();
    const keep=page.getByLabel('Keep recent data',{exact:true});await keep.waitFor();
    await page.setViewportSize({width,height:width<600?844:1000});
    await keep.selectOption('custom');
@@ -153,8 +154,9 @@ fixture+=\`try {
   }
   // Data filter parameter: the median window of ACCEL.
   {
-   const {context,page}=await open({'settings-client-section':'data','gs26_data_filter::ACCEL':'median','gs26_data_filter_param::ACCEL::window_ms':'240'});
+   const {context,page}=await open({'gs26_data_filter::ACCEL':'median','gs26_data_filter_param::ACCEL::window_ms':'240'});
    await page.getByRole('link',{name:'Settings',exact:true}).click();
+   await page.locator('[data-settings-scope=client],'+'[data-settings-tab=data]').first().waitFor();if(await page.locator('[data-settings-scope=client]').count())await page.locator('[data-settings-scope=client]').click();await page.locator('[data-settings-tab=data]').click();
    const group=page.locator('[data-filter-group="ACCEL"]');await group.waitFor();
    await page.setViewportSize({width,height:width<600?844:1000});
    const window=group.getByLabel('Window (ms)',{exact:true});

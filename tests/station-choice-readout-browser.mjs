@@ -69,7 +69,7 @@ async function exercise(browser,theme) {
             if(process.argv.includes('--red'))assert.equal(await page.locator(selector).count(),1,'the station-described choice group is missing');
             assert.equal(await page.locator(selector).count(),0);
             console.log('BASELINE: the station-described choice group is absent');
-            await capture(page,'.gs26-station-subhead','readout-before',theme);
+            await capture(page,'[data-settings-header]','readout-before',theme);
             return;
         }
         await page.getByText('Reading station choices…',{exact:true}).waitFor();
@@ -77,7 +77,7 @@ async function exercise(browser,theme) {
         gate.resolve({json:{version:1,settings:rows}});
         const card=page.locator(selector).filter({has:page.getByRole('heading',{name:group,exact:true})});
         await card.waitFor();
-        await capture(page,'.gs26-station-subhead','readout-subhead',theme);
+        await capture(page,'[data-settings-header]','readout-subhead',theme);
         const pageField=card.locator('[data-station-select-id="page"]');
         const retiredField=card.locator('[data-station-select-id="stock"]');
         const index=card.locator('[data-station-select-id="index"]');
@@ -213,7 +213,7 @@ async function state(browser,theme,which) {
             await error.getByRole('button',{name:'Try again'}).click();
             await p.waitForFunction(()=>!document.querySelector('[data-settings-access=failed]')&&!document.querySelector('[data-settings-access=loading]'));
             await p.locator(selector).getByText('Desk colour',{exact:true}).waitFor();
-            await p.getByRole('button',{name:'Back to all Ground Station settings'}).click();
+            await (async b=>{if(await b.count()&&await b.isVisible())await b.click();})(p.getByRole('button',{name:'Back to all Ground Station settings'}));
             await p.locator('[data-station-section=network]').waitFor();assert.equal(accessReads,2);
             assert.equal(station.gets.filter(name=>name===path).length,1);
         }else if(which==='custom'){

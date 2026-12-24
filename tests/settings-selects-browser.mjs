@@ -22,11 +22,13 @@ fixture+=`try {
  async function open(section,storage={}){
   // Settings opens from the sidebar at desktop width, then the viewport changes.
   const context=await browser.newContext({viewport:{width:1280,height:1000}});
-  await context.addInitScript(({session,origin,section,storage})=>{if(sessionStorage.getItem('gs-test-seeded'))return;sessionStorage.setItem('gs-test-seeded','1');localStorage.setItem('navigation-style','sidebar');localStorage.setItem('settings-client-section',section);for(const [k,v] of Object.entries(storage))localStorage.setItem(k,v);localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'ui-token',session,remember_me:true}}]}));},{session,origin,section,storage});
+  await context.addInitScript(({session,origin,section,storage})=>{if(sessionStorage.getItem('gs-test-seeded'))return;sessionStorage.setItem('gs-test-seeded','1');localStorage.setItem('navigation-style','sidebar');for(const [k,v] of Object.entries(storage))localStorage.setItem(k,v);localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'ui-token',session,remember_me:true}}]}));},{session,origin,section,storage});
   await context.routeWebSocket(url=>url.pathname==='/_dioxus',()=>{});await context.routeWebSocket(url=>url.pathname==='/ws',s=>s.onMessage(()=>{}));
   const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(origin+'/dashboard');
   await page.getByRole('link',{name:'Settings',exact:true}).click();
+  // Settings opens at its root: open the section under test.
+  if(section)await page.locator('[data-settings-scope=client],'+'[data-settings-tab='+section+']').first().waitFor();if(await page.locator('[data-settings-scope=client]').count())await page.locator('[data-settings-scope=client]').click();await page.locator('[data-settings-tab='+section+']').click();
   return {context,page,errors};
  }
  const fits=page=>page.evaluate(()=>{const s=document.querySelector('.gs26-settings');return document.documentElement.scrollWidth<=innerWidth&&(!s||s.scrollWidth<=s.clientWidth+1);});
@@ -97,7 +99,7 @@ fixture+=`try {
   await page.waitForFunction(()=>document.querySelector('[data-filter-group="GPS"] select').value==='raw');
   assert.equal(await page.evaluate(()=>localStorage.getItem('gs26_data_filter::GPS')),'raw','explicit Raw is not the station default');
   // Survives a reload.
-  await page.reload();await page.getByRole('link',{name:'Settings',exact:true}).click();await group('ACCEL').waitFor();
+  await page.reload();await page.getByRole('link',{name:'Settings',exact:true}).click();await page.locator('[data-settings-scope=client],'+'[data-settings-tab=data]').first().waitFor();if(await page.locator('[data-settings-scope=client]').count())await page.locator('[data-settings-scope=client]').click();await page.locator('[data-settings-tab=data]').click();await group('ACCEL').waitFor();
   assert.equal(await select('ACCEL').inputValue(),'median');assert.equal(await group('ACCEL').getByLabel('Window (ms)',{exact:true}).inputValue(),'240');
   assert.equal(await select('GPS').inputValue(),'raw');assert.equal(await select('VALVE_STATE').inputValue(),'station');
   assert.deepEqual(errors,[]);await context.close();

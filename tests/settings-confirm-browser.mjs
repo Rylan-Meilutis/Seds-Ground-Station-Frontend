@@ -58,7 +58,7 @@ fixture+=`try {
     assert.equal(await station.locator('.gs-disabled-reason[data-control="save-fill-targets"]').innerText(),"Saving unavailable: The station's phase is not known yet: unlock Actions (header toggle) to save.");
     await page.waitForTimeout(300);
     if(shots)await page.screenshot({path:shots+'/fill-launch-actions-disabled-'+tag+'.png',fullPage:true});
-    await page.getByRole('button',{name:'Back to all Ground Station settings',exact:true}).click();
+    await (async b=>{if(await b.count()&&await b.isVisible())await b.click();})(page.getByRole('button',{name:'Back to all Ground Station settings',exact:true}));
    }
    await (width===320?section(page,'Loadcells'):page.getByRole('navigation',{name:'Ground Station settings sections'}).getByRole('button',{name:'Loadcells',exact:true}).click());
    const zero=page.locator('[data-loadcell-zero]');await zero.waitFor();

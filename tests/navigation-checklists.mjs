@@ -151,7 +151,7 @@ try {
  await page.setViewportSize({width:1440,height:1000});
  assert.equal(await page.getByRole('button',{name:/^Settings$/i}).count(),0,'sidebar has only one Settings entry'); await page.getByRole('link',{name:'Settings',exact:true}).click();
  // Navigation style is under Settings → Layout.
- await page.locator('[data-settings-tab="layout"]').click();
+ await page.locator('[data-settings-scope=client],'+'[data-settings-tab="layout"]').first().waitFor();if(await page.locator('[data-settings-scope=client]').count())await page.locator('[data-settings-scope=client]').click();await page.locator('[data-settings-tab="layout"]').click();
  await page.getByLabel('Navigation',{exact:true}).selectOption('tabs');
  await page.getByRole('button',{name:'Close',exact:true}).click();
  assert.equal(await rail.count(),0);await page.getByRole('button',{name:/Choose tab/}).waitFor();
@@ -288,7 +288,7 @@ try {
    const rail=mobile.getByRole('navigation',{name:'Mission navigation'});
    if(!await rail.isVisible())await mobile.getByRole('button',{name:'Show navigation sidebar',exact:true}).click();
    await mobile.getByRole('link',{name:'Settings',exact:true}).click();
-   await mobile.locator('[data-settings-tab="account"]').click();
+   await mobile.locator('[data-settings-scope=client],'+'[data-settings-tab="account"]').first().waitFor();if(await mobile.locator('[data-settings-scope=client]').count())await mobile.locator('[data-settings-scope=client]').click();await mobile.locator('[data-settings-tab="account"]').click();
    await mobile.getByRole('button',{name:'Sign in',exact:true}).click();
    await mobile.waitForURL(/login/);
   }

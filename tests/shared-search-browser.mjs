@@ -102,7 +102,7 @@ fixture+=String.raw`try {
 
  // 2. Settings > Map: the setting is off by default; the sweep width is a select.
  await go('Settings');
- await page.locator('[data-settings-tab="map"]').click();
+ await page.locator('[data-settings-scope=client],'+'[data-settings-tab="map"]').first().waitFor();if(await page.locator('[data-settings-scope=client]').count())await page.locator('[data-settings-scope=client]').click();await page.locator('[data-settings-tab="map"]').click();
  const setting=page.locator('[data-share-searched-area]');await setting.waitFor();
  assert.equal(await setting.getAttribute('data-share-searched-area'),'off');
  await page.waitForFunction(()=>document.querySelector('[data-share-searched-area]')?.dataset.locationAccess==='Granted',null,{timeout:20000});

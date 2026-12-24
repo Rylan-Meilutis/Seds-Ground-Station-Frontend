@@ -118,7 +118,7 @@ pub fn map_tiles_url() -> String {
 /// Tests: open client Settings on a section (as if the viewer left it there).
 #[cfg(test)]
 pub(crate) fn test_open_settings_section(section: &str) {
-    persist::set_string(layout_settings_tab::SETTINGS_SECTION_KEY, section);
+    super::settings_navigation::open_client_section(section);
 }
 
 #[cfg(not(target_arch = "wasm32"))]

@@ -158,8 +158,18 @@ try {
             await page.getByRole('button',{name:'Close',exact:true}).click();
             await navigate(page,'Dashboard');
             await navigate(page,'Settings');
+            // Up to the first page (the Client / Ground Station choice), then into Client.
+            const toChoice=async()=>{
+                for(let i=0;i<3&&!(await scope.isVisible());i++){
+                    const up=page.locator('[data-settings-to-choice]');
+                    if(await up.isVisible())await up.click();else await page.locator('[data-settings-header] nav button').first().click();
+                    await page.waitForTimeout(150);
+                }
+            };
             const beginRead=async (body,heldOpen=false)=>{
+                await toChoice();
                 await clientTab.click();
+                await toChoice();
                 await panel.waitFor({state:'detached'});
                 const initial=reads();
                 response=body;
@@ -238,7 +248,7 @@ try {
             await refresh({json:{settings:[unrelated],setup:{refusal}}},async()=>{
                 await verifyRefusal(refusal);
                 assert.equal(await formatRow.count(),0);
-                await page.getByRole('button',{name:'Back to all Ground Station settings'}).click();
+                await (async b=>{if(await b.count()&&await b.isVisible())await b.click();})(page.getByRole('button',{name:'Back to all Ground Station settings'}));
                 await page.locator('[data-station-section="mission"]').click();
                 await formatRow.waitFor();
                 assert.equal(await panel.count(),0,'file metadata appears only in Motor');
@@ -257,6 +267,7 @@ try {
             await page.locator(status).filter({hasText:'Reading station choices…'}).waitFor();
             await capture(page,status,'loading',theme);
             const count=reads();
+            await toChoice();
             await clientTab.click();
             pending.resolve();await detachedReply.promise;
             assert.equal(await panel.count(),0);
@@ -278,8 +289,8 @@ try {
             // A sign-in change may remount the whole dashboard. Reopen Settings only
             // if it closed; an already-mounted reader must adopt the new owner itself.
             await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
-            if(!await scope.isVisible())await navigate(page,'Settings');
-            if(await clientTab.getAttribute('aria-pressed')==='true')await stationTab.click();
+            if(!await page.locator('[data-settings-header]').isVisible())await navigate(page,'Settings');
+            if(await stationTab.isVisible())await stationTab.click();
             await page.waitForSelector('[data-station-section="motor"],[data-station-file-details]');
             if(await motor.isVisible())await motor.click();
             await motorHeading.waitFor();
