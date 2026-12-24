@@ -50,6 +50,12 @@ fn is_flight_sim(mode: &Value) -> bool {
     mode["execution_mode"].as_str() == Some("flight_sim")
         && mode["output_domain"].as_str() == Some("simulated")
 }
+/// Whether the station has reported an operating mode ("unavailable" otherwise).
+pub(in crate::telemetry_dashboard) fn is_known(mode: &Value) -> bool {
+    is_flight_sim(mode)
+        || super::mode_profile::ModeProfile::of_snapshot(mode)
+            .is_some_and(|profile| !profile.label.trim().is_empty())
+}
 pub(in crate::telemetry_dashboard) fn description(mode: &Value, observer: bool) -> String {
     let simulated_flight = is_flight_sim(mode);
     let name = if simulated_flight {
@@ -345,6 +351,7 @@ mod tests {
         assert_eq!(description(&mode, false), "Operating mode: Cold-flow bench");
         mode["mode_profile"] = Value::Null;
         assert_eq!(description(&mode, false), "Operating mode: unavailable");
+        assert!(!is_known(&mode));
         for (id, label) in [
             ("normal", "Normal"),
             ("hitl", "HITL"),

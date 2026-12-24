@@ -1006,7 +1006,10 @@ pub fn SettingsPage(
                             }
                         }
                     }
-                    p {role:"status",class:"gs26-operating-mode gs26-settings-footnote", {super::station_mode::description(&super::station_mode::OPERATING_MODE.read(), crate::auth::current_status().station_role.as_deref() == Some("rrls"))} }
+                    // The station's operating mode, once the station has reported one.
+                    if station_connected && super::station_mode::is_known(&super::station_mode::OPERATING_MODE.read()) {
+                        p {role:"status",class:"gs26-operating-mode gs26-settings-footnote", {super::station_mode::description(&super::station_mode::OPERATING_MODE.read(), crate::auth::current_status().station_role.as_deref() == Some("rrls"))} }
+                    }
                     p { class: "gs26-settings-footnote", "data-settings-saved-note": "",
                         "Client settings are saved on this device."
                         super::info_modal::InfoButton { title: "Where settings are saved".to_string(), body: "Client settings are saved on this device. Page layout and split view are kept per account and station.\n\nGround Station settings are saved on the station and shared by every client.".to_string() }
