@@ -56,6 +56,7 @@ const SETTINGS_LIST_CSS: &str = r#"
 .gs26-settings[data-wide=true]{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:24px;align-items:start}
 .gs26-settings[data-wide=true]>*{grid-column:1/-1}
 .gs26-settings[data-wide=true]>.gs26-settings-sidebar{grid-column:1;min-width:220px;max-width:min(360px,40vw);position:sticky;top:56px}
+.gs26-settings-empty{margin:var(--gs-space-3) 0;color:var(--gs-text-muted);font-size:var(--gs-text-sm,13px)}
 .gs26-settings[data-wide=true]>.gs26-settings-page{grid-column:2;min-width:0}
 .gs26-settings-page{display:flex;flex-direction:column;gap:12px;min-width:0}
 "#;
@@ -914,15 +915,10 @@ pub fn SettingsPage(
             .map(|(_, label)| label.clone())
     };
     // Wide window: the side's list stays on the left with the open page on
-    // the right (General, or the first Ground Station page, when nothing is
-    // open). Phone: the list is a page and each row opens its page.
+    // the right; nothing opens by itself, the page area waits for a pick.
+    // Phone: the list is a page and each row opens its page.
     let wide_now = wide() && !choosing && on_close.is_some();
     let side_by_side = wide_now && !station_side;
-    use_effect(use_reactive((&side_by_side,), move |(side_by_side,)| {
-        if side_by_side && active_settings_tab.peek().is_empty() {
-            active_settings_tab.set("general".to_string());
-        }
-    }));
     use super::settings_header::Crumb;
     use super::settings_navigation::Leave;
     let settings_crumb = || Crumb {
@@ -1135,6 +1131,9 @@ pub fn SettingsPage(
             }
             // The open page: beside the list on a wide screen.
             div { class: "gs26-settings-page",
+            if side_by_side && active_settings_tab.read().is_empty() {
+                p { class: "gs26-settings-empty", "data-settings-empty": "", "Pick a page" }
+            }
             if active_settings_tab.read().as_str() == "keyboard" {
                 {desktop_keyboard_settings()}
             }

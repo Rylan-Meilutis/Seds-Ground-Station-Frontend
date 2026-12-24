@@ -71,13 +71,19 @@ fixture+=\`try {
   if(width===430)assert(await contentTop(page)<=0.08*height,'header bottom '+await contentTop(page)+' px on a 932 px screen');
   if(artifacts)await page.screenshot({path:artifacts+'/settings-navigation-choice-'+tag+'.png'});
   // Client: its grouped list. On a phone it is a page; on a wide window the list
-  // stays beside General.
+  // stays on the left and nothing opens by itself ("Pick a page").
   await scope(page).getByRole('button',{name:'Client',exact:true}).click();
   await page.locator('[data-settings-tab=general]').waitFor();
   for(const heading of ['Device','Data and telemetry','App'])await page.locator('.gs26-settings-group-title').filter({hasText:heading}).first().waitFor();
   const rowHeights=await page.locator('[data-settings-tab]').evaluateAll(rows=>rows.map(r=>r.getBoundingClientRect().height));
   assert(rowHeights.every(h=>h<=56),'single-line rows: '+rowHeights);
-  if(wide){await current(page).filter({hasText:'General'}).waitFor();assert.equal(await header(page).locator('[data-settings-back]').isVisible(),false,'wide: Back is not shown, the list is beside the page');}
+  if(wide){
+   await current(page).filter({hasText:'Client'}).waitFor();
+   assert.equal(await header(page).locator('[data-settings-back]').isVisible(),false,'wide: Back is not shown, the list is beside the page');
+   assert.equal(await page.locator('[data-settings-tab][aria-current=page]').count(),0,'wide: no page opens by itself');
+   await page.locator('[data-settings-empty]').filter({hasText:'Pick a page'}).waitFor();
+   if(artifacts)await page.screenshot({path:artifacts+'/settings-navigation-wide-client-nothing-selected.png'});
+  }
   else{await current(page).filter({hasText:'Client'}).waitFor();assert.equal(await header(page).locator('[data-settings-back]').count(),1);}
   // A caret lists a row's parts in place; a part opens its page.
   await page.locator('[data-settings-tab=general] + .gs26-settings-row-caret').click();
@@ -161,6 +167,10 @@ fixture+=\`try {
   await openSettings(page);
   await scope(page).getByRole('button',{name:'Ground Station',exact:true}).click();
   const list=page.getByRole('navigation',{name:'Ground Station settings sections'});
+  // Nothing opens by itself on this side either.
+  await page.locator('[data-settings-empty]').filter({hasText:'Pick a page'}).waitFor();
+  assert.equal(await list.locator('[data-station-section][aria-current=page]').count(),0,'wide: no Ground Station page opens by itself');
+  if(artifacts)await page.screenshot({path:artifacts+'/settings-navigation-wide-station-nothing-selected.png'});
   await list.getByRole('button',{name:'Fill & launch',exact:true}).click();
   const card=page.locator('[data-station-parameters-group="Fill system supply"]');await card.waitFor({timeout:30000});
   const param=card.locator('#gs26-station-parameter-n2o_regulator_set_psi');

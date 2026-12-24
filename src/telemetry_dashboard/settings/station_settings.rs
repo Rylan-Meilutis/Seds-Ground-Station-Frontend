@@ -100,20 +100,9 @@ pub(in crate::telemetry_dashboard) fn GroundStationSettings(
     ));
     let access_pending_or_failed =
         !admin && !matches!(known, super::settings_access::Known::Loaded(_));
-    // Wide window: the list stays on the left beside the open page, and the
-    // first page opens when none is.
+    // Wide window: the list stays on the left beside the open page. Nothing
+    // opens by itself: the page area waits until a row is picked.
     let wide = *settings_navigation::WIDE.read();
-    let first_shown = StationSection::ALL
-        .into_iter()
-        .find(|item| has_section(*item));
-    use_effect(use_reactive(
-        (&wide, &open, &first_shown),
-        |(wide, open, first)| {
-            if let (true, false, Some(first)) = (wide, open, first) {
-                settings_navigation::select_section(first);
-            }
-        },
-    ));
     let mut expanded = use_signal(std::collections::BTreeSet::<&'static str>::new);
     let groups: [(Option<&'static str>, &[StationSection]); 5] = [
         (None, &[StationSection::Mission, StationSection::Motor]),
@@ -248,10 +237,23 @@ pub(in crate::telemetry_dashboard) fn GroundStationSettings(
         } else if !has_known_section && choices.is_empty() {
             p {role:"status","data-settings-access":"none","No editable settings."}
         } else if !open || !has_known_section || (motor_requested && !has_section(StationSection::Motor)) {
-            // One row per category, in groups; each opens its own page.
-            if has_known_section { {station_list.clone()} }
-            for (section_key, (_,name)) in super::list_keys::keyed(choices.extra_sections(),|(id,_)|id.to_string()) {
-                select_readout::Cards {key:"{section_key}",catalog:choices.clone(),section:name.to_owned(),result:choice_result,retired}
+            // One row per category, in groups; each opens its own page. On a
+            // wide window the page area beside the list waits for a pick.
+            if wide && has_known_section {
+                div { class: "gs26-station-split", "data-wide": "true",
+                    div { class: "gs26-settings-sidebar", {station_list.clone()} }
+                    div { class: "gs26-settings-page",
+                        p { class: "gs26-settings-empty", "data-settings-empty": "", "Pick a page" }
+                        for (section_key, (_,name)) in super::list_keys::keyed(choices.extra_sections(),|(id,_)|id.to_string()) {
+                            select_readout::Cards {key:"{section_key}",catalog:choices.clone(),section:name.to_owned(),result:choice_result,retired}
+                        }
+                    }
+                }
+            } else {
+                if has_known_section { {station_list.clone()} }
+                for (section_key, (_,name)) in super::list_keys::keyed(choices.extra_sections(),|(id,_)|id.to_string()) {
+                    select_readout::Cards {key:"{section_key}",catalog:choices.clone(),section:name.to_owned(),result:choice_result,retired}
+                }
             }
         } else {
             div { class: "gs26-station-split", "data-wide": if wide { "true" } else { "false" },
