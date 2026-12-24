@@ -2,6 +2,9 @@ use super::super::flight_review_view::{RecordingReview, RecordingReviewView};
 use super::*;
 use crate::backend_contract::{decode, fixture};
 
+const METRIC: super::super::sim_runs::Units = super::super::sim_runs::Units { metric: true };
+const IMPERIAL: super::super::sim_runs::Units = super::super::sim_runs::Units { metric: false };
+
 #[test]
 fn sparse_stage_keeps_supplied_values_and_notes_without_internal_names() {
     let a = PredictionAccuracy {
@@ -84,8 +87,13 @@ fn the_station_review_renders_its_stages_chart_and_landing_plot() {
             "{stage}"
         );
     }
-    // The published columns determine which saved readings appear.
-    let (fields, _) = stage_fields(&a.stages[0], &a.columns, &a.time_zero_label);
+    // The published columns determine which saved readings appear (in the units the page used).
+    let (fields, _) = stage_fields(
+        &a.stages[0],
+        &a.columns,
+        &a.time_zero_label,
+        super::super::sim_runs::Units::of_user(),
+    );
     for (label, value) in fields {
         assert!(
             page.contains(&label) && page.contains(&value),
@@ -206,7 +214,7 @@ fn texts_and_geometry() {
         metrics: vec![m.clone()],
         ..Default::default()
     };
-    let (fields, _) = stage_fields(&stage, &columns, "");
+    let (fields, _) = stage_fields(&stage, &columns, "", METRIC);
     assert_eq!(
         fields,
         [
@@ -225,7 +233,7 @@ fn texts_and_geometry() {
         ..m.clone()
     };
     stage.metrics = vec![speed];
-    let (fields, notes) = stage_fields(&stage, &columns, "");
+    let (fields, notes) = stage_fields(&stage, &columns, "", METRIC);
     assert_eq!(fields, [("Apogee (actual)".into(), "210 m".into())]);
     assert!(!notes.iter().any(|n| n == "not predicted by this stage"));
     let l = LandingError {
@@ -234,8 +242,10 @@ fn texts_and_geometry() {
         ..LandingError::default()
     };
     stage.landing = l;
-    let (fields, _) = stage_fields(&stage, &columns, "");
-    assert!(fields.contains(&("Landing miss".into(), "1,112 m".into())));
+    let (fields, _) = stage_fields(&stage, &columns, "", METRIC);
+    assert!(fields.contains(&("Landing miss".into(), "1.11 km".into())));
+    let (fields, _) = stage_fields(&stage, &columns, "", IMPERIAL);
+    assert!(fields.contains(&("Landing miss".into(), "0.69 mi".into())));
     assert!(fields.contains(&("Landing bearing".into(), "0°".into())));
     let point = |t_s: f64, value: f64, before_launch: bool| ChartPoint {
         t_s,
@@ -260,7 +270,7 @@ fn texts_and_geometry() {
     };
     let g = apogee_geometry(&chart, 600.0, 200.0);
     assert_eq!(g.panels.len(), 2, "before launch and in flight");
-    assert_eq!(g.panels[0].2, "-60 min");
+    assert_eq!(g.panels[0].2, "−60 min", "a real minus on the axis");
     assert!(g.points[0].0 < g.points[1].0 && g.points[1].0 < g.points[2].0);
     assert!(
         g.actual_y.unwrap() < g.points[1].1,

@@ -114,7 +114,13 @@ pub(crate) fn convergence_geometry(c: &ApogeeConvergence, w: f64, h: f64) -> Con
 }
 
 fn pct(v: Option<f64>) -> String {
-    v.map(|p| format!("{p:+.1} %")).unwrap_or_default()
+    v.map(|p| {
+        format!(
+            "{} %",
+            crate::telemetry_dashboard::number_text::signed(p, 1)
+        )
+    })
+    .unwrap_or_default()
 }
 
 /// The milestones and the summary as label/value rows.
@@ -122,11 +128,11 @@ pub(crate) fn convergence_rows(c: &ApogeeConvergence) -> Vec<(String, String)> {
     let mut rows = Vec::new();
     for m in &c.marks {
         let mut v = format!(
-            "{} ({}–{}) at {:+.1} s",
+            "{} ({}–{}) at {} s",
             value_text(Some(m.apogee_m), &c.unit),
             crate::telemetry_dashboard::number_text::grouped(m.low_m, 0),
             value_text(Some(m.high_m), &c.unit),
-            m.t_s
+            crate::telemetry_dashboard::number_text::signed(m.t_s, 1)
         );
         if let Some(e) = m.error_m {
             v.push_str(&format!(
@@ -142,7 +148,13 @@ pub(crate) fn convergence_rows(c: &ApogeeConvergence) -> Vec<(String, String)> {
         ("Within 1 % from", c.within_1pct_from_s),
     ] {
         if let Some(t) = at {
-            rows.push((label.to_owned(), format!("{t:+.1} s")));
+            rows.push((
+                label.to_owned(),
+                format!(
+                    "{} s",
+                    crate::telemetry_dashboard::number_text::signed(t, 1)
+                ),
+            ));
         }
     }
     if let Some(s) = c.band_held_share {
@@ -243,5 +255,28 @@ mod tests {
         // Nothing to show without points.
         let empty = ApogeeConvergence::default();
         assert!(convergence_rows(&empty).is_empty());
+    }
+
+    #[test]
+    fn negative_times_and_errors_use_a_real_minus() {
+        assert_eq!(pct(Some(-2.04)), "−2.0 %");
+        assert_eq!(pct(Some(3.0)), "+3.0 %");
+        let mut c = convergence();
+        c.marks.truncate(1);
+        c.marks[0].t_s = -1.5;
+        c.marks[0].error_pct = Some(-4.0);
+        c.within_5pct_from_s = Some(-0.5);
+        let rows = convergence_rows(&c);
+        let ascii_minus = |v: &str| {
+            v.as_bytes()
+                .windows(2)
+                .any(|w| w[0] == b'-' && w[1].is_ascii_digit())
+        };
+        assert!(rows.iter().all(|r| !ascii_minus(&r.1)), "{rows:?}");
+        assert!(
+            rows[0].1.contains("at −1.5 s") && rows[0].1.contains("−4.0 %"),
+            "{rows:?}"
+        );
+        assert!(rows.iter().any(|r| r.1 == "−0.5 s"), "{rows:?}");
     }
 }

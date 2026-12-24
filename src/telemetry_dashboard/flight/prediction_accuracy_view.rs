@@ -200,6 +200,7 @@ fn stage_fields(
     r: &StageRow,
     columns: &[Column],
     zero_label: &str,
+    units: super::sim_runs::Units,
 ) -> (Vec<(String, String)>, Vec<String>) {
     let mut rows = vec![];
     let mut notes = vec![r.detail.clone()];
@@ -215,7 +216,13 @@ fn stage_fields(
         } else {
             format!("Time from {zero_label}")
         };
-        rows.push((label, format!("{t:+.1} s")));
+        rows.push((
+            label,
+            format!(
+                "{} s",
+                crate::telemetry_dashboard::number_text::signed(t, 1)
+            ),
+        ));
     }
     for column in columns {
         let Some(metric) = r.metrics.iter().find(|m| m.id == column.id) else {
@@ -247,19 +254,16 @@ fn stage_fields(
         if let Some(percent) = metric.error_pct.filter(|v| v.is_finite()) {
             rows.push((
                 format!("{label} (percentage difference)"),
-                format!("{percent:+.1} %"),
+                format!(
+                    "{} %",
+                    crate::telemetry_dashboard::number_text::signed(percent, 1)
+                ),
             ));
         }
         stage_notes(&mut notes, label, metric.note.as_deref());
     }
     if let Some(distance) = r.landing.distance_m.filter(|v| v.is_finite()) {
-        rows.push((
-            "Landing miss".into(),
-            format!(
-                "{} m",
-                crate::telemetry_dashboard::number_text::grouped(distance, 0)
-            ),
-        ));
+        rows.push(("Landing miss".into(), units.dist_text(distance)));
     }
     if let Some(bearing) = r.landing.bearing_deg.filter(|v| v.is_finite()) {
         rows.push(("Landing bearing".into(), format!("{bearing:.0}°")));
@@ -269,7 +273,7 @@ fn stage_fields(
 }
 
 fn stage_details(r: &StageRow, columns: &[Column], zero_label: &str) -> Element {
-    let (rows, notes) = stage_fields(r, columns, zero_label);
+    let (rows, notes) = stage_fields(r, columns, zero_label, super::sim_runs::Units::of_user());
     let title = if r.label.trim().is_empty() {
         "Stage"
     } else {
@@ -366,10 +370,11 @@ pub(crate) fn apogee_geometry(chart: &ApogeeChart, w: f64, h: f64) -> ApogeeGeom
             out.points.push((x, y_of(p.value), (*p).clone()));
         }
         let text = |t: f64| {
+            let g = crate::telemetry_dashboard::number_text::grouped;
             if minutes {
-                format!("{:.0} min", t / 60.0)
+                format!("{} min", g(t / 60.0, 0))
             } else {
-                format!("{t:.0} s")
+                format!("{} s", g(t, 0))
             }
         };
         out.panels.push((from, to, text(a), text(b)));
@@ -465,7 +470,7 @@ fn ApogeeChartView(chart: ApogeeChart, theme: ThemeConfig) -> Element {
                     }
                     for (i, (x, y, p)) in g.points.iter().enumerate().filter(|(_, p)| (0.0..=w).contains(&p.0)) {
                         circle { key: "c{i}", "data-apogee-point": "{p.stage}", cx: "{x:.1}", cy: "{y:.1}", r: "4", fill: "{stage_color(&theme, &p.stage)}",
-                            title { "{p.label}: {p.value:.0} {chart.unit} at {p.t_s:+.1} s" }
+                            title { "{p.label}: {crate::telemetry_dashboard::number_text::grouped(p.value, 0)} {chart.unit} at {crate::telemetry_dashboard::number_text::signed(p.t_s, 1)} s" }
                         }
                     }
                     text { x: "{w / 2.0}", y: "{h + 28.0}", fill: "{theme.text_muted}", font_size: "11", text_anchor: "middle", "{chart.x_label} (before launch: minutes)" }

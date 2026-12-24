@@ -174,7 +174,12 @@ text, and the predicted apogee is its card's largest text. The Live FlightForge
 flight and In flight cards share the `gs26-scaled-card` sizes: the "Newest
 flight" headline 1.125rem, figures 1rem, body lines 0.875rem, and labels and
 notes 0.75rem, so the notes stay the smallest text at any text size. The In
-flight card's apogees and GPS/baro/fused altitudes use `display_unit` too.
+flight card's apogees and GPS/baro/fused altitudes use `display_unit` too,
+and its update line is grouped ("#12,345 · 1,500 µs"). The Landing area card
+uses the same sizes, its source line as the headline, and its radius and
+drift in the user's distance unit. On the flight review, Landing miss uses the
+user's distance unit, and the convergence and stage rows' times and
+percentages use `signed` (a real minus, "−1.5 s", "−4.0 %").
 On the Map tab the
 Recovery card is one line with the rest in a closed disclosure, so the map
 stays in view. `tests/ff-live-recovery-browser.mjs` checks the button widths,

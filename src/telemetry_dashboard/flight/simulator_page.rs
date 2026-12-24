@@ -41,6 +41,22 @@ fn num(v: &Value, digits: usize, unit: &str) -> String {
 }
 
 /// A latitude or longitude as typed into a map ("-102.03706"), not a quantity.
+/// A distance in the user's distance unit ("—" when missing).
+fn dist(v: &Value, units: super::sim_runs::Units) -> String {
+    v.as_f64()
+        .filter(|x| x.is_finite())
+        .map(|m| units.dist_text(m))
+        .unwrap_or_else(|| "—".into())
+}
+
+/// The in-flight predictor's update number and compute time, grouped.
+fn update_text(flight: &Value) -> String {
+    let g = |v: &Value| {
+        crate::telemetry_dashboard::number_text::grouped(v.as_u64().unwrap_or(0) as f64, 0)
+    };
+    format!("#{} · {} µs", g(&flight["seq"]), g(&flight["compute_us"]))
+}
+
 fn coord(v: &Value) -> String {
     v.as_f64()
         .filter(|x| x.is_finite())
@@ -649,6 +665,7 @@ pub(in crate::telemetry_dashboard) fn SimulatorTab(theme: ThemeConfig) -> Elemen
     let motor_first = super::motor_prediction_view::motor_first(&motor);
     let has_motor = motor.is_object();
     let unit = super::apogee_band_view::unit_of(&s);
+    let units = super::sim_runs::Units::of_user();
     let alt = |v: &Value| super::apogee_band_view::altitude(v, unit);
     let apogee = |f: &Value| {
         format!(
@@ -714,19 +731,20 @@ pub(in crate::telemetry_dashboard) fn SimulatorTab(theme: ThemeConfig) -> Elemen
                             {figure("Predicted apogee AGL", alt(&pred["apogee_m_agl"]), "path-apogee")}
                         }
                         {figure("Predicted landing", format!("{}, {}", coord(&pred["landing"]["lat_deg"]), coord(&pred["landing"]["lon_deg"])), "path-landing")}
-                        {figure("Update", format!("#{} · {} µs", flight["seq"].as_u64().unwrap_or(0), flight["compute_us"].as_u64().unwrap_or(0)), "path-update")}
+                        {figure("Update", update_text(flight), "path-update")}
                     }
                     if let Some(text) = altitude.clone() { p {"data-sim-altitude":"",class:"gs26-card-note","{text}"} }
                     p {class:"gs26-card-note","The predicted path starts at the rocket's newest position; behind it the flown track is the real one."}
                 }
             }
             if area.is_object() {
-                Card {title:"Landing area".to_string(),
-                    p {"data-sim-landing-source":"{area[\"source\"].as_str().unwrap_or(\"\")}",style:"margin:0;",strong {"{area[\"source_label\"].as_str().unwrap_or(\"\")}"}}
+                section {class:"gs-card gs26-scaled-card","data-sim-landing-area":"",style:"display:grid;gap:6px;min-width:0;",
+                    h3 {style:"margin:0;","Landing area"}
+                    p {"data-sim-landing-source":"{area[\"source\"].as_str().unwrap_or(\"\")}",class:"gs26-card-headline",strong {"{area[\"source_label\"].as_str().unwrap_or(\"\")}"}}
                     div {class:"gs26-sim-figures",
                         {figure("Position", format!("{}, {}", coord(&area["estimate"]["lat_deg"]), coord(&area["estimate"]["lon_deg"])), "landing-position")}
-                        {figure("Radius", num(&area["estimate"]["radius_m"], 0, " m"), "landing-radius")}
-                        {figure("Drift so far", num(&area["estimate"]["moved_m"], 0, " m"), "landing-moved")}
+                        {figure("Radius", dist(&area["estimate"]["radius_m"], units), "landing-radius")}
+                        {figure("Drift so far", dist(&area["estimate"]["moved_m"], units), "landing-moved")}
                     }
                 }
             }
@@ -785,6 +803,18 @@ pub(in crate::telemetry_dashboard) fn SimulatorTab(theme: ThemeConfig) -> Elemen
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn landing_area_distances_follow_the_user_unit_and_the_update_is_grouped() {
+        let metric = super::super::sim_runs::Units { metric: true };
+        let imperial = super::super::sim_runs::Units { metric: false };
+        assert_eq!(dist(&Value::from(85.0), metric), "85 m");
+        assert_eq!(dist(&Value::from(1234.0), metric), "1.23 km");
+        assert_eq!(dist(&Value::from(85.0), imperial), "279 ft");
+        assert_eq!(dist(&Value::Null, imperial), "—");
+        let flight = serde_json::json!({"seq": 12345, "compute_us": 1500});
+        assert_eq!(update_text(&flight), "#12,345 · 1,500 µs");
+    }
 
     fn choice_html(count: usize, plan: bool) -> String {
         #[derive(Props, PartialEq, Clone)]
