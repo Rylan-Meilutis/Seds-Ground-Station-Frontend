@@ -418,7 +418,7 @@ fn LiveFirmwareUpdate(theme: ThemeConfig) -> Element {
     let file_lifetime = lifetime.clone();
     let upload_lifetime = lifetime.clone();
     rsx! {
-        div { style: "height:100%; overflow-y:auto; padding:16px; display:flex; flex-direction:column; gap:14px; background:{theme.app_background};",
+        div { class: "gs26-page-gutter", style: "height:100%; overflow-y:auto; padding:16px; display:flex; flex-direction:column; gap:14px; background:{theme.app_background};",
             div { style: "{panel_style}",
                 div { class: "gs26-info-heading",
                     h2 { style: "color:{firmware_accent};", "Firmware Update" }

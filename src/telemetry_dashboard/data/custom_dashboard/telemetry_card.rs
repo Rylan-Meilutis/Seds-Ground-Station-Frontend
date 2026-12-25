@@ -346,7 +346,9 @@ pub(super) fn TelemetryCard(
         }
             crate::telemetry_dashboard::graph_readout::GraphReadout { source: trend_readout(&card.label, &card.unit, &geometry.samples) }
         }}
-        if let Some((min,max)) = minmax {small {style:"display:block;", {format!("{} · Min {min:.precision$} · Max {max:.precision$} {}",if aggregate {"Launch capture"}else{"Data history"},card.unit,precision=card.precision)}}}
+        // Each part stays on one line with the "·" after it: a narrow card breaks
+        // between "Data history ·", "Min … ·" and "Max … unit", never inside one.
+        if let Some((min,max)) = minmax {small {style:"display:block;", span {style:"white-space:nowrap;", {if aggregate {"Launch capture ·"}else{"Data history ·"}}} " " span {style:"white-space:nowrap;", {format!("Min {min:.precision$} ·",precision=card.precision)}} " " span {style:"white-space:nowrap;", {format!("Max {max:.precision$} {}",card.unit,precision=card.precision)}}}}
         if aggregate && !compact && !has_trend && card.display=="trend" {small {"No samples with known source time in this launch window"}}
         if aggregate && !compact {
             small {class:"gs26-card-capture-time",style:"color:#94a3b8;",

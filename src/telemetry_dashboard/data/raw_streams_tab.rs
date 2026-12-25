@@ -239,6 +239,8 @@ const CSS: &str = r#"
 .gs26-raw .note { font-size:12px; opacity:.8; margin:4px 0 0; }
 .gs26-raw .token { padding:8px; border-radius:8px; border:1px dashed currentColor; }
 @media (max-width:700px) { .gs26-raw th.opt, .gs26-raw td.opt { display:none; } }
+/* Phones: one field per line, the full width (not a ragged row of half-width fields). */
+@media (max-width:600px) { .gs26-raw .row > label { flex:1 1 100%; } }
 "#;
 
 #[component]
