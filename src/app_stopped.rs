@@ -9,6 +9,11 @@
 //! device, and how to start it again. The notice goes away by itself when the
 //! beat comes back.
 //!
+//! In the native apps the panic hook calls [`note_panic`]: if the beat loop
+//! still runs (the panic was on another thread), it tells the page at once
+//! and the notice stays until the app is reopened. If the panic took the beat
+//! loop with it, the missing beat shows the notice after `STOP_MS`.
+//!
 //! The notice only shows text. Nothing here sends a command, Abort or any
 //! other, on the app's behalf: a client going away never acts on the rocket.
 //! The operator's own Abort press is unchanged.
@@ -16,8 +21,65 @@
 /// How often the app beats.
 pub(crate) const BEAT_MS: u64 = 1_000;
 
-/// Runs in the page through a long-lived eval channel. Receives one message
-/// per beat and never sends anything. `window.__gs26_app_stopped_native`
+/// A panic seen by the native panic hook, and the beat loop to wake for it.
+pub(crate) struct PanicSignal {
+    panicked: std::sync::atomic::AtomicBool,
+    wake: std::sync::Mutex<Option<futures_channel::mpsc::UnboundedSender<()>>>,
+}
+
+impl PanicSignal {
+    pub(crate) const fn new() -> Self {
+        Self {
+            panicked: std::sync::atomic::AtomicBool::new(false),
+            wake: std::sync::Mutex::new(None),
+        }
+    }
+
+    /// Records a panic and wakes the beat loop. Safe inside a panic hook: it
+    /// never waits for a lock (one the panicking thread holds would hang).
+    // Only the native panic hook calls it (a Wasm panic ends the app).
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub(crate) fn note(&self) {
+        self.panicked
+            .store(true, std::sync::atomic::Ordering::Release);
+        if let Ok(slot) = self.wake.try_lock()
+            && let Some(wake) = slot.as_ref()
+        {
+            let _ = wake.unbounded_send(());
+        }
+    }
+
+    /// A new beat loop: the receiver wakes it when a panic is noted.
+    fn listen(&self) -> futures_channel::mpsc::UnboundedReceiver<()> {
+        let (sender, receiver) = futures_channel::mpsc::unbounded();
+        if let Ok(mut slot) = self.wake.lock() {
+            *slot = Some(sender);
+        }
+        receiver
+    }
+
+    /// What the beat loop sends next: a beat, or "stopped" after a panic.
+    fn message(&self) -> serde_json::Value {
+        if self.panicked.load(std::sync::atomic::Ordering::Acquire) {
+            serde_json::Value::from("stopped")
+        } else {
+            serde_json::Value::Bool(true)
+        }
+    }
+}
+
+static PANIC: PanicSignal = PanicSignal::new();
+
+/// Called by the native panic hook. Only tells this app's own page; nothing
+/// is sent to the station.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn note_panic() {
+    PANIC.note();
+}
+
+/// Runs in the page through a long-lived eval channel. Receives `true` per
+/// beat, or `"stopped"` once after a native panic (shown at once and kept),
+/// and never sends anything. `window.__gs26_app_stopped_native`
 /// (set before it runs) picks the native wording, which has no reload button:
 /// the page cannot restart the native app's code.
 pub(crate) const WATCHDOG_JS: &str = r#"
@@ -36,6 +98,8 @@ pub(crate) const WATCHDOG_JS: &str = r#"
   const current = () => w.__gs26_app_stopped_generation === generation;
   const onScreen = () => d.visibilityState !== "hidden";
   let lastBeat = now(), lastTick = now(), notice = null;
+  // The app reported a panic ("stopped"): shown until the app is reopened.
+  let stopped = false;
   function hide() {
     if (notice) { notice.remove(); notice = null; }
   }
@@ -70,16 +134,18 @@ pub(crate) const WATCHDOG_JS: &str = r#"
     const t = now();
     if (t - lastTick > LATE_MS || !onScreen()) lastBeat = t;
     lastTick = t;
-    if (t - lastBeat > STOP_MS) show();
+    if (stopped || t - lastBeat > STOP_MS) show();
   }, TICK_MS);
   d.addEventListener("visibilitychange", function () {
     if (current() && onScreen()) { lastBeat = now(); lastTick = lastBeat; }
   });
   while (current()) {
-    try { await dioxus.recv(); } catch (e) { return; }
+    let message;
+    try { message = await dioxus.recv(); } catch (e) { return; }
     if (!current()) return;
+    if (message === "stopped") { stopped = true; show(); continue; }
     lastBeat = now();
-    hide();
+    if (!stopped) hide();
   }
 })();
 "#;
@@ -93,10 +159,17 @@ pub(crate) fn use_app_stopped_notice() {
         let watchdog = document::eval(&format!(
             "window.__gs26_app_stopped_native={native};{WATCHDOG_JS}"
         ));
+        let mut wake = PANIC.listen();
         spawn(async move {
+            use futures_util::{FutureExt as _, StreamExt as _};
             loop {
-                crate::telemetry_dashboard::sleep_ms(BEAT_MS).await;
-                if watchdog.send(true).is_err() {
+                let sleep = crate::telemetry_dashboard::sleep_ms(BEAT_MS).fuse();
+                futures_util::pin_mut!(sleep);
+                futures_util::select! {
+                    _ = sleep => {}
+                    _ = wake.next() => {}
+                }
+                if watchdog.send(PANIC.message()).is_err() {
                     return;
                 }
             }
@@ -120,6 +193,32 @@ mod tests {
         ] {
             assert!(!WATCHDOG_JS.contains(word), "{word}");
         }
+    }
+
+    #[test]
+    fn a_noted_panic_turns_the_beat_into_stopped_and_wakes_the_loop() {
+        let signal = PanicSignal::new();
+        let mut wake = signal.listen();
+        assert_eq!(signal.message(), serde_json::Value::Bool(true));
+        assert!(wake.try_next().is_err(), "no wake before a panic");
+        signal.note();
+        assert_eq!(signal.message(), serde_json::Value::from("stopped"));
+        assert_eq!(wake.try_next().unwrap(), Some(()));
+    }
+
+    #[test]
+    fn noting_a_panic_never_waits_for_the_wake_lock() {
+        let signal = PanicSignal::new();
+        let _wake = signal.listen();
+        let held = signal.wake.lock().unwrap();
+        signal.note();
+        drop(held);
+        assert_eq!(signal.message(), serde_json::Value::from("stopped"));
+    }
+
+    #[test]
+    fn the_page_script_handles_stopped() {
+        assert!(WATCHDOG_JS.contains(r#"message === "stopped""#));
     }
 
     #[test]

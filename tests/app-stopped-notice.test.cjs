@@ -73,7 +73,8 @@ function page({native = false} = {}) {
     fetch: refuse('fetch'), XMLHttpRequest: refuse('XMLHttpRequest'), WebSocket: refuse('WebSocket'),
     navigator: {sendBeacon: refuse('sendBeacon')},
   });
-  const beat = () => { if (wake) { const w = wake; wake = null; w.resolve(true); } else inbox.push(true); };
+  const say = value => { if (wake) { const w = wake; wake = null; w.resolve(value); } else inbox.push(value); };
+  const beat = () => say(true);
   // Runs the page's timers up to `ms` later. `paused` skips them, as a frozen
   // or busy page would, and fires once at the end, late.
   const advance = async (ms, {paused = false} = {}) => {
@@ -95,7 +96,7 @@ function page({native = false} = {}) {
   const notice = () => body.children.find(c => c.id === 'gs26-app-stopped') || null;
   const text = el => !el ? '' : [el.textContent, ...el.children.map(text)].join(' ');
   return {
-    context, sent, network, beat, advance, notice, text: () => text(notice()),
+    context, sent, network, beat, say, advance, notice, text: () => text(notice()),
     setVisible: visible => { state = visible ? 'visible' : 'hidden'; for (const fn of listeners.visibilitychange || []) fn({type: 'visibilitychange'}); },
     close: () => { closed = true; if (wake) { const w = wake; wake = null; w.reject(new Error('closed')); } },
     reloads: () => reloads,
@@ -199,4 +200,27 @@ test('the script itself names no transport', () => {
   for (const word of ['fetch', 'XMLHttpRequest', 'WebSocket', 'sendBeacon', 'dioxus.send', '/api/', 'Abort"', "'Abort'"]) {
     assert(!watchdog.includes(word), `WATCHDOG_JS must not contain ${word}`);
   }
+});
+
+// The native panic hook (src/app_stopped.rs note_panic) sends "stopped" at
+// once instead of waiting for the beat to go missing.
+test('a panic report shows the notice at once, and later beats do not hide it', async () => {
+  const p = page({native: true}); p.run(); await settle();
+  await beating(p, 3);
+  p.say('stopped'); await settle();
+  assert(p.notice(), 'shown without waiting 8 s');
+  assert.match(p.text(), /close the app/i);
+  await beating(p, 30);
+  assert(p.notice(), 'still shown: the app has to be reopened');
+  assert.deepEqual(p.sent, []);
+  assert.deepEqual(p.network, []);
+});
+
+test('a panic report on a hidden page shows once the page is on screen', async () => {
+  const p = page({native: true}); p.run(); await settle();
+  p.setVisible(false);
+  p.say('stopped'); await settle();
+  p.setVisible(true);
+  await p.advance(1000);
+  assert(p.notice());
 });

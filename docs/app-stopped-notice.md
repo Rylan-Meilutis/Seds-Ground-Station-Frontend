@@ -31,6 +31,18 @@ beat during that time either. If the app's main thread hangs in a web
 browser, no script on that page can run; the browser shows its own "page
 unresponsive" prompt then.
 
+## Panics in the native apps
+
+The native panic hook (`init_panic_hook` in `src/main.rs`) calls
+`app_stopped::note_panic` first. If the app's beat loop still runs (the panic
+was on another thread), it tells the page at once and the card shows within
+moments, hidden page or not, and **stays** until the app is reopened: later
+beats do not take it away. If the panic took the beat loop with it, the
+missing beat shows the card after 8 s as above. The hook cannot tell whether
+the panic will be caught (a station-request handler catches its own), so
+every panic shows the card. In the web build any panic ends the app's Wasm,
+so there the missing beat shows it.
+
 ## What it never does
 
 The notice only shows text. Neither it nor anything else sends Abort or any

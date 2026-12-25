@@ -71,6 +71,9 @@ fn init_panic_hook() {
 /// Installs a native panic hook that appends panic details to the frontend log file.
 fn init_panic_hook() {
     panic::set_hook(Box::new(|panic_info| {
+        // First, before anything that could block: shows "The app has
+        // stopped" in this app's own page. Nothing is sent to the station.
+        app_stopped::note_panic();
         #[cfg(target_os = "ios")]
         startup_diagnostics::panic_location(panic_info.location());
         let payload = if let Some(s) = panic_info.payload().downcast_ref::<&str>() {
