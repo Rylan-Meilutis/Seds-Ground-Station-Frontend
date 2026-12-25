@@ -339,6 +339,14 @@ const GUIDE: [GuideStep; 4] = [
 
 const DND_JS: &str = r#"
 window.__gs26LayoutDndSend = (m) => { try { dioxus.send(m); } catch (e) {} };
+// This editor's drag move, on the editor element (it goes with the editor).
+(function attachTouchMove(tries) {
+  const editor = document.getElementById('gs26-layout-editor');
+  if (!editor) { if (tries < 120) requestAnimationFrame(() => attachTouchMove(tries + 1)); return; }
+  if (editor.__gs26DndTouchMove) return;
+  editor.__gs26DndTouchMove = true;
+  editor.addEventListener('touchmove', (e) => window.__gs26LayoutDndTouchMove?.(e), {capture: true, passive: false});
+})(0);
 if (!window.__gs26LayoutDndInstalled) {
   window.__gs26LayoutDndInstalled = true;
   const LONG_PRESS_MS = 350;
@@ -393,11 +401,14 @@ if (!window.__gs26LayoutDndInstalled) {
     if (!drag.active) { if (drag.touch) { if (dist > 10) end(false); return; } if (dist <= 4) return; begin(); }
     e.preventDefault(); move(e.clientX, e.clientY);
   }, {capture: true, passive: false});
-  document.addEventListener('touchmove', (e) => {
+  // Blocking (it holds scrolling while a row is dragged), so it is on the
+  // editor alone, attached below: on the document it held every scroll in
+  // the app, editor open or not, from the first time the editor opened.
+  window.__gs26LayoutDndTouchMove = (e) => {
     if (!drag || !drag.active) return;
     e.preventDefault();
     const t = e.touches[0]; if (t) move(t.clientX, t.clientY);
-  }, {capture: true, passive: false});
+  };
   document.addEventListener('pointerup', () => end(true), true);
   document.addEventListener('touchend', () => end(true), true);
   document.addEventListener('pointercancel', () => { if (drag && !drag.active) end(false); }, true);

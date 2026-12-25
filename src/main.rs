@@ -333,7 +333,12 @@ fn main() {
         Ok(menu) => cfg = cfg.with_menu(menu),
         Err(_) => debug_log::append("[startup] using the standard window menu"),
     }
-    cfg = cfg.with_custom_head(startup_custom_head());
+    // The passive root listeners go in before the app adds any (scrolling).
+    cfg = cfg.with_custom_head(format!(
+        "{}<script id=\"gs26-passive-root-touch\">{}</script>",
+        startup_custom_head(),
+        include_str!("../static/passive_root_touch.js")
+    ));
     // The app's dark background (app_shell GLOBAL_CSS `--gs26-app-background`)
     // behind the page from the first frame: the webview and, where tao
     // supports it (macOS, Windows, Linux), the window too (docs/startup-screen.md).
