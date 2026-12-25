@@ -71,7 +71,7 @@ impl SidebarState {
 /// inside the panel (with its toggle and the header's safety controls, such as
 /// ABORT, which stay tappable above the veil) on Tab, and returns to the toggle
 /// on close. Above 900 px wide the sidebar is a column: crossing that width
-/// closes the pop-out. iOS has no back gesture in the app's web view.
+/// closes the pop-out. The left-edge swipe (docs/edge-swipe-back.md) is a Back too.
 const POPOUT_JS: &str = r#"
 window.__gs26NavPopoutEnd?.('replaced');
 const MARK = 'gs26NavPopout';

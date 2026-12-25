@@ -76,6 +76,10 @@ fn all_tests_passed(checks: &[RouteCheck], ws_probe: &WsProbeStatus) -> bool {
     routes_ok && ws_ok
 }
 
+/// The left-edge back swipe of the phone apps (assets/browser/edge_swipe.js).
+#[cfg(any(target_os = "ios", target_os = "android"))]
+const EDGE_SWIPE_JS: &str = include_str!("../assets/browser/edge_swipe.js");
+
 // App shell styling, injected web assets, and shared route-card helpers.
 include!("app_shell.rs");
 
@@ -146,6 +150,12 @@ pub fn App() -> Element {
         crate::native_assets::use_station_assets();
         keep_awake::set_enabled(true);
     }
+    // Phones: a swipe from the left edge goes back, like the system Back
+    // (docs/edge-swipe-back.md). Once per document.
+    #[cfg(any(target_os = "ios", target_os = "android"))]
+    use_hook(|| {
+        let _ = document::eval(EDGE_SWIPE_JS);
+    });
     #[cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))]
     {
         let window = use_window();
