@@ -706,3 +706,19 @@ fn a_device_whose_fix_stops_arriving_goes_stale_after_the_window() {
     // The on-screen warning comes after a short grace, well inside the window.
     assert!(OWN_FIX_WARN_AFTER_MS < OWN_FIX_FRESH_MS);
 }
+
+#[test]
+fn a_station_not_yet_updated_with_block_saved_still_decodes_as_warn() {
+    // A Pi or RRLS that still has "block" saved sends it until it is updated;
+    // the app reads it as warn (the only behaviour now) instead of failing.
+    let settings: Settings = serde_json::from_value(json!({
+        "enabled": true, "radius_m": 150, "exit_margin_m": 30,
+        "blocks": {"arming": true, "fill": true, "launch": true},
+        "stale_policy": "block", "heartbeat_timeout_s": 60}))
+    .unwrap();
+    assert_eq!(settings.stale_policy, StalePolicy::Warn);
+    assert_eq!(
+        serde_json::to_value(settings.stale_policy).unwrap(),
+        json!("warn")
+    );
+}

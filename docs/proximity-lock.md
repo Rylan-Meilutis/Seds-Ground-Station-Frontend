@@ -69,7 +69,8 @@ This page covers what the app does on each device.
   2026-12-24: "a phone that drops should only warn since we do not want to
   block launch for an offline client"; `stale_policy` is always `warn`): an
   unknown device never blocks arming, fill or Launch, and its warning clears
-  by itself when it reports again. It must not pass
+  by itself when it reports again. A station not yet updated (a Pi or RRLS
+  with "block" saved) still decodes: the app reads "block" as `warn`. It must not pass
   silently, so a participating device without a current fix for 30 s
   (`OWN_FIX_WARN_AFTER_MS`) shows a warning on its own screen ("this device
   has no current location fix … It only warns about unknown devices and does
