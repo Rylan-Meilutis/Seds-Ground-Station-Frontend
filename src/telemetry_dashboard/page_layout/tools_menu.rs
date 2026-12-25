@@ -8,7 +8,10 @@
 //!
 //! A tool that is off is gone: it is left out of the menu, and the dashboard
 //! never mounts its view, so it starts no sensor, location, microphone or
-//! timer work (`open`). Safety controls are never tools: nothing here sends a
+//! timer work (`open`). A tool that needs a compass (Antenna aim) exists
+//! only on a device with working motion sensors; elsewhere it has neither a
+//! switch nor a menu entry. Change station lives in Settings > Client >
+//! Station, not here. Safety controls are never tools: nothing here sends a
 //! command or changes the station's state (tests/tools_menu_tests.rs).
 use super::*;
 use std::collections::BTreeMap;
@@ -20,7 +23,6 @@ pub(crate) enum Tool {
     AntennaAim,
     MicControls,
     Reload,
-    ChangeStation,
 }
 
 /// What a tool uses while it is open.
@@ -92,10 +94,11 @@ pub(crate) struct ToolInfo {
     pub uses: &'static [Uses],
     /// On by default for a phone, a tablet and a desktop.
     pub default_on: [bool; 3],
-    /// Always on, with the reason Settings shows beside its switch.
+    /// Always on, with the reason Settings shows in place of a switch.
     pub always_on: Option<&'static str>,
-    /// Only in the installed apps (a browser's station is its address).
-    pub app_only: bool,
+    /// Offered only where the device has a working compass (motion sensors);
+    /// elsewhere neither its switch nor its menu entry exists.
+    pub needs_compass: bool,
 }
 
 /// The tools, in their default order.
@@ -108,7 +111,7 @@ pub(crate) const TOOLS: &[ToolInfo] = &[
         uses: &[],
         default_on: [true, true, true],
         always_on: None,
-        app_only: false,
+        needs_compass: false,
     },
     ToolInfo {
         tool: Tool::SplitView,
@@ -119,17 +122,18 @@ pub(crate) const TOOLS: &[ToolInfo] = &[
         // A phone is never wide enough for two panes.
         default_on: [false, true, true],
         always_on: None,
-        app_only: false,
+        needs_compass: false,
     },
     ToolInfo {
         tool: Tool::AntennaAim,
         id: "antenna-aim",
         label: "Antenna aim",
         icon: "M3 9a14 14 0 0 1 18 0 M6 13a9 9 0 0 1 12 0 M9 17a4 4 0 0 1 6 0 M12 21h.01",
-        uses: &[Uses::Location, Uses::MotionSensors, Uses::Timer],
+        // Device location is used when the device has it.
+        uses: &[Uses::MotionSensors, Uses::Location, Uses::Timer],
         default_on: [true, true, true],
         always_on: None,
-        app_only: false,
+        needs_compass: true,
     },
     ToolInfo {
         tool: Tool::MicControls,
@@ -139,7 +143,7 @@ pub(crate) const TOOLS: &[ToolInfo] = &[
         uses: &[Uses::Microphone],
         default_on: [true, true, true],
         always_on: None,
-        app_only: false,
+        needs_compass: false,
     },
     ToolInfo {
         tool: Tool::Reload,
@@ -149,17 +153,7 @@ pub(crate) const TOOLS: &[ToolInfo] = &[
         uses: &[],
         default_on: [true, true, true],
         always_on: Some("Always on, to recover the app"),
-        app_only: false,
-    },
-    ToolInfo {
-        tool: Tool::ChangeStation,
-        id: "change-station",
-        label: "Change station",
-        icon: "M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16z M12 8v4l3 2",
-        uses: &[],
-        default_on: [true, true, true],
-        always_on: Some("Always on, to leave this station"),
-        app_only: true,
+        needs_compass: false,
     },
 ];
 
@@ -172,24 +166,24 @@ pub(crate) struct Choices {
     pub on: BTreeMap<String, bool>,
 }
 
-fn available(info: &ToolInfo, app: bool) -> bool {
-    app || !info.app_only
+fn available(info: &ToolInfo, compass: bool) -> bool {
+    compass || !info.needs_compass
 }
 
-/// The tools this platform has, in the chosen order; tools the order does
+/// The tools this device has, in the chosen order; tools the order does
 /// not name (new ones) follow in their default order.
-pub(crate) fn ordered(choices: &Choices, app: bool) -> Vec<&'static ToolInfo> {
+pub(crate) fn ordered(choices: &Choices, compass: bool) -> Vec<&'static ToolInfo> {
     let mut list: Vec<&'static ToolInfo> = Vec::new();
     for id in &choices.order {
         if let Some(info) = TOOLS.iter().find(|info| info.id == id)
-            && available(info, app)
+            && available(info, compass)
             && !list.iter().any(|seen| seen.id == info.id)
         {
             list.push(info);
         }
     }
     for info in TOOLS {
-        if available(info, app) && !list.iter().any(|seen| seen.id == info.id) {
+        if available(info, compass) && !list.iter().any(|seen| seen.id == info.id) {
             list.push(info);
         }
     }
@@ -206,12 +200,22 @@ pub(crate) fn is_on(info: &ToolInfo, choices: &Choices, class: DeviceClass) -> b
 }
 
 /// The menu: the tools that are on, in order.
-pub(crate) fn menu(choices: &Choices, class: DeviceClass, app: bool) -> Vec<Tool> {
-    ordered(choices, app)
+pub(crate) fn menu(choices: &Choices, class: DeviceClass, compass: bool) -> Vec<Tool> {
+    ordered(choices, compass)
         .into_iter()
         .filter(|info| is_on(info, choices, class))
         .map(|info| info.tool)
         .collect()
+}
+
+/// Whether every tool this device offers is in its default place and state.
+pub(crate) fn at_defaults(choices: &Choices, class: DeviceClass, compass: bool) -> bool {
+    let defaults = Choices::default();
+    let ids = |list: Vec<&'static ToolInfo>| list.iter().map(|info| info.id).collect::<Vec<_>>();
+    ids(ordered(choices, compass)) == ids(ordered(&defaults, compass))
+        && ordered(choices, compass)
+            .iter()
+            .all(|info| is_on(info, choices, class) == is_on(info, &defaults, class))
 }
 
 /// Switches a tool; always-on tools do not change.
@@ -227,8 +231,8 @@ pub(crate) fn switched(choices: &Choices, id: &str, on: bool) -> Choices {
 }
 
 /// Moves a tool one place up (`-1`) or down (`1`) in the shown order.
-pub(crate) fn moved(choices: &Choices, id: &str, step: isize, app: bool) -> Choices {
-    let mut ids: Vec<&'static str> = ordered(choices, app).iter().map(|i| i.id).collect();
+pub(crate) fn moved(choices: &Choices, id: &str, step: isize, compass: bool) -> Choices {
+    let mut ids: Vec<&'static str> = ordered(choices, compass).iter().map(|i| i.id).collect();
     let mut next = choices.clone();
     if let Some(at) = ids.iter().position(|seen| *seen == id) {
         let to = at as isize + step;
@@ -236,7 +240,7 @@ pub(crate) fn moved(choices: &Choices, id: &str, step: isize, app: bool) -> Choi
             ids.swap(at, to as usize);
         }
     }
-    // Tools of the other platform keep their place at the end.
+    // Tools this device does not offer keep their place at the end.
     let mut order: Vec<String> = ids.iter().map(|id| id.to_string()).collect();
     for id in &choices.order {
         if !order.contains(id) {
@@ -266,7 +270,23 @@ pub(crate) static DEVICE_CLASS: GlobalSignal<DeviceClass> = Signal::global(|| {
     }
 });
 
-pub(crate) const APP: bool = !cfg!(target_arch = "wasm32");
+/// Whether this device has a working compass; false until the probe says so
+/// (`use_device_probe`).
+pub(crate) static COMPASS: GlobalSignal<bool> = Signal::global(|| false);
+
+/// Listens up to 3 s for one real orientation reading with a heading, then
+/// stops. iOS sends readings only after a permission tap, so when none came
+/// a touch device that offers that permission counts as having a compass.
+/// (Desktop Chrome offers the permission too, but sends readings without it.)
+const COMPASS_PROBE: &str = r#"(()=>{
+if(typeof DeviceOrientationEvent==='undefined'){dioxus.send(false);return;}
+const askable=typeof DeviceOrientationEvent.requestPermission==='function'&&matchMedia('(pointer: coarse)').matches;
+let finished=false,timer=null;
+const seen=e=>{if([e.beta,e.gamma].every(Number.isFinite)&&((e.absolute===true&&Number.isFinite(e.alpha))||Number.isFinite(e.webkitCompassHeading)))finish(true);};
+const finish=found=>{if(finished)return;finished=true;clearTimeout(timer);removeEventListener('deviceorientation',seen);removeEventListener('deviceorientationabsolute',seen);dioxus.send(found);};
+addEventListener('deviceorientation',seen);addEventListener('deviceorientationabsolute',seen);
+timer=setTimeout(()=>finish(askable),3000);
+})();"#;
 
 /// Applies `change` to the current choice and keeps the result. The current
 /// value is copied first: a signal still borrowed while it is written panics.
@@ -287,16 +307,16 @@ pub(crate) fn reset() {
     *CHOICES.write() = Choices::default();
 }
 
-pub(crate) fn enabled_in(tool: Tool, choices: &Choices, class: DeviceClass, app: bool) -> bool {
+pub(crate) fn enabled_in(tool: Tool, choices: &Choices, class: DeviceClass, compass: bool) -> bool {
     TOOLS
         .iter()
         .find(|info| info.tool == tool)
-        .is_some_and(|info| available(info, app) && is_on(info, choices, class))
+        .is_some_and(|info| available(info, compass) && is_on(info, choices, class))
 }
 
 /// Whether `tool` is on here. Reading it subscribes the caller.
 pub(crate) fn enabled(tool: Tool) -> bool {
-    enabled_in(tool, &CHOICES.read(), *DEVICE_CLASS.read(), APP)
+    enabled_in(tool, &CHOICES.read(), *DEVICE_CLASS.read(), *COMPASS.read())
 }
 
 /// A tool's view or panel opens only while the tool is on, so turning it off
@@ -305,8 +325,10 @@ pub(crate) fn open(tool: Tool, requested: bool) -> bool {
     requested && enabled(tool)
 }
 
-/// Reads the device class once from the screen (pointer and short side).
-pub(crate) fn use_device_class() {
+/// Reads once what the device is: its class from the screen (pointer and
+/// short side) and whether it has a working compass. The desktop apps have
+/// neither a touch screen nor a compass.
+pub(crate) fn use_device_probe() {
     use_future(|| async move {
         if !cfg!(any(
             target_arch = "wasm32",
@@ -324,6 +346,9 @@ pub(crate) fn use_device_class() {
                 *DEVICE_CLASS.write() = class;
             }
         }
+        if let Ok(true) = document::eval(COMPASS_PROBE).recv::<bool>().await {
+            *COMPASS.write() = true;
+        }
     });
 }
 
@@ -337,9 +362,8 @@ pub(in crate::telemetry_dashboard) fn ToolsMenuItems(
     on_antenna_aim: EventHandler,
     on_mic_open: EventHandler,
     reload_button: Element,
-    change_station_button: Element,
 ) -> Element {
-    let tools = menu(&CHOICES.read(), *DEVICE_CLASS.read(), APP);
+    let tools = menu(&CHOICES.read(), *DEVICE_CLASS.read(), *COMPASS.read());
     let entries = tools.into_iter().filter_map(|tool| TOOLS.iter().find(|info| info.tool == tool)).map(|info| {
         let label = info.label;
         let entry = match info.tool {
@@ -372,7 +396,6 @@ pub(in crate::telemetry_dashboard) fn ToolsMenuItems(
                 mic_controls::MicControlsToolButton { label, on_open: move |_| on_mic_open.call(()) }
             },
             Tool::Reload => reload_button.clone(),
-            Tool::ChangeStation => change_station_button.clone(),
         };
         (info.id, entry)
     });

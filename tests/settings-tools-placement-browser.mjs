@@ -44,6 +44,8 @@ async function verify(browser, origin, session) {
         const timer=setInterval(()=>s.send(JSON.stringify({ty:'NetworkTime',data:{timestamp_ms:Date.now()}})),500);
         s.onClose(()=>clearInterval(timer));
       });
+      // A device with a working compass: Antenna aim is offered only there.
+      await context.addInitScript(()=>setInterval(()=>dispatchEvent(new DeviceOrientationEvent('deviceorientationabsolute',{alpha:10,beta:80,gamma:0,absolute:true})),200));
       await context.addInitScript(({origin,session,theme})=>{
         if (location.origin !== origin || parent !== window) return;
         if (!URL.parse) URL.parse=(a,b)=>{try{return new URL(a,b)}catch{return null}};
@@ -148,6 +150,8 @@ async function verify(browser, origin, session) {
           }
         }
       };
+      // Antenna aim joins once the compass probe has seen a reading.
+      if (!before) await button('Antenna aim').waitFor({state:'attached'});
       for (const name of ['Clear all graphs','Reload']) assert.equal(await button(name).count(),1,name);
       assert.equal(await button('Version').count(),before||priorMenu?1:0,'Version belongs in Settings About');
       assert.equal(await button('Mic controls').count(),before?0:1,'Mic controls is in Tools with the existing voice grant');

@@ -123,6 +123,8 @@ const browser=await chromium.launch({headless:true,executablePath:process.env.CH
 try{
   const context=await browser.newContext({viewport:{width:1440,height:1000}});
   await context.addInitScript(({session,origin})=>{if(!localStorage.getItem('navigation-style'))localStorage.setItem('navigation-style','tabs');if(!localStorage.getItem('auth_session_v1'))localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'ui-token',session,remember_me:true}}]}));},{session,origin});
+  // A device with a working compass: Antenna aim is offered only there.
+  await context.addInitScript(()=>setInterval(()=>dispatchEvent(new DeviceOrientationEvent('deviceorientationabsolute',{alpha:10,beta:80,gamma:0,absolute:true})),200));
   const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(origin);
   await page.waitForTimeout(1000);

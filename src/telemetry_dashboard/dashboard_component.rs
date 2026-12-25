@@ -35,7 +35,7 @@ pub fn TelemetryDashboard() -> Element {
 pub(super) fn TelemetryDashboardInner() -> Element {
     // Always valid; becomes “real” once outer publishes it.
     let mut antenna_aiming = use_signal(|| false);
-    tools_menu::use_device_class();
+    tools_menu::use_device_probe();
     // A tool switched off in Settings closes if it was open.
     use_effect(move || {
         if !tools_menu::enabled(tools_menu::Tool::AntennaAim) && *antenna_aiming.peek() {
@@ -4092,7 +4092,6 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                             }},
                                             on_mic_open: {let mut header_actions_expanded=header_actions_expanded;move |_| {header_actions_expanded.set(false);js_eval("for(const menu of document.querySelectorAll('.gs26-utility-menu[open]'))menu.open=false;");}},
                                             reload_button: reload_button.clone(),
-                                            change_station_button: connect_button.clone(),
                                         }
                                     }
                                 }

@@ -37,16 +37,23 @@ panel below the header. Closing it keeps your voice connection.
 
 **Settings → Client → Tools** chooses which tools the Tools menu shows and in
 what order. Each tool has a switch and ↑/↓ buttons to move it; the row says
-what the tool uses while open (location, motion sensors, the microphone, a
+what the tool uses while open (motion sensors, location, the microphone, a
 timer). A tool that is off is gone from the menu, and its view never opens, so
 it uses no sensor, location, microphone or timer. Switching off an open tool
-closes it; switching off Split view leaves one pane. **Reload** and, in the
-installed apps, **Change station** are always on; their switch is disabled and
-says why. Defaults depend on the device: phones start with Split view off
-(a phone is never wide enough for it), tablets and desktops with every tool
-on. The choice is kept on this device; **Reset to defaults** forgets it.
-Abort, launch controls and anything that sends a command or changes the
-station are never tools and cannot be switched off.
+closes it; switching off Split view leaves one pane. **Reload** is always on:
+its row says so instead of showing a switch. **Antenna aim** needs a working
+compass (motion sensors) on the device and uses the device's location when it
+has one. The app listens for one orientation reading for up to 3 s at start
+(iPhone and iPad report only after a permission tap, so when no reading came a
+touch device offering that permission counts); without a compass Antenna aim
+has neither a switch nor a menu entry. Defaults depend on the device: phones start with
+Split view off (a phone is never wide enough for it), tablets and desktops with
+every tool on; Mic controls and, where offered, Antenna aim start on
+everywhere. The choice is kept on this device; **Reset to defaults** appears
+once something differs from the defaults. Change station stays under
+**Settings → Client → Station**. Abort, launch controls and anything that
+sends a command or changes the station are never tools and cannot be switched
+off.
 
 **Settings → Client → About** shows version information and credits. The cards fit the available Settings width, including on phones with enlarged text.
 Installed apps offer **Change station** under **Settings → Client → Station**. Select the

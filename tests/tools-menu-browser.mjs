@@ -11,6 +11,8 @@ fixture+=`try {
  for(const [width,height] of[[1440,1000],[1024,390],[901,390],[900,390],[844,390],[720,360],[320,568]]){
   const context=await browser.newContext({viewport:{width,height}});
   await context.addInitScript(({session,origin})=>localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'ui-token',session,remember_me:true}}]})),{session,origin});
+  // A device with a working compass: Antenna aim is offered only there.
+  await context.addInitScript(()=>setInterval(()=>dispatchEvent(new DeviceOrientationEvent('deviceorientationabsolute',{alpha:10,beta:80,gamma:0,absolute:true})),200));
   await context.routeWebSocket(url=>url.pathname==='/_dioxus',()=>{});await context.routeWebSocket(url=>url.pathname==='/ws',s=>s.onMessage(()=>{}));
   const page=await context.newPage();await page.goto(origin+'/dashboard');
   const item=page.locator('.gs26-utility-menu button').filter({hasText:/^Antenna aim$/});await item.waitFor({state:'attached'});

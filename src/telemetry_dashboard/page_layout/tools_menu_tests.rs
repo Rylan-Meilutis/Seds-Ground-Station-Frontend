@@ -29,19 +29,22 @@ fn every_tool_has_an_id_label_and_icon_once() {
 }
 
 #[test]
-fn reload_and_change_station_are_always_on_with_a_reason() {
+fn only_reload_is_always_on_with_a_reason() {
     for info in TOOLS {
-        let expected = matches!(info.tool, Tool::Reload | Tool::ChangeStation);
-        assert_eq!(info.always_on.is_some(), expected, "{}", info.id);
+        assert_eq!(
+            info.always_on.is_some(),
+            info.tool == Tool::Reload,
+            "{}",
+            info.id
+        );
         if let Some(reason) = info.always_on {
-            assert!(!reason.trim().is_empty());
+            assert!(reason.starts_with("Always on"));
         }
     }
-    // A stored "off" (an edited file, an older build) never hides them.
-    let stored = choices(r#"{"on":{"reload":false,"change-station":false}}"#);
+    // A stored "off" (an edited file, an older build) never hides it.
+    let stored = choices(r#"{"on":{"reload":false}}"#);
     for class in ALL {
-        let shown = menu(&stored, class, true);
-        assert!(shown.contains(&Tool::Reload) && shown.contains(&Tool::ChangeStation));
+        assert!(menu(&stored, class, false).contains(&Tool::Reload));
     }
     assert_eq!(
         switched(&Choices::default(), "reload", false),
@@ -49,11 +52,24 @@ fn reload_and_change_station_are_always_on_with_a_reason() {
     );
 }
 
+/// Change station lives in Settings > Client > Station, never in Tools.
+#[test]
+fn change_station_is_not_a_tool() {
+    assert!(
+        TOOLS
+            .iter()
+            .all(|info| info.id != "change-station" && info.label != "Change station")
+    );
+    let menu_source = include_str!("tools_menu.rs");
+    let component = &menu_source[menu_source.find("fn ToolsMenuItems").unwrap()..];
+    assert!(!component.contains("change_station") && !component.contains("connect_button"));
+}
+
 #[test]
 fn defaults_follow_the_device() {
     let none = Choices::default();
     assert_eq!(
-        menu(&none, DeviceClass::Phone, false),
+        menu(&none, DeviceClass::Phone, true),
         [
             Tool::ClearGraphs,
             Tool::AntennaAim,
@@ -69,10 +85,13 @@ fn defaults_follow_the_device() {
                 Tool::SplitView,
                 Tool::AntennaAim,
                 Tool::MicControls,
-                Tool::Reload,
-                Tool::ChangeStation
+                Tool::Reload
             ]
         );
+    }
+    // Mic controls starts on everywhere.
+    for class in ALL {
+        assert!(enabled_in(Tool::MicControls, &none, class, false));
     }
 }
 
@@ -84,17 +103,20 @@ fn the_device_class_comes_from_the_pointer_and_the_short_side() {
     assert_eq!(DeviceClass::from_screen(true, 768.0), DeviceClass::Tablet);
 }
 
+/// Without a working compass Antenna aim has no switch and no menu entry,
+/// even if it was switched on; with one it starts on.
 #[test]
-fn change_station_is_only_in_the_installed_apps() {
+fn antenna_aim_exists_only_with_a_compass() {
     let none = Choices::default();
-    assert!(!ids(&ordered(&none, false)).contains(&"change-station"));
-    assert!(ids(&ordered(&none, true)).contains(&"change-station"));
-    assert!(!enabled_in(
-        Tool::ChangeStation,
-        &none,
-        DeviceClass::Desktop,
-        false
-    ));
+    let on = switched(&none, "antenna-aim", true);
+    for class in ALL {
+        assert!(!ids(&ordered(&on, false)).contains(&"antenna-aim"));
+        assert!(!menu(&on, class, false).contains(&Tool::AntennaAim));
+        assert!(!enabled_in(Tool::AntennaAim, &on, class, false));
+        assert!(enabled_in(Tool::AntennaAim, &none, class, true));
+    }
+    assert!(info(Tool::AntennaAim).needs_compass);
+    assert!(TOOLS.iter().filter(|info| info.needs_compass).count() == 1);
 }
 
 #[test]
@@ -121,9 +143,9 @@ fn a_switched_off_tool_leaves_the_menu_and_its_view_never_opens() {
 #[test]
 fn the_order_moves_one_place_and_stops_at_the_ends() {
     let none = Choices::default();
-    let up = moved(&none, "antenna-aim", -1, false);
+    let up = moved(&none, "antenna-aim", -1, true);
     assert_eq!(
-        ids(&ordered(&up, false)),
+        ids(&ordered(&up, true)),
         [
             "clear-graphs",
             "antenna-aim",
@@ -132,39 +154,75 @@ fn the_order_moves_one_place_and_stops_at_the_ends() {
             "reload"
         ]
     );
-    let down = moved(&up, "clear-graphs", 1, false);
+    let down = moved(&up, "clear-graphs", 1, true);
     assert_eq!(
-        ids(&ordered(&down, false))[..2],
+        ids(&ordered(&down, true))[..2],
         ["antenna-aim", "clear-graphs"]
     );
     assert_eq!(
-        ordered(&moved(&none, "clear-graphs", -1, false), false)[0].id,
+        ordered(&moved(&none, "clear-graphs", -1, true), true)[0].id,
         "clear-graphs"
     );
     assert_eq!(
-        ordered(&moved(&none, "reload", 1, false), false)
+        ordered(&moved(&none, "reload", 1, true), true)
             .last()
             .unwrap()
             .id,
         "reload"
     );
     // The order applies to the menu.
-    assert_eq!(menu(&up, DeviceClass::Desktop, false)[1], Tool::AntennaAim);
+    assert_eq!(menu(&up, DeviceClass::Desktop, true)[1], Tool::AntennaAim);
 }
 
 #[test]
-fn an_order_from_another_platform_keeps_its_app_only_tools() {
-    let app = moved(&Choices::default(), "change-station", -1, true);
-    let web = moved(&app, "reload", -1, false);
-    assert!(web.order.contains(&"change-station".to_string()));
-    assert_eq!(ids(&ordered(&web, true)).len(), TOOLS.len());
+fn a_move_without_a_compass_keeps_antenna_aims_place_for_later() {
+    let with = moved(&Choices::default(), "antenna-aim", -1, true);
+    let without = moved(&with, "reload", -1, false);
+    assert!(without.order.contains(&"antenna-aim".to_string()));
+    assert_eq!(ids(&ordered(&without, true)).len(), TOOLS.len());
+}
+
+#[test]
+fn reset_shows_only_when_something_differs_from_the_defaults() {
+    let none = Choices::default();
+    for class in ALL {
+        assert!(at_defaults(&none, class, true));
+    }
+    let off = switched(&none, "antenna-aim", false);
+    assert!(!at_defaults(&off, DeviceClass::Desktop, true));
+    // Without a compass that switch does not apply.
+    assert!(at_defaults(&off, DeviceClass::Desktop, false));
+    // Switched back, or set to what the default already is: nothing to reset.
+    assert!(at_defaults(
+        &switched(&off, "antenna-aim", true),
+        DeviceClass::Desktop,
+        true
+    ));
+    assert!(at_defaults(
+        &switched(&none, "split-view", false),
+        DeviceClass::Phone,
+        false
+    ));
+    assert!(!at_defaults(
+        &moved(&none, "reload", -1, false),
+        DeviceClass::Phone,
+        false
+    ));
+    // Moved down and back up: the order is the default one again.
+    let back = moved(
+        &moved(&none, "clear-graphs", 1, false),
+        "clear-graphs",
+        -1,
+        false,
+    );
+    assert!(at_defaults(&back, DeviceClass::Phone, false));
 }
 
 #[test]
 fn a_stored_order_ignores_unknown_and_repeated_ids_and_adds_new_tools() {
     let stored = choices(r#"{"order":["gone","reload","reload","mic-controls"]}"#);
     assert_eq!(
-        ids(&ordered(&stored, false)),
+        ids(&ordered(&stored, true)),
         [
             "reload",
             "mic-controls",
@@ -173,6 +231,9 @@ fn a_stored_order_ignores_unknown_and_repeated_ids_and_adds_new_tools() {
             "antenna-aim"
         ]
     );
+    // An order saved by an older build that had Change station.
+    let older = choices(r#"{"order":["change-station","reload"],"on":{"change-station":false}}"#);
+    assert_eq!(ids(&ordered(&older, false))[0], "reload");
     // Unreadable or partial storage falls back to the defaults.
     assert_eq!(choices("{}"), Choices::default());
     assert!(serde_json::from_str::<Choices>("not json").is_err());
@@ -185,7 +246,7 @@ fn a_tool_says_what_it_uses() {
     assert_eq!(uses_line(&[]), None);
     assert_eq!(
         uses_line(info(Tool::AntennaAim).uses).as_deref(),
-        Some("Uses location, motion sensors and a timer while open")
+        Some("Uses motion sensors, location and a timer while open")
     );
     assert_eq!(
         uses_line(info(Tool::MicControls).uses).as_deref(),
@@ -194,7 +255,7 @@ fn a_tool_says_what_it_uses() {
 }
 
 /// Safety controls are never tools: no tool is named for one, and the menu
-/// code, Reload and Change station call nothing that sends a command or
+/// code and Reload call nothing that sends a command or
 /// writes to the station.
 #[test]
 fn no_tool_is_a_safety_control_or_sends_anything() {
@@ -263,14 +324,6 @@ fn no_tool_is_a_safety_control_or_sends_anything() {
             "Reload",
             between(dashboard, "let reload_button: Element", "fn start_gps_js"),
         ),
-        (
-            "Change station",
-            between(
-                dashboard,
-                "let connect_button: Element",
-                "let settings_station_chooser",
-            ),
-        ),
     ];
     for (name, part) in parts {
         for call in SENDS {
@@ -337,4 +390,21 @@ fn the_menu_names_no_tool_by_itself() {
         );
     }
     assert!(menu_block.contains("tools_menu::ToolsMenuItems"));
+}
+
+/// The compass probe listens once, stops by itself and needs a heading,
+/// not just tilt, since aiming needs a direction.
+#[test]
+fn the_compass_probe_stops_and_needs_a_heading() {
+    for part in [
+        "removeEventListener('deviceorientation',seen)",
+        "removeEventListener('deviceorientationabsolute',seen)",
+        "setTimeout(()=>finish(askable),3000)",
+        "e.absolute===true&&Number.isFinite(e.alpha)",
+        "Number.isFinite(e.webkitCompassHeading)",
+    ] {
+        assert!(COMPASS_PROBE.contains(part), "{part}");
+    }
+    // Nothing is held after the answer: no watch, no interval.
+    assert!(!COMPASS_PROBE.contains("setInterval") && !COMPASS_PROBE.contains("geolocation"));
 }
