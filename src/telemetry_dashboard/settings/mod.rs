@@ -15,6 +15,8 @@ pub(super) mod layout_settings_tab;
 pub(super) mod number_field;
 pub(super) mod numeric_draft;
 pub(super) mod paired_settings;
+#[cfg(test)]
+mod placement_tests;
 pub(super) mod section_descriptions;
 pub(super) mod setting_confirm;
 pub(super) mod settings_access;

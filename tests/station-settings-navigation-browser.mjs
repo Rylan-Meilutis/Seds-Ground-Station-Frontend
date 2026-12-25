@@ -89,7 +89,8 @@ fixture+=`try {
   // Rows stack one per line at every width (no wrapped rows of pills).
   const tops=await rows.evaluateAll(n=>n.map(e=>e.getBoundingClientRect()).map(r=>[Math.round(r.left),Math.round(r.width)]));
   assert(tops.every(([left,w])=>left===tops[0][0]&&w===tops[0][1]),'every row the same width in one column');
-  await station(page).getByText('Shared by every client of this station.').waitFor();
+  // Where settings are kept is one note in Client → Maintenance → Storage, not under every list.
+  assert.equal(await page.locator('[data-settings-saved-note]').count(),0,'no storage note under the Ground Station list');
   await fits(page,tag+' list');
   if(artifacts)await page.screenshot({path:artifacts+'/station-settings-list-'+tag+'.png'});
   // Every category opens its own page, titled, and Back returns to the list.

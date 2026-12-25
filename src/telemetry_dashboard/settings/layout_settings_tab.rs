@@ -6,6 +6,9 @@ use std::collections::HashMap;
 
 pub use super::data_filter_settings::DataFilterSettingsRow;
 
+/// Where settings are kept. Shown once, in Client → Maintenance → Storage.
+const SAVED_NOTE_BODY: &str = "Client settings are saved on this device. Page layout and split view are kept per account and station.\n\nGround Station settings are saved on the connected station and shared by every client. Changing them needs the matching station permission, and the station's interlocks still apply.";
+
 const SETTINGS_LIST_CSS: &str = r#"
 /* Grouped rows, as in the phone's own Settings: one rounded group, rows split by a hairline. */
 .gs26-settings-sections{display:flex;flex-direction:column;gap:0;margin:0 0 12px;border:1px solid var(--gs-control-border,var(--gs-line));border-radius:12px;overflow:hidden}
@@ -1011,10 +1014,6 @@ pub fn SettingsPage(
                     if station_connected && super::station_mode::is_known(&super::station_mode::OPERATING_MODE.read()) {
                         p {role:"status",class:"gs26-operating-mode gs26-settings-footnote", {super::station_mode::description(&super::station_mode::OPERATING_MODE.read(), crate::auth::current_status().station_role.as_deref() == Some("rrls"))} }
                     }
-                    p { class: "gs26-settings-footnote", "data-settings-saved-note": "",
-                        "Client settings are saved on this device."
-                        super::info_modal::InfoButton { title: "Where settings are saved".to_string(), body: "Client settings are saved on this device. Page layout and split view are kept per account and station.\n\nGround Station settings are saved on the station and shared by every client.".to_string() }
-                    }
                 }
             } else if !station_side {
             {
@@ -1113,11 +1112,6 @@ pub fn SettingsPage(
                                     }
                                 }
                             }
-                        }
-                        // Footnote, below the list: where these settings are kept.
-                        p { class: "gs26-settings-footnote", "data-settings-saved-note": "",
-                            "Saved on this device."
-                            super::info_modal::InfoButton { title: "Where settings are saved".to_string(), body: if station_connected { "These settings are saved on this device. Page layout and split view are kept per account and station.\n\nShared station settings are under Ground Station.".to_string() } else { "These settings are saved on this device. Connect to a station for its shared settings.".to_string() } }
                         }
                         }
                     }
@@ -1732,6 +1726,11 @@ pub fn SettingsPage(
                     super::watch_companion::WatchLinkDiagnostics { theme: theme.clone() }
                 }
             }
+                // The one note on where settings are kept (not repeated under every list).
+                p { class: "gs26-settings-footnote", "data-settings-saved-note": "",
+                    "Client settings are saved on this device; Ground Station settings on the station."
+                    super::info_modal::InfoButton { title: "Where settings are saved".to_string(), body: SAVED_NOTE_BODY.to_string() }
+                }
             div { style: "margin-top:12px; {card_style}",
                 div { style: "font-size:15px; color:{theme.text_primary}; font-weight:700;", "{section_storage}" }
                 {super::review_details::section(&storage_breakdown_title, storage_breakdown, vec![])}
@@ -1964,11 +1963,6 @@ pub fn SettingsPage(
                     if let Some(content) = station_settings.clone() {
                     {content}
                     } else { p { "Connect to a station and open its dashboard to configure shared settings." } }
-                    // Footnote: where these settings are kept.
-                    p { class: "gs26-settings-footnote",
-                        "Shared by every client of this station."
-                        super::info_modal::InfoButton { title: "Ground Station settings".to_string(), body: "These settings are saved on the connected ground station and apply to every client.\n\nChanging them needs the matching station permission, and the station's interlocks still apply.".to_string() }
-                    }
                 }
             }
             if *confirm_reset.read() {
