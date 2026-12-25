@@ -380,7 +380,7 @@ pub fn NetworkTopologyTab(
         } else {
             div {
                 key: "network-embedded-{fullscreen_state}",
-                style: "display:flex; flex:1 1 auto; flex-direction:column; gap:12px; width:100%; height:100%; max-height:100%; min-height:0; box-sizing:border-box; overflow:hidden; padding:10px 14px 14px 14px;",
+                class: "gs26-page", style: "display:flex; flex:1 1 auto; flex-direction:column; gap:12px; width:100%; height:100%; max-height:100%; min-height:0; box-sizing:border-box; overflow:hidden;",
                 div { class: "gs26-info-heading",
                     h2 { style: "color:{theme.text_primary};", "{title}" }
                     crate::telemetry_dashboard::settings::info_modal::InfoButton {

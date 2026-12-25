@@ -40,7 +40,7 @@ pub fn ErrorsTab(
     );
 
     rsx! {
-        div { class:"gs26-message-history", style: "padding:4px 0 0 0; color:{theme.text_primary}; height:100%; box-sizing:border-box;",
+        div { class:"gs26-message-history gs26-page", style: "color:{theme.text_primary}; height:100%; box-sizing:border-box;",
             // One header row: the title, then Acknowledge and Clear history…
             // with the same pill style (the clear confirmation wraps below).
             div { style: "display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:0 0 8px 0;",

@@ -249,7 +249,7 @@ fn ChecklistViews(theme: ThemeConfig, login: u64, grants: u64) -> Element {
     }
     rsx! {
         style {{include_str!("checklists.css")}}
-        main { class:"gs26-checklists",style:"color:{theme.text_primary};--checklist-panel:{theme.panel_background};--checklist-border:{theme.button_border};","aria-label":"Shared checklists",
+        main { class:"gs26-checklists gs26-page",style:"color:{theme.text_primary};--checklist-panel:{theme.panel_background};--checklist-border:{theme.button_border};","aria-label":"Shared checklists",
             for (owner_key, scope) in crate::telemetry_dashboard::list_keys::keyed([scope], |scope| format!("{grants}:{scope}")) {
                 ChecklistContents { key: "{owner_key}", login, grants, scope:scope.clone(), draft }
             }

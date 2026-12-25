@@ -5,6 +5,8 @@
 :root {
   --gs-space-1: 4px; --gs-space-2: 8px; --gs-space-3: 12px;
   --gs-space-4: 16px; --gs-space-5: 24px; --gs-space-6: 32px;
+  /* The one page gutter: every workspace page's outer padding (.gs26-page). */
+  --gs-page-gutter: var(--gs-space-4);
   --gs-radius-sm: 8px; --gs-radius: 10px; --gs-radius-lg: 14px;
   /* One UI font everywhere. system-ui alone has no fallback on WebKitGTK/older
      WebViews, which then render Times; always end in a generic family. */
@@ -214,7 +216,7 @@ button.gs26-info-button.gs26-info-button{display:inline-flex;align-items:center;
 /* Keep the screen gutter. Nested report frames and list indents otherwise
    use much of the space a note needs on phones with enlarged text. */
 @media (max-width: 27rem) {
-  .gs26-export-scroll > section, .gs26-fire-grid > .gs26-fire-card,
+  .gs26-fire-grid > .gs26-fire-card,
   .gs26-burn-reports .gs26-saved-report, [data-recording-review], [data-review-section],
   :is([data-burn-flags], [data-review-flags]) > li.gs-notice {
     padding-inline: var(--gs-space-1) !important;
@@ -226,11 +228,12 @@ button.gs26-info-button.gs26-info-button{display:inline-flex;align-items:center;
 }
 @media (max-width: 22rem) {
   /* The scroller clips focus outlines. Keep the controls inside its gutter.
-     Only the saved sheets and the archive grid extend to the panel edges. */
+     Only the saved sheets and the archive grid extend to the panel edges,
+     across the page gutter (--gs-page-gutter), for their text at 200 %. */
   .gs26-export-scroll [data-fire-archive] > .gs26-fire-grid,
   .gs26-export-scroll [data-burn-reports] > .gs26-saved-report,
   .gs26-export-scroll > section > [data-recording-review] {
-    width: auto; justify-self: stretch; margin-inline: calc(-1 * var(--gs-space-1));
+    width: auto; justify-self: stretch; margin-inline: calc(-1 * var(--gs-page-gutter));
   }
   .gs26-burn-reports .gs26-saved-report, [data-recording-review],
   [data-review-section] { padding-inline: 0 !important; }
@@ -275,3 +278,10 @@ button.gs26-info-button.gs26-info-button{display:inline-flex;align-items:center;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 18ch), 1fr));
 }
 [data-review-metrics] dd { font-size: var(--gs-text-lg); font-weight: 700; }
+
+/* Every workspace page's root (the element that scrolls) carries .gs26-page and
+   no padding or margin of its own, so all pages share one gutter: 12 px on
+   phones, 16 px wider. tests/page-gutter-browser.mjs and
+   tests/test_page_gutter.py hold every page to it. */
+@media (max-width: 600px) { :root { --gs-page-gutter: var(--gs-space-3); } }
+.gs26-page { padding: var(--gs-page-gutter) !important; box-sizing: border-box; }

@@ -222,7 +222,7 @@ fn age_text(now_ms: i64, at: Option<i64>) -> String {
 }
 
 const CSS: &str = r#"
-.gs26-raw { padding:12px; display:flex; flex-direction:column; gap:14px; box-sizing:border-box; }
+.gs26-raw { display:flex; flex-direction:column; gap:14px; box-sizing:border-box; }
 .gs26-raw h2 { font-size:18px; margin:0; }
 .gs26-raw h3 { font-size:15px; margin:0 0 6px; }
 .gs26-raw section { border:1px solid var(--raw-border); border-radius:12px; padding:12px; }
@@ -298,7 +298,7 @@ pub(crate) fn RawStreamsTab(theme: ThemeConfig) -> Element {
     );
     rsx! {
         style { {CSS} }
-        div { class: "gs26-raw", style: "--raw-border:{theme.border};color:{theme.text_primary};",
+        div { class: "gs26-raw gs26-page", style: "--raw-border:{theme.border};color:{theme.text_primary};",
             crate::telemetry_dashboard::settings::info_modal::InfoHeading {
                 level: 2,
                 title: "Raw streams".to_string(),

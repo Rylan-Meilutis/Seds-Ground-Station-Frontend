@@ -4322,7 +4322,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                             match pane_tab {
                                 MainTab::Checklists => rsx! {checklists::ChecklistsTab { theme:theme.clone() }},
                                 MainTab::State => rsx! {
-                                    div { style:"height:100%;overflow:auto;padding:12px;box-sizing:border-box;",
+                                    div { class:"gs26-page", style:"height:100%;overflow:auto;box-sizing:border-box;",
                                         if *ground_station_view.read() && auth::can_view_actions()
                                             && (flight_state.read().as_str() == "Aborted" || active_error_alert || active_warning_alert) {
                                             actions_tab::AbortClearBar {
@@ -4435,12 +4435,12 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                     for policy_view_key in [station_mode_observer::view_key()] { FirmwareUpdateTab { key: "{policy_view_key}", theme: theme.clone() } }
                                 },
                                 MainTab::SequenceHistory => rsx! {
-                                    div { class: "gs26-sequence-history-page", style: "height:100%;min-height:0;min-width:0;overflow:auto;box-sizing:border-box;padding:12px;",
+                                    div { class: "gs26-sequence-history-page gs26-page", style: "height:100%;min-height:0;min-width:0;overflow:auto;box-sizing:border-box;",
                                         sequence_progress_host::SequenceHistoryTab { state: sequence_progress, open_result: sequence_result_request }
                                     }
                                 },
                                 MainTab::DataExport => rsx! {
-                                    div { class: "gs26-export-scroll", style: "height:100%;min-height:0;min-width:0;overflow:auto;box-sizing:border-box;overscroll-behavior:contain;",
+                                    div { class: "gs26-export-scroll gs26-page", style: "height:100%;min-height:0;min-width:0;overflow:auto;box-sizing:border-box;overscroll-behavior:contain;",
                                         recording_download::RecordingDownloads { theme: theme.clone(),
                                             on_open_reports: move |_| if auth::can_view_data() {
                                                 open_dashboard_tool(MainTab::FlightReview, active_main_tab, dashboard_customization)
@@ -4509,7 +4509,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                     }
                                 },
                                 MainTab::Simulator | MainTab::FlightForge => rsx! {
-                                    div { role: "region", aria_label: "Station simulator", style: "height:100%; width:100%; max-width:100%; min-width:0; box-sizing:border-box; overflow-x:hidden; overflow-y:auto;",
+                                    div { role: "region", aria_label: "Station simulator", class: "gs26-page", style: "height:100%; width:100%; max-width:100%; min-width:0; box-sizing:border-box; overflow-x:hidden; overflow-y:auto;",
                                         flight::simulator_provider::SimulatorPage { theme: theme.clone(), selection: simulator }
                                     }
                                 },

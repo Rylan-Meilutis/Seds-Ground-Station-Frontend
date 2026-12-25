@@ -71,7 +71,7 @@
 
 /* Alerts keep the text readable instead of squeezing it between action buttons. */
 .gs26-dashboard-shell :is([role=alert],[role=status]) {min-width:0;max-width:100%;overflow-wrap:anywhere;word-break:normal}
-.gs26-message-history {min-width:0;max-width:100%;overflow:auto;padding:12px !important;line-height:1.5}
+.gs26-message-history {min-width:0;max-width:100%;overflow:auto;line-height:1.5}
 .gs26-message-history>div:first-child {flex-wrap:wrap}
 .gs26-message-history h2 {min-width:0}
 .gs26-message-history :is(p,span,div) {min-width:0;overflow-wrap:anywhere}

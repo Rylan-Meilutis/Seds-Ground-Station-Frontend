@@ -12,6 +12,3 @@
 .gs26-split-close{min-width:36px;}
 @media(min-width:1024px){.gs26-workspace[data-split="true"]{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;}.gs26-workspace[data-split="true"]>.gs26-workspace-pane+ .gs26-workspace-pane{border-left:1px solid var(--gs-line,#718096);padding-left:12px;}}
 @media(min-width:1024px) and (max-width:2199px){.gs26-workspace[data-split="true"] .gs26-info-panels:not([data-wide=true])>.gs26-info-masonry{column-count:2}}
-/* Phones: pages keep the same 12 px gutter as Dashboard, Actions and the
-   message pages (some used 16 px, so the content jumped between pages). */
-@media (max-width:600px){.gs26-page-gutter{padding:12px!important}}

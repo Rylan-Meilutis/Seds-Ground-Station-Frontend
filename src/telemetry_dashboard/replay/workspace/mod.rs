@@ -251,7 +251,7 @@ pub(in crate::telemetry_dashboard) fn ReplayPage() -> Element {
     };
     rsx! {
         style { "{CSS}" }
-        div { class:"gs26-r1-page",
+        div { class:"gs26-r1-page gs26-page",
             if !error().is_empty() {
                 p {role:"status",class:"gs-disabled-reason","{error}"}
             }
@@ -342,7 +342,7 @@ pub(super) fn FilePage(props: FilePageProps) -> Element {
     let data = use_hook(|| archive::Archive::file(props.document.clone()));
     rsx! {
         style { "{CSS}" }
-        div {class:"gs26-r1-page",
+        div {class:"gs26-r1-page gs26-page",
             player::Player {data, title:props.document.title.clone(),on_close:props.on_close,on_file:props.on_replace}
         }
     }

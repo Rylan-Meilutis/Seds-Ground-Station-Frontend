@@ -263,7 +263,7 @@ pub(crate) fn LiveStreamTab(
     if super::station_link::is_local() {
         // Live camera and voice are a station's; a replay shows what was recorded.
         return rsx! {
-            div { class:"gs26-program-shell", "data-local-station":"true", style:"height:100%;min-height:0;overflow:auto;padding:8px 12px;box-sizing:border-box;color:{theme.text_primary};background:{theme.tab_shell_background};",
+            div { class:"gs26-program-shell gs26-page", "data-local-station":"true", style:"height:100%;min-height:0;overflow:auto;box-sizing:border-box;color:{theme.text_primary};background:{theme.tab_shell_background};",
                 p { class:"gs-notice gs-notice--info", role:"status", "data-testid":"live-camera-needs-station", "Live cameras need a Ground Station." }
                 p { class:"gs-notice gs-notice--info", role:"status", "data-testid":"live-voice-needs-station", "Live voice needs a Ground Station." }
                 super::recorded_media_view::RecordedMedia {}
@@ -275,7 +275,7 @@ pub(crate) fn LiveStreamTab(
     }
     rsx! {
         style { {r#"
-            .gs26-program-shell { height:100%; min-height:0; min-width:0; display:flex; flex-direction:column; overflow:auto; padding:8px; box-sizing:border-box; }
+            .gs26-program-shell { height:100%; min-height:0; min-width:0; display:flex; flex-direction:column; overflow:auto; box-sizing:border-box; }
             .gs26-program-header { display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:4px 0 10px; }
             .gs26-program-header a { color:inherit; }
             .gs26-program-shell button:not(:where([data-main-stream] button)),.gs26-program-shell input,.gs26-program-shell select {font:inherit;min-height:44px;max-width:100%;box-sizing:border-box;border:1px solid #526579;border-radius:10px;padding:8px 12px;background:#172b3a;color:inherit;}
@@ -307,7 +307,8 @@ pub(crate) fn LiveStreamTab(
                workspace's content overflows its box into the shell's scroll. */
             @media(max-width:640px) { .gs26-program-workspace[data-manager=true]::after { content:""; flex:none; height:calc(72px + env(safe-area-inset-bottom)); } }
         "#} }
-        div { class:"gs26-program-shell", "data-program-only":program_only.to_string(), style:"color:{theme.text_primary};background:{theme.tab_shell_background};",
+        // The broadcast program alone (program_only) is full bleed; otherwise a page with the shared gutter.
+        div { class: if program_only { "gs26-program-shell" } else { "gs26-program-shell gs26-page" }, "data-program-only":program_only.to_string(), style:"color:{theme.text_primary};background:{theme.tab_shell_background};",
             if manager_mode && !program_only {
                 div { class:"gs26-program-header",
                     strong { if manager_mode { "Stream Manager" } else { "Mission broadcast" } }

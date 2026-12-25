@@ -879,7 +879,7 @@ pub(crate) fn FlightReviewTab(theme: ThemeConfig) -> Element {
         }
     };
     rsx! {
-        div { "data-saved-run-view":"", style:"height:100%;width:100%;overflow:auto;box-sizing:border-box;padding:10px;display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-content:start;min-width:0;color:{theme.text_primary};",
+        div { "data-saved-run-view":"", class:"gs26-page", style:"height:100%;width:100%;overflow:auto;box-sizing:border-box;display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-content:start;min-width:0;color:{theme.text_primary};",
             {choose}
             LiveFlightReview {theme:theme.clone()}
         }

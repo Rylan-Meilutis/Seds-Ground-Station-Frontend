@@ -817,7 +817,7 @@ pub fn CalibrationTab(
     );
     let select_style = input_style.clone();
     let shell_style = format!(
-        "padding:12px; display:flex; flex-direction:column; gap:12px; min-height:100%; overflow:visible; color:{}; background:{};",
+        "display:flex; flex-direction:column; gap:12px; min-height:100%; overflow:visible; color:{}; background:{};",
         theme.text_primary, theme.tab_shell_background
     );
     let section_style = format!(
@@ -981,7 +981,7 @@ pub fn CalibrationTab(
     };
     if sensors.is_empty() {
         let shell_style = format!(
-            "padding:12px; display:flex; flex-direction:column; gap:12px; min-height:100%; overflow:visible; color:{}; background:{};",
+            "display:flex; flex-direction:column; gap:12px; min-height:100%; overflow:visible; color:{}; background:{};",
             theme.text_primary, theme.tab_shell_background
         );
         let section_style = format!(
@@ -989,7 +989,7 @@ pub fn CalibrationTab(
             theme.tab_shell_border, theme.panel_background
         );
         return rsx! {
-            div { class: "gs26-calibration-workspace", style: "{shell_style}",
+            div { class: "gs26-calibration-workspace gs26-page", style: "{shell_style}",
                 style { {include_str!("calibration.css")} }
                 div { class: "gs26-cal-section", style: "{section_style}",
                     h2 { style: "margin:0; color:{theme.text_primary}; font-size:20px;", "Calibration" }
@@ -1011,7 +1011,7 @@ pub fn CalibrationTab(
     }
 
     rsx! {
-        div { class: "gs26-calibration-workspace", style: "{shell_style}",
+        div { class: "gs26-calibration-workspace gs26-page", style: "{shell_style}",
             if confirm_discard() {
                 div {role:"alertdialog",aria_label:"Discard calibration changes",aria_modal:true,style:"position:fixed;inset:0;z-index:4300;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(0,0,0,.45);",
                     section {class:"gs26-modal",style:"width:min(460px,100%);max-height:calc(var(--gs26-app-height,100dvh) - 40px);overflow:auto;box-sizing:border-box;padding:18px;border-radius:14px;background:{theme.panel_background};color:{theme.text_primary};display:grid;gap:12px;",

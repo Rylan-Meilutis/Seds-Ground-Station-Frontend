@@ -149,6 +149,18 @@ A saved-data review uses the `--gs-space-3` gutter on each side.
 A wider device safe area takes precedence. Check the left and right edges
 of the full review at every text size, including the protected confirmation.
 
+### Page gutter
+
+Every workspace page has the same space between the pane edge and its content:
+12 px on phones (up to 600 px wide), 16 px on wider screens. The value is
+`--gs-page-gutter` in `src/design_system.css`. The page's root (the element
+that scrolls) has the class `gs26-page` and sets no padding or margin of its
+own. Cards and sections inside a page keep their own inner padding. The Map is
+the one exception: the map fills the page and its controls float over it. The
+broadcast program shown alone is also edge to edge. `tests/test_page_gutter.py`
+checks the source and `tests/page-gutter-browser.mjs` checks every page at
+390, 360 and 820 px.
+
 ### Simulator controls and narrow fields
 
 The Simulator page and Run a simulation form have plain headings. Keep the

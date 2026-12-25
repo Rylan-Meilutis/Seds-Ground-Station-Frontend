@@ -366,7 +366,7 @@ fn persist_get(key: &str) -> Option<String> {
 }
 
 pub(crate) const PAGE_CSS: &str = r#"
-.gs26-pid-page { height:100%; min-height:0; display:flex; flex-direction:column; gap:8px; padding:10px 12px; box-sizing:border-box; overflow:auto; }
+.gs26-pid-page { height:100%; min-height:0; display:flex; flex-direction:column; gap:8px; box-sizing:border-box; overflow:auto; }
 .gs26-pid-toolbar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
 .gs26-pid-toolbar button { font:inherit; min-height:40px; padding:6px 12px; border-radius:10px; border:1px solid var(--pid-border); background:transparent; color:var(--pid-text); cursor:pointer; }
 .gs26-pid-toolbar button[data-view] {
@@ -414,7 +414,7 @@ pub(crate) const PAGE_CSS: &str = r#"
 .gs26-pid-page[data-embedded=true] .gs26-pid-wrap[data-full=false] .gs26-pid-svg { overflow:auto; overscroll-behavior:contain; }
 .gs26-pid-page[data-embedded=true] .gs26-pid-wrap[data-full=false] .gs26-pid-svg > .gs26-pid { width:100%; height:auto; max-height:max(100%, var(--pid-readable-h, 0px)); }
 @media (max-width:640px) {
-  .gs26-pid-page { padding:6px; } .gs26-pid-wrap[data-full=true] .gs26-pid-legend { display:none; }
+  .gs26-pid-page[data-embedded=true] { padding:6px; } .gs26-pid-wrap[data-full=true] .gs26-pid-legend { display:none; }
   /* A phone: the summary, the diagram and the legend scroll as one page. */
   .gs26-pid-page[data-embedded=true] { overflow:auto; }
   .gs26-pid-page[data-embedded=true] .gs26-pid-wrap[data-full=false] { flex:0 0 auto; }
@@ -873,7 +873,7 @@ pub(crate) fn LiveDiagramsTab(
     let source_note = station.note.read().clone();
     rsx! {
         style { {render::CSS} {PAGE_CSS} {summary::CSS} }
-        div { class: "gs26-pid-page", style: "{vars}color:{theme.text_primary};",
+        div { class: "gs26-pid-page gs26-page", style: "{vars}color:{theme.text_primary};",
             div { class: "gs26-pid-toolbar", role: "toolbar", "aria-label": "Diagram",
                 for t in list.iter() {
                     button { key: "pick-{t.id}", r#type: "button", "aria-pressed": (t.id == current.id).to_string(), "data-view": t.id.clone(),

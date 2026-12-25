@@ -146,7 +146,7 @@ pub(crate) fn RecordedFirmware(theme: ThemeConfig) -> Element {
             other => other.to_string(),
         });
     rsx! {
-        div { class: "gs26-page-gutter", style: "height:100%; overflow-y:auto; padding:16px; display:flex; flex-direction:column; gap:14px; background:{theme.app_background};",
+        div { class: "gs26-page", style: "height:100%; overflow-y:auto; display:flex; flex-direction:column; gap:14px; background:{theme.app_background};",
             div { style: "{panel}",
                 h2 { style: "margin:0 0 8px; color:{accent};", "Firmware" }
                 p { style: "margin:0; color:{theme.text_secondary}; line-height:1.45;",

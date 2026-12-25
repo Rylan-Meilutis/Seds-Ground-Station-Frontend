@@ -566,7 +566,7 @@ pub fn DetailedTab(
                         }
                     } }));
     rsx! {
-        div { class:"gs26-detailed-page gs26-page-gutter",style:"padding:16px;height:100%;box-sizing:border-box;overflow:auto;color:{theme.text_primary};background:{theme.app_background};",
+        div { class:"gs26-detailed-page gs26-page",style:"height:100%;box-sizing:border-box;overflow:auto;color:{theme.text_primary};background:{theme.app_background};",
             InfoPanels { page:"detailed",panels }
         }
     }

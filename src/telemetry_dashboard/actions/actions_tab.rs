@@ -356,7 +356,7 @@ pub fn ActionsTab(
     let status_unavailable = operational_status.read()["unavailable"].as_bool() == Some(true);
     rsx! {
         div {
-            class: "gs26-actions-body",
+            class: "gs26-actions-body gs26-page",
             style { "{ACTION_BLINK_CSS}" }
             style { {ACTIONS_CSS} }
             h2 { class: "gs26-actions-title", "{translate_text(\"Actions\")}" }
