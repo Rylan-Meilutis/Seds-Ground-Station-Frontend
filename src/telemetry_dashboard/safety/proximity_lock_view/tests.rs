@@ -254,7 +254,7 @@ fn settings_flows_render_for_users_and_non_admins() {
         status_page.contains("An administrator sets it in"),
         "{status_page}"
     );
-    assert!(page.contains("Warns (recommended)") && page.contains("Blocks (safest)"));
+    assert!(page.contains("only warns") && !page.contains("Blocks (safest)"));
     // The exemptions offered are the station's gateable commands.
     let mut status = enabled();
     status.gateable_commands = vec!["G1".into(), "G2".into()];
@@ -302,7 +302,6 @@ fn confirm_lines_name_each_change() {
     let next = Settings {
         enabled: true,
         radius_m: 300,
-        stale_policy: StalePolicy::Block,
         exempt_commands: vec!["G1".into()],
         auto_pause_fill: false,
         ..current.clone()
@@ -313,7 +312,6 @@ fn confirm_lines_name_each_change() {
         "{lines}"
     );
     assert!(lines.contains("Radius 150 m -> 300 m"));
-    assert!(lines.contains("BLOCK until"));
     assert!(lines.contains("Always allowed: G1."), "{lines}");
     assert!(lines.contains("no longer pauses"), "{lines}");
     assert!(lines.contains("logged with your name"));
@@ -575,4 +573,25 @@ fn a_device_without_a_current_fix_warns_on_screen() {
         ..own
     };
     assert_eq!(own_location_warning(&opted_out), None);
+}
+
+#[test]
+fn a_device_that_stops_reporting_only_warns_and_there_is_no_block_choice() {
+    // Rylan 2026-12-24: an offline phone never blocks arming, fill or Launch.
+    let page = render_settings(Some(enabled()), true);
+    assert!(!page.contains("gs26-proximity-stale"), "{page}");
+    assert!(!page.contains("Blocks (safest)"), "{page}");
+    assert!(page.contains("data-proximity-stale-warn-only"), "{page}");
+    assert!(page.contains("only warns"), "{page}");
+}
+
+#[test]
+fn the_stale_warning_goes_away_with_the_station_status_that_drops_it() {
+    // The warning is the station's live status: the next status without it
+    // (the phone reported again) clears it; nothing keeps it on screen.
+    let mut status = enabled();
+    status.warning = Some("Proximity lock: 1 participating device not reporting (Bo's Pixel); unknown devices only warn".into());
+    assert_eq!(LockState::of(Some(&status)).key(), "warning");
+    status.warning = None;
+    assert_eq!(LockState::of(Some(&status)).key(), "clear");
 }

@@ -65,8 +65,11 @@ This page covers what the app does on each device.
   after 5 minutes), `tests/test_proximity_fresh_fix.py` (each platform's
   refresh), and on the station a device re-reporting the same flag for 12
   minutes stays current.
-- **stale is warn only** (decision 2026-12-08; the station's default
-  `stale_policy: warn`): an unknown device does not block. It must not pass
+- **stale is warn only** (decision 2026-12-08, made the only choice on
+  2026-12-24: "a phone that drops should only warn since we do not want to
+  block launch for an offline client"; `stale_policy` is always `warn`): an
+  unknown device never blocks arming, fill or Launch, and its warning clears
+  by itself when it reports again. It must not pass
   silently, so a participating device without a current fix for 30 s
   (`OWN_FIX_WARN_AFTER_MS`) shows a warning on its own screen ("this device
   has no current location fix … It only warns about unknown devices and does
@@ -104,8 +107,9 @@ and backs off 5 s after an error.
 | Web | `navigator.geolocation.watchPosition` while the page is open, plus a fresh `getCurrentPosition` every minute (`FOREGROUND_FIX_REFRESH_MS`): a watch reports only movement, so on a browser that stays put the fix aged past 5 minutes and the device reported "cannot tell" (which does not block under the default warn policy) for about a second every 5 minutes, unlocking every proximity-locked command for that second. | No: browsers throttle or stop hidden pages. |
 | Watches | Do not take part (they send no proximity report; their own fix is not judged stale while their location runs). | |
 
-When a device stops reporting, the station's stale policy decides (warn or
-block); see the station doc.
+When a device stops reporting, the station only warns (it lists the device
+by name) and never blocks; the warning goes away when the device reports
+again. See the station doc.
 
 ### In the background
 
@@ -140,7 +144,7 @@ location or anything else.
 - Trade-off: a phone whose user closed the app (or that the OS terminated or
   that crashed) stops reporting. iOS and Android do not let an app prevent
   the user from swiping it away. The station then sees the device as
-  unknown after its heartbeat timeout, its stale policy applies, and the
+  unknown after its heartbeat timeout, which only warns, and the
   proximity override (all modes) covers a closed or crashed device. Keep the
   app open (it may be in the background) at the pad.
 - `tests/test_background_launch_policy.py` checks all of the above
@@ -204,7 +208,8 @@ on the phone.
 - **Proximity lock settings** (`ProximityAdminSettings`): on/off, radius,
   exit margin, heartbeat timeout, blocked classes, the exemptions (one
   checkbox per command the station lists as gateable), the automatic fill
-  pause, stale policy (warn recommended / block). Saved with a confirm dialog
+  pause, and the fixed line that a device that stops reporting only warns
+  (`data-proximity-stale-warn-only`; there is no block choice). Saved with a confirm dialog
   listing each change; read-only for non-administrators.
 - **Admin → Station locations**: the pad row (typed, or this device's
   location) and the manual rocket position with the rocket mode.
@@ -261,8 +266,8 @@ Station: lock on, radius 150 m, a pad position saved.
    the station shows "in range" without opening the app. Android shows the
    "Proximity lock" notification while taking part.
 7. "While using" only: background the app for several minutes: the station
-   shows the device unknown after 60 s; with "warn" a warning lists it, with
-   "block" Fill is refused.
+   shows the device unknown after 60 s; a warning lists it and nothing is
+   refused. Open the app again: the warning goes away by itself.
 8. Force-quit the app: unknown after 60 s (same as 7).
 9. Clear the pad in Station locations: every device shows a one-shot "no pad
    location set … warning only" warning and Fill is allowed (distance can't

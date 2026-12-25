@@ -447,7 +447,7 @@ fn reports_go_out_on_change_and_on_the_heartbeat() {
 fn status_decodes_the_station_contract() {
     let status: Status = serde_json::from_value(json!({
         "settings": {"enabled": true, "radius_m": 150, "exit_margin_m": 30,
-            "blocks": {"arming": true, "fill": true, "launch": false}, "stale_policy": "block", "heartbeat_timeout_s": 60},
+            "blocks": {"arming": true, "fill": true, "launch": false}, "stale_policy": "warn", "heartbeat_timeout_s": 60},
         "heartbeat_interval_s": 15, "active": true, "condition": true,
         "reason": "Proximity lock: 1 person within 150 m of the pad (Alex's iPhone)",
         "summary": "Proximity lock: 4 devices reporting, 1 in range (Alex's iPhone), 2 opted out",
@@ -462,7 +462,7 @@ fn status_decodes_the_station_contract() {
         "override": {"by": "admin", "reason": "pad crew", "expires_ms": 99, "remaining_s": 60},
     }))
     .unwrap();
-    assert_eq!(status.settings.stale_policy, StalePolicy::Block);
+    assert_eq!(status.settings.stale_policy, StalePolicy::Warn);
     assert!(!status.settings.blocks.launch);
     assert_eq!(
         status.names(DeviceState::InRange),

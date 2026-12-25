@@ -57,9 +57,10 @@ pub(crate) const OWN_FIX_WARN_AFTER_MS: i64 = 30_000;
 #[derive(Deserialize, Serialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum StalePolicy {
+    /// A device that stops reporting only warns; the station offers nothing
+    /// else (an offline client never blocks arming, fill or Launch).
     #[default]
     Warn,
-    Block,
 }
 
 #[derive(Deserialize, Serialize, Clone, Copy, Debug, PartialEq, Eq)]

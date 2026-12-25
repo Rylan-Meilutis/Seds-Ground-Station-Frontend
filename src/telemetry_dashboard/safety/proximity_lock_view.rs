@@ -1187,15 +1187,10 @@ pub(in crate::telemetry_dashboard) fn ProximityAdminSettings(theme: ThemeConfig)
                     input { r#type: "checkbox", "data-proximity-auto-pause": "", checked: next.auto_pause_fill, onchange: move |e| draft.with_mut(|d| d.auto_pause_fill = e.checked()) }
                     "Pause a running fill or supercharge automatically when a device reports it is in range (never resumes by itself)"
                 }
-                div { role: "radiogroup", "aria-label": "Devices that stop reporting", style: "display:grid;gap:4px;",
-                    span { style: "font-weight:700;", "A participating device that stops reporting:" }
-                    label { input { r#type: "radio", name: "gs26-proximity-stale", checked: next.stale_policy == StalePolicy::Warn,
-                        onchange: move |_| draft.with_mut(|d| d.stale_policy = StalePolicy::Warn) }
-                        " Warns (recommended): listed prominently, does not block. A phone that dies or loses signal does not stop the operation." }
-                    label { input { r#type: "radio", name: "gs26-proximity-stale", checked: next.stale_policy == StalePolicy::Block,
-                        onchange: move |_| draft.with_mut(|d| d.stale_policy = StalePolicy::Block) }
-                        " Blocks (safest): treated as in range until it reports again or an administrator removes it." }
-                }
+                // Rylan 2026-12-24: an offline phone only warns; there is no
+                // choice to make it block arming, fill or Launch.
+                p { "data-proximity-stale-warn-only": "", style: "margin:0;",
+                    "A participating device that stops reporting only warns: it is listed by name and never blocks. The warning clears by itself when it reports again." }
                 if let Some(problem) = form_problem.clone().or_else(|| valid.as_ref().err().cloned()) {
                     p { role: "status", class: "gs-notice gs-notice--warn", style: "margin:0;", "{problem}" }
                 }
@@ -1273,14 +1268,6 @@ pub(crate) fn settings_confirm_lines(current: &Settings, next: &Settings) -> Vec
             on(next.blocks.fill),
             on(next.blocks.launch)
         ));
-    }
-    if current.stale_policy != next.stale_policy {
-        lines.push(match next.stale_policy {
-            StalePolicy::Warn => "Devices that stop reporting only warn.".into(),
-            StalePolicy::Block => {
-                "Devices that stop reporting BLOCK until they report again or are removed.".into()
-            }
-        });
     }
     if current.heartbeat_timeout_s != next.heartbeat_timeout_s {
         lines.push(format!(
