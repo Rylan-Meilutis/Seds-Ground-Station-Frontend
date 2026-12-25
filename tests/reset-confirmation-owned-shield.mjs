@@ -107,7 +107,7 @@ export async function verifyRetiredResetAuth({commandPage,actionButton,requests}
     const count=requests.length;await actionButton('ResetFlightState').click();
     const dialog=commandPage.getByRole('alertdialog',{name:'Confirm reset'});await dialog.waitFor({state:'visible'});
     const stale=await dialog.getByRole('button',{name:'Confirm reset',exact:true}).elementHandle();
-    // Sign out is in Settings -> Account since 0f53d0a2 (12-15), no longer a
+    // Sign out is on the account page (Settings -> Account opens it) since 0f53d0a2 (12-15), no longer a
     // hidden header button. Reach it through the open dialog the same way
     // (programmatic clicks, as before). Since 42579101 (12-16) signing out
     // keeps the dashboard mounted as a guest, so the stale confirmation may
@@ -124,7 +124,8 @@ export async function verifyRetiredResetAuth({commandPage,actionButton,requests}
     await commandPage.locator('[data-settings-tab="account"]').first().evaluate(e=>e.click());
     const account=commandPage.getByTestId('account-settings');
     await account.getByRole('button',{name:'Sign out',exact:true}).evaluate(e=>e.click());
-    await account.getByRole('button',{name:'Sign in',exact:true}).waitFor({state:'attached'});
+    // Signing out closes the account page (the dialog the Account row opens).
+    await commandPage.locator('[data-account-dialog]').waitFor({state:'detached'});
     if(await stale.evaluate(e=>e.isConnected))await stale.evaluate(e=>e.click());
     await commandPage.waitForTimeout(500);
     assert.deepEqual(requests.slice(count),[],'actual signout retires pending reset with no late authority');

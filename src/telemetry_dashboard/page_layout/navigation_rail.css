@@ -136,15 +136,3 @@
     line-height: 1.5;
 }
 
-/* A voluntary sign-in shares the content column with the current page.
-   Keep its controls scrollable when the on-screen keyboard opens. */
-.gs26-rail-account {
-  align-self: center;
-  flex: 0 1 auto;
-  width: min(100%, 36rem);
-  max-height: min(72%, max(5rem, calc(var(--gs26-account-room, 100%) - var(--gs-space-2))));
-  overflow: auto;
-  scroll-padding-block: var(--gs-space-1);
-  overscroll-behavior: contain;
-  margin-bottom: var(--gs-space-2);
-}

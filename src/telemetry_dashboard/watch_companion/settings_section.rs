@@ -27,7 +27,7 @@ pub(in crate::telemetry_dashboard) fn WatchSettingsSection(
     #[props(default)]
     on_arrange: EventHandler<()>,
     #[props(default)] can_arrange: bool,
-    /// Opens Settings → Account (sign in).
+    /// Opens the account page (sign in).
     #[props(default)]
     on_account: EventHandler<()>,
 ) -> Element {

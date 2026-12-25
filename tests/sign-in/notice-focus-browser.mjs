@@ -8,7 +8,7 @@ import {openDesk} from './station.mjs';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');
 const bundle=path.resolve(process.env.GS_UI_BUNDLE);
 const out=path.resolve(process.env.GS_UI_ARTIFACTS);
-const panelSelector='section.gs26-rail-account';
+const panelSelector='section.gs26-account-dialog';
 const cases=[];
 
 async function paint(page) {

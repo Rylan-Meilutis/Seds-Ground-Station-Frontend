@@ -127,10 +127,15 @@ pub fn SettingsPage(
     // (settings_navigation): a deliberate close or a new start opens the root.
     let can_choose_station = !cfg!(target_arch = "wasm32") && station_chooser.is_some();
     let mut active_settings_tab = super::settings_navigation::CLIENT_SECTION.signal();
-    // The root's Sign in opens Account with its form already open.
-    let mut sign_in_from_root = use_signal(|| false);
-    let can_sign_in =
-        use_hook(try_consume_context::<crate::app::session_view::SessionView>).is_some();
+    // Account is its own page (account_settings::AccountDialog), above
+    // Settings; the Account row and the root's Sign in open it.
+    let session = use_hook(try_consume_context::<crate::app::session_view::SessionView>);
+    let can_sign_in = session.is_some();
+    let open_account = move || {
+        if let Some(view) = session {
+            view.open_account();
+        }
+    };
     // Watch settings: signed-in users of the native phone apps whose watch
     // has the companion app only. Leave the tab if eligibility goes away.
     let watch_settings_available = super::watch_companion::use_watch_settings_available();
@@ -861,7 +866,6 @@ pub fn SettingsPage(
     let station_connected = station_settings.is_some();
     // The header's path names the open section as the section list does.
     let client_section_labels: Vec<(&'static str, String)> = vec![
-        ("account", "Account".to_string()),
         ("layout", "Layout".to_string()),
         ("tools", "Tools".to_string()),
         ("general", settings_tab_general.clone()),
@@ -992,7 +996,7 @@ pub fn SettingsPage(
                     if station_connected && super::account_settings::AccountView::of(crate::auth::current_session().as_ref()).user.is_none() && can_sign_in {
                         div { style: "margin:0 0 12px;",
                             button { r#type: "button", class: "gs-btn gs-btn--primary", "data-settings-sign-in": "",
-                                onclick: move |_| { super::settings_navigation::select_scope("client"); sign_in_from_root.set(true); active_settings_tab.set("account".to_string()); },
+                                onclick: move |_| open_account(),
                                 "Sign in" }
                         }
                     }
@@ -1001,7 +1005,7 @@ pub fn SettingsPage(
                             for (scope_key, (scope, label, icon)) in crate::telemetry_dashboard::list_keys::keyed([("client", "Client", "M4 5h16v10H4z M8 19h8 M12 15v4"), ("station", "Ground Station", "M12 13v8 M8 21h8 M5 9a7 7 0 0 1 14 0 M8.5 9a3.5 3.5 0 0 1 7 0 M12 9v.01")], |(s, _, _)| s.to_string()) {
                                 div { class: "gs26-settings-row", key: "{scope_key}",
                                     button { r#type: "button", class: "gs26-settings-row-open", "data-settings-scope": scope,
-                                        onclick: move |_| { super::settings_navigation::select_scope(scope); if scope == "station" { super::settings_navigation::close_section(); } sign_in_from_root.set(false); confirm_reset.set(false); },
+                                        onclick: move |_| { super::settings_navigation::select_scope(scope); if scope == "station" { super::settings_navigation::close_section(); } confirm_reset.set(false); },
                                         svg { view_box: "0 0 24 24", "aria-hidden": "true", path { d: icon } }
                                         span { "{label}" }
                                     }
@@ -1031,6 +1035,10 @@ pub fn SettingsPage(
                     ("history", settings_tab_history.clone(), super::section_descriptions::client("history", description_context), "M3 12a9 9 0 1 0 3-6.7 M3 4v5h5 M12 7v5l3 3"),
                     ("maintenance", settings_tab_maintenance.clone(), super::section_descriptions::client("maintenance", description_context), "M14 7l3-3 3 3-3 3 M4 20l9-9 M12 4l8 8"),
                 ];
+                // Account opens the account page; away from a station there is no account.
+                if !can_sign_in {
+                    sections.retain(|section| section.0 != "account");
+                }
                 #[cfg(all(not(target_arch="wasm32"),any(target_os="macos",target_os="linux",target_os="windows")))]
                 sections.push(("keyboard", "Keyboard".into(), super::section_descriptions::client("keyboard", description_context), "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"));
                 if show_watch_settings {
@@ -1064,14 +1072,15 @@ pub fn SettingsPage(
                                                 }
                                                 for (row_key, (key, label, summary, icon)) in crate::telemetry_dashboard::list_keys::keyed(rows, |r| r.0.to_string()) {
                                                     {
-                                                        let items = super::section_descriptions::client_items(key, description_context);
+                                                        // Account opens its own page: no parts to list here.
+                                                        let items = if key == "account" { Vec::new() } else { super::section_descriptions::client_items(key, description_context) };
                                                         let open = expanded.read().contains(key);
                                                         let here = current == key;
                                                         rsx! {
                                                             div { class: "gs26-settings-row", key: "{row_key}",
                                                                 button { r#type: "button", class: "gs26-settings-row-open", "data-settings-tab": key, title: "{summary}",
                                                                     "aria-current": if here { "page" } else { "false" },
-                                                                    onclick: move |_| { sign_in_from_root.set(false); active_settings_tab.set(key.to_string()); },
+                                                                    onclick: move |_| { if key == "account" { open_account() } else { active_settings_tab.set(key.to_string()) } },
                                                                     svg { view_box: "0 0 24 24", "aria-hidden": "true", path { d: icon } }
                                                                     span { "{label}" }
                                                                 }
@@ -1093,7 +1102,6 @@ pub fn SettingsPage(
                                                                                 onclick: {
                                                                                     let item = item.clone();
                                                                                     move |_| {
-                                                                                        sign_in_from_root.set(false);
                                                                                         active_settings_tab.set(key.to_string());
                                                                                         super::js_eval(&super::settings_header::scroll_to_part_js(&item));
                                                                                     }
@@ -1196,20 +1204,10 @@ pub fn SettingsPage(
             if active_settings_tab.read().as_str() == "about" {
                 div { class: "gs26-settings-about", super::super::version_page::VersionTab { theme: theme.clone() } }
             }
-            if active_settings_tab.read().as_str() == "account" {
-                super::account_settings::AccountSettings { theme: theme.clone(), station_connected, expanded: sign_in_from_root() }
-                // Per user and per device: who takes part in the station's
-                // proximity lock from here. The lock's rules stay in Ground Station > Safety.
-                if station_connected {
-                    div { class: "gs-card", "data-account-proximity": "", style: "max-width:640px;margin-top:12px;min-width:0;box-sizing:border-box;",
-                        super::proximity_lock_view::ProximityUserSettings {}
-                    }
-                }
-            }
             if show_watch_settings && active_settings_tab.read().as_str() == "watch" {
                 super::watch_companion::WatchSettingsSection { theme: theme.clone(), can_arrange: station_connected,
                     on_arrange: move |_| on_open_layout_editor.call(super::watch_companion::layout_target::WATCH_TARGET.to_string()),
-                    on_account: move |_| active_settings_tab.set("account".to_string()) }
+                    on_account: move |_| open_account() }
             }
 
             if active_settings_tab.read().as_str() == "general" {
@@ -1726,13 +1724,13 @@ pub fn SettingsPage(
                     super::watch_companion::WatchLinkDiagnostics { theme: theme.clone() }
                 }
             }
+            div { style: "margin-top:12px; {card_style}",
+                div { style: "font-size:15px; color:{theme.text_primary}; font-weight:700;", "{section_storage}" }
                 // The one note on where settings are kept (not repeated under every list).
                 p { class: "gs26-settings-footnote", "data-settings-saved-note": "",
                     "Client settings are saved on this device; Ground Station settings on the station."
                     super::info_modal::InfoButton { title: "Where settings are saved".to_string(), body: SAVED_NOTE_BODY.to_string() }
                 }
-            div { style: "margin-top:12px; {card_style}",
-                div { style: "font-size:15px; color:{theme.text_primary}; font-weight:700;", "{section_storage}" }
                 {super::review_details::section(&storage_breakdown_title, storage_breakdown, vec![])}
             }
 

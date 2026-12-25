@@ -61,8 +61,9 @@ fixture+=`try {
  if(await scope.count())await scope.getByRole('button',{name:'Client',exact:true}).click();
  const back=page.getByRole('button',{name:'Back to all settings',exact:true});
  if(await back.count())await back.click();
- const sections=await page.locator('[data-settings-tab]').evaluateAll(els=>els.map(e=>e.dataset.settingsTab));
- assert(sections.length>=6,'client sections: '+sections);
+ // Account opens the account page (a dialog over Settings), not a Settings page.
+ const sections=(await page.locator('[data-settings-tab]').evaluateAll(els=>els.map(e=>e.dataset.settingsTab))).filter(key=>key!=='account');
+ assert(sections.length>=5,'client sections: '+sections);
  for(const key of sections){
   await page.locator('[data-settings-scope=client],'+'[data-settings-tab="'+key+'"]').first().waitFor();if(await page.locator('[data-settings-scope=client]').count())await page.locator('[data-settings-scope=client]').click();await page.locator('[data-settings-tab="'+key+'"]').click();
   await page.locator('[data-settings-header] [aria-current=page]').waitFor();

@@ -3081,7 +3081,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                         }
                         if surface_viewer {
                             h2 { class: "gs-section-label", "Account" }
-                            super::settings::account_settings::AccountSettings { theme: theme.clone(), station_connected: true }
+                            super::settings::account_settings::AccountPage { theme: theme.clone() }
                         } else {
                         SettingsPage {
                             station_settings: Some(rsx! {
@@ -4298,7 +4298,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                         }
                         div {class:"gs26-page-content", style: "display:flex;flex-direction:column;flex:1 1 auto; min-height:0; width:100%; max-width:100%; min-width:0; box-sizing:border-box; overflow:hidden;",
                             if !*streamer_mode.read() && !*show_settings_overlay.read() {
-                                super::settings::account_settings::AccountPanel {theme:theme.clone()}
+                                super::settings::account_settings::SessionExpiredNotice {}
                             }
                             div {id:"gs26-voice-slot",style:if voice_visible {"display:block;height:100%;width:100%;"}else{"display:none;"}}
                             div {id:"gs26-media-slot",style:if media_visible {"display:block;height:100%;width:100%;"}else{"display:none;"}}
@@ -4715,6 +4715,10 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                         }
                     }
                     {settings_overlay}
+                    // The one account page, above the page and above Settings.
+                    if !*streamer_mode.read() {
+                        super::settings::account_settings::AccountDialog {theme:theme.clone()}
+                    }
                     {layout_editor_overlay}
                     {version_overlay}
                 }

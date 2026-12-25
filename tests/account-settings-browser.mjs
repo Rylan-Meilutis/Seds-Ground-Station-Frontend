@@ -1,6 +1,7 @@
-// Actual Wasm against a synthetic station: Settings → Account names the
-// signed-in account and offers Sign out; the place the watch points to for
-// its direct link ("Settings → Account → Sign in"). No command execution.
+// Actual Wasm against a synthetic station: the account page (opened from the
+// sidebar's Account or the Account row in Settings, the same dialog) names
+// the signed-in account and offers Sign out; the place the watch points to
+// for its direct link. No command execution.
 // Build with `dx build --platform web`, then run with Node and Playwright.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -23,13 +24,27 @@ fixture+=`try {
  assert.equal(await sections.locator('button').first().getAttribute('data-settings-tab'),'account','Account comes first');
  assert.match(await account.getAttribute('title'),/^Signed in as ui-test/);
  assert.equal(await sections.locator('button[data-settings-tab="watch"]').count(),0,'no Watch section without a watch bridge');
+ assert.equal(await account.locator('xpath=..').locator('.gs26-settings-row-caret').count(),0,'Account opens its page: no parts listed in Settings');
  await account.click();
- const card=page.getByTestId('account-settings');await card.waitFor();
+ // The Settings row opens the one account page (a dialog above Settings), not a Settings section.
+ const dialog=page.getByRole('dialog',{name:'Account',exact:true});await dialog.waitFor();
+ assert.equal(await page.locator('[data-account-dialog]').count(),1);
+ const card=dialog.getByTestId('account-settings');await card.waitFor();
+ assert.equal(await page.locator('.gs26-settings [data-testid="account-settings"]').count(),0,'no account copy inside Settings');
  assert.match(await card.innerText(),/Signed in as ui-test on /);
  assert.match(await card.innerText(),/This account can send commands/);
  assert.equal(await card.getByRole('button',{name:'Sign out',exact:true}).count(),1);
- await (async b=>{if(await b.count()&&await b.isVisible())await b.click();})(page.getByRole('button',{name:'Back to all settings',exact:true}));await sections.waitFor();
+ // Escape (and the system Back) close the account page; Settings stays on its list.
+ await page.keyboard.press('Escape');await dialog.waitFor({state:'detached'});await sections.waitFor();
+ await account.click();await dialog.waitFor();
+ await page.goBack();await dialog.waitFor({state:'detached'});await sections.waitFor();
+ // The sidebar's Account opens the same page, never a panel inside the current page.
+ await page.locator('[data-settings-close]').click();await page.locator('.gs26-settings').waitFor({state:'detached'});
+ await page.locator('#gs26-sidebar-navigation').getByRole('link',{name:'Account',exact:true}).click();
+ await dialog.waitFor();assert.equal(await page.locator('.gs26-rail-account').count(),0,'no account panel in the page');
+ assert.equal(await dialog.getByTestId('account-settings').count(),1);
+ await dialog.getByRole('button',{name:'Close',exact:true}).click();await dialog.waitFor({state:'detached'});
  assert.deepEqual(commands,[],'opening Account sends nothing');
- assert.deepEqual(errors,[]);await context.close();console.log('PASS actual Wasm: Settings → Account names the signed-in account, its command permission and Sign out');
+ assert.deepEqual(errors,[]);await context.close();console.log('PASS actual Wasm: Account (sidebar or Settings row) opens the one account page: the signed-in account, its command permission and Sign out');
 }finally{await browser.close();await new Promise(r=>server.close(r));}`;
 try{await import('data:text/javascript;base64,'+Buffer.from(fixture).toString('base64'));}catch(error){console.error(error.name+': '+error.message);process.exitCode=1;}

@@ -223,7 +223,7 @@ An audit run with the drawer open therefore reports the drawer's own labels,
 not the page behind them. A control merely overlapping text is not such a
 layer and is still reported.
 
-Use **Antenna aim** (only on a device with a working compass) and **Mic controls** in Tools. **Client → Tools** switches tools on or off and orders them; a choice that does not apply is left out, not shown disabled. Keep **Sign in** and **Sign out** under Client → Account. Use **Client → About** for version information. In installed apps, **Change station** under **Client → Station** opens the station chooser and **App icon** changes the icon on this device.
+Use **Antenna aim** (only on a device with a working compass) and **Mic controls** in Tools. **Client → Tools** switches tools on or off and orders them; a choice that does not apply is left out, not shown disabled. Keep **Sign in** and **Sign out** on the account page (the sidebar's Account, or the Account row under Client), its only home. Use **Client → About** for version information. In installed apps, **Change station** under **Client → Station** opens the station chooser and **App icon** changes the icon on this device.
 
 ## Station choices
 

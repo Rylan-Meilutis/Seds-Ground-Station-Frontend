@@ -250,14 +250,15 @@ async function verify(browser, origin, session) {
         await save('layout',shell);
         await (async b=>{if(await b.count()&&await b.isVisible())await b.click();})(shell.getByRole('button',{name:'Back to all settings'}));
       }
+      // The Account row opens the account page (a dialog above Settings), not a Settings section.
       await account.click();
-      const card=shell.locator('[data-testid=account-settings]');
+      const card=page.locator('[data-account-dialog] [data-testid=account-settings]');
       await card.getByRole('button',{name:'Sign out',exact:true}).waitFor();
       await save('account',card);
       if (!before) {
         assert(await card.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'Account text fits the card at '+width+'/'+scale);
       }
-      await (async b=>{if(await b.count()&&await b.isVisible())await b.click();})(shell.getByRole('button',{name:'Back to all settings'}));
+      await page.locator('[data-account-close]').click();await page.locator('[data-account-dialog]').waitFor({state:'detached'});
       await shell.locator('[data-settings-scope=client],'+'[data-settings-tab=general]').first().waitFor();if(await shell.locator('[data-settings-scope=client]').count())await shell.locator('[data-settings-scope=client]').click();await shell.locator('[data-settings-tab=general]').click();
       const appearance=shell.locator('.gs26-settings-appearance');
       await appearance.waitFor();

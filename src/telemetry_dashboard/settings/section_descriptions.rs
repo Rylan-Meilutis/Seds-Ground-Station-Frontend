@@ -332,7 +332,11 @@ mod tests {
     use super::*;
 
     /// The source of one client section: from its `== "<id>"` test to the next one.
+    /// Account is its own page (account_settings.rs), opened from its row.
     fn client_block(id: &str) -> String {
+        if id == "account" {
+            return include_str!("account_settings.rs").to_owned();
+        }
         let source = include_str!("layout_settings_tab.rs");
         let open = format!("active_settings_tab.read().as_str() == \"{id}\"");
         let start = source

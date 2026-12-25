@@ -4,12 +4,17 @@ This repository contains the Dioxus-based frontend for the UBSEDS ground station
 
 ## Settings and calibration
 
-If the station shares public data, **Sign in** in the sidebar opens a form below
-the header. Close it to keep browsing. Choose **Account** to sign out. Both
-are also available under **Settings → Client → Account**. A station that requires
-sign-in to view its data opens the sign-in screen first. Tab and Shift+Tab
-move the visible focus outline between the two fields in either form.
-The sidebar form scrolls above the station connection notice on small screens.
+The account page is one page, opened from **Sign in** (signed out) or
+**Account** (signed in) in the sidebar, or from the **Account** row in
+**Settings → Client**: the same page either way. It opens above the current
+page (and above Settings), filling the screen on a phone. It shows who is
+signed in and whether the account can send commands, **Sign in** / **Sign
+out**, and, on a station's dashboard, **This device** for the proximity lock.
+Close, Escape, a tap outside it or the system Back close it, and so does
+signing in or out; the page under it stays as it was. Settings keeps only the row that opens it. A station
+that requires sign-in to view its data opens the sign-in screen first. Tab
+and Shift+Tab move the visible focus outline between the two fields in
+either form.
 
 If a sign-in fails, the previous session stays active until the station reports
 otherwise. Changing stations discards outstanding replies from the prior station.

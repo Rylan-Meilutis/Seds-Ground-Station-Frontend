@@ -1,11 +1,12 @@
-//! Settings → Account: who this app is signed in as on the station, what
-//! the account may do, and Sign in / Sign out. Stream-only viewers and the
-//! watch use this same account entry.
+//! The account page: who this app is signed in as on the station, what the
+//! account may do, Sign in / Sign out and the proximity lock on this device.
+//! One page, opened from the sidebar's Account and from the Account row in
+//! Settings; stream-only viewers and the watch use this same page.
 use super::*;
 use crate::app::session_view::SessionView;
 use crate::telemetry_dashboard::layout::ThemeConfig;
 
-/// What Settings → Account shows for a session.
+/// What the account page shows for a session.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::telemetry_dashboard) struct AccountView {
     /// Named user, None for no session or an anonymous one.
@@ -35,54 +36,129 @@ impl AccountView {
     }
 }
 
-/// The panel shares the dashboard's height with the current page. The
-/// page, its scroll position and the station header stay mounted.
+// The account page owns one history entry while open, so Back (Android's
+// back gesture, the edge swipe, a browser's Back) closes it, and Escape does
+// too. It waits for a closing phone navigation pop-out to give back its own
+// entry first. Closing any other way removes the entry again.
+const ACCOUNT_DIALOG_JS: &str = r#"
+window.__gs26AccountEnd?.();
+(() => {
+  const MARK = 'gs26Account';
+  const ours = () => !!(history.state && history.state[MARK] === true);
+  const close = () => document.querySelector('[data-account-close]')?.click();
+  let done = false, pushed = false;
+  const onPop = () => { if (!done && pushed && !ours()) { pushed = false; close(); } };
+  const onKey = e => {
+    if ((e.key !== 'Escape' && e.key !== 'Esc') || !document.querySelector('[data-account-dialog]')) return;
+    // A dialog inside the account page (an explanation) keeps its Escape.
+    if (e.target?.closest?.('.gs26-info-backdrop,.gs26-setting-confirm-backdrop')) return;
+    e.preventDefault(); e.stopPropagation(); close();
+  };
+  addEventListener('popstate', onPop);
+  addEventListener('keydown', onKey, true);
+  (async () => {
+    if (window.__gs26NavBack) await window.__gs26NavBack;
+    if (done) return;
+    if (!ours()) history.pushState({ [MARK]: true }, '', location.href);
+    pushed = true;
+  })();
+  window.__gs26AccountEnd = () => {
+    done = true;
+    removeEventListener('popstate', onPop);
+    removeEventListener('keydown', onKey, true);
+    delete window.__gs26AccountEnd;
+    if (ours()) history.back();
+  };
+  document.querySelector('[data-account-dialog]')?.focus({ preventScroll: true });
+})();
+"#;
+
+/// The one account page: the sidebar's Account (or Sign in) and the Account
+/// row in Settings both open it. A dialog above the current page (and above
+/// Settings), a full page on a phone; the page under it stays mounted.
 #[component]
-pub(in crate::telemetry_dashboard) fn AccountPanel(theme: ThemeConfig) -> Element {
+pub(in crate::telemetry_dashboard) fn AccountDialog(theme: ThemeConfig) -> Element {
+    let controller = use_hook(try_consume_context::<SessionView>);
+    match controller {
+        Some(session) if (session.account_open)() => rsx! { OpenAccountDialog { theme } },
+        _ => rsx! {},
+    }
+}
+
+#[component]
+fn OpenAccountDialog(theme: ThemeConfig) -> Element {
+    let mut session = use_context::<SessionView>();
+    use_hook(|| js_eval(ACCOUNT_DIALOG_JS));
+    use_drop(|| js_eval("window.__gs26AccountEnd?.();"));
+    let title = if session.signed_in() {
+        "Account"
+    } else {
+        "Sign in"
+    };
+    rsx! {
+        style { {include_str!("../controls.css")} }
+        style { {include_str!("account_dialog.css")} }
+        div { class: "gs26-account-overlay",
+            onclick: move |_| session.account_open.set(false),
+            section { class: "gs26-account-dialog", role: "dialog", "aria-modal": "true",
+                "aria-labelledby": "gs26-account-title", tabindex: "-1", "data-account-dialog": "",
+                // The same control colours as Settings (controls.css).
+                style: "--gs-control-bg:{theme.button_background};--gs-control-border:{theme.button_border};--gs-control-text:{theme.button_text};--gs-field-bg:{theme.panel_background_alt};--gs-field-text:{theme.text_primary};",
+                onclick: move |event| event.stop_propagation(),
+                div { class: "gs-section-header gs26-account-header",
+                    h2 { id: "gs26-account-title", "{title}" }
+                    button { class: "gs-btn", r#type: "button", "data-account-close": "",
+                        onclick: move |_| session.account_open.set(false), "Close"
+                    }
+                }
+                AccountPage { theme: theme.clone(), expanded: true }
+            }
+        }
+    }
+}
+
+/// Everything about this app's account on the station: who is signed in,
+/// Sign in / Sign out and, per device, the proximity lock. Shown by
+/// AccountDialog, and as the whole of Settings for a stream-only viewer.
+#[component]
+pub(in crate::telemetry_dashboard) fn AccountPage(
+    theme: ThemeConfig,
+    #[props(default = false)] expanded: bool,
+) -> Element {
+    let station_connected = use_hook(try_consume_context::<SessionView>).is_some();
+    rsx! {
+        AccountSettings { theme, station_connected, expanded }
+        // Per user and per device: who takes part in the station's
+        // proximity lock from here. The lock's rules stay in Ground Station > Safety.
+        if station_connected {
+            div { class: "gs-card", "data-account-proximity": "", style: "min-width:0;box-sizing:border-box;",
+                super::proximity_lock_view::ProximityUserSettings {}
+            }
+        }
+    }
+}
+
+/// A signed-in session that ended: a notice above the page offering to sign
+/// in again (it opens the account page).
+#[component]
+pub(in crate::telemetry_dashboard) fn SessionExpiredNotice() -> Element {
     let controller = use_hook(try_consume_context::<SessionView>);
     let Some(mut session) = controller else {
         return rsx! {};
     };
-    if (session.account_open)() {
-        let title = if session.signed_in() {
-            "Account"
-        } else {
-            "Sign in"
-        };
-        return rsx! {
-            section {
-                "aria-label": "{title}",
-                class: "gs-card gs-fit gs26-rail-account",
-                onmounted: move |_| js_eval(include_str!("account_space.js")),
-                onkeydown: move |event| {
-                    if event.key() == Key::Escape {
-                        event.stop_propagation();
-                        session.account_open.set(false);
-                    }
-                },
-                div { class:"gs-section-header",
-                    h2 { "{title}" }
-                    button { class:"gs-btn", r#type:"button",
-                        onclick:move |_| session.account_open.set(false), "Close"
-                    }
-                }
-                AccountSettings {theme, station_connected:true, expanded:true}
-            }
-        };
+    if !(session.expired)() || (session.account_open)() {
+        return rsx! {};
     }
-    if (session.expired)() {
-        return rsx! {
-            div { class:"gs-notice gs-notice--warn gs-section-header", role:"status",
-                button {class:"gs-btn gs-btn--ghost",r#type:"button",
-                    onclick:move |_| session.open_account(), "Signed out — sign in again"
-                }
-                button {class:"gs-btn", r#type:"button",
-                    onclick:move |_| session.expired.set(false), "Dismiss"
-                }
+    rsx! {
+        div { class:"gs-notice gs-notice--warn gs-section-header", role:"status",
+            button {class:"gs-btn gs-btn--ghost",r#type:"button",
+                onclick:move |_| session.open_account(), "Signed out — sign in again"
             }
-        };
+            button {class:"gs-btn", r#type:"button",
+                onclick:move |_| session.expired.set(false), "Dismiss"
+            }
+        }
     }
-    rsx! {}
 }
 
 #[component]

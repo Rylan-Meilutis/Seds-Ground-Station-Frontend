@@ -91,7 +91,7 @@ and backs off 5 s after an error.
   lock does, that only "in range"/"out of range" is sent, and that the user
   can opt out. "Allow location" asks the OS; "Opt out on this device" opts
   out. Until the prompt is answered the device reports "cannot tell".
-- Settings > Client > Account, "This device" (per user and per device; the lock's
+- The account page (the sidebar's Account, or Settings > Client > Account), "This device" (per user and per device; the lock's
   rules stay in Ground Station > Safety): "Take part on this device", the
   location permission, "Your device reports: in range / out of range / not
   participating / cannot tell (why)", the background note, the device name
@@ -192,8 +192,8 @@ on the phone.
     crashed device (command permission, confirm dialog) and "Count it again"
     (command permission); the device list
     (administrators remove unknown devices).
-  - **This device** (`ProximityUserSettings`, in Settings > Client >
-    Account): see "Taking part".
+  - **This device** (`ProximityUserSettings`, on the account page:
+    the sidebar's Account or Settings > Client > Account): see "Taking part".
   - **Proximity lock settings** (`ProximityAdminSettings`): below.
   The former client settings tab "Proximity" is gone. The Actions tab has
   no proximity block. The explanation shown before the location request
