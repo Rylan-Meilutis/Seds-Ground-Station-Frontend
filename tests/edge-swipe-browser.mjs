@@ -42,6 +42,19 @@ fixture+=`try {
  await rail.getByRole('link',{name:'Account',exact:true}).click();
  const dialog=page.getByRole('dialog',{name:'Account',exact:true});await dialog.waitFor();
  await swipe(6,400,170,410);await dialog.waitFor({state:'detached'});
+ // The layout editor's drag lists opt out of the swipe in the real page (whether
+ // edge_swipe.js honours that is tests/edge-swipe.test.cjs; DevTools touch input cannot
+ // drive a held drag faithfully here).
+ const {openLayoutEditor}=await import(${JSON.stringify(pathToFileURL(path.resolve('tests/layout-editor-helpers.mjs')).href)});
+ if(!await rail.getByRole('link',{name:'Settings',exact:true}).isVisible())await toggle.click();
+ await rail.getByRole('link',{name:'Settings',exact:true}).click();await page.locator('.gs26-settings').first().waitFor();
+ await openLayoutEditor(page,'pages');
+ const editor=page.locator('#gs26-layout-editor');
+ const lists=editor.locator('.gs26-le-list');await lists.first().waitFor();
+ assert.deepEqual([...new Set(await lists.evaluateAll(ls=>ls.map(l=>l.getAttribute('data-edge-swipe'))))],['off'],'every drag list opts out');
+ await editor.locator('header button').first().click();
+ if(await page.locator('.gs26-settings').count())await page.locator('[data-settings-close]').click();
+ await page.locator('.gs26-settings').waitFor({state:'detached'});
  assert(!commands.some(raw=>{try{return Boolean(JSON.parse(raw).cmd)}catch{return false}}),'swiping sends no command');
  assert.deepEqual(errors,[]);await context.close();console.log('PASS actual Wasm: the left-edge swipe goes back through Settings and closes the account page; vertical and mid-screen swipes do not');
 }finally{await browser.close();await new Promise(r=>server.close(r));}`;

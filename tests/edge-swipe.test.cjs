@@ -73,3 +73,48 @@ test('the install tracks one touch from the edge and goes back once', () => {
     listeners.touchend({changedTouches: [touch(120, 300)], timeStamp: 200});
     assert.equal(backs, 1, 'not after the system took the touch');
 });
+
+// A tiny element tree whose closest() understands the selectors edge_swipe.js uses.
+function node(tag, attrs = {}, parent = null) {
+    const el = {nodeType: 1, tagName: tag.toUpperCase(), attrs, parentElement: parent, scrollLeft: 0};
+    el.matches = sel => sel.split(',').map(s => s.trim()).some(s => {
+        const attr = s.match(/^\[([\w-]+)="([^"]*)"\]$/);
+        if (attr) return el.attrs[attr[1]] === attr[2];
+        const typed = s.match(/^(\w+)\[type=(\w+)\]$/);
+        if (typed) return el.tagName === typed[1].toUpperCase() && el.attrs.type === typed[2];
+        if (s.startsWith('.')) return (el.attrs.class || '').split(' ').includes(s.slice(1));
+        return el.tagName === s.toUpperCase();
+    });
+    el.closest = sel => { for (let n = el; n; n = n.parentElement) if (n.matches(sel)) return n; return null; };
+    return el;
+}
+
+test('drag rows of the layout editor and graph pan surfaces are left alone', () => {
+    const listeners = {};
+    let backs = 0;
+    const doc = {addEventListener: (type, fn) => { listeners[type] = fn; },
+        createElement: () => ({style: {}, setAttribute() {}, remove() {}}), body: {appendChild() {}}};
+    const win = {document: doc, history: {back: () => backs++}, getComputedStyle: () => ({overflowX: 'visible'})};
+    api.install(win);
+    const swipeOn = target => {
+        listeners.touchstart({touches: [{clientX: 6, clientY: 300}], target, timeStamp: 0});
+        listeners.touchmove({touches: [{clientX: 70, clientY: 302}], timeStamp: 100});
+        listeners.touchend({changedTouches: [{clientX: 140, clientY: 304}], timeStamp: 200});
+    };
+    const page = node('main');
+    // The layout editor's list (layout_editor.rs) and a graph's host (graph_zoom.js) say "off".
+    const list = node('div', {class: 'gs26-le-list', 'data-edge-swipe': 'off'}, page);
+    const row = node('span', {}, node('div', {class: 'gs26-le-row'}, list));
+    const host = node('div', {'data-edge-swipe': 'off'}, page);
+    const line = node('path', {}, node('svg', {}, host));
+    swipeOn(row);
+    assert.equal(backs, 0, 'a drag row in the layout editor');
+    swipeOn(line);
+    assert.equal(backs, 0, 'a graph that pans');
+    swipeOn(node('p', {}, page));
+    assert.equal(backs, 1, 'plain page content still goes back');
+    const rust = fs.readFileSync(path.join(__dirname, '../src/telemetry_dashboard/page_layout/layout_editor.rs'), 'utf8');
+    assert.match(rust, /class: "gs26-le-list", "data-edge-swipe": "off"/, 'the editor list opts out');
+    const zoom = fs.readFileSync(path.join(__dirname, '../assets/browser/graph_zoom.js'), 'utf8');
+    assert.match(zoom, /host\.setAttribute\('data-edge-swipe', 'off'\)/, 'every zoomable graph opts out');
+});

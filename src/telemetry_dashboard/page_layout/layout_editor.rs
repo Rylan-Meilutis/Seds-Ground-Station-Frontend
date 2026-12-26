@@ -627,7 +627,7 @@ pub(in crate::telemetry_dashboard) fn LayoutEditor(
                                         "+ Add"
                                     }
                                 }
-                                div { class: "gs26-le-list", "data-ld-slot": "{slot_index}", "data-ld-accepts": "{slot.accepts}", "aria-label": "{slot.title}", role: "list",
+                                div { class: "gs26-le-list", "data-edge-swipe": "off", "data-ld-slot": "{slot_index}", "data-ld-accepts": "{slot.accepts}", "aria-label": "{slot.title}", role: "list",
                                     if arrangement.get(slot_index).is_none_or(|ids| ids.is_empty()) {
                                         div { class: "gs26-le-empty", "Empty · drag here or use + Add" }
                                     }

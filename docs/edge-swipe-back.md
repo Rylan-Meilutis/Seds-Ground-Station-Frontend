@@ -16,8 +16,10 @@ A swipe counts when it:
 
 A vertical or leftward move cancels it at once, so scrolling is never held
 up; the listeners are passive and never block a scroll. Touches on maps,
-canvases (charts and 3D views) and sliders, and on a sideways list that is
-scrolled away from its start, are left to those controls. While the finger
+canvases (charts and 3D views), sliders, graphs that pan (every zoomable
+graph), the layout editor's drag rows, anything else marked
+`data-edge-swipe="off"`, and a sideways list that is scrolled away from its
+start are left to those controls. While the finger
 moves a small ‹ follows it in from the edge.
 
 On Android the system back already goes back in the app (the shell's

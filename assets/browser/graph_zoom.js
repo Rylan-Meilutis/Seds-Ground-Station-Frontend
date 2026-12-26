@@ -146,6 +146,10 @@
         const listeners = new AbortController();
         const on = (target, type, fn, opts = {}) => target.addEventListener(type, fn, {...opts, signal: listeners.signal});
         const plot = () => host.querySelector('[data-readout-plot]') || host;
+        // A sideways drag here pans the graph: the phone apps' edge swipe leaves it alone
+        // (edge_swipe.js, docs/edge-swipe-back.md).
+        const edgeSwipeBefore = host.getAttribute('data-edge-swipe');
+        host.setAttribute('data-edge-swipe', 'off');
 
         function domain() {
             if (timePlot) return axis()?.gs26TimeDomain?.() ?? null;
@@ -323,6 +327,8 @@
             if (frame) cancelAnimationFrame(frame);
             groups.leave(link, member);
             if (timePlot?.gs26Zoom === controls) delete timePlot.gs26Zoom;
+            if (edgeSwipeBefore === null) host.removeAttribute('data-edge-swipe');
+            else host.setAttribute('data-edge-swipe', edgeSwipeBefore);
         });
     };
 })();
