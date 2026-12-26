@@ -21,7 +21,14 @@ try {
     await page.goto(base + '/preview');
     await page.getByText('Demo mode — no station connected', {exact: true}).waitFor();
     const rail = page.locator('#gs26-sidebar-navigation'), toggle = page.locator('.gs26-mobile-sidebar-toggle');
-    const reveal = async () => { if (!await rail.locator('nav a').first().isVisible() && await toggle.isVisible()) { await toggle.click(); await page.waitForTimeout(300); } };
+    // The demo raises warning toasts in the bottom-right dock; they are not under test here
+    // and can sit over the lowest sidebar links on a phone, so dismiss them first.
+    const dismissToasts = async () => {
+      for (const button of await page.locator('.gs26-toast-dock button[aria-label^="Dismiss"]').all()) {
+        if (await button.isVisible()) await button.click({timeout: 2000}).catch(() => {});
+      }
+    };
+    const reveal = async () => { if (!await rail.locator('nav a').first().isVisible() && await toggle.isVisible()) { await dismissToasts(); await toggle.click(); await page.waitForTimeout(300); } else await dismissToasts(); };
     await reveal();
     const labels = await rail.locator('nav a[aria-label]').evaluateAll(as => as.map(a => a.getAttribute('aria-label')));
     let checked = 0;

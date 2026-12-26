@@ -136,6 +136,13 @@ try {
   assert.equal(await rail.getAttribute('data-popout'),'open','tap inside the panel keeps it open');
   assert(await rail.isVisible());
 
+  // Toasts (the demo's warning, bottom right) stay under the open pop-out and its veil:
+  // nothing in the dock can cover a sidebar link.
+  const toast=page.locator('.gs26-toast-dock .gs26-warning-toast');
+  await toast.waitFor({timeout:30000});
+  const covered=await toast.evaluate(t=>{const b=t.getBoundingClientRect();const top=document.elementFromPoint(b.left+b.width/2,b.top+b.height/2);return top?(top.closest('.gs26-toast-dock')?'toast':top.closest('#gs26-sidebar-navigation')?'sidebar':top.closest('.gs26-navigation-backdrop')?'veil':top.className):'none';});
+  assert(['sidebar','veil'].includes(covered),'the open pop-out is above the toasts, got '+covered);
+
   // The toggle itself still toggles (the tap lands on the veil over it).
   const tb=await page.locator('.gs26-mobile-sidebar-toggle').boundingBox();
   await page.evaluate(()=>{window.__leaks=[];});
