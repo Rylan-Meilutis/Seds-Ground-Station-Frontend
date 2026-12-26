@@ -1019,6 +1019,8 @@ pub(in crate::telemetry_dashboard) fn ProximityUserSettings() -> Element {
     let prefs = load_prefs().account(&key);
     let name = device_name(&prefs, &user);
     let mut draft = use_signal(|| name.clone());
+    let name_changed = draft.read().trim() != name.trim();
+    let name_usable = valid_device_name(&draft.read());
     let enabled = status.as_ref().is_some_and(|s| s.settings.enabled);
     let state = own_state_text(own.participation, own.result, own.reference);
     let key_toggle = key.clone();
@@ -1076,17 +1078,26 @@ pub(in crate::telemetry_dashboard) fn ProximityUserSettings() -> Element {
             label { style: "display:grid;gap:2px;font-weight:700;", "Device name shown to the station"
                 div { style: "display:flex;gap:8px;flex-wrap:wrap;",
                     input { r#type: "text", maxlength: "48", value: "{draft}", oninput: move |e| draft.set(e.value()) }
-                    button { r#type: "button", class: "gs-btn", disabled: !valid_device_name(&draft.read()) || *draft.read() == name,
-                        onclick: { let key_name = key_name.clone(); let name = name.clone(); move |_| {
-                            let next = draft.peek().trim().to_owned();
-                            let (key_name, from) = (key_name.clone(), name.clone());
-                            spawn(async move {
-                                let Some(asked) = super::setting_confirm::ask("app:account.device_name", from, next.clone()).await else { return; };
-                                edit_prefs(&key_name, |p| p.device_name = Some(next));
-                                asked.record();
-                            });
-                        } },
-                        "Save name"
+                    // No disabled control: Save name appears once the name is changed and
+                    // usable; a changed name that cannot be used says why instead.
+                    if name_changed && name_usable {
+                        button { r#type: "button", class: "gs-btn", "data-proximity-save-name": "",
+                            onclick: { let key_name = key_name.clone(); let name = name.clone(); move |_| {
+                                let next = draft.peek().trim().to_owned();
+                                let (key_name, from) = (key_name.clone(), name.clone());
+                                spawn(async move {
+                                    let Some(asked) = super::setting_confirm::ask("app:account.device_name", from, next.clone()).await else { return; };
+                                    edit_prefs(&key_name, |p| p.device_name = Some(next));
+                                    asked.record();
+                                });
+                            } },
+                            "Save name"
+                        }
+                    }
+                }
+                if name_changed && !name_usable {
+                    span { role: "status", style: "font-weight:400;", "data-proximity-name-invalid": "",
+                        "Enter a name of 1 to 48 characters to save it."
                     }
                 }
             }

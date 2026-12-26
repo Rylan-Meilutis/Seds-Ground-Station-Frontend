@@ -109,7 +109,19 @@ fixture+=`try {
   const confirm=page.locator('#gs26-proximity-override');await confirm.waitFor();
   await confirm.getByRole('button',{name:'Cancel',exact:true}).click();await confirm.waitFor({state:'detached'});
   assert.equal(await page.locator('[data-proximity-enabled]').count(),0,'the station settings are not shown, not even read only, to non-administrators');
-  await (await account(page)).getByText('Take part on this device').waitFor();
+  const device=await account(page);await device.getByText('Take part on this device').waitFor();
+  // Device name: no disabled Save; it appears only for a changed, usable name.
+  const nameField=device.getByRole('textbox',{name:/Device name shown to the station/});
+  const saveName=device.getByRole('button',{name:'Save name',exact:true});
+  assert.equal(await saveName.count(),0,'Save name is hidden while the name is unchanged');
+  assert.equal(await device.locator('button:disabled').count(),0,'no disabled control on This device');
+  const savedName=await nameField.inputValue();
+  await nameField.fill(savedName+' 2');await saveName.waitFor();
+  assert(await saveName.isEnabled());
+  await nameField.fill('   ');await saveName.waitFor({state:'detached'});
+  await device.locator('[data-proximity-name-invalid]').getByText('Enter a name of 1 to 48 characters to save it.',{exact:true}).waitFor();
+  await nameField.fill(savedName);await device.locator('[data-proximity-name-invalid]').waitFor({state:'detached'});
+  assert.equal(await saveName.count(),0,'back to the saved name: nothing to save');
   assert.deepEqual(errors,[]);await context.close();
  }
  // A view-only session sees the status but no override or ignore controls.

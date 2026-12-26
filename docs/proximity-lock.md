@@ -95,7 +95,8 @@ and backs off 5 s after an error.
   rules stay in Ground Station > Safety): "Take part on this device", the
   location permission, "Your device reports: in range / out of range / not
   participating / cannot tell (why)", the background note, the device name
-  shown to the station, and the last report error.
+  shown to the station (Save name appears once the name is changed; an
+  empty name says it needs 1 to 48 characters), and the last report error.
 - A denied OS permission counts as opting out, and the UI says so.
 
 ## Platforms
