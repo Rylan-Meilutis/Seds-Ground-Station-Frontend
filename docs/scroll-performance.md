@@ -30,7 +30,8 @@ with touch, Chrome DevTools' listener list (`DOMDebugger.getEventListeners`):
    to hold the page while a row is dragged) was on the document and stayed
    after the editor closed, so every later scroll anywhere waited for the
    main thread on every move. It is now on the editor element and goes with
-   it.
+   it. It is attached when that element is mounted, so an editor that
+   appears late still holds the page during a drag.
 
 Main-thread work during a scroll, same pages, 4 × CPU slowdown, 3 s idle vs
 3 s of touch scrolling: frames stayed at 16.7 ms (p95 16.8 ms, none over

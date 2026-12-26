@@ -51,3 +51,25 @@ class PassiveScrolling(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LayoutEditorDragTest(unittest.TestCase):
+    """The layout editor's drag holds the page with a blocking touchmove listener on the
+    editor element only. It must be attached whenever that element appears: a listener
+    that polled a fixed number of frames for the element and then gave up left a late
+    editor with none, so a drag scrolled the page instead."""
+
+    SOURCE = (ROOT / "src/telemetry_dashboard/page_layout/layout_editor.rs").read_text()
+
+    def test_attached_when_the_editor_element_mounts(self):
+        root = self.SOURCE.index('id: "gs26-layout-editor",')
+        element = self.SOURCE[root:root + 400]
+        self.assertRegex(element, r"onmounted: move \|_\| \{\s*let _ = document::eval\(TOUCH_MOVE_ATTACH_JS\);")
+        attach = self.SOURCE[self.SOURCE.index("const TOUCH_MOVE_ATTACH_JS"):self.SOURCE.index("const DND_JS")]
+        self.assertIn("document.getElementById('gs26-layout-editor')", attach)
+        self.assertIn("{capture: true, passive: false}", attach)
+        self.assertIn("editor.__gs26DndTouchMove", attach, "once per element, again for a new one")
+
+    def test_no_frame_limited_polling_for_the_editor(self):
+        self.assertNotRegex(self.SOURCE, r"tries\s*<\s*\d+", "no give-up polling")
+        self.assertNotIn("attachTouchMove", self.SOURCE)

@@ -337,16 +337,22 @@ const GUIDE: [GuideStep; 4] = [
     },
 ];
 
-const DND_JS: &str = r#"
-window.__gs26LayoutDndSend = (m) => { try { dioxus.send(m); } catch (e) {} };
-// This editor's drag move, on the editor element (it goes with the editor).
-(function attachTouchMove(tries) {
+/// This editor's drag move, on the editor element (it goes with the editor). Run from
+/// the element's onmounted, so it is attached whenever the element appears, and again
+/// for a new element; the move itself (`__gs26LayoutDndTouchMove`) is in DND_JS.
+const TOUCH_MOVE_ATTACH_JS: &str = r#"
+(() => {
   const editor = document.getElementById('gs26-layout-editor');
-  if (!editor) { if (tries < 120) requestAnimationFrame(() => attachTouchMove(tries + 1)); return; }
-  if (editor.__gs26DndTouchMove) return;
+  if (!editor || editor.__gs26DndTouchMove) return;
   editor.__gs26DndTouchMove = true;
   editor.addEventListener('touchmove', (e) => window.__gs26LayoutDndTouchMove?.(e), {capture: true, passive: false});
-})(0);
+})();
+"#;
+
+const DND_JS: &str = r#"
+window.__gs26LayoutDndSend = (m) => { try { dioxus.send(m); } catch (e) {} };
+// The drag's touchmove listener is put on the editor element by TOUCH_MOVE_ATTACH_JS
+// when that element is mounted (onmounted), so it is there however late it appears.
 if (!window.__gs26LayoutDndInstalled) {
   window.__gs26LayoutDndInstalled = true;
   const LONG_PRESS_MS = 350;
@@ -565,6 +571,9 @@ pub(in crate::telemetry_dashboard) fn LayoutEditor(
         div {
             id: "gs26-layout-editor",
             class: "gs26-settings",
+            onmounted: move |_| {
+                let _ = document::eval(TOUCH_MOVE_ATTACH_JS);
+            },
             role: "dialog",
             "aria-modal": "true",
             "aria-label": "Layout editor",
