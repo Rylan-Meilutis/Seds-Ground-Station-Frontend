@@ -75,6 +75,12 @@ its row). Mutes, deafens and disables stay in force across a station
 restart; a disable that ends while the station is off is gone when it
 starts again.
 
+The same moderation reaches the stream and commentary: a deafened account's
+programme sound has no crew audio (commentary stays) and its stream sound
+label reads "Deafened by an admin · crew audio is off in the stream"; mute and
+disable keep an account off programme commentary (see
+[broadcast-studio.md](broadcast-studio.md)).
+
 **Mission Live** displays only the broadcast stream (the delayed programme).
 While the programme shows no camera (none is set up, none is started, or a
 started one has not reached the programme yet), Mission Live covers the

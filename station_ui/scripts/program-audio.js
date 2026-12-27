@@ -79,7 +79,8 @@ async function poll(){
       if(generation!==batch.generation){reset();generation=batch.generation;}
       cursor=batch.cursor;
       for(const frame of batch.frames)play(frame);
-      label.textContent='Voice chat included';
+      // A deafened account gets commentary only; the station says why.
+      label.textContent=batch.moderation?.deafened?String(batch.moderation.message||'Crew audio is off for this account'):'Voice chat included';
     }catch(error){if(!stopped&&epoch===lifecycle){reset();label.textContent=error.message;}}
     finally{if(!stopped&&epoch===lifecycle)pollTimer=setTimeout(poll,100);}
     return;

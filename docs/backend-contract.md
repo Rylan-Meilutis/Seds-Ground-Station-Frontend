@@ -441,8 +441,21 @@ that the station's kick fence holds. It reads `joined.can_moderate`,
 of the time left) and the roster's `admin_muted`/`deafened`/`admin` (administrators get
 no moderation controls on another administrator's row; the station refuses
 moderating one with 403), and administrators post
-`POST /api/voice/moderation` (`{action, peer | user, minutes?}`). The
-dashboard's `gs26-session` message to the embedded page carries `link` (its
+`POST /api/voice/moderation` (`{action, peer | user, minutes?}`). The same
+account state reaches beyond the call (GroundStation26
+`docs/backend/crew-voice.md`, "Beyond the call"; administrators exempt): the
+commentary socket `/api/program/commentary/ws` sends the call's `moderation`
+message (a muted account's frames are dropped at the station) and, for a
+disabled account, `{"type":"waiting","reason":"disabled","remaining_ms","message"}`
+in place of (or after) `joined`, then `joined` again on the same socket when
+the disable ends; it refuses with `{"type":"error","code":"moderation_unavailable"}`
+while the station cannot read its stored moderation. The studio audio desk
+(`studio-audio.js`) shows these and keeps commentary's microphone off while
+held. `GET /api/media-assets/program/audio` leaves crew and radio frames out
+for a deafened account (commentary frames stay, `cursor` still advances) and
+adds `"moderation":{"deafened":true,"message":…}`; the programme player
+(`program-audio.js`) shows that message in place of "Voice chat included".
+The dashboard's `gs26-session` message to the embedded page carries `link` (its
 own link to the station), `account` (the signed-in username, empty when
 signed out), `device` (a random id per app run, memory only) and `intent` (the page's last `gs26-intent`, kept per station and
 account sign-in in memory only, `media/stream_intent.rs`), so a reloaded frame

@@ -33,7 +33,8 @@ function settings(){
  }
  const on=commentating||commentaryIntent;$('commentate').setAttribute('aria-pressed',String(on));$('commentate').textContent=on?'Stop commentary microphone':'Start commentary microphone';
  $('speak').setAttribute('aria-pressed',String(held&&!!ready));
- $('mic-state').textContent=target==='crew'?(ready?'Speaking to VC · commentary paused':'Preparing voice chat microphone…'):target==='program'?(ready?'Commentary to audience only':'Preparing commentary microphone…'):commentaryIntent?'Microphone off · commentary restarts automatically':'Microphone off';
+ const program=links.program;
+ $('mic-state').textContent=target==='crew'?(ready?'Speaking to VC · commentary paused':'Preparing voice chat microphone…'):target==='program'?(program?.waiting?`Commentary held · ${program.waiting}`:ready?(program.muted?'Muted by an admin · the audience does not hear you':'Commentary to audience only'):'Preparing commentary microphone…'):commentaryIntent?'Microphone off · commentary restarts automatically':'Microphone off';
  $('commentate').disabled=!token||!caps.can_commentate||!caps.commentary_enabled;
  $('monitor').disabled=!token||!caps.can_listen;$('speak').disabled=!token||!caps.can_transmit;
  $('noise').disabled=!!microphone||!!micPending;
@@ -74,7 +75,12 @@ async function connect(kind){
    if(event.data instanceof ArrayBuffer){if(kind==='crew'&&monitor&&event.data.byteLength===644&&node){const id=new DataView(event.data).getUint32(0,true),buffer=event.data.slice(4);node.port.postMessage({type:'audio',id,buffer},[buffer]);}return;}
    let m;try{m=JSON.parse(event.data);}catch{return;}
    if(m.type==='error'){reject(Object.assign(Error(m.message||'Audio access denied'),{final:true}));if(kind==='program'){commentating=false;forgetCommentary();}else{held=false;monitor=false;$('monitor').checked=false;}closeLink(kind);settings();notice(m.message);return;}
-   if(m.type==='joined'){clearTimeout(link.timer);link.ready=true;link.reject=null;resolve();settings();}
+   if(m.type==='joined'){clearTimeout(link.timer);const held=link.waiting;link.waiting='';link.ready=true;link.reject=null;resolve();settings();if(held)notice('Disable ended. Commentary reaches the audience again.');}
+   // Voice moderation (docs/backend/crew-voice.md "Beyond the call"): the
+   // station enforces it; the page says so. A disabled account waits
+   // connected, without a commentary place, and is admitted when it ends.
+   if(kind==='program'&&m.type==='waiting'){clearTimeout(link.timer);link.ready=false;link.transmitting=false;link.waiting=String(m.message||'Waiting');link.reject=null;resolve();settings();notice(link.waiting);}
+   if(m.type==='moderation'){const was=!!link.muted;link.muted=m.muted===true;settings();if(link.muted!==was)notice(link.muted?'Muted by an admin':'Unmuted by an admin.');}
    if(kind==='program'&&m.type==='program_state'&&!m.enabled&&commentating){forgetCommentary();commentating=false;closeLink('program');if(!held)stopMicrophone();settings();notice('Programme commentary was disabled. Microphone stopped.');}
   };
   ws.onclose=()=>{if(links[kind]===link){links[kind]=null;clearInterval(link.ping);clearTimeout(link.timer);if(kind==='program')commentating=false;else{held=false;monitor=false;$('monitor').checked=false;}if(route()==='off')stopMicrophone();settings();
@@ -114,7 +120,7 @@ async function startCommentary(auto){
  commentating=true;settings();notice(auto?'Restarting commentary…':'Preparing programme-only microphone…');
  try{
   await audio();await connect('program');
-  if(commentating){await mic();commentaryIntent=true;rejoinAttempts=0;notice(auto?'Commentary restarted. It reaches only the audience programme, with its delay.':'Commentary reaches only the audience programme, with its delay.');}
+  if(commentating){await mic();commentaryIntent=true;rejoinAttempts=0;const program=links.program;notice(program?.waiting?program.waiting:program?.muted?'Muted by an admin':auto?'Commentary restarted. It reaches only the audience programme, with its delay.':'Commentary reaches only the audience programme, with its delay.');}
  }catch(e){
   commentating=false;closeLink('program');if(!held)stopMicrophone();settings();
   if(auto&&commentaryIntent&&!e.final){notice('Commentary connection lost. Restarting automatically when the station is back; Stop commentary microphone cancels.');scheduleCommentary();}
