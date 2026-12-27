@@ -12,6 +12,7 @@ pub(super) mod mic_controls;
 mod obs_source;
 pub(super) mod program_frames;
 pub(super) mod program_overview;
+pub(super) mod stream_intent;
 pub(super) mod stream_rundown;
 pub(super) mod stream_studio;
 pub(super) mod stream_switcher;

@@ -18,6 +18,7 @@ pub(super) fn MediaToolTab(
     }));
     use_future(move || async move {
         let mut audio_revision = crate::native_voice_audio::revision();
+        let mut link = *crate::telemetry_dashboard::WS_CONNECTED_SIGNAL.peek();
         loop {
             let next = crate::auth::current_token();
             if *token.peek() != next {
@@ -26,8 +27,12 @@ pub(super) fn MediaToolTab(
             // The audio output changed (the operator's choice, a headset, an
             // interruption): give the page a fresh `app.audio_output`.
             let revision = crate::native_voice_audio::revision();
-            if revision != audio_revision {
+            // The dashboard's link to the station came back or went: the
+            // voice page rejoins on the way back (`link` in the session).
+            let connected = *crate::telemetry_dashboard::WS_CONNECTED_SIGNAL.peek();
+            if revision != audio_revision || connected != link {
                 audio_revision = revision;
+                link = connected;
                 send_session(id, token.peek().as_deref(), *shown_visible.peek());
             }
             #[cfg(target_arch = "wasm32")]
@@ -38,6 +43,7 @@ pub(super) fn MediaToolTab(
     });
     #[cfg(not(target_arch = "wasm32"))]
     use_audio_output_messages(id);
+    use_intent_messages(id);
     use_effect(use_reactive((&visible,), move |(visible,)| {
         if visible {
             opened.set(true);
@@ -139,6 +145,29 @@ fn use_audio_output_messages(id: &'static str) {
     });
 }
 
+/// The voice page's `gs26-intent` messages, from this tab's own frame and
+/// origin only, go to `stream_intent` (memory only, per station).
+fn use_intent_messages(id: &'static str) {
+    use_future(move || async move {
+        let frame = serde_json::to_string(id).unwrap();
+        let mut script = document::eval(&format!(
+            r#"
+            window.addEventListener('message', event => {{
+                const frame = document.getElementById({frame});
+                if (!frame || event.source !== frame.contentWindow) return;
+                if (event.origin !== new URL(frame.src, location.href).origin) return;
+                const data = event.data;
+                if (data?.type !== 'gs26-intent') return;
+                dioxus.send({{type: data.type, kind: String(data.kind), intent: data.intent && typeof data.intent === 'object' ? data.intent : null}});
+            }});
+            "#
+        ));
+        while let Ok(message) = script.recv::<serde_json::Value>().await {
+            super::stream_intent::page_message(&UrlConfig::base_http(), &message);
+        }
+    });
+}
+
 fn send_session(id: &str, token: Option<&str>, visible: bool) {
     // Tokens never enter URLs, storage, or wildcard-origin messages. The target
     // origin comes from the configured iframe URL, including for native clients.
@@ -147,6 +176,11 @@ fn send_session(id: &str, token: Option<&str>, visible: bool) {
         "type": "gs26-session", "token": token.unwrap_or(""), "visible": visible,
         // The page names this platform's settings and never says "browser" in an app.
         "app": crate::native_voice_audio::page_info(),
+        // What the operator last chose on this station's pages, while the
+        // app runs (`stream_intent`; never stored, so a relaunch has none).
+        "intent": super::stream_intent::session_value(&UrlConfig::base_http()),
+        // The dashboard's own link to the station.
+        "link": *crate::telemetry_dashboard::WS_CONNECTED_SIGNAL.peek(),
     });
     document::eval(&format!(
         r#"

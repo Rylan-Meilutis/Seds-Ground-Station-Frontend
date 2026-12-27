@@ -428,6 +428,20 @@ and by the watch apps directly (`watch/apple/GS26Watch/VoiceSession.swift`,
 [watch-companion.md, "Voice"](watch-companion.md#voice) and GroundStation26
 `docs/backend/crew-voice.md`.
 
+The voice page's `auth` adds `"wait": true` (wait for a place in a full call
+or until a disable ends; the station answers `waiting` and later `joined` on
+the same socket) and `"rejoin": true` on an automatic rejoin (refused with
+`{"type":"error","code":"kicked"}` after a kick). It reads `joined.can_moderate`,
+`moderation` (`muted`, `deafened`: the station's mute/deafen of this account),
+`moderation_list` (administrators: `disabled[]` with `user`, `remaining_ms`,
+`by`) and the roster's `admin_muted`/`deafened`, and administrators post
+`POST /api/voice/moderation` (`{action, peer | user, minutes?}`). The
+dashboard's `gs26-session` message to the embedded page carries `link` (its
+own link to the station) and `intent` (the page's last `gs26-intent`, kept per
+station in memory only, `media/stream_intent.rs`), so a reloaded frame rejoins
+while the app runs and a relaunched app joins nothing. The watch relay and
+watch apps send neither field and keep today's behaviour.
+
 ---
 
 ## 5. Route reference
@@ -1526,7 +1540,7 @@ They are not part of the Dioxus app but call the backend themselves:
 `offset`, `limit`), `/api/video/publish` (POST, query `name`),
 `/api/stage-models`, `/api/stage-models/{stage}/{name}` (GET/PUT),
 `/api/vehicle_visualization`, `/api/live_streams`, `/api/voice/status`,
-`/api/voice/ws`, `/api/program/commentary/ws`,
+`/api/voice/ws`, `/api/voice/moderation` (GET/POST, administrators), `/api/program/commentary/ws`,
 `/api/media-assets/program/state` (query `ticket`, `trajectory_after`) and `/api/media-assets/program/audio`
 (query `ticket`, `after`), `/assets/three/trajectory-view.js` and the
 three.js modules it imports, `/api/media-assets/recorded-vehicle/...`, and

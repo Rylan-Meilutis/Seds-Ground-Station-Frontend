@@ -282,6 +282,36 @@ async function refreshRecordings() {
 }
 let publisher = null, canPublish = false, canManage = false;
 let previewStream=null,previewRequest=0,preferredFacing="environment",dashboardOrigin=location.origin;
+// <camera-rejoin> A camera share whose connection to the station drops (Wi-Fi
+// out of range and back, a network switch, a station restart) restarts by
+// itself with the same camera, microphone and name, but only in the
+// foreground with its preview open: the viewfinder stays open while the
+// station is away, and nothing restarts while the page is hidden or not the
+// shown tab. Stop sharing, a lost camera (which is what the system does to a
+// camera in the background) or lost permission end it as before. In memory
+// only: a reloaded page or relaunched app shares nothing.
+let cameraIntent=null,frameVisible=true,cameraRestarting=false;
+// Foreground, the shown tab, and the viewfinder open with a live camera.
+function previewOpen(){return !document.hidden&&frameVisible&&!!previewStream&&previewStream.getVideoTracks().some(t=>t.readyState==='live')&&!$('publish-preview').hidden;}
+function cameraConnectionLost(current,message){
+  if(publisher!==current)return;
+  cameraIntent={name:$('publish-name').value};
+  publisher=null;clearInterval(current.heartbeat);current.pc?.close();
+  if(current.location)fetch(current.location,{method:'DELETE',headers:{Authorization:`Bearer ${current.token}`},keepalive:true}).catch(()=>{});
+  $('publish-start').disabled=true;$('publish-stop').disabled=false;$('publish-rename').disabled=true;
+  publishNotice(message+' Sharing restarts by itself when the station is back, while this preview stays open.');
+}
+// Called on events that say the station may be back: the regular permission
+// check succeeding, the browser's online event, the page or tab shown again.
+function maybeRestartCamera(){
+  if(!cameraIntent||publisher||cameraRestarting||!canPublish||document.hidden||!frameVisible)return;
+  if(!previewStream?.getVideoTracks().some(t=>t.readyState==='live')){stopPublishing('Camera disconnected.');return;}
+  $('publish-name').value=cameraIntent.name;
+  startPublishing(true);
+}
+addEventListener('online',maybeRestartCamera);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)maybeRestartCamera();});
+// </camera-rejoin>
 function cameraAwake(active){
   active=Boolean(active);
   window.GS26StayAwake?.setActive("camera",active);
@@ -298,7 +328,12 @@ async function refreshPublishPermission() {
     if (current !== generation) return;
     canPublish = !!token && config.can_publish_camera === true;
     canManage = !!token && config.can_manage_stream === true;
-  } catch { if (current !== generation) return; canPublish = false; canManage = false; }
+  } catch {
+    if (current !== generation) return;
+    // The station is unreachable: a camera waiting to restart keeps its preview.
+    if (cameraIntent && previewStream) return;
+    canPublish = false; canManage = false;
+  }
   $('publisher').hidden = !canPublish;
   $('receiver').hidden = !canManage;
   if(!canManage){for(const camera of cameras.values())stopCamera(camera);cameras.clear();$('recordings').replaceChildren();$('models').replaceChildren();}
@@ -355,7 +390,7 @@ $('publish-device').onchange=()=>{if(previewStream)openViewfinder();};
 $('publish-zoom').oninput=async()=>{const track=previewStream?.getVideoTracks()[0];if(!track)return;try{await track.applyConstraints({advanced:[{zoom:Number($('publish-zoom').value)}]});$('publish-zoom-value').value=Number(track.getSettings?.().zoom||$('publish-zoom').value).toFixed(1)+'×';}catch(error){publishNotice('Camera zoom unavailable: '+error.message);}};
 $('publish-rename').onclick=async()=>{if(!publisher?.location)return;try{await api(publisher.location,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:$('publish-name').value})});publishNotice('Camera name saved');}catch(error){publishNotice(error.message);}};
 function stopPublishing(message = 'Camera off') {
-  cameraAwake(false);
+  cameraAwake(false);cameraIntent=null;
   const old = publisher; publisher = null; ++previewRequest;
   previewStream?.getTracks().forEach(track=>{track.onended=null;track.stop();});previewStream=null;$('publish-zoom-control').hidden=true;$('publish-rename').disabled=true;
   if (old) {
@@ -368,21 +403,23 @@ function stopPublishing(message = 'Camera off') {
 }
 $('publish-devices').onclick = listPublishDevices;
 $('publish-stop').onclick = () => stopPublishing();
-$('publish-start').onclick = async () => {
+$('publish-start').onclick = () => startPublishing(false);
+async function startPublishing(auto) {
   if (publisher || !canPublish) return;
   const unavailable = captureUnavailableReason();
   if (unavailable) return publishNotice(unavailable);
-  const current = {token}; publisher = current;
+  const current = {token, auto}; publisher = current; cameraRestarting = auto;
   $('publish-start').disabled = true; $('publish-stop').disabled = false; $('publish-device').disabled = true; $('publish-audio').disabled=true; $('publish-microphone').disabled=true;
   publishNotice('Requesting camera access…');
   try {
     if(!previewStream)await openViewfinder();
     if(!previewStream)throw Error('Open a camera viewfinder first.');
     const stream=previewStream;
-    if($('publish-audio').checked){const audio=await navigator.mediaDevices.getUserMedia({video:false,audio:{deviceId:$('publish-microphone').value?{exact:$('publish-microphone').value}:undefined,echoCancellation:true,noiseSuppression:true,autoGainControl:false}});if(publisher!==current){audio.getTracks().forEach(t=>t.stop());return;}audio.getAudioTracks().forEach(t=>stream.addTrack(t));}
+    if($('publish-audio').checked&&!stream.getAudioTracks().length){const audio=await navigator.mediaDevices.getUserMedia({video:false,audio:{deviceId:$('publish-microphone').value?{exact:$('publish-microphone').value}:undefined,echoCancellation:true,noiseSuppression:true,autoGainControl:false}});if(publisher!==current){audio.getTracks().forEach(t=>t.stop());return;}audio.getAudioTracks().forEach(t=>stream.addTrack(t));}
     if (publisher !== current) { stream.getTracks().forEach(track => track.stop()); return; }
     current.stream = stream;cameraAwake(true);
-    stream.getTracks().forEach(track => { track.onended = () => { if (publisher === current) stopPublishing('Camera disconnected.'); }; });
+    // Also while a lost connection waits to restart (no publisher then).
+    stream.getTracks().forEach(track => { track.onended = () => { if (publisher === current || publisher === null) stopPublishing('Camera disconnected.'); }; });
     $('publish-preview').srcObject = stream; $('publish-preview').hidden = false;
     const pc = new RTCPeerConnection({iceServers: []}); current.pc = pc;
     // The delayed HLS program and MP4 recorder require a compatible video codec.
@@ -397,8 +434,10 @@ $('publish-start').onclick = async () => {
     }
     pc.onconnectionstatechange = () => {
       if (publisher !== current) return;
-      if (['failed', 'closed'].includes(pc.connectionState)) stopPublishing('Camera connection ended. Start sharing to reconnect.');
-      else publishNotice(pc.connectionState === 'connected' ? 'Sharing camera with the Ground Station' : `Camera ${pc.connectionState}…`);
+      if (['failed', 'closed'].includes(pc.connectionState)) {
+        if (previewOpen()) cameraConnectionLost(current, 'Camera connection lost.');
+        else stopPublishing('Camera connection ended. Start sharing to reconnect.');
+      } else publishNotice(pc.connectionState === 'connected' ? (current.auto ? 'Sharing camera again with the Ground Station' : 'Sharing camera with the Ground Station') : `Camera ${pc.connectionState}…`);
     };
     await pc.setLocalDescription(await pc.createOffer());
     await new Promise((resolve, reject) => {
@@ -420,12 +459,15 @@ $('publish-start').onclick = async () => {
       if (publisher !== current || current.renewing) return;
       current.renewing = true;
       try { await api(current.location, {method: 'POST'}); }
-      catch (error) { if (publisher === current) stopPublishing(`Camera stopped: ${error.message}`); }
+      catch (error) { if (publisher === current) { if (canPublish && previewOpen()) cameraConnectionLost(current, `Camera connection lost (${error.message}).`); else stopPublishing(`Camera stopped: ${error.message}`); } }
       finally { current.renewing = false; }
     }, 10000);
     await listPublishDevices();
-  } catch (error) { if (publisher === current) stopPublishing(`Cannot share camera: ${error.message}`); }
-};
+  } catch (error) {
+    // A restart that finds the station still away waits for the next sign.
+    if (publisher === current) { if (auto && previewOpen()) cameraConnectionLost(current, 'The station is not reachable yet.'); else stopPublishing(`Cannot share camera: ${error.message}`); }
+  } finally { if (current.auto) cameraRestarting = false; }
+}
 if (embedded) {
   $('login').style.display = 'none';
   document.body.dataset.embedded = 'true';
@@ -435,6 +477,9 @@ if (embedded) {
   window.addEventListener('message', event => {
     if (event.source !== parent || event.data?.type !== 'gs26-session' || typeof event.data.token !== 'string') return;
     dashboardOrigin=event.origin;
+    // Whether this page is the shown tab: a camera restarts only then.
+    frameVisible = event.data.visible !== false;
+    if (frameVisible) maybeRestartCamera();
     if(event.data.theme && typeof event.data.theme==='object'){
       for(const name of ['--gs26-app-background','--gs26-app-text','--gs26-panel-background','--gs26-panel-alt-background','--gs26-border','--gs26-text-muted','--gs26-button-background','--gs26-button-border','--gs26-button-text']){
         const value=event.data.theme[name];
@@ -465,7 +510,7 @@ $('upload').onsubmit = async event => {
 };
 async function refresh() { await refreshPublishPermission(); await Promise.all([refreshVideo(), refreshRecordings(), refreshModels().catch(err => notice(err.message))]); }
 async function poll() {
-  if (pageActive && (!embedded || token)) { await refreshPublishPermission(); await refreshVideo(); }
+  if (pageActive && (!embedded || token)) { await refreshPublishPermission(); maybeRestartCamera(); await refreshVideo(); }
   setTimeout(poll, 5000);
 }
 if (!embedded) { refreshModels().catch(err => notice(err.message)); refreshRecordings(); }

@@ -9,8 +9,12 @@
 //!
 //! The panel opens below the header, so it never covers or blocks ABORT.
 //!
+//! A dropped voice connection rejoins by itself as it was (the page's
+//! remembered intent, kept per station in this app's memory by
+//! `stream_intent`), so the panel needs no reconnect control of its own.
+//!
 //! HOOK(voice-drops): the voice page does not offer echo cancellation or
-//! automatic gain switches, and it names a reconnect only in its status line.
+//! automatic gain switches, and it names a rejoin only in its status line.
 //! When the voice page gains them, they appear here with it (the panel shows
 //! the page itself); a summary in the panel's own header would read them
 //! from the page's messages (`gs26-audio-output` is the only one today).

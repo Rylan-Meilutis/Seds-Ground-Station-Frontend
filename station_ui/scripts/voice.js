@@ -183,12 +183,54 @@ function joinErrorText(error){
 async function bounded(promise,ms,message){
  let timer;try{return await Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(message)),ms);})]);}finally{clearTimeout(timer);}
 }
+// <rejoin> Remembered intent, per station (this page runs on the station's
+// origin) and in memory only: joined or not, transmit mode, mute, microphone
+// and noise suppression. A connection that drops while the intent says
+// joined (Wi-Fi out of range and back, a network switch, a station restart,
+// the app's link to the station) rejoins exactly as it was, in the
+// foreground or the background, with no press. Leave voice, Sign out, a kick
+// or a lost microphone clear it. The embedding dashboard keeps a copy in its
+// own memory for the running app (gs26-intent) so a reloaded frame still
+// rejoins; nothing is written to storage, so a relaunched app joins nothing.
+let intent=null,rejoinTimer=0,rejoinAttempts=0,link=null,adminMuted=false;
+function postIntent(){
+  if(parent===window||!dashboardOrigin)return;
+  parent.postMessage({type:'gs26-intent',kind:'voice',intent},dashboardOrigin==='null'?'*':dashboardOrigin);
+}
+function rememberIntent(){
+  if(!intent)return;
+  intent={mode:$('mode').value,muted,device:$('device').value,noise:$('noise-suppression').checked};
+  postIntent();
+}
+function forgetIntent(){
+  clearTimeout(rejoinTimer);rejoinTimer=0;rejoinAttempts=0;
+  if(intent){intent=null;postIntent();}
+}
+// The next automatic attempt: at once on an event that says the station may
+// be back (the dashboard's link, the browser's online event, the page
+// returning), otherwise after 1, 2, 4 … 30 s while the link is not known to
+// be down. With the dashboard reporting its link down nothing is tried until
+// it comes back.
+function scheduleRejoin(now=false){
+  clearTimeout(rejoinTimer);rejoinTimer=0;
+  if(!intent||session||joining||!token)return;
+  if(link===false&&!now)return;
+  const delay=now?0:Math.min(30000,1000*2**Math.min(rejoinAttempts,5));
+  rejoinTimer=setTimeout(()=>{rejoinTimer=0;if(intent&&!session&&!joining&&token){rejoinAttempts++;join(true);}},delay);
+}
+// The station is reachable again, or may be.
+function stationMayBeBack(){if(intent&&!session&&!joining)scheduleRejoin(true);}
+addEventListener('online',stationMayBeBack);
+addEventListener('pageshow',stationMayBeBack);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)stationMayBeBack();});
+function moderationNotice(text){$('moderation-notice').textContent=text;$('moderation-notice').hidden=!text;}
+// </rejoin>
 function updateControls(){
-  $('join').disabled=!token||!!session||joining;$('leave').disabled=!session;
+  $('join').disabled=!token||!!session||joining;$('leave').disabled=!session&&!intent;
   $('device').disabled=!!session||joining;$('mode').disabled=joining;
-  $('mute').disabled=!session?.ready||$('mode').value==='off'||!!session?.held;$('ptt').disabled=!session?.ready||muted||$('mode').value!=='ptt'||!!session?.held;
+  $('mute').disabled=!session?.ready||$('mode').value==='off'||!!session?.held||adminMuted;$('ptt').disabled=!session?.ready||muted||adminMuted||$('mode').value!=='ptt'||!!session?.held;
   $('logout').disabled=!token;$('signin').disabled=!!session||joining;
-  $('radio-enable').disabled=!session?.ready||!radioAvailable;
+  $('radio-enable').disabled=!session?.ready||!radioAvailable||adminMuted;
   $('noise-suppression').disabled=!noiseSupported||joining||!!session?.reconfiguring;
 }
 // The station forwards at most max_talkers at once (talk floor): a request
@@ -196,7 +238,9 @@ function updateControls(){
 const onAir=s=>!!s&&(!s.floorControl||s.floor==='on_air');
 function countText(n){return session?.maxParticipants?`${n} / ${session.maxParticipants}`:`${n}`;}
 function micState(enabled,mode){
-  if(!session)return 'Microphone off';
+  if(!session)return intent?'Microphone off · rejoining automatically':'Microphone off';
+  if(session.waiting)return 'Microphone off · waiting for a place';
+  if(adminMuted)return 'Muted by an admin';
   if(session.held)return 'Paused · your watch has voice';
   if(session.reconfiguring)return 'Updating microphone…';
   if(enabled&&!onAir(session))return `Waiting for a free channel · ${session.talkers??session.maxTalkers} of ${session.maxTalkers} talking`;
@@ -207,28 +251,32 @@ function micState(enabled,mode){
 }
 function transmit(){
   const mode=$('mode').value;
-  const enabled=!!session?.ready&&!session.reconfiguring&&!session.held&&!muted&&(mode==='open'||(mode==='ptt'&&held));
+  const enabled=!!session?.ready&&!session.reconfiguring&&!session.held&&!adminMuted&&!muted&&(mode==='open'||(mode==='ptt'&&held));
   if(session){
     if(session.transmitting!==enabled){
       session.transmitting=enabled;
-      if(session.ws?.readyState===WebSocket.OPEN)session.ws.send(JSON.stringify({type:'transmitting',enabled}));
+      if(session.ready&&session.ws?.readyState===WebSocket.OPEN)session.ws.send(JSON.stringify({type:'transmitting',enabled}));
     }
     const radio=$('radio-enable').checked&&$('mode').value==='ptt';
-    if(session.radio!==radio&&session.ws?.readyState===WebSocket.OPEN){session.radio=radio;session.ws.send(JSON.stringify({type:'radio',enabled:radio}));}
+    if(session.ready&&session.radio!==radio&&session.ws?.readyState===WebSocket.OPEN){session.radio=radio;session.ws.send(JSON.stringify({type:'radio',enabled:radio}));}
     session.stream?.getAudioTracks().forEach(t=>{t.enabled=enabled;});
     session.node?.port.postMessage({type:'settings',transmit:enabled,gain:Number($('gain').value)/100,volume:Number($('volume').value)/100});
   }
   $('ptt').setAttribute('aria-pressed',String(enabled&&$('mode').value==='ptt'));
-  $('mute').setAttribute('aria-pressed',String(muted));$('mute').textContent=muted?'Unmute microphone':'Mute microphone';
+  $('mute').setAttribute('aria-pressed',String(muted||adminMuted));$('mute').textContent=adminMuted?'Muted by an admin':muted?'Unmute microphone':'Mute microphone';
   $('mic-state').textContent=micState(enabled,mode);
   $('mic-state').dataset.floor=session?.transmitting?(onAir(session)?'on_air':'waiting'):'idle';
   updateControls();
 }
-function leave(message='Left voice. Microphone released.'){
+// `keep`: the connection was lost, not left; the intent stays and a rejoin
+// is scheduled.
+function leave(message='Left voice. Microphone released.',keep=false){
   window.GS26StayAwake?.setActive('voice',false);
-  const old=session;session=null;held=false;joining=false;$('radio-enable').checked=false;
+  const old=session;session=null;held=false;joining=false;adminMuted=false;$('radio-enable').checked=false;
   if(old){clearInterval(old.ping);clearTimeout(old.joinTimeout);old.ws?.close();old.stream?.getTracks().forEach(t=>t.stop());old.node?.disconnect();old.context?.close().catch(()=>{});}
-  $('peers').replaceChildren();$('count').textContent='0';$('level').value=0;transmit();notice(message);outputActive();
+  if(!keep)forgetIntent();
+  $('peers').replaceChildren();$('count').textContent='0';$('level').value=0;$('moderation').hidden=true;transmit();notice(message);outputActive();
+  if(keep)scheduleRejoin();
 }
 async function devices(){
   try{
@@ -248,11 +296,86 @@ $('logout').onclick=async()=>{
   leave();const old=token;token='';updateControls();
   try{await fetch('/api/auth/logout',{method:'POST',headers:{Authorization:`Bearer ${old}`}});}finally{notice('Signed out.');}
 };
-$('join').onclick=async()=>{
+// Opens the chosen microphone into the session's audio processor.
+async function openMicrophone(s){
+  notice('Waiting for microphone permission…');
+  const microphone=navigator.mediaDevices.getUserMedia({audio:{deviceId:$('device').value?{exact:$('device').value}:undefined,channelCount:1,echoCancellation:true,...noiseConstraint($('noise-suppression').checked),autoGainControl:false}});
+  microphone.then(stream=>{if(session!==s||s.waiting)stream.getTracks().forEach(track=>track.stop());},()=>{});
+  const stream=await bounded(microphone,30000,`Microphone access is still pending. ${permissionHint()}`);
+  if(session!==s||s.waiting){stream.getTracks().forEach(t=>t.stop());return false;}
+  s.stream=stream;s.stream.getAudioTracks().forEach(t=>{t.enabled=false;t.onended=()=>{if(session===s)leave('Microphone disconnected. Rejoin to choose another device.');};});
+  if(!s.node){
+    s.node=new AudioWorkletNode(s.context,'crew-audio',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1]});
+    s.node.connect(s.context.destination);
+    s.node.port.onmessage=({data:m})=>{
+      if(session!==s)return;
+      if(m.type==='level')$('level').value=m.value;
+      if(m.type==='pcm'&&s.transmitting&&onAir(s)&&s.ws?.readyState===WebSocket.OPEN&&s.ws.bufferedAmount<2560)s.ws.send(m.buffer);
+    };
+  }
+  s.source=s.context.createMediaStreamSource(stream);s.source.connect(s.node);
+  applyNoise(s);await resumeAudio(s,'microphone started');
+  applySink(s);outputActive();
+  return true;
+}
+// Waiting for a place (full call, or the account's voice disabled): the
+// microphone is released until the station admits this connection.
+function closeMicrophone(s){
+  s.source?.disconnect();s.source=null;
+  s.stream?.getTracks().forEach(t=>{t.onended=null;t.stop();});s.stream=null;
+}
+function waitingText(m){
+  if(m.reason==='full'){
+    const n=Number.isInteger(m.participants)?m.participants:'?',max=Number.isInteger(m.max_participants)?m.max_participants:'?';
+    return `Voice call is full (${n}/${max}). You join automatically when a place frees; Leave voice stops waiting.`;
+  }
+  return `${String(m.message||'Voice is disabled for this account').replace(/\.?$/,'.')} You rejoin automatically when it ends; Leave voice stops waiting.`;
+}
+// Administrator controls on other participants' roster rows. The station
+// enforces every action; these appear only for an account it calls an
+// administrator (`can_moderate`), never as disabled controls for others.
+async function moderate(body){
+  try{
+    const response=await fetch('/api/voice/moderation',{method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store'});
+    if(!response.ok){let text='';try{text=(await response.json()).error;}catch{}notice(text||`Moderation failed (HTTP ${response.status}).`);}
+  }catch(e){notice(`Moderation failed: ${e.message}`);}
+}
+function peerActions(p){
+  const box=document.createElement('div');box.className='peer-actions';
+  const button=(label,body)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=()=>moderate(body);box.append(b);};
+  button(p.admin_muted?'Unmute':'Mute',{action:p.admin_muted?'unmute':'mute',peer:p.id});
+  button(p.deafened?'Undeafen':'Deafen',{action:p.deafened?'undeafen':'deafen',peer:p.id});
+  button('Remove from call',{action:'kick',peer:p.id});
+  const minutes=document.createElement('select');minutes.setAttribute('aria-label',`Disable voice for ${p.name} for`);
+  for(const n of [5,10,30,60])minutes.add(new Option(`${n} min`,String(n)));minutes.value='10';
+  const disable=document.createElement('button');disable.type='button';disable.textContent='Disable voice';
+  disable.onclick=()=>moderate({action:'disable',peer:p.id,minutes:Number(minutes.value)});
+  box.append(minutes,disable);
+  return box;
+}
+function minutesLeft(ms){const s=Math.max(0,Math.ceil(ms/1000));return s>=60?`${Math.ceil(s/60)} min`:`${s} s`;}
+function showModerationList(m){
+  const list=Array.isArray(m.disabled)?m.disabled:[];
+  $('moderation').hidden=!session?.canModerate||!list.length;
+  $('disabled-list').replaceChildren(...list.map(entry=>{
+    const li=document.createElement('li');li.textContent=`${entry.user} · ${minutesLeft(entry.remaining_ms)} left${entry.by?` · by ${entry.by}`:''} `;
+    const lift=document.createElement('button');lift.type='button';lift.textContent='Lift';lift.onclick=()=>moderate({action:'enable',user:entry.user});li.append(lift);return li;
+  }));
+}
+async function join(auto=false){
   if(session||joining)return;
   const unavailable=voiceUnavailableReason();
   if(unavailable)return notice(unavailable);
-  joining=true;muted=false;held=false;updateControls();notice('Starting voice audio…');
+  if(auto&&intent){
+    // Exactly as it was: mode, mute, microphone, noise suppression. A
+    // microphone that is no longer listed is not swapped for another.
+    $('mode').value=intent.mode;muted=intent.muted;$('noise-suppression').checked=intent.noise;
+    if(intent.device&&![...$('device').options].some(o=>o.value===intent.device))await devices();
+    if(intent.device&&![...$('device').options].some(o=>o.value===intent.device)){forgetIntent();notice('The microphone you used is no longer connected. Choose one and join again.');return updateControls();}
+    $('device').value=intent.device;
+  }else muted=false;
+  joining=true;held=false;updateControls();notice(auto?'Rejoining voice…':'Starting voice audio…');
+  if(!auto){intent={};rememberIntent();}
   const s={ready:false,transmitting:false};session=s;
   try{
     const Context=window.AudioContext||window.webkitAudioContext;
@@ -265,40 +388,53 @@ $('join').onclick=async()=>{
     notice('Checking voice access…');
     const access=await fetch('/api/voice/status',{headers:{Authorization:`Bearer ${token}`},cache:'no-store',signal:AbortSignal.timeout(8000)});
     if(!access.ok){
-      if(access.status===401)throw new Error('Your session expired or is no longer valid. Sign in again from the dashboard.');
+      if(access.status===401)throw Object.assign(new Error('Your session expired or is no longer valid. Sign in again from the dashboard.'),{final:true});
       throw new Error(`Voice access check failed (HTTP ${access.status}). Try again or check the server log.`);
     }
     const capabilities=await access.json();
-    if(!capabilities?.can_transmit)throw new Error('Your account needs the voice_transmit permission. Stream viewers can listen through the audience program.');
+    if(!capabilities?.can_transmit)throw Object.assign(new Error('Your account needs the voice_transmit permission. Stream viewers can listen through the audience program.'),{final:true});
     radioLink(capabilities.radio);
     if(session!==s)return;
-    notice('Waiting for microphone permission…');
-    const microphone=navigator.mediaDevices.getUserMedia({audio:{deviceId:$('device').value?{exact:$('device').value}:undefined,channelCount:1,echoCancellation:true,...noiseConstraint($('noise-suppression').checked),autoGainControl:false}});
-    microphone.then(stream=>{if(session!==s)stream.getTracks().forEach(track=>track.stop());},()=>{});
-    const stream=await bounded(microphone,30000,`Microphone access is still pending. ${permissionHint()}`);
-    if(session!==s){stream.getTracks().forEach(t=>t.stop());return;}
-    s.stream=stream;s.stream.getAudioTracks().forEach(t=>{t.enabled=false;t.onended=()=>{if(session===s)leave('Microphone disconnected. Rejoin to choose another device.');};});
-    s.node=new AudioWorkletNode(s.context,'crew-audio',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1]});
-    s.source=s.context.createMediaStreamSource(stream);s.source.connect(s.node);s.node.connect(s.context.destination);
-    applyNoise(s);await resumeAudio(s,'microphone started');
-    applySink(s);outputActive();
-    s.node.port.onmessage=({data:m})=>{
-      if(session!==s)return;
-      if(m.type==='level')$('level').value=m.value;
-      if(m.type==='pcm'&&s.transmitting&&onAir(s)&&s.ws.readyState===WebSocket.OPEN&&s.ws.bufferedAmount<2560)s.ws.send(m.buffer);
-    };
+    // The microphone opens once the station admits this connection, so an
+    // attempt while the station is away or the call is full never opens it.
     const url=new URL('/api/voice/ws',location.href);url.protocol=location.protocol==='https:'?'wss:':'ws:';
     s.ws=new WebSocket(url);s.ws.binaryType='arraybuffer';
-    s.ws.onopen=()=>{if(session===s)s.ws.send(JSON.stringify({type:'auth',token}));};
+    // `wait`: a full call or a disabled account keeps this socket waiting
+    // and the station admits it when that ends (no polling). `rejoin`: the
+    // station refuses an automatic rejoin after a kick.
+    s.ws.onopen=()=>{if(session===s)s.ws.send(JSON.stringify({type:'auth',token,wait:true,rejoin:auto}));};
     s.ws.onmessage=event=>{
       if(session!==s)return;
       if(event.data instanceof ArrayBuffer){
-        if(event.data.byteLength!==644)return;
+        if(event.data.byteLength!==644||!s.node)return;
         const id=new DataView(event.data).getUint32(0,true),buffer=event.data.slice(4);
         s.node.port.postMessage({type:'audio',id,buffer},[buffer]);return;
       }
       let m;try{m=JSON.parse(event.data);}catch{return;}
-      if(m.type==='error'){leave(m.message);return;}
+      if(m.type==='error'){
+        if(m.code==='kicked'){moderationNotice('Removed from the call by an admin');leave(m.message||'Removed from the call by an admin');return;}
+        if(m.code==='disabled'||m.code==='full'){
+          // The intent stays; the next attempt waits at the station.
+          moderationNotice(m.code==='disabled'?(m.message||'Voice disabled by an admin'):'');
+          leave(m.message,true);return;
+        }
+        leave(m.message);return;
+      }
+      if(m.type==='waiting'){
+        clearTimeout(s.joinTimeout);s.waiting=m.reason||'full';closeMicrophone(s);
+        moderationNotice(m.reason==='disabled'?(m.message||'Voice disabled by an admin'):'');
+        notice(waitingText(m));transmit();return;
+      }
+      if(m.type==='moderation'){
+        const wasMuted=adminMuted,wasDeaf=!!s.deafened;adminMuted=m.muted===true;s.deafened=m.deafened===true;
+        if(adminMuted)held=false;
+        if(s.deafened)s.node?.port.postMessage({type:'reset'});
+        const parts=[];if(adminMuted)parts.push('Muted by an admin');if(s.deafened)parts.push('Deafened by an admin · you hear nothing');
+        moderationNotice(parts.join(' · '));
+        if(wasMuted&&!adminMuted||wasDeaf&&!s.deafened)notice(`${wasMuted&&!adminMuted?'Unmuted':'Undeafened'} by an admin.`);
+        transmit();return;
+      }
+      if(m.type==='moderation_list'){showModerationList(m);return;}
       if(m.type==='radio_link'){radioLink(m.radio);}
       if(m.type==='radio_state'){$('radio-enable').checked=m.enabled;session.radio=m.enabled;}
       // The watch linked to this session joined voice: the station mutes this
@@ -308,7 +444,7 @@ $('join').onclick=async()=>{
         if(s.held){
           if($('mode').value==='open')$('mode').value='off';
           $('radio-enable').checked=false;
-          for(const id of s.peers||[])s.node.port.postMessage({type:'remove',id});
+          for(const id of s.peers||[])s.node?.port.postMessage({type:'remove',id});
           if(!wasHeld)notice('Your watch has voice. This page\'s microphone and speaker are paused until the watch leaves voice.');
         }else if(wasHeld)notice('Your watch left voice. Listening here again; press to talk.');
         transmit();
@@ -320,26 +456,48 @@ $('join').onclick=async()=>{
         else if(m.reason==='quiet')notice('You were quiet while others waited to talk. You go back on air when a slot frees.');
         transmit();
       }
-      if(m.type==='joined'){clearTimeout(s.joinTimeout);s.ready=true;s.id=m.id;s.maxParticipants=Number.isInteger(m.max_participants)?m.max_participants:0;s.floorControl=Number.isInteger(m.max_talkers);s.maxTalkers=m.max_talkers;s.floor='idle';joining=false;window.GS26StayAwake?.setActive('voice',true);transmit();notice('Connected to voice chat.');}
+      if(m.type==='joined'){
+        clearTimeout(s.joinTimeout);
+        const admitted=async()=>{
+          // Admitted (at once or after waiting): the microphone opens as chosen.
+          const waited=!!s.waiting;s.waiting=null;
+          if(!s.stream&&!await openMicrophone(s))return;
+          if(session!==s)return;
+          s.ready=true;s.id=m.id;s.maxParticipants=Number.isInteger(m.max_participants)?m.max_participants:0;s.floorControl=Number.isInteger(m.max_talkers);s.maxTalkers=m.max_talkers;s.floor='idle';s.canModerate=m.can_moderate===true;
+          joining=false;rejoinAttempts=0;window.GS26StayAwake?.setActive('voice',true);
+          if(!adminMuted)moderationNotice('');
+          transmit();notice(auto?'Rejoined voice chat.':waited?'A place freed: connected to voice chat.':'Connected to voice chat.');
+        };
+        admitted().catch(e=>{if(session===s)leave(`Cannot join voice: ${joinErrorText(e)}`,auto&&!!intent);});
+      }
       if(m.type==='roster'){
         const next=new Set(m.peers.map(p=>p.id));
-        for(const id of s.peers||[])if(!next.has(id))s.node.port.postMessage({type:'remove',id});s.peers=next;
+        for(const id of s.peers||[])if(!next.has(id))s.node?.port.postMessage({type:'remove',id});s.peers=next;
         $('peers').replaceChildren();$('count').textContent=countText(m.peers.length);
-        for(const p of m.peers){const li=document.createElement('li');li.textContent=`${p.name}${p.device==='watch'?' (watch)':''}${p.id===s.id?' (you)':''} · ${p.transmitting?'On air':p.waiting?'Waiting to talk':'Listening'}`;li.className=p.transmitting?'talking':p.waiting?'waiting':'';$('peers').append(li);}
+        for(const p of m.peers){
+          const li=document.createElement('li');
+          const flags=`${p.admin_muted?' · muted by an admin':''}${p.deafened?' · deafened':''}`;
+          li.textContent=`${p.name}${p.device==='watch'?' (watch)':''}${p.id===s.id?' (you)':''} · ${p.transmitting?'On air':p.waiting?'Waiting to talk':'Listening'}${flags}`;
+          li.className=p.transmitting?'talking':p.waiting?'waiting':'';
+          if(s.canModerate&&p.id!==s.id)li.append(peerActions(p));
+          $('peers').append(li);
+        }
         // The roster is resent every second: it also repairs a lost floor message.
         const me=m.peers.find(p=>p.id===s.id);
         if(me&&s.floorControl){const floor=me.transmitting?'on_air':me.waiting?'waiting':'idle';if(floor!==s.floor){s.floor=floor;s.talkers=m.peers.filter(p=>p.transmitting).length;transmit();}}
       }
     };
-    s.ws.onclose=()=>{if(session===s)leave('Voice disconnected. Your microphone is off; select Join voice to reconnect.');};
-    s.ws.onerror=()=>{if(session===s)leave('Cannot connect to voice. Check your Ground Station connection.');};
+    s.ws.onclose=()=>{if(session===s)intent?leave('Voice connection lost. Rejoining automatically when the station is reachable; Leave voice stops it.',true):leave('Voice disconnected. Your microphone is off; select Join voice to reconnect.');};
+    s.ws.onerror=()=>{if(session===s)intent?leave('Cannot reach voice. Rejoining automatically when the station is reachable; Leave voice stops it.',true):leave('Cannot connect to voice. Check your Ground Station connection.');};
     s.ping=setInterval(()=>{if(s.ws.readyState===WebSocket.OPEN)s.ws.send(JSON.stringify({type:'ping'}));},10000);
-    s.joinTimeout=setTimeout(()=>{if(session===s&&!s.ready)leave('Voice connection timed out. Check the station connection and join again.');},10000);
+    s.joinTimeout=setTimeout(()=>{if(session===s&&!s.ready&&!s.waiting)leave('Voice connection timed out. Rejoining automatically when the station is reachable; Leave voice stops it.',!!intent);},10000);
     notice('Connecting to voice…');await devices();
-  }catch(e){if(session===s)leave(`Cannot join voice: ${joinErrorText(e)}`);}
-};
+  }catch(e){if(session===s)leave(`Cannot join voice: ${joinErrorText(e)}`,auto&&!e?.final&&!!intent);}
+}
+$('join').onclick=()=>join(false);
 $('noise-suppression').onchange=async()=>{
   const enabled=$('noise-suppression').checked;
+  rememberIntent();
   const current=session;
   if(!current?.stream)return showNoisePlan();
   // The built-in suppressor switches at once; the system one is a microphone
@@ -376,8 +534,8 @@ $('noise-suppression').onchange=async()=>{
   }
 };
 $('leave').onclick=()=>leave();$('devices').onclick=devices;
-$('mute').onclick=()=>{muted=!muted;held=false;transmit();};
-$('mode').onchange=()=>{held=false;if($('mode').value!=='ptt')$('radio-enable').checked=false;transmit();};
+$('mute').onclick=()=>{if(adminMuted)return;muted=!muted;held=false;transmit();rememberIntent();};
+$('mode').onchange=()=>{held=false;if($('mode').value!=='ptt')$('radio-enable').checked=false;transmit();rememberIntent();};
 $('radio-enable').onchange=()=>{if($('radio-enable').checked)$('mode').value='ptt';held=false;transmit();};
 for(const name of ['gain','volume'])$(name).oninput=()=>{$(`${name}-label`).textContent=`${$(name).value}%`;transmit();};
 $('ptt').onpointerdown=event=>{if($('ptt').disabled)return;event.preventDefault();$('ptt').setPointerCapture(event.pointerId);held=true;transmit();};
@@ -390,7 +548,9 @@ window.addEventListener('keydown',event=>{
 window.addEventListener('keyup',event=>{if(event.code==='Space'){if(held)event.preventDefault();release();}});
 window.addEventListener('blur',release);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)release();});
-window.addEventListener('pagehide',()=>leave());
+// Unloading is not leaving: the dashboard's copy of the intent rejoins a
+// reloaded frame while the app runs.
+window.addEventListener('pagehide',()=>{const kept=intent;leave('Voice paused while the page is away.',true);clearTimeout(rejoinTimer);intent=kept;});
 updateControls();
 
 // The (i) buttons open their explanation dialog.
@@ -416,12 +576,25 @@ if (new URLSearchParams(location.search).get('embedded') === '1' && parent !== w
     if (event.data.app && typeof event.data.app === 'object') { appInfo = event.data.app; if (!session?.stream) showNoisePlan(); }
     showOutput();
     if (!event.data.visible) release();
+    // The dashboard's in-memory copy of this station's intent: a frame
+    // reloaded while the app runs rejoins. A relaunched app has none.
+    const remembered=event.data.intent?.voice;
+    // Only the first message counts: later ones may repeat an older copy.
+    if (!receivedSession && !intent && !session && remembered && typeof remembered === 'object' && typeof remembered.mode === 'string') intent = {...remembered};
+    const wasLink = link;
+    if (typeof event.data.link === 'boolean') link = event.data.link;
     if (!receivedSession || token !== event.data.token) {
       receivedSession = true;
-      leave(); token = event.data.token;
-      notice(!token ? 'Sign in from the dashboard to join voice chat.' : voiceUnavailableReason() || 'Ready. Choose Join voice.');
+      // Signing out forgets the intent; a renewed session keeps it.
+      const kept = event.data.token ? intent : null;
+      if (session) leave('Voice session changed.', !!kept);
+      clearTimeout(rejoinTimer); token = event.data.token;
+      if (kept) intent = kept; else forgetIntent();
+      transmit();
+      notice(!token ? 'Sign in from the dashboard to join voice chat.' : voiceUnavailableReason() || (intent ? 'Rejoining voice…' : 'Ready. Choose Join voice.'));
       updateControls();
-    }
+      if (intent) scheduleRejoin(true);
+    } else if (wasLink === false && link === true) stationMayBeBack();
   });
 }
 

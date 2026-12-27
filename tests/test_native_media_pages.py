@@ -184,10 +184,13 @@ class StationPageExplanations(unittest.TestCase):
     def test_voice_explains_missing_capture_before_join(self):
         voice = (ROOT / "station_ui/scripts/voice.js").read_text()
         self.assertIn("function voiceUnavailableReason()", voice)
-        join = voice[voice.index("$('join').onclick"):]
-        self.assertLess(join.index("voiceUnavailableReason()"), join.index("getUserMedia"))
+        # Join (by hand or a rejoin) explains first; the microphone opens only
+        # once the station admits the connection (openMicrophone).
+        join = voice[voice.index("async function join("):]
+        self.assertLess(join.index("voiceUnavailableReason()"), join.index("new WebSocket"))
+        self.assertLess(join.index("voiceUnavailableReason()"), join.index("openMicrophone(s)"))
         for capability in ["isSecureContext", "getUserMedia", "audioWorklet"]:
-            self.assertIn(capability, voice[voice.index("function voiceUnavailableReason"):voice.index("$('join').onclick")])
+            self.assertIn(capability, voice[voice.index("function voiceUnavailableReason"):voice.index("async function join(")])
 
     def test_cameras_explain_missing_webrtc_and_capture(self):
         media = (ROOT / "station_ui/pages/media.html").read_text()
@@ -292,10 +295,11 @@ class IosVoiceChatAudio(unittest.TestCase):
 
     def test_microphone_starts_the_audio_resume_and_noise_choice(self):
         voice = (ROOT / "station_ui/scripts/voice.js").read_text()
-        join = voice[voice.index("$('join').onclick"):]
-        self.assertLess(join.index("watchAudio(s)"), join.index("getUserMedia"))
-        self.assertIn("...noiseConstraint($('noise-suppression').checked)", join)
-        self.assertLess(join.index("s.node=new AudioWorkletNode"), join.index("applyNoise(s);await resumeAudio(s,'microphone started')"))
+        join = voice[voice.index("async function join("):]
+        self.assertLess(join.index("watchAudio(s)"), join.index("openMicrophone(s)"))
+        microphone = voice[voice.index("async function openMicrophone(s)"):voice.index("function closeMicrophone(s)")]
+        self.assertIn("...noiseConstraint($('noise-suppression').checked)", microphone)
+        self.assertLess(microphone.index("s.node=new AudioWorkletNode"), microphone.index("applyNoise(s);await resumeAudio(s,'microphone started')"))
 
 
 if __name__ == "__main__":
