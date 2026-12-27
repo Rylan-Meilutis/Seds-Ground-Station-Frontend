@@ -416,6 +416,12 @@ reason sentence: trying a disabled card shows one short line under it, and a
 control the proximity lock alone disables shows the station's refusal line only
 when tried. The station's colour for an action selects only the danger variant
 (red); other colours are not used as tints. ABORT in the header is unchanged.
+When the station asks for a confirmation on an action (for example a supply
+open during an FC post-launch hold from the recording), pressing it opens the
+station's dialog with its title, message and button text; **Cancel** sends
+nothing, and only the station's button sends the press, with the station's
+confirmation. That dialog is the only one shown for the press. The watch shows
+such an action disabled ("… Confirm in the app").
 Cards keep the same column width through the last row. The state badge and tint identify unconfirmed cards. All card states have solid borders.
 
 An enabled card is painted like metallic car paint in its role colour (a gloss

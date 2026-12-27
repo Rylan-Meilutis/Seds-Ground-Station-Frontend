@@ -12,6 +12,10 @@ struct PendingCommand {
     owner: super::CommandOwner,
     station: String,
     session: Option<String>,
+    /// The station's confirmation id (action policy `confirm`), sent with
+    /// the command once the operator confirms; None for the app's own or the
+    /// layout's dialogs, which the station does not check.
+    confirmation: Option<String>,
 }
 static PENDING: GlobalSignal<Option<PendingCommand>> = Signal::global(|| None);
 
@@ -95,6 +99,34 @@ pub(in crate::telemetry_dashboard) fn set_backend_confirmations(
     }
 }
 
+/// The dialog the action policy serves with this command's control now, if
+/// any (`ActionControl::confirm`). The station refuses the plain press while
+/// it is set, so it wins over every other dialog for the same command.
+fn policy_confirmation(command: &str) -> Option<super::CommandConfirm> {
+    super::ACTION_POLICY_SIGNAL
+        .peek()
+        .controls
+        .iter()
+        .find(|control| control.cmd == command)
+        .and_then(|control| control.confirm.clone())
+}
+
+/// The one dialog a press of `command` shows, if any, with the station id to
+/// send back: the action policy's, else the app's own copy, else the layout's.
+fn dialog(command: &str) -> Option<((Text, Text, Text), Option<String>)> {
+    if let Some(confirm) = policy_confirmation(command) {
+        return Some((
+            (
+                confirm.title.into(),
+                confirm.message.into(),
+                confirm.button.into(),
+            ),
+            Some(confirm.id),
+        ));
+    }
+    dialog_text(command).map(|text| (text, None))
+}
+
 /// (title, message, confirm button): the client's own copy, else the backend's.
 fn dialog_text(command: &str) -> Option<(Text, Text, Text)> {
     if let Some((title, message, confirm)) = copy(command) {
@@ -158,7 +190,7 @@ pub(in crate::telemetry_dashboard) fn request(
     if super::igt::ticket_only(command) {
         return;
     }
-    let Some((title, message, confirm)) = dialog_text(command) else {
+    let Some(((title, message, confirm), confirmation)) = dialog(command) else {
         if owner.is_current() {
             dispatch(command, owner);
         }
@@ -176,6 +208,7 @@ pub(in crate::telemetry_dashboard) fn request(
             owner,
             station: super::UrlConfig::base_http(),
             session: crate::auth::current_token(),
+            confirmation,
         });
     }
 }
@@ -284,7 +317,11 @@ pub(in crate::telemetry_dashboard) fn CommandConfirmation() -> Element {
                             if let Some(pending) = pending {
                                 retire_dialog(&pending);
                                 if pending.station == super::UrlConfig::base_http() && pending.session == crate::auth::current_token() && pending.owner.is_current() {
-                                    (pending.dispatch)(&pending.command, pending.owner);
+                                    let owner = match pending.confirmation {
+                                        Some(id) => pending.owner.with_confirmation(id),
+                                        None => pending.owner,
+                                    };
+                                    (pending.dispatch)(&pending.command, owner);
                                 } else {
                                     *super::COMMAND_SEND_ERROR.write() = Some("Connection changed. Review the current station and confirm again.".into());
                                 }
@@ -362,6 +399,53 @@ mod retired_dialog_tests {
                 assert_eq!(dialog_text(cmd).expect(cmd).2, "Send");
             }
             assert!(dialog_text("EndFillDumpTest").is_none());
+        });
+    }
+
+    #[test]
+    fn the_policy_confirmation_is_the_one_dialog_and_carries_its_id() {
+        fn app() -> Element {
+            rsx! {}
+        }
+        let mut dom = VirtualDom::new(app);
+        dom.rebuild_in_place();
+        dom.in_scope(ScopeId::ROOT, || {
+            let policy = |confirm: serde_json::Value| {
+                *super::super::ACTION_POLICY_SIGNAL.write() = serde_json::from_value(serde_json::json!({
+                    "key_enabled": true,
+                    "controls": [
+                        {"cmd": "SupplyOpen", "enabled": true, "blink": "none", "actuated": false, "confirm": confirm},
+                        {"cmd": "ResetTClock", "enabled": true, "blink": "none", "actuated": null,
+                         "confirm": {"id": "reset_id", "title": "Station reset title", "message": "m", "button": "b"}}
+                    ]
+                })).unwrap();
+            };
+            // The layout also asks for the same command: the policy's dialog wins.
+            let action: super::super::layout::ActionSpec = serde_json::from_value(serde_json::json!({
+                "label": "x", "cmd": "SupplyOpen", "border": "#000", "bg": "#000", "fg": "#fff",
+                "confirm": {"title": "Layout title", "message": "Layout message", "button": "Layout"}
+            })).unwrap();
+            set_backend_confirmations(std::slice::from_ref(&action));
+            policy(serde_json::json!({"id": "hold_open", "title": "Station title", "message": "Station message", "button": "Open anyway"}));
+            let ((title, message, button), id) = dialog("SupplyOpen").expect("the policy asks first");
+            assert_eq!(
+                (title.as_ref(), message.as_ref(), button.as_ref(), id.as_deref()),
+                ("Station title", "Station message", "Open anyway", Some("hold_open"))
+            );
+            // Over the app's own copy too: the station needs its id.
+            let ((title, ..), id) = dialog("ResetTClock").unwrap();
+            assert_eq!((title.as_ref(), id.as_deref()), ("Station reset title", Some("reset_id")));
+            // Without the policy's dialog: the layout's, with nothing to send back.
+            policy(serde_json::Value::Null);
+            let ((title, ..), id) = dialog("SupplyOpen").expect("the layout asks");
+            assert_eq!((title.as_ref(), id), ("Layout title", None));
+            set_backend_confirmations(&[]);
+            assert!(dialog("SupplyOpen").is_none());
+            // A malformed confirmation reads as none; the policy still parses.
+            policy(serde_json::json!({"title": "no id"}));
+            assert!(dialog("SupplyOpen").is_none());
+            policy(serde_json::json!({"id": "", "title": "t", "message": "m", "button": "b"}));
+            assert!(dialog("SupplyOpen").is_none());
         });
     }
 

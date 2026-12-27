@@ -25,6 +25,9 @@ pub(in crate::telemetry_dashboard) struct CommandOwner {
     authority: Authority,
     epoch: Option<String>,
     control_origin: Option<String>,
+    /// The id of the station's confirmation (`ActionControl::confirm`) the
+    /// operator gave for this press, sent with the command.
+    confirmation: Option<String>,
 }
 impl CommandOwner {
     pub(in crate::telemetry_dashboard) fn capture(command: &str) -> Result<Self, String> {
@@ -74,6 +77,7 @@ impl CommandOwner {
             authority,
             epoch,
             control_origin,
+            confirmation: None,
         };
         owner.check()?;
         Ok(owner)
@@ -155,16 +159,54 @@ impl CommandOwner {
     pub(in crate::telemetry_dashboard) fn is_current(&self) -> bool {
         self.check().is_ok()
     }
+    /// This press after the operator confirmed the station's dialog `id`.
+    pub(in crate::telemetry_dashboard) fn with_confirmation(mut self, id: String) -> Self {
+        self.confirmation = Some(id);
+        self
+    }
+    pub(in crate::telemetry_dashboard) fn confirmation(&self) -> Option<&str> {
+        self.confirmation.as_deref()
+    }
     pub(super) fn wire_message(&self) -> Result<String, String> {
         self.check()?;
-        let mut message = serde_json::json!({"cmd":self.command});
-        if let Some(epoch) = self.epoch() {
-            message[station_policy_context::WS_EPOCH_FIELD] = epoch.into();
-        }
-        if let Some(origin) = self.control_origin() {
-            message["control_origin"] = origin.into();
-        }
+        let message = wire_json(
+            &self.command,
+            self.epoch(),
+            self.control_origin(),
+            self.confirmation(),
+        );
         serde_json::to_string(&message).map_err(|e| e.to_string())
+    }
+}
+
+/// The `/ws` command frame: `{"cmd", "policy_epoch"?, "control_origin"?,
+/// "confirm"?}`; `confirm` is the id of the station's dialog the operator
+/// confirmed (GroundStation `WsCommand`).
+pub(super) fn wire_json(
+    command: &str,
+    epoch: Option<&str>,
+    control_origin: Option<&str>,
+    confirmation: Option<&str>,
+) -> serde_json::Value {
+    let mut message = serde_json::json!({"cmd":command});
+    if let Some(epoch) = epoch {
+        message[station_policy_context::WS_EPOCH_FIELD] = epoch.into();
+    }
+    if let Some(origin) = control_origin {
+        message["control_origin"] = origin.into();
+    }
+    if let Some(id) = confirmation {
+        message["confirm"] = id.into();
+    }
+    message
+}
+
+/// The `POST /api/command` body: the command name as a JSON string, or
+/// `{"command", "confirm"}` after the operator confirmed the station's dialog.
+pub(super) fn http_body(command: &str, confirmation: Option<&str>) -> serde_json::Value {
+    match confirmation {
+        Some(id) => serde_json::json!({"command": command, "confirm": id}),
+        None => serde_json::Value::String(command.to_owned()),
     }
 }
 
@@ -268,7 +310,8 @@ pub(in crate::telemetry_dashboard) async fn post_primary(
     } else {
         owner.base().trim_end_matches('/').to_owned()
     };
-    let body = serde_json::to_string(owner.command()).map_err(|e| e.to_string())?;
+    let body = serde_json::to_string(&http_body(owner.command(), owner.confirmation()))
+        .map_err(|e| e.to_string())?;
     // A local station acknowledges the command itself; nothing is sent.
     if let Some(reply) = super::station_link::request("POST", "/api/command", Some(body.as_bytes()))
     {
@@ -358,6 +401,30 @@ pub(in crate::telemetry_dashboard) async fn post_primary(
         ));
     }
     serde_json::from_str(&text).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod confirmation_payload_tests {
+    use super::*;
+
+    #[test]
+    fn a_confirmed_press_carries_the_station_id_on_both_routes() {
+        let plain = wire_json("Nitrogen", Some("e1"), Some("o1"), None);
+        assert_eq!(
+            plain,
+            serde_json::json!({"cmd":"Nitrogen","policy_epoch":"e1","control_origin":"o1"})
+        );
+        assert!(plain.get("confirm").is_none());
+        assert_eq!(
+            wire_json("Nitrogen", None, None, Some("hold_open")),
+            serde_json::json!({"cmd":"Nitrogen","confirm":"hold_open"})
+        );
+        assert_eq!(http_body("Dump", None), serde_json::json!("Dump"));
+        assert_eq!(
+            http_body("Nitrous", Some("hold_open")),
+            serde_json::json!({"command":"Nitrous","confirm":"hold_open"})
+        );
+    }
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

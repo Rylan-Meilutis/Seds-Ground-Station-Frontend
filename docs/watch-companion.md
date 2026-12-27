@@ -506,6 +506,13 @@ Ground test, Fill system, Launch, FC, AV bay, Recovery, Testing, Other.
   glyph say "locked" either way. A disabled button is dimmed and carries no
   reason; tapping it opens the confirm step, which shows the reason with
   Confirm disabled, and the step's send refuses a disabled action again.
+* A press the station wants confirmed in its own dialog (the action
+  policy's `confirm` on that control, e.g. a supply open during a seeded FC
+  hold) cannot be confirmed from the watch: the phone sends the action
+  disabled with "<station's title> Confirm in the app"
+  (`actions::needs_app_confirmation`) until the station drops the
+  confirmation. In the app the press shows the station's dialog. In direct
+  mode the station refuses such a press with its reason.
 * **Button colours.** The watch tiles use the phone's Actions-tab
   colours and states (Apple and Wear alike). Colour: each action's role
   (GroundStation26 `sequences::control_role`, served per action as `role`;

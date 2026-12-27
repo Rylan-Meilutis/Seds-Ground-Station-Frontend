@@ -350,6 +350,15 @@ pub fn state_from_policy(cmd: &str, policy: &ActionPolicyMsg) -> ActionState {
     }
     let control = policy.controls.iter().find(|c| c.cmd == cmd);
     let enabled = policy.software_buttons_enabled && control.is_some_and(|c| c.enabled);
+    // A press the station wants confirmed with its own dialog (`confirm`):
+    // the watch cannot send that confirmation, so the press waits for the app.
+    if let Some(confirm) = control.and_then(|c| c.confirm.as_ref()).filter(|_| enabled) {
+        return ActionState {
+            enabled: false,
+            reason: Some(needs_app_confirmation(&confirm.title)),
+            ..ActionState::default()
+        };
+    }
     let reason = (!enabled).then(|| {
         control
             .and_then(|c| c.disabled_reason.clone())
@@ -365,6 +374,17 @@ pub fn state_from_policy(cmd: &str, policy: &ActionPolicyMsg) -> ActionState {
         enabled,
         reason,
         ..ActionState::default()
+    }
+}
+
+/// Reason on an action the station asks to confirm in its own dialog (the
+/// action policy's `confirm`), which only the app shows.
+pub fn needs_app_confirmation(title: &str) -> String {
+    let title = title.trim();
+    if title.is_empty() {
+        "Confirm in the app".into()
+    } else {
+        format!("{title} Confirm in the app")
     }
 }
 
@@ -813,6 +833,31 @@ mod tests {
         assert!(!states["ToggleFlightBuzzer"].enabled);
         let unknown = super::states(&pages, None, true);
         assert!(unknown["Abort"].enabled && !unknown["Dump"].enabled);
+    }
+
+    #[test]
+    fn a_press_the_station_wants_confirmed_waits_for_the_app() {
+        let mut s = WatchSettings::default();
+        s.toggle_page_action("flight", "Dump");
+        let catalog = catalog_of(vec![entry("Dump")]);
+        let pages = resolved_pages(&s, &catalog);
+        let mut policy = ActionPolicyMsg::default_locked();
+        policy.software_buttons_enabled = true;
+        policy.controls = vec![
+            serde_json::from_value(serde_json::json!({
+                "cmd": "Dump", "enabled": true, "blink": "none", "actuated": false,
+                "confirm": {"id": "x", "title": "Open with relief off?", "message": "m", "button": "Open"}
+            }))
+            .unwrap(),
+        ];
+        let state = &states(&pages, Some(&policy), true)["Dump"];
+        assert!(!state.enabled);
+        assert_eq!(
+            state.reason.as_deref(),
+            Some("Open with relief off? Confirm in the app")
+        );
+        policy.controls[0].confirm = None;
+        assert!(states(&pages, Some(&policy), true)["Dump"].enabled);
     }
 
     fn layout_of(cmds: &[(&str, Option<ActionSection>)]) -> Vec<LayoutAction> {

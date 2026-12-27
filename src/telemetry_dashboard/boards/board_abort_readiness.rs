@@ -141,6 +141,11 @@ fn OwnedBoardAbortReadiness(show_hitl_interlocks: bool) -> Element {
                             if source!=(UrlConfig::base_http(),crate::auth::current_token()){
                                 message.set("Connection changed; inspect current primary policy before requesting a change.".into());return;
                             }
+                            // The station's own dialog first when the policy asks for one (`confirm`).
+                            if ACTION_POLICY_SIGNAL.peek().controls.iter().any(|control|control.cmd==name&&control.confirm.is_some()){
+                                match super::CommandOwner::capture(name){Ok(owner)=>super::command_confirmation::request(name,owner,send_confirmed_interlock),Err(error)=>message.set(error)}
+                                return;
+                            }
                             if let Some(sender)=WS_SENDER.read().clone(){
                                 match sender.send_cmd(name){Ok(())=>message.set("Policy change requested; awaiting primary confirmation.".into()),Err(error)=>message.set(error)}
                             }
@@ -150,6 +155,18 @@ fn OwnedBoardAbortReadiness(show_hitl_interlocks: bool) -> Element {
             }
         }
     }}
+}
+/// Sends an interlock toggle the operator confirmed in the station's dialog,
+/// with its confirmation id (`CommandOwner::with_confirmation`).
+fn send_confirmed_interlock(_cmd: &str, owner: super::CommandOwner) {
+    let result = WS_SENDER
+        .read()
+        .clone()
+        .ok_or_else(|| "disconnected".to_string())
+        .and_then(|sender| sender.send_owned(owner));
+    if let Err(error) = result {
+        *super::COMMAND_SEND_ERROR.write() = Some(format!("Command not sent: {error}"));
+    }
 }
 /// The HITL interlock toggles in the order of the primary's mode
 /// configuration settings, with the names used when the layout gives none.

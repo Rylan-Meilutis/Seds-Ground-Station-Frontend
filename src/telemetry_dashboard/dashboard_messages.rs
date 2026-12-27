@@ -126,6 +126,30 @@ pub struct ActionControl {
     /// A timed physical operation behind this control (the QD retraction).
     #[serde(default)]
     pub progress: Option<ControlProgress>,
+    /// This press needs the operator's confirmation now (GroundStation
+    /// `sequences::CommandConfirm`): the app shows this dialog and sends the
+    /// command with `id`; the station refuses the plain press while it is set.
+    /// A malformed one reads as absent: the policy itself must still parse.
+    #[serde(default, deserialize_with = "lenient_confirm")]
+    pub confirm: Option<CommandConfirm>,
+}
+
+/// The station's confirmation dialog for one control press, sent back by `id`.
+#[derive(Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct CommandConfirm {
+    pub id: String,
+    pub title: String,
+    pub message: String,
+    pub button: String,
+}
+
+fn lenient_confirm<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<CommandConfirm>, D::Error> {
+    let value = Option::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(value
+        .and_then(|value| serde_json::from_value::<CommandConfirm>(value).ok())
+        .filter(|confirm| !confirm.id.is_empty()))
 }
 
 #[derive(Deserialize, Debug, Clone, Copy, PartialEq, Eq)]

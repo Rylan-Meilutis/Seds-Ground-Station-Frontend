@@ -654,6 +654,7 @@ off.
 | `software_buttons_enabled` | `false` disables every button on the Actions tab except `Abort` and shows "Actions are currently disabled by the ground station." (default `true`) |
 | `controls[].cmd`, `enabled`, `blink`, `actuated` | Required per control. `blink` is `none`, `slow` or `fast`; `actuated` is `true`, `false` or `null` (unknown) and lights the button |
 | `controls[].disabled_reason` | Shown as the reason when `enabled` is `false` |
+| `controls[].confirm` | Optional `{id, title, message, button}`: a press of this control shows that dialog first (Cancel sends nothing) and the confirmed press arrives as `{"cmd": "...", "confirm": "<id>"}`. It replaces the layout's `confirm` for the same command. Refuse the press without the id while you serve it. The watch shows such an action disabled ("<title> Confirm in the app") |
 
 **Every layout button needs a policy entry.** A button whose `cmd` is not in
 `controls` stays disabled with "Command missing from backend policy". The

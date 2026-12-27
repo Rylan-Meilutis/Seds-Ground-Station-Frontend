@@ -238,6 +238,9 @@ Command uplink:
 { "cmd": "Abort" }
 ```
 
+- After the operator confirmed a control's action-policy `confirm` dialog, the
+  frame carries its id: `{ "cmd": "Nitrogen", "confirm": "<id>" }`
+
 ## Compatibility Levels
 
 ### Required For Basic App Connectivity
@@ -787,6 +790,12 @@ Response type:
 - `none`
 - `slow`
 - `fast`
+
+Optional `confirm` on a control, `{"id", "title", "message", "button"}`: the
+press shows that dialog (the one dialog of the press; it replaces the layout's
+`confirm`), Cancel sends nothing, and the confirmed press is sent with the id
+(`{"cmd", "confirm"}` on the WebSocket, `{"command", "confirm"}` on
+`POST /api/command`). A `confirm` without an `id` is ignored.
 
 ### `GET /api/fill_targets`
 
