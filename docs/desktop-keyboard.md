@@ -20,6 +20,8 @@ an editable field, page shortcuts leave the field’s keystrokes untouched.
 The shortcut layer sends no station requests. Opened views keep their existing read behavior.
 No shortcut or menu entry sends a command, ABORT included: `tests/test_desktop_shortcuts_no_commands.py` holds them to local actions and to the Settings opener and sidebar links.
 
+Enter or Space on a command button that has the keyboard focus sends that command exactly as a click does: the same press rules, the station's confirmation dialog when it asks for one, and the station's checks. This is not a shortcut, and no key pressed anywhere else sends a command. In every confirmation dialog **Cancel** has the focus when it opens, so Enter right away cancels; Esc cancels too. This applies to every target with a keyboard (web, desktop, and a tablet or phone with a keyboard). `tests/test_keyboard_command_send.py`, `tests/action-confirm-browser.mjs` and the native test `actual_native_focused_key_press_opens_the_station_confirmation_like_a_click` hold this.
+
 Windows handles Alt+F4 for the active window. On Linux the app uses the
 requested F11 full-screen binding; KDE's general shortcut list also defines
 Ctrl+Shift+F for fullscreen. The preferences accelerator follows the current

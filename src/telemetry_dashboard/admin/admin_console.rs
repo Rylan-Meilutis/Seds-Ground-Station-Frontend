@@ -661,7 +661,7 @@ pub(in crate::telemetry_dashboard) fn UsersAndPermissions() -> Element {
                             ul {for change in changes {li {"{change}"}}}
                             div {class:"admin-actions",
                                 button {class:"gs26-modal-danger",disabled:is_busy,onclick:move |_|save(name.clone()),"Confirm and save"}
-                                button {disabled:is_busy,onclick:move |_|pending.set(None),"Keep editing"}
+                                button {onmounted:move|event|async move{let _=event.data().set_focus(true).await;},disabled:is_busy,onclick:move |_|pending.set(None),"Keep editing"}
                             }
                         },
                         Pending::Delete{username:name}=>rsx!{
@@ -669,7 +669,7 @@ pub(in crate::telemetry_dashboard) fn UsersAndPermissions() -> Element {
                             p {"The account is removed permanently and every session it has ends immediately. This cannot be undone; disabling sign-in is reversible."}
                             div {class:"admin-actions",
                                 button {class:"gs26-modal-danger",disabled:is_busy,onclick:move |_|delete(name.clone()),"Delete permanently"}
-                                button {disabled:is_busy,onclick:move |_|pending.set(None),"Cancel"}
+                                button {onmounted:move|event|async move{let _=event.data().set_focus(true).await;},disabled:is_busy,onclick:move |_|pending.set(None),"Cancel"}
                             }
                         },
                     }}

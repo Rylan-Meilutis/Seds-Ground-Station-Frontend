@@ -144,7 +144,7 @@ pub(crate) fn StationPowerAdmin() -> Element {
                             onclick: move |_| send(action, force()),
                             {format!("Yes, {}", action.button(&station).to_lowercase())}
                         }
-                        button { onclick: move |_| { confirm.set(None); force.set(false); }, "Cancel" }
+                        button { onmounted: move |event| async move { let _ = event.data().set_focus(true).await; }, onclick: move |_| { confirm.set(None); force.set(false); }, "Cancel" }
                     }
                 }
             }

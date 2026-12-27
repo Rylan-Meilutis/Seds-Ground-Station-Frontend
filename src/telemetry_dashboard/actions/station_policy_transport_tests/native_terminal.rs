@@ -380,3 +380,94 @@ async fn actual_native_secondary_stop_cannot_be_consumed_by_unrelated_pointer_up
     native_terminal_event(&dom, b, "click", native_terminal_mouse(0));
     native_terminal_wire(&mut rx, "Abort", "terminal-2");
 }
+
+/// Enter and Space on the focused button take the click's path, the station's
+/// confirmation dialog included (Rylan, msg491): the key opens the dialog and
+/// sends nothing; Cancel sends nothing; the dialog's button sends with the id.
+#[tokio::test(flavor = "current_thread")]
+async fn actual_native_focused_key_press_opens_the_station_confirmation_like_a_click() {
+    if !child(
+        module_path!(),
+        "actual_native_focused_key_press_opens_the_station_confirmation_like_a_click",
+    ) {
+        return;
+    }
+    let server = Server::new();
+    {
+        let mut policy = server.fresh_policy.lock().unwrap();
+        for control in policy["controls"].as_array_mut().unwrap() {
+            if control["cmd"] == "Underglow" {
+                control["confirm"] =
+                    serde_json::json!({"id":"key_confirm","title":"t","message":"m","button":"b"});
+            }
+        }
+    }
+    let (dom, a, _, mut rx) = native_terminal_dom(&server).await;
+    let pending = |dom: &VirtualDom| {
+        dom.in_scope(
+            ScopeId::ROOT,
+            dashboard::command_confirmation::pending_command,
+        )
+    };
+    // A click: the dialog, nothing sent; Cancel sends nothing.
+    native_terminal_event(
+        &dom,
+        a,
+        "pointerdown",
+        native_terminal_pointer(1, 0, true, false),
+    );
+    native_terminal_event(
+        &dom,
+        a,
+        "pointerup",
+        native_terminal_pointer(1, 0, true, false),
+    );
+    native_terminal_event(&dom, a, "click", native_terminal_mouse(0));
+    assert_eq!(
+        pending(&dom).as_deref(),
+        Some("Underglow"),
+        "a click asks first"
+    );
+    assert!(rx.try_recv().is_err());
+    dom.in_scope(
+        ScopeId::ROOT,
+        dashboard::command_confirmation::cancel_pending,
+    );
+    assert!(rx.try_recv().is_err(), "Cancel sends nothing");
+    // Enter: the same dialog; Cancel sends nothing.
+    policy(&dom, &server, "terminal-2", true).await;
+    native_terminal_event(&dom, a, "keydown", native_terminal_key(true, false));
+    native_terminal_event(&dom, a, "click", native_terminal_mouse(0));
+    assert_eq!(
+        pending(&dom).as_deref(),
+        Some("Underglow"),
+        "Enter asks first"
+    );
+    assert!(rx.try_recv().is_err(), "Enter never sends past the dialog");
+    dom.in_scope(
+        ScopeId::ROOT,
+        dashboard::command_confirmation::cancel_pending,
+    );
+    assert!(rx.try_recv().is_err(), "Cancel sends nothing");
+    // Space: the same dialog; its button sends once, with the station's id.
+    policy(&dom, &server, "terminal-3", true).await;
+    native_terminal_event(&dom, a, "keydown", native_terminal_key(false, false));
+    native_terminal_event(&dom, a, "keyup", native_terminal_key(false, false));
+    native_terminal_event(&dom, a, "click", native_terminal_mouse(0));
+    assert_eq!(
+        pending(&dom).as_deref(),
+        Some("Underglow"),
+        "Space asks first"
+    );
+    assert!(rx.try_recv().is_err());
+    dom.in_scope(
+        ScopeId::ROOT,
+        dashboard::command_confirmation::confirm_pending,
+    );
+    let row = rx.try_recv().expect("the confirmed key press is sent");
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&row.wire).unwrap(),
+        serde_json::json!({"cmd":"Underglow","policy_epoch":"terminal-3","confirm":"key_confirm"})
+    );
+    assert!(rx.try_recv().is_err());
+}

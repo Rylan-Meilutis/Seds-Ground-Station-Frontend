@@ -154,8 +154,8 @@ pub(super) fn FinishWithoutAbsentControl(
                     p{style:"margin:0;","This reopens station commands. Nothing is sent to any board. The decision is recorded in the launch journal under your name."}
                     p{style:"margin:0;font-weight:700;","Recover {joined} when {returns}. A board left out that comes back aborted still blocks Launch."}
                     div{style:"display:flex;gap:var(--gs-space-2);flex-wrap:wrap;justify-content:flex-end;",
-                        button{r#type:"button",class:"gs-btn",disabled:sending(),onclick:move |_|confirming.set(None),"Cancel"}
-                        button{r#type:"button",class:"gs-btn gs-btn--danger",autofocus:true,disabled:sending(),
+                        button{r#type:"button",class:"gs-btn",onmounted:move|event|async move{let _=event.data().set_focus(true).await;},disabled:sending(),onclick:move |_|confirming.set(None),"Cancel"}
+                        button{r#type:"button",class:"gs-btn gs-btn--danger",disabled:sending(),
                             onclick:{let boards=boards.clone();move |_|{
                                 if *sending.peek(){return;}
                                 if !crate::auth::is_admin(){result.set("Only an administrator can finish a recovery without absent boards.".into());confirming.set(None);return;}

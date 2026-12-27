@@ -84,7 +84,7 @@ pub(super) fn RetractionHistoryRepair() -> Element {
                             message.set(match result{Ok(_)=>"Retraction history is CLOSED. Make a new explicit retraction and check actual completion before Launch.".into(),Err(error)=>error});
                         });
                     },"Preserve evidence and reset to CLOSED"}
-                    button {disabled:busy(),onclick:move |_|{confirmation.set(None);typed.set(String::new());},"Cancel"}
+                    button {onmounted:move|event|async move{let _=event.data().set_focus(true).await;},disabled:busy(),onclick:move |_|{confirmation.set(None);typed.set(String::new());},"Cancel"}
                 }
             }
             if !message.read().is_empty(){p {role:"status","{message}"}}

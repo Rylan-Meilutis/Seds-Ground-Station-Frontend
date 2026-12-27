@@ -213,7 +213,30 @@ pub(in crate::telemetry_dashboard) fn request(
     }
 }
 
-fn cancel_pending() {
+/// The dialog's confirm button: consume before dispatch, so repeated clicks
+/// cannot submit twice. The dispatch rechecks permissions, connection and
+/// action policy.
+pub(in crate::telemetry_dashboard) fn confirm_pending() {
+    let pending = PENDING.write().take();
+    if let Some(pending) = pending {
+        retire_dialog(&pending);
+        if pending.station == super::UrlConfig::base_http()
+            && pending.session == crate::auth::current_token()
+            && pending.owner.is_current()
+        {
+            let owner = match pending.confirmation {
+                Some(id) => pending.owner.with_confirmation(id),
+                None => pending.owner,
+            };
+            (pending.dispatch)(&pending.command, owner);
+        } else {
+            *super::COMMAND_SEND_ERROR.write() =
+                Some("Connection changed. Review the current station and confirm again.".into());
+        }
+    }
+}
+
+pub(in crate::telemetry_dashboard) fn cancel_pending() {
     let cancelled = PENDING.write().take();
     if let Some(cancelled) = cancelled {
         retire_dialog(&cancelled);
@@ -310,23 +333,7 @@ pub(in crate::telemetry_dashboard) fn CommandConfirmation() -> Element {
                         class: "gs26-modal-danger",
                         disabled: inert,
                         style: "min-height:44px;padding:10px 18px;border-radius:8px;cursor:pointer;",
-                        onclick: move |_| {
-                            // Consume before dispatch: repeated clicks cannot submit twice.
-                            // The existing dispatch rechecks permissions, connection and action policy.
-                            let pending = PENDING.write().take();
-                            if let Some(pending) = pending {
-                                retire_dialog(&pending);
-                                if pending.station == super::UrlConfig::base_http() && pending.session == crate::auth::current_token() && pending.owner.is_current() {
-                                    let owner = match pending.confirmation {
-                                        Some(id) => pending.owner.with_confirmation(id),
-                                        None => pending.owner,
-                                    };
-                                    (pending.dispatch)(&pending.command, owner);
-                                } else {
-                                    *super::COMMAND_SEND_ERROR.write() = Some("Connection changed. Review the current station and confirm again.".into());
-                                }
-                            }
-                        }, "{confirm}"
+                        onclick: move |_| confirm_pending(), "{confirm}"
                     }
                 }
             }

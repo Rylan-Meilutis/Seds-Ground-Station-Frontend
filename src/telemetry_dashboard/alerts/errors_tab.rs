@@ -401,7 +401,7 @@ fn ClearHistoryControl(theme: ThemeConfig, on_cleared: EventHandler<i64>) -> Ele
                         },
                         if *pending.read() { "Clearing…" } else { "Clear history" }
                     }
-                    button { style: "{button_style}", disabled: *pending.read(), onclick: move |_| { confirming.set(false); error.set(String::new()); }, "Cancel" }
+                    button { style: "{button_style}", onmounted: move |event| async move { let _ = event.data().set_focus(true).await; }, disabled: *pending.read(), onclick: move |_| { confirming.set(false); error.set(String::new()); }, "Cancel" }
                 }
                 if !error.read().is_empty() { small { role: "alert", "Could not clear history: {error}" } }
             }

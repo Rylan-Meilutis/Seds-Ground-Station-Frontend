@@ -255,7 +255,7 @@ pub(in crate::telemetry_dashboard) fn QualificationStatus(
                         p {style:"margin:0;","This records an operator override, not a passed test. Fresh pressure, valve and connection checks still apply."}
                         label {"Reason" textarea {"aria-label":"Cold-flow override reason",maxlength:"500",value:override_reason(),oninput:move |event|override_reason.set(event.value()),style:"width:100%;min-height:88px;box-sizing:border-box;"}}
                         div {style:"display:flex;gap:12px;flex-wrap:wrap;",
-                            button {disabled:*busy.read(),onclick:move |_|{if *busy.peek() {return;} override_open.set(false);override_owner.set(None);},"Cancel override"}
+                            button {onmounted:move|event|async move{let _=event.data().set_focus(true).await;},disabled:*busy.read(),onclick:move |_|{if *busy.peek() {return;} override_open.set(false);override_owner.set(None);},"Cancel override"}
                             button {class:"gs26-modal-danger",disabled:!can_override||override_reason.read().trim().is_empty(),onclick:move |_|{
                                 if !override_confirm_alive.load(Ordering::Acquire) || !qualification_access(&status.peek(), disabled, *busy.peek()).1 {return;}
                                 let reason=override_reason.peek().trim().to_string();if reason.is_empty() {return;}
@@ -287,7 +287,7 @@ pub(in crate::telemetry_dashboard) fn QualificationStatus(
                         h3 {style:"margin:0;","Reset operation checks?"}
                         p {style:"margin:0;","Valve test, nitrogen test and fill qualification will be cleared. Outputs will not be actuated."}
                         div {style:"display:flex;gap:12px;flex-wrap:wrap;",
-                            button {style:"min-height:44px;",disabled:*busy.read(),onclick:move |_|{if *busy.peek() {return;} confirm.set(false);reset_owner.set(None);},"Cancel"}
+                            button {onmounted:move|event|async move{let _=event.data().set_focus(true).await;},style:"min-height:44px;",disabled:*busy.read(),onclick:move |_|{if *busy.peek() {return;} confirm.set(false);reset_owner.set(None);},"Cancel"}
                             button {class:"gs26-modal-danger",style:"min-height:44px;",disabled:!can_reset,onclick:move |_| {
                                 if !reset_confirm_alive.load(Ordering::Acquire) || !qualification_access(&status.peek(), disabled, *busy.peek()).0 {return;}
                                 let Some(owner)=reset_owner.peek().clone().filter(|owner| owner.is_current()) else {
@@ -369,7 +369,7 @@ pub(in crate::telemetry_dashboard::actions) fn HitlNitrogenOverride(
                         p {style:"margin:0;","For a tank you know is good. Fill's pressure, valve and interlock checks still apply."}
                         label {"Reason" textarea {"aria-label":"Nitrogen test override reason",maxlength:"500",value:reason(),oninput:move |event|reason.set(event.value()),style:"width:100%;min-height:72px;box-sizing:border-box;"}}
                         div {style:"display:flex;gap:12px;flex-wrap:wrap;",
-                            button {disabled:*busy.read(),onclick:move |_|{if *busy.peek() {return;} open.set(false);owner.set(None);},"Cancel"}
+                            button {onmounted:move|event|async move{let _=event.data().set_focus(true).await;},disabled:*busy.read(),onclick:move |_|{if *busy.peek() {return;} open.set(false);owner.set(None);},"Cancel"}
                             button {class:"gs26-modal-danger",disabled:*busy.read()||reason.read().trim().is_empty(),onclick:move |_|{
                                 if !confirm_alive.load(Ordering::Acquire) {return;}
                                 let text=reason.peek().trim().to_string();if text.is_empty() {return;}

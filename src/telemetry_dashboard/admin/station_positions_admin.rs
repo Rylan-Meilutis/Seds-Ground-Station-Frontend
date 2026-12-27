@@ -913,7 +913,7 @@ fn StationPositionsEditor() -> Element {
                         }
                         for (n, line) in lines.iter().enumerate() { p {key:"{n}","{line}"} }
                         div {class:"station-location-actions",
-                            button {onclick:move |_|{confirming.set(None);message.set("Not saved: the launch site change was cancelled.".into());},"Cancel"}
+                            button {onmounted:move|event|async move{let _=event.data().set_focus(true).await;},onclick:move |_|{confirming.set(None);message.set("Not saved: the launch site change was cancelled.".into());},"Cancel"}
                             button {onclick:move |_|{confirming.set(None);submit(request.clone());},
                                 if request.launch_site==Some(None) {"Save and reset the launch site"} else {"Save and send to the FC"}
                             }

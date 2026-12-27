@@ -1398,6 +1398,9 @@ Keyboard** to see this device’s shortcuts. The desktop menu uses Command on
 macOS and the Windows or Linux window convention on other systems. Search
 focuses a visible search field. Page shortcuts follow the sidebar order.
 Typing in a text field and handling a dialog keep their existing keys.
+Enter or Space on a focused command button sends it like a click (with the
+station's confirmation when it asks); no other key sends a command, and Cancel
+has the focus when a confirmation dialog opens.
 
 See [desktop keyboard shortcuts](docs/desktop-keyboard.md) for the platform
 table and original desktop guidelines.
