@@ -207,6 +207,8 @@ function postIntent(){
 // WebKit records (the "audio" background mode), so a drop in the background
 // parks the microphone, muted, instead of closing it, and the rejoin reuses
 // it; back in the foreground a parked microphone is closed as before.
+// This page's device id for the station's kick fence (memory only).
+let deviceId=Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>b.toString(16).padStart(2,'0')).join('');
 let callJoined=false,callDisabled=false,callPosted=false,parked=null;
 function postCall(){
   const active=!!intent&&callJoined&&!callDisabled;
@@ -217,6 +219,13 @@ function postCall(){
   parent.postMessage({type:'gs26-voice-call',active},dashboardOrigin==='null'?'*':dashboardOrigin);
 }
 function setCallDisabled(disabled){callDisabled=disabled;postCall();}
+// Android: the call's microphone service stops while voice is disabled and
+// cannot restart from the background, so a disabled page in the background
+// stops waiting at the station and rejoins once the app is open again.
+const heldForForeground=()=>callDisabled&&appInfo?.platform==='android'&&document.hidden;
+function waitForForeground(message){
+  leave(`${String(message||'Voice disabled by an admin').replace(/\.?$/,'.')} You rejoin when it ends and the app is open.`,true);
+}
 function parkMicrophone(s){
   if(appInfo?.platform!=='ios'||!document.hidden||!s?.stream||callDisabled)return false;
   s.source?.disconnect();s.source=null;
@@ -247,6 +256,7 @@ function forgetIntent(){
 function scheduleRejoin(now=false){
   clearTimeout(rejoinTimer);rejoinTimer=0;
   if(!intent||session||joining||!token)return;
+  if(heldForForeground())return;
   if(link===false&&!now)return;
   const delay=now?0:Math.min(30000,1000*2**Math.min(rejoinAttempts,5));
   rejoinTimer=setTimeout(()=>{rejoinTimer=0;if(intent&&!session&&!joining&&token){rejoinAttempts++;join(true);}},delay);
@@ -255,15 +265,18 @@ function scheduleRejoin(now=false){
 function stationMayBeBack(){if(intent&&!session&&!joining)scheduleRejoin(true);}
 addEventListener('online',stationMayBeBack);
 addEventListener('pageshow',stationMayBeBack);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(!session||session.waiting)dropParked();stationMayBeBack();}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(!session||session.waiting)dropParked();stationMayBeBack();}else if(session?.waiting==='disabled'&&heldForForeground())waitForForeground(session.waitingMessage);});
 function moderationNotice(text){$('moderation-notice').textContent=text;$('moderation-notice').hidden=!text;}
 // </rejoin>
 function updateControls(){
   $('join').disabled=!token||!!session||joining;$('leave').disabled=!session&&!intent;
   $('device').disabled=!!session||joining;$('mode').disabled=joining;
-  $('mute').disabled=!session?.ready||$('mode').value==='off'||!!session?.held||adminMuted;$('ptt').disabled=!session?.ready||muted||adminMuted||$('mode').value!=='ptt'||!!session?.held;
+  $('mute').disabled=!session?.ready||$('mode').value==='off'||!!session?.held;$('ptt').disabled=!session?.ready||muted||$('mode').value!=='ptt'||!!session?.held;
+  // Muted by an admin: talking controls are hidden, not greyed out; the
+  // notice says why.
+  $('mute').hidden=adminMuted;$('ptt').hidden=adminMuted;$('radio-enable').closest('label').hidden=adminMuted;
   $('logout').disabled=!token;$('signin').disabled=!!session||joining;
-  $('radio-enable').disabled=!session?.ready||!radioAvailable||adminMuted;
+  $('radio-enable').disabled=!session?.ready||!radioAvailable;
   $('noise-suppression').disabled=!noiseSupported||joining||!!session?.reconfiguring;
 }
 // The station forwards at most max_talkers at once (talk floor): a request
@@ -370,7 +383,8 @@ function waitingText(m){
     const n=Number.isInteger(m.participants)?m.participants:'?',max=Number.isInteger(m.max_participants)?m.max_participants:'?';
     return `Voice call is full (${n}/${max}). You join automatically when a place frees; Leave voice stops waiting.`;
   }
-  return `${String(m.message||'Voice is disabled for this account').replace(/\.?$/,'.')} You rejoin automatically when it ends; Leave voice stops waiting.`;
+  const when=appInfo?.platform==='android'?'when it ends while the app is open':'when it ends';
+  return `${String(m.message||'Voice is disabled for this account').replace(/\.?$/,'.')} You rejoin automatically ${when}; Leave voice stops waiting.`;
 }
 // Administrator controls on other participants' roster rows. The station
 // enforces every action; these appear only for an account it calls an
@@ -399,7 +413,7 @@ function showModerationList(m){
   const list=Array.isArray(m.disabled)?m.disabled:[];
   $('moderation').hidden=!session?.canModerate||!list.length;
   $('disabled-list').replaceChildren(...list.map(entry=>{
-    const li=document.createElement('li');li.textContent=`${entry.user} · ${minutesLeft(entry.remaining_ms)} left${entry.by?` · by ${entry.by}`:''} `;
+    const li=document.createElement('li');li.textContent=`${entry.user} · ${typeof entry.note==='string'&&entry.note?entry.note:`${minutesLeft(entry.remaining_ms)} left`}${entry.by?` · by ${entry.by}`:''} `;
     const lift=document.createElement('button');lift.type='button';lift.textContent='Lift';lift.onclick=()=>moderate({action:'enable',user:entry.user});li.append(lift);return li;
   }));
 }
@@ -443,7 +457,7 @@ async function join(auto=false){
     // `wait`: a full call or a disabled account keeps this socket waiting
     // and the station admits it when that ends (no polling). `rejoin`: the
     // station refuses an automatic rejoin after a kick.
-    s.ws.onopen=()=>{if(session===s)s.ws.send(JSON.stringify({type:'auth',token,wait:true,rejoin:auto}));};
+    s.ws.onopen=()=>{if(session===s)s.ws.send(JSON.stringify({type:'auth',token,wait:true,rejoin:auto,device:deviceId}));};
     s.ws.onmessage=event=>{
       if(session!==s)return;
       if(event.data instanceof ArrayBuffer){
@@ -463,8 +477,9 @@ async function join(auto=false){
         leave(m.message);return;
       }
       if(m.type==='waiting'){
-        clearTimeout(s.joinTimeout);s.waiting=m.reason||'full';
+        clearTimeout(s.joinTimeout);s.waiting=m.reason||'full';s.waitingMessage=m.message;
         if(m.reason==='disabled')setCallDisabled(true);
+        if(m.reason==='disabled'&&heldForForeground()){moderationNotice(m.message||'Voice disabled by an admin');waitForForeground(m.message);return;}
         if(!parkMicrophone(s))closeMicrophone(s);
         moderationNotice(m.reason==='disabled'?(m.message||'Voice disabled by an admin'):'');
         notice(waitingText(m));transmit();return;
@@ -629,6 +644,9 @@ if (new URLSearchParams(location.search).get('embedded') === '1' && parent !== w
     if (!receivedSession && !intent && !session && remembered && typeof remembered === 'object' && typeof remembered.mode === 'string') intent = {...remembered};
     const wasLink = link;
     if (typeof event.data.link === 'boolean') link = event.data.link;
+    // The app's device id for this run (the station's kick fence); a page
+    // outside the app keeps its own.
+    if (typeof event.data.device === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(event.data.device)) deviceId = event.data.device;
     const nextAccount = typeof event.data.account === 'string' ? event.data.account : '';
     if (!receivedSession || token !== event.data.token || account !== nextAccount) {
       // Signing out or another account forgets the intent; a renewed session

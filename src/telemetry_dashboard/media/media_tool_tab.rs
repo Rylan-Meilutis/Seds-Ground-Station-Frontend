@@ -199,6 +199,17 @@ fn use_intent_messages(id: &'static str) {
     });
 }
 
+/// A random id for this app run (memory only), sent to the voice page as
+/// its device id.
+fn run_device_id() -> &'static str {
+    static ID: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    ID.get_or_init(|| {
+        let mut random = [0u8; 12];
+        let _ = getrandom::fill(&mut random);
+        random.iter().map(|b| format!("{b:02x}")).collect()
+    })
+}
+
 fn send_session(id: &str, token: Option<&str>, visible: bool) {
     // Tokens never enter URLs, storage, or wildcard-origin messages. The target
     // origin comes from the configured iframe URL, including for native clients.
@@ -221,6 +232,9 @@ fn send_session(id: &str, token: Option<&str>, visible: bool) {
         "intent": super::stream_intent::session_value(&UrlConfig::base_http(), owner.as_ref()),
         // The dashboard's own link to the station.
         "link": *crate::telemetry_dashboard::WS_CONNECTED_SIGNAL.peek(),
+        // This app run's device id: the station's kick fence holds this
+        // device, so a renewed session cannot rejoin past a kick.
+        "device": run_device_id(),
     });
     document::eval(&format!(
         r#"

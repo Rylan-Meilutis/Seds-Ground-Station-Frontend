@@ -430,17 +430,21 @@ and by the watch apps directly (`watch/apple/GS26Watch/VoiceSession.swift`,
 
 The voice page's `auth` adds `"wait": true` (wait for a place in a full call
 or until a disable ends; the station answers `waiting` and later `joined` on
-the same socket) and `"rejoin": true` on an automatic rejoin (refused with
-`{"type":"error","code":"kicked"}` after a kick). It reads `joined.can_moderate`,
+the same socket), `"rejoin": true` on an automatic rejoin (refused with
+`{"type":"error","code":"kicked"}` after a kick) and `"device"`, the page's
+device id (the app's id for this run from `gs26-session`, else one per page)
+that the station's kick fence holds. It reads `joined.can_moderate`,
 `moderation` (`muted`, `deafened`: the station's mute/deafen of this account),
 `moderation_list` (administrators: `disabled[]` with `user`, `remaining_ms`,
-`by`) and the roster's `admin_muted`/`deafened`/`admin` (administrators get
+`by`, and for a restored disable the station's clock cannot judge yet
+`clock_synced: false`, `ends_at_ms` and `note`, which the page shows in place
+of the time left) and the roster's `admin_muted`/`deafened`/`admin` (administrators get
 no moderation controls on another administrator's row; the station refuses
 moderating one with 403), and administrators post
 `POST /api/voice/moderation` (`{action, peer | user, minutes?}`). The
 dashboard's `gs26-session` message to the embedded page carries `link` (its
 own link to the station), `account` (the signed-in username, empty when
-signed out) and `intent` (the page's last `gs26-intent`, kept per station and
+signed out), `device` (a random id per app run, memory only) and `intent` (the page's last `gs26-intent`, kept per station and
 account sign-in in memory only, `media/stream_intent.rs`), so a reloaded frame
 rejoins while the app runs and a relaunched app joins nothing. A session for
 another account, or none, drops the intent in the dashboard and the page (a

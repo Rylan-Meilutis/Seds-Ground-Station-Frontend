@@ -52,7 +52,7 @@ foreground-only.
 
 | Platform | How | What you see |
 | --- | --- | --- |
-| Android 14+ (and older) | `VoiceCallService`: a foreground service of type `microphone` (`FOREGROUND_SERVICE_MICROPHONE`), started by `native_voice_call.rs` from the page's `gs26-voice-call` message while the app is open, stopped when the call ends, the voice frame goes (another station, a reload) or the dashboard signs out. Starts and stops reach Android in order on one thread, and a stop that comes while the service is still starting lets it reach the foreground first and then stop; a refused start on Android 8–11 also reaches the foreground (plain notification) before it stops, as those versions require. Needs the microphone permission; a start refused in the background is asked again when the app comes back to the foreground, and voice runs while the app is open meanwhile. | Ongoing "In a voice call" notification (opens the app). Without the notification permission (Android 13+) it still runs and shows in the task manager. |
+| Android 14+ (and older) | `VoiceCallService`: a foreground service of type `microphone` (`FOREGROUND_SERVICE_MICROPHONE`), started by `native_voice_call.rs` from the page's `gs26-voice-call` message while the app is open (kept per frame: it runs while any frame's page is in a call), stopped when the call ends, the voice frame goes (another station, a reload) or the dashboard signs out. Starts and stops reach Android in order on one thread, and a stop that comes while the service is still starting lets it reach the foreground first and then stop; a refused start on Android 8–11 also reaches the foreground (plain notification) before it stops, as those versions require. Needs the microphone permission; a start refused in the background is asked again when the app comes back to the foreground, and voice runs while the app is open meanwhile. | Ongoing "In a voice call" notification (opens the app). Without the notification permission (Android 13+) it still runs and shows in the task manager. |
 | iOS | The `audio` background mode keeps the app running while WebKit records. A drop in the background parks the microphone (muted, not sending) instead of closing it, so the app stays running while it rejoins, and the rejoin reuses it; in the foreground a drop releases it as before. | The system's microphone indicator while in the call. |
 | Browsers, desktop | No change: the page keeps running in a background tab as the browser allows. | — |
 
@@ -61,10 +61,15 @@ every participant who is not an administrator, **Mute**/**Unmute**, **Deafen**/*
 and **Disable voice** for 5, 10, 30 or 60 minutes, and a **Voice disabled**
 list with the time left and **Lift**. Nobody else sees these. The station
 enforces them and logs each one. The person affected sees "Muted by an admin"
-(their own Mute and push to talk are unavailable until an admin unmutes),
+(their own Mute, push to talk and radio relay are hidden until an admin
+unmutes; the notice says why),
 "Deafened by an admin", "Removed from the call by an admin" (their app does
 not rejoin) or "Voice disabled for 10 min by an admin" (their app rejoins when
-it ends or is lifted). Administrators cannot moderate each other or
+it ends or is lifted; on Android only while the app is open, since the call's
+microphone service cannot restart from the background, and the notice says
+so). A disable restored after a station restart before the station's clock
+is synced stays in force until the clock can judge it; administrators see
+"ends at … (clock not yet synced)" and can lift it. Administrators cannot moderate each other or
 themselves; a watch linked to an administrator counts as one (no controls on
 its row). Mutes, deafens and disables stay in force across a station
 restart; a disable that ends while the station is off is gone when it

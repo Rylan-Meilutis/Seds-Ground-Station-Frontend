@@ -26,10 +26,12 @@
 //! call ends when the voice frame goes (`frame_gone`: unmounted, reloaded, or
 //! switched to another station) or the dashboard signs out.
 
+use std::collections::BTreeSet;
 use std::sync::Mutex;
 
-/// The call state: on, and the dashboard frame whose page said so.
-static CALL: Mutex<Option<String>> = Mutex::new(None);
+/// The dashboard frames whose page is in a call: the service runs while
+/// any is, so one frame's "inactive" never stops another's call.
+static CALLS: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 
 /// Whether this platform runs a native service for a call in the background.
 pub(crate) const fn runs_service(platform: &str) -> bool {
@@ -50,22 +52,27 @@ pub(crate) fn page_message(frame: &str, message: &serde_json::Value) {
         return;
     }
     if let Some(active) = message["active"].as_bool() {
-        set_call(active.then_some(frame));
+        change(|calls| {
+            if active {
+                calls.insert(frame.to_owned());
+            } else {
+                calls.remove(frame);
+            }
+        });
     }
 }
 
 /// The dashboard has no signed-in session: no call can be on.
 pub(crate) fn signed_out() {
-    set_call(None);
+    change(BTreeSet::clear);
 }
 
 /// Dashboard frame `frame` was removed, reloaded or pointed at another
 /// station: a call its page held is over.
 pub(crate) fn frame_gone(frame: &str) {
-    let owned = lock().as_deref() == Some(frame);
-    if owned {
-        set_call(None);
-    }
+    change(|calls| {
+        calls.remove(frame);
+    });
 }
 
 /// The app came back to the foreground: a start the platform refused while
@@ -73,41 +80,39 @@ pub(crate) fn frame_gone(frame: &str) {
 /// The browser build has no app lifecycle.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub(crate) fn resumed() {
-    if lock().is_some() {
+    if !lock().is_empty() {
         send(Request::Start);
     }
 }
 
-fn lock() -> std::sync::MutexGuard<'static, Option<String>> {
-    CALL.lock().unwrap_or_else(|e| e.into_inner())
+fn lock() -> std::sync::MutexGuard<'static, BTreeSet<String>> {
+    CALLS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Records the call state (`Some(frame)`: on) and starts or stops the
-/// service on a change; returns whether it changed.
-fn set_call(frame: Option<&str>) -> bool {
-    let active = frame.is_some();
-    {
-        let mut call = lock();
-        let was = call.is_some();
-        *call = frame.map(str::to_owned);
-        if was == active {
-            return false;
-        }
-        crate::debug_log::append(&format!(
-            "[voice-call] {}",
-            if active {
-                "call on: background voice kept"
-            } else {
-                "call ended: background voice released"
-            }
-        ));
-        // Queued under the lock: the requests keep the order of the changes.
-        send(if active {
-            Request::Start
-        } else {
-            Request::Stop
-        });
+/// Applies `edit` to the frames in a call and starts or stops the service
+/// when whether any is in a call changed; returns whether it did.
+fn change(edit: impl FnOnce(&mut BTreeSet<String>)) -> bool {
+    let mut calls = lock();
+    let was = !calls.is_empty();
+    edit(&mut calls);
+    let active = !calls.is_empty();
+    if was == active {
+        return false;
     }
+    crate::debug_log::append(&format!(
+        "[voice-call] {}",
+        if active {
+            "call on: background voice kept"
+        } else {
+            "call ended: background voice released"
+        }
+    ));
+    // Queued under the lock: the requests keep the order of the changes.
+    send(if active {
+        Request::Start
+    } else {
+        Request::Stop
+    });
     true
 }
 
@@ -137,7 +142,7 @@ fn send(request: Request) {
 
 #[cfg(test)]
 pub(crate) fn is_active() -> bool {
-    lock().is_some()
+    !lock().is_empty()
 }
 
 #[cfg(target_os = "android")]
@@ -217,7 +222,9 @@ mod tests {
         on("voice");
         assert!(is_active());
         // Repeats and malformed messages change nothing.
-        assert!(!set_call(Some("voice")));
+        assert!(!change(|calls| {
+            calls.insert("voice".into());
+        }));
         page_message(
             "voice",
             &serde_json::json!({"type":"gs26-voice-call","active":"no"}),
@@ -264,6 +271,24 @@ mod tests {
             done_after(from, 3),
             [Request::Start, Request::Start, Request::Stop]
         );
+    }
+
+    /// Another frame's page saying it is not in a call never ends this one.
+    #[test]
+    fn calls_are_kept_per_frame() {
+        let _turn = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        signed_out();
+        on("gs26-crew-voice");
+        page_message(
+            "gs26-studio-audio",
+            &serde_json::json!({"type":"gs26-voice-call","active":false}),
+        );
+        assert!(is_active());
+        on("gs26-studio-audio");
+        frame_gone("gs26-crew-voice");
+        assert!(is_active(), "still on while the other frame's call is");
+        frame_gone("gs26-studio-audio");
+        assert!(!is_active());
     }
 
     /// The frame whose page holds the call going (unmounted, reloaded, another

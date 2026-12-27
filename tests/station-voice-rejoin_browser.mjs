@@ -16,7 +16,7 @@ const host = `<!doctype html><meta charset=utf-8><body style="margin:0"><iframe 
 window.dashboardIntent={};
 addEventListener('message',e=>{if(e.data?.type==='gs26-intent'){if(e.data.intent)window.dashboardIntent[e.data.kind]=e.data.intent;else delete window.dashboardIntent[e.data.kind];}});
 window.callStates=[];addEventListener('message',e=>{if(e.data?.type==='gs26-voice-call')window.callStates.push(e.data.active);});
-window.session=(link=true,intent=window.dashboardIntent,token='t',account='ada',platform='web')=>document.getElementById('voice').contentWindow.postMessage({type:'gs26-session',token,account,visible:true,app:{platform},link,intent},location.origin);
+window.session=(link=true,intent=window.dashboardIntent,token='t',account='ada',platform='web')=>document.getElementById('voice').contentWindow.postMessage({type:'gs26-session',token,account,visible:true,app:{platform},link,intent,device:'app-run-1'},location.origin);
 </script>`;
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
@@ -79,7 +79,9 @@ try {
     const {context,page,errors}=await standalone();
     await page.selectOption('#mode','open');
     await page.click('#join');await page.getByText('Connected to voice chat.',{exact:true}).waitFor();
-    assert.deepEqual(await lastAuth(page),{type:'auth',token:'t',wait:true,rejoin:false},'a press of Join is not a rejoin');
+    const first=await lastAuth(page);
+    assert.match(first.device,/^[0-9a-f]{24}$/,'the page names its device');
+    assert.deepEqual(first,{type:'auth',token:'t',wait:true,rejoin:false,device:first.device},'a press of Join is not a rejoin');
     await page.click('#mute');
     assert.equal(await page.locator('#mute').getAttribute('aria-pressed'),'true');
     const device=await page.locator('#device').inputValue();
@@ -95,7 +97,7 @@ try {
     // Back in range: the browser's online event rejoins at once.
     await page.evaluate(()=>{window.__down=false;dispatchEvent(new Event('online'));});
     await page.getByText('Rejoined voice chat.',{exact:true}).waitFor();
-    assert.deepEqual(await lastAuth(page),{type:'auth',token:'t',wait:true,rejoin:true});
+    assert.deepEqual(await lastAuth(page),{type:'auth',token:'t',wait:true,rejoin:true,device:first.device},'the same device on a rejoin');
     assert.equal(await page.locator('#mode').inputValue(),'open');
     assert.equal(await page.locator('#mute').getAttribute('aria-pressed'),'true','still muted');
     assert.equal(await page.locator('#device').inputValue(),device);
@@ -207,14 +209,14 @@ try {
     await page.click('#join');await page.getByText('Connected to voice chat.',{exact:true}).waitFor();
     await page.evaluate(()=>window.__emit({type:'moderation',muted:true,deafened:false}));
     assert.equal(await page.locator('#moderation-notice').textContent(),'Muted by an admin');
-    assert.equal(await page.locator('#mute').textContent(),'Muted by an admin');
-    assert.equal(await page.locator('#mute').isDisabled(),true);
-    assert.equal(await page.locator('#ptt').isDisabled(),true);
+    // Hidden, not greyed out: the notice says why.
+    for(const id of ['#mute','#ptt','#radio-enable'])assert.equal(await page.locator(id).isVisible(),false,`${id} hidden while muted by an admin`);
     await page.selectOption('#mode','open');await quiet(200);
     assert.equal(await page.evaluate(()=>window.__sockets.at(-1).sent.some(m=>m.type==='transmitting'&&m.enabled)),false);
     await page.evaluate(()=>window.__emit({type:'moderation',muted:false,deafened:true}));
     assert.match(await page.locator('#moderation-notice').textContent(),/Deafened by an admin/);
     await page.getByText('Unmuted by an admin.',{exact:true}).waitFor();
+    for(const id of ['#mute','#ptt'])assert.equal(await page.locator(id).isVisible(),true,`${id} back once unmuted`);
     assert.deepEqual(errors,[]);await context.close();
   }
 
@@ -239,6 +241,10 @@ try {
     assert.deepEqual(moderations.splice(0),[{action:'mute',peer:2},{action:'disable',peer:2,minutes:30}]);
     await page.evaluate(()=>window.__emit({type:'moderation_list',disabled:[{user:'bob',remaining_ms:1790000,by:'ada'}],restricted:[]}));
     assert.match(await page.locator('#disabled-list').textContent(),/bob · 30 min left · by ada/);
+    // A restored disable the station's clock cannot judge yet: its note.
+    await page.evaluate(()=>window.__emit({type:'moderation_list',disabled:[{user:'bob',remaining_ms:86400000,by:'ada',clock_synced:false,ends_at_ms:0,note:'ends at 2026-12-27 14:05 UTC (clock not yet synced)'}],restricted:[]}));
+    assert.match(await page.locator('#disabled-list').textContent(),/bob · ends at 2026-12-27 14:05 UTC \(clock not yet synced\) · by ada/);
+    await page.evaluate(()=>window.__emit({type:'moderation_list',disabled:[{user:'bob',remaining_ms:1790000,by:'ada'}],restricted:[]}));
     await page.locator('#disabled-list').getByRole('button',{name:'Lift'}).click();
     for(let i=0;i<50&&!moderations.length;i++)await quiet(20);
     assert.deepEqual(moderations.splice(0),[{action:'enable',user:'bob'}]);
@@ -285,6 +291,39 @@ try {
     await page.waitForFunction(()=>window.callStates.join()==='true,false,true');
     await voice().evaluate(()=>window.__emit({type:'error',code:'disabled',message:'Voice disabled for 10 min by an admin',remaining_ms:600000}));
     await page.waitForFunction(()=>window.callStates.join()==='true,false,true,false');
+    assert.deepEqual(errors,[]);await context.close();
+  }
+
+  // --- Android: the microphone service cannot restart from the background,
+  // so a disable that ends while the app is in the background rejoins only
+  // once the app is open again, and the notice says so.
+  {
+    const context=await browser.newContext({permissions:['microphone']});
+    const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+    await page.addInitScript(fakes);
+    await page.goto(`${origin}/host`);
+    const frame=page.frameLocator('#voice');
+    const voice=()=>page.frames().find(f=>f.url().includes('/radio'));
+    await page.waitForFunction(()=>document.getElementById('voice').contentDocument?.readyState==='complete');
+    await quiet(200);await page.evaluate(()=>window.session(true,{},'t','ada','android'));
+    await frame.getByText('Ready. Choose Join voice.').waitFor();
+    await frame.locator('#join').click();await frame.getByText('Connected to voice chat.',{exact:true}).waitFor();
+    // The app's device id goes with every join (the station's kick fence).
+    assert.equal(await voice().evaluate(()=>window.__sockets.at(-1).sent[0].device),'app-run-1');
+    // Disabled while open: it waits at the station.
+    await voice().evaluate(()=>{window.__onAuth=()=>({type:'waiting',reason:'disabled',remaining_ms:600000,message:'Voice disabled for 10 min by an admin'});window.__emit({type:'error',code:'disabled',message:'Voice disabled for 10 min by an admin',remaining_ms:600000});});
+    await frame.getByText(/when it ends while the app is open/).waitFor();
+    const before=await voice().evaluate(()=>window.__sockets.length);
+    // Backgrounded: the wait is dropped, nothing is tried while hidden.
+    await voice().evaluate(()=>{window.__hidden=true;document.dispatchEvent(new Event('visibilitychange'));});
+    await frame.getByText(/You rejoin when it ends and the app is open/).waitFor();
+    await voice().evaluate(()=>{window.__onAuth=null;dispatchEvent(new Event('online'));});
+    await quiet(1500);
+    assert.equal(await voice().evaluate(()=>window.__sockets.length),before,'no rejoin while in the background');
+    assert.equal(await voice().evaluate(()=>window.__sockets.at(-1).readyState),3,'the waiting socket was closed');
+    // Open again: it rejoins (the disable has ended).
+    await voice().evaluate(()=>{window.__hidden=false;document.dispatchEvent(new Event('visibilitychange'));});
+    await frame.getByText('Rejoined voice chat.',{exact:true}).waitFor();
     assert.deepEqual(errors,[]);await context.close();
   }
 
