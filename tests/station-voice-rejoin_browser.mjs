@@ -15,7 +15,7 @@ const host = `<!doctype html><meta charset=utf-8><body style="margin:0"><iframe 
 // and sends the session, the link and the intent back (gs26-session).
 window.dashboardIntent={};
 addEventListener('message',e=>{if(e.data?.type==='gs26-intent'){if(e.data.intent)window.dashboardIntent[e.data.kind]=e.data.intent;else delete window.dashboardIntent[e.data.kind];}});
-window.session=(link=true,intent=window.dashboardIntent)=>document.getElementById('voice').contentWindow.postMessage({type:'gs26-session',token:'t',visible:true,app:{platform:'web'},link,intent},location.origin);
+window.session=(link=true,intent=window.dashboardIntent,token='t',account='ada')=>document.getElementById('voice').contentWindow.postMessage({type:'gs26-session',token,account,visible:true,app:{platform:'web'},link,intent},location.origin);
 </script>`;
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
@@ -105,6 +105,23 @@ try {
     const after=await sockets(page);
     await page.evaluate(()=>dispatchEvent(new Event('online')));await quiet(1500);
     assert.equal(await sockets(page),after,'left by hand: no rejoin');
+    assert.deepEqual(errors,[]);await context.close();
+  }
+
+  // --- Standalone: another account signing in while Ada's call is rejoining
+  // stops it; nothing joins for Bob.
+  {
+    const {context,page,errors}=await standalone();
+    await page.click('#join');await page.getByText('Connected to voice chat.',{exact:true}).waitFor();
+    await page.evaluate(()=>{window.__down=true;window.__sockets.at(-1).drop();});
+    await page.getByText(/Voice connection lost\. Rejoining automatically/).waitFor();
+    await page.fill('#username','bob');await page.fill('#password','x');await page.click('#signin');
+    await page.getByText('Signed in. Choose Join voice to enable your microphone.').waitFor();
+    const n=await sockets(page);
+    await page.evaluate(()=>{window.__down=false;dispatchEvent(new Event('online'));});
+    await quiet(2500);
+    assert.equal(await sockets(page),n,'Ada\'s call is not rejoined for Bob');
+    assert.equal(await page.locator('#leave').isDisabled(),true,'nothing to leave');
     assert.deepEqual(errors,[]);await context.close();
   }
 
@@ -258,6 +275,22 @@ try {
     await frame.getByText('Rejoined voice chat.',{exact:true}).waitFor();
     assert.equal(await frame.locator('#mute').getAttribute('aria-pressed'),'true');
     assert.equal(await frame.locator('#mode').inputValue(),'open');
+    // The same account's session is renewed (new token): still rejoined, as it was.
+    await page.evaluate(()=>window.session(true,window.dashboardIntent,'t2','ada'));
+    await frame.getByText('Rejoined voice chat.',{exact:true}).waitFor();
+    assert.equal(await voice().evaluate(()=>window.__sockets.at(-1).sent.find(m=>m.type==='auth').token),'t2');
+    assert.equal(await frame.locator('#mute').getAttribute('aria-pressed'),'true');
+    // Another account signs in to the same app: Ada's call is not rejoined
+    // for Bob, and the dashboard's copy is dropped.
+    const before=await voice().evaluate(()=>window.__sockets.length);
+    await page.evaluate(()=>window.session(true,{},'tb','bob'));
+    await frame.getByText('Ready. Choose Join voice.').waitFor();
+    await page.waitForFunction(()=>!window.dashboardIntent.voice);
+    await page.evaluate(()=>window.session(false,{},'tb','bob'));
+    await page.evaluate(()=>window.session(true,{},'tb','bob'));
+    await quiet(1500);
+    assert.equal(await voice().evaluate(()=>window.__sockets.length),before,'nothing rejoins for another account');
+    assert.ok(await voice().evaluate(()=>window.__mics.every(s=>s.getTracks().every(t=>t.readyState==='ended'))),'the microphone is closed');
     assert.deepEqual(errors,[]);await context.close();
 
     // Relaunch: a new app process has no intent; nothing opens.

@@ -91,6 +91,62 @@ try{
   assert.equal(station.publishes,1,'no new background or return-to-foreground restart');
   assert.deepEqual(errors,[]);await context.close();
  }
+ // In the app: another account signing in stops the camera and nothing
+ // restarts under the new session, even with the station back.
+ {
+  const context=await browser.newContext({permissions:['camera','microphone']});
+  const page=await context.newPage(),errors=[],station={down:false,publishes:0};
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.addInitScript(()=>{
+   window.peers=[];
+   RTCRtpSender.getCapabilities=()=>({codecs:[{mimeType:'video/H264'}]});
+   window.RTCPeerConnection=class{
+    constructor(){this.iceGatheringState='complete';this.connectionState='new';window.peers.push(this);}
+    addTransceiver(){return {setCodecPreferences(){}};}
+    getSenders(){return [];}
+    async createOffer(){return {type:'offer',sdp:'synthetic offer'};}
+    async setLocalDescription(offer){this.localDescription=offer;}
+    async setRemoteDescription(){this.connectionState='connected';this.onconnectionstatechange?.();}
+    close(){this.closed=true;}
+    fail(){this.connectionState='failed';this.onconnectionstatechange?.();}
+   };
+  });
+  const tokens=[];
+  await page.route('**/*',async route=>{
+   const request=route.request(),url=new URL(request.url());
+   if(url.pathname==='/host')return route.fulfill({contentType:'text/html',body:'<!doctype html><iframe id=media src="/media?embedded=1" allow="camera; microphone" style="width:900px;height:900px;border:0"></iframe><script>window.session=(token,account)=>document.getElementById("media").contentWindow.postMessage({type:"gs26-session",token,account,visible:true},location.origin);</script>'});
+   if(url.pathname==='/media')return route.fulfill({contentType:'text/html',body:readFileSync('station_ui/pages/media.html')});
+   if(url.pathname==='/assets/stay-awake.js')return route.fulfill({contentType:'text/javascript',body:readFileSync('station_ui/scripts/stay-awake.js')});
+   if(station.down)return route.abort('internetdisconnected');
+   if(url.pathname==='/api/live_streams')return route.fulfill({json:{can_publish_camera:true,can_manage_stream:false}});
+   if(url.pathname==='/api/stage-models')return route.fulfill({json:[]});
+   if(url.pathname==='/api/video/recordings')return route.fulfill({json:{recordings:[],total:0,offset:0}});
+   if(url.pathname==='/api/video/publish'){station.publishes++;tokens.push(request.headers().authorization);return route.fulfill({status:201,headers:{Location:`/api/video/publish/phone/s${station.publishes}`},body:'synthetic answer'});}
+   if(/^\/api\/video\/publish\/phone\/s\d+$/.test(url.pathname))return route.fulfill({status:204});
+   throw Error('Unexpected request '+url.pathname);
+  });
+  await page.goto('http://127.0.0.1:19998/host',{waitUntil:'domcontentloaded'});
+  const frame=page.frameLocator('#media');
+  await page.waitForFunction(()=>document.getElementById('media').contentDocument?.readyState==='complete');
+  await quiet(200);await page.evaluate(()=>window.session('ada-token','ada'));
+  await frame.getByText('Connected with your dashboard session.').waitFor();
+  await frame.locator('#publish-start').click();
+  await frame.getByText('Sharing camera with the Ground Station',{exact:true}).waitFor();
+  const media=page.frames().find(f=>f.url().includes('/media'));
+  station.down=true;
+  await media.evaluate(()=>window.peers.at(-1).fail());
+  await frame.getByText(/^Camera connection lost\. Sharing restarts by itself/).waitFor();
+  station.down=false;
+  await page.evaluate(()=>window.session('bob-token','bob'));
+  await frame.getByText('Connected with your dashboard session.').waitFor();
+  await media.evaluate(()=>dispatchEvent(new Event('online')));
+  await page.evaluate(()=>window.session('bob-token','bob'));
+  await quiet(5500);
+  assert.equal(station.publishes,1,'nothing restarts for another account');
+  assert.deepEqual(tokens,['Bearer ada-token']);
+  assert.equal(await frame.locator('#publish-preview').isVisible(),false,'the camera is off');
+  assert.deepEqual(errors,[]);await context.close();
+ }
  // A relaunched app (a new page) shares nothing by itself.
  {
   const context=await browser.newContext({permissions:['camera','microphone']});
@@ -108,5 +164,5 @@ try{
   assert.equal(publishes,0);assert.equal(await page.evaluate(()=>window.cameras),0);
   await context.close();
  }
- console.log('PASS: camera restarts after a drop in the foreground with the preview open; background drop stops as before; relaunch shares nothing');
+ console.log('PASS: camera restarts after a drop in the foreground with the preview open; background drop stops as before; another account restarts nothing; relaunch shares nothing');
 }finally{await browser.close();}

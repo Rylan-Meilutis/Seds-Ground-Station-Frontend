@@ -37,6 +37,20 @@ pub(crate) fn login_generation() -> u64 {
     LOGIN_GENERATION.value()
 }
 
+/// Changes whenever the signed-in account does (sign-in as another account,
+/// sign-out, expiry), but not when the same account's session is renewed.
+static ACCOUNT_EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// A nonsecret epoch for the signed-in account, stable across renewals of
+/// the same account's session (unlike `login_generation`).
+pub(crate) fn account_epoch() -> u64 {
+    ACCOUNT_EPOCH.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+fn account_left() {
+    ACCOUNT_EPOCH.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+}
+
 static CURRENT_SESSION: Lazy<Mutex<Option<StoredAuthSession>>> = Lazy::new(|| Mutex::new(None));
 static CURRENT_STATUS: Lazy<Mutex<SessionStatus>> =
     Lazy::new(|| Mutex::new(SessionStatus::default()));

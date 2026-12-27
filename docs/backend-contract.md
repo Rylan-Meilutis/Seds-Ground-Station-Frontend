@@ -437,9 +437,13 @@ the same socket) and `"rejoin": true` on an automatic rejoin (refused with
 `by`) and the roster's `admin_muted`/`deafened`, and administrators post
 `POST /api/voice/moderation` (`{action, peer | user, minutes?}`). The
 dashboard's `gs26-session` message to the embedded page carries `link` (its
-own link to the station) and `intent` (the page's last `gs26-intent`, kept per
-station in memory only, `media/stream_intent.rs`), so a reloaded frame rejoins
-while the app runs and a relaunched app joins nothing. The watch relay and
+own link to the station), `account` (the signed-in username, empty when
+signed out) and `intent` (the page's last `gs26-intent`, kept per station and
+account sign-in in memory only, `media/stream_intent.rs`), so a reloaded frame
+rejoins while the app runs and a relaunched app joins nothing. A session for
+another account, or none, drops the intent in the dashboard and the page (a
+renewed token of the same account keeps it); the camera page stops sharing on
+any new session. The watch relay and
 watch apps send neither field and keep today's behaviour.
 
 ---

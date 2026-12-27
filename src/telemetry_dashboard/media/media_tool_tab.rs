@@ -163,7 +163,11 @@ fn use_intent_messages(id: &'static str) {
             "#
         ));
         while let Ok(message) = script.recv::<serde_json::Value>().await {
-            super::stream_intent::page_message(&UrlConfig::base_http(), &message);
+            super::stream_intent::page_message(
+                &UrlConfig::base_http(),
+                super::stream_intent::current_owner().as_ref(),
+                &message,
+            );
         }
     });
 }
@@ -172,13 +176,19 @@ fn send_session(id: &str, token: Option<&str>, visible: bool) {
     // Tokens never enter URLs, storage, or wildcard-origin messages. The target
     // origin comes from the configured iframe URL, including for native clients.
     let id = serde_json::to_string(id).unwrap();
+    let owner = token
+        .filter(|t| !t.is_empty())
+        .and_then(|_| super::stream_intent::current_owner());
     let payload = serde_json::json!({
         "type": "gs26-session", "token": token.unwrap_or(""), "visible": visible,
         // The page names this platform's settings and never says "browser" in an app.
         "app": crate::native_voice_audio::page_info(),
-        // What the operator last chose on this station's pages, while the
+        // The signed-in account: the page keeps its intent across a renewed
+        // session of the same account only.
+        "account": owner.as_ref().map(|o| o.account.as_str()).unwrap_or(""),
+        // What this account last chose on this station's pages, while the
         // app runs (`stream_intent`; never stored, so a relaunch has none).
-        "intent": super::stream_intent::session_value(&UrlConfig::base_http()),
+        "intent": super::stream_intent::session_value(&UrlConfig::base_http(), owner.as_ref()),
         // The dashboard's own link to the station.
         "link": *crate::telemetry_dashboard::WS_CONNECTED_SIGNAL.peek(),
     });

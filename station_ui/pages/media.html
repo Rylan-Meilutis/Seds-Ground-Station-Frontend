@@ -479,14 +479,15 @@ if (embedded) {
     dashboardOrigin=event.origin;
     // Whether this page is the shown tab: a camera restarts only then.
     frameVisible = event.data.visible !== false;
-    if (frameVisible) maybeRestartCamera();
     if(event.data.theme && typeof event.data.theme==='object'){
       for(const name of ['--gs26-app-background','--gs26-app-text','--gs26-panel-background','--gs26-panel-alt-background','--gs26-border','--gs26-text-muted','--gs26-button-background','--gs26-button-border','--gs26-button-text']){
         const value=event.data.theme[name];
         if(typeof value==='string'&&CSS.supports('color',value))document.documentElement.style.setProperty(name,value);
       }
     }
-    if (receivedSession && token === event.data.token) return;
+    if (receivedSession && token === event.data.token) { if (frameVisible) maybeRestartCamera(); return; }
+    // Another session (signed out, another account, or renewed) stops the
+    // camera and forgets its restart: nothing restarts under a new session.
     receivedSession = true;
     stopAll(); token = event.data.token;
     notice(token ? 'Connected with your dashboard session.' : 'Sign in from the dashboard to use camera tools.');

@@ -1,6 +1,6 @@
 import {signIn} from '/assets/media-login.js';
 const $=id=>document.getElementById(id);
-let token='', session=null, muted=false, held=false, joining=false, radioAvailable=false;
+let token='', account='', session=null, muted=false, held=false, joining=false, radioAvailable=false;
 // <noise-suppression> The platform's own suppression where it reports it
 // running (Chromium: browsers, the Android app's WebView, WebView2), otherwise
 // the built-in suppressor in voice-worklet.js (WebKit, which has no
@@ -289,11 +289,17 @@ async function devices(){
 $('login').onsubmit=async event=>{
   event.preventDefault();$('signin').disabled=true;
   const password=$('password').value;$('password').value='';
-  try{const result=await signIn($('username').value,password);token=result.token;notice('Signed in. Choose Join voice to enable your microphone.');}
+  try{
+    const name=$('username').value.trim().toLowerCase();
+    const result=await signIn($('username').value,password);
+    // Another account's call is never rejoined under this one.
+    if(name!==account)forgetIntent();
+    account=name;token=result.token;notice('Signed in. Choose Join voice to enable your microphone.');
+  }
   catch(e){notice(e.message);}finally{updateControls();}
 };
 $('logout').onclick=async()=>{
-  leave();const old=token;token='';updateControls();
+  leave();const old=token;token='';account='';updateControls();
   try{await fetch('/api/auth/logout',{method:'POST',headers:{Authorization:`Bearer ${old}`}});}finally{notice('Signed out.');}
 };
 // Opens the chosen microphone into the session's audio processor.
@@ -583,10 +589,13 @@ if (new URLSearchParams(location.search).get('embedded') === '1' && parent !== w
     if (!receivedSession && !intent && !session && remembered && typeof remembered === 'object' && typeof remembered.mode === 'string') intent = {...remembered};
     const wasLink = link;
     if (typeof event.data.link === 'boolean') link = event.data.link;
-    if (!receivedSession || token !== event.data.token) {
-      receivedSession = true;
-      // Signing out forgets the intent; a renewed session keeps it.
-      const kept = event.data.token ? intent : null;
+    const nextAccount = typeof event.data.account === 'string' ? event.data.account : '';
+    if (!receivedSession || token !== event.data.token || account !== nextAccount) {
+      // Signing out or another account forgets the intent; a renewed session
+      // of the same account keeps it. The first message's intent already
+      // belongs to this account (the dashboard keys it by account).
+      const kept = event.data.token && (!receivedSession || nextAccount === account) ? intent : null;
+      receivedSession = true; account = nextAccount;
       if (session) leave('Voice session changed.', !!kept);
       clearTimeout(rejoinTimer); token = event.data.token;
       if (kept) intent = kept; else forgetIntent();

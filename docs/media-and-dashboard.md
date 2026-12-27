@@ -34,8 +34,11 @@ mute, microphone and noise suppression, in the foreground or, where the
 platform keeps the app running, the background. Nothing needs pressing; push to
 talk is never pressed for you. **Leave voice**, signing out, being removed by
 an admin or unplugging the microphone end it. What you chose is kept per
-station and only while the app runs: after the app is relaunched nothing
-joins and no microphone opens until you press **Join voice**. A full call
+station and signed-in account, and only while the app runs: after the app is
+relaunched nothing joins and no microphone opens until you press **Join
+voice**. Signing in as another account never rejoins the previous account's
+call (and signing out forgets it); a renewed session of the same account
+keeps it. A full call
 shows **Voice call is full (24/24)** (the station's numbers) for a new join
 and a rejoin alike, and you join by yourself when a place frees.
 
@@ -160,7 +163,9 @@ If the connection to the station drops while the page is in the foreground with
 its preview open, the preview stays and sharing restarts by itself with the
 same camera and name once the station is back. Camera sharing never runs in the
 background: a drop while the app is in the background stops sharing as before,
-and nothing restarts it on return. Nothing restarts after a relaunch. Camera audio is not captured;
+and nothing restarts it on return. Nothing restarts after a relaunch, and
+signing out or signing in as another account stops sharing with nothing to
+restart. Camera audio is not captured;
 voice chat audio uses the separate voice controls. Select **Stop sharing** to release
 the device. Browser capture requires HTTPS or localhost. Native builds include
 Apple usage descriptions and Android camera/audio permissions; device-specific

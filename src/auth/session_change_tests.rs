@@ -349,3 +349,25 @@ async fn initial_check_keeps_ownership_of_its_own_grant_update() {
     assert!(check.is_current());
     assert!(!check.lost_login());
 }
+
+/// Remembered voice intent is keyed by `account_epoch`: a renewed session of
+/// the same account keeps the epoch; another account or a sign-out moves it.
+#[test]
+fn account_epoch_moves_only_when_the_account_does() {
+    let _fixture = Fixture::enter();
+    set_current_session(synthetic_session("ada"));
+    let ada = account_epoch();
+    let mut renewed = synthetic_session("ada");
+    renewed.token = "fixture-ada-renewed".into();
+    set_current_session(renewed);
+    assert_eq!(account_epoch(), ada);
+    set_current_session(synthetic_session("bob"));
+    let bob = account_epoch();
+    assert_ne!(bob, ada);
+    clear_current_session();
+    assert_ne!(account_epoch(), bob);
+    let signed_out = account_epoch();
+    set_current_session(synthetic_session("ada"));
+    assert_ne!(account_epoch(), signed_out);
+    assert_ne!(account_epoch(), ada);
+}

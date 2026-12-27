@@ -82,6 +82,9 @@ fn install_session(
     let Ok(mut current) = CURRENT_STATUS.lock() else {
         return;
     };
+    if account_changed(&current, &session.session) {
+        account_left();
+    }
     if explicit_login
         || slot
             .as_ref()
@@ -115,6 +118,7 @@ pub fn set_logged_out_status(status: SessionStatus) {
     {
         if slot.is_some() || account_changed(&current, &status) {
             LOGIN_GENERATION.invalidate();
+            account_left();
         }
         REQUEST_REVISION.invalidate();
         *slot = None;
@@ -135,6 +139,7 @@ fn clear_session(slot: &mut Option<StoredAuthSession>) {
     };
     if slot.is_some() || signed_in(&status) {
         LOGIN_GENERATION.invalidate();
+        account_left();
     }
     REQUEST_REVISION.invalidate();
     let old_token = slot.take().map(|s| s.token);
@@ -169,6 +174,7 @@ pub fn clear_all_stored_sessions() {
     };
     if slot.is_some() || signed_in(&status) {
         LOGIN_GENERATION.invalidate();
+        account_left();
     }
     REQUEST_REVISION.invalidate();
     *slot = None;
@@ -197,6 +203,7 @@ fn install_status(
         let mut current = CURRENT_STATUS.lock().map_err(|_| SESSION_CHANGED)?;
         if account_changed(&current, &status) {
             LOGIN_GENERATION.invalidate();
+            account_left();
         }
         if authority_changed(&current, &status)
             || current.flightforge_grants != status.flightforge_grants
