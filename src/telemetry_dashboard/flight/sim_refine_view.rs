@@ -492,7 +492,7 @@ fn RefineDetail(
                     div { class: "gs-card", role: "alertdialog", "aria-label": "Delete this refine", "data-sim-refine-delete-confirm": "", style: "display:grid;gap:var(--gs-space-2);",
                         p { style: "margin:0;", "Delete this refine's record? The sim run, the recording and any kept refined values stay." }
                         div { class: "gs-btn-row", style: "justify-content:flex-start;",
-                            button { r#type: "button", class: "gs-btn", autofocus: true, onclick: move |_| confirm_delete.set(false), "Cancel" }
+                            button { r#type: "button", class: "gs-btn", autofocus: true, onmounted: move |event| async move { let _ = event.data().set_focus(true).await; }, onclick: move |_| confirm_delete.set(false), "Cancel" }
                             button { r#type: "button", class: "gs-btn gs-btn--danger", "data-sim-refine-delete-yes": "", onclick: delete, "Delete" }
                         }
                     }

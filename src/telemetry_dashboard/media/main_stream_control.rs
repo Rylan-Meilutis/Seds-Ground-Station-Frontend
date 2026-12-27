@@ -105,7 +105,7 @@ pub(super) fn MainStreamControl() -> Element {
                         div { role:"alertdialog", "aria-label":"{label}?", class:"gs-card",
                             p { if before.live {"Viewers will see the waiting screen."} else {"Viewers will see the programme."} }
                             div { class:"gs-btn-row",
-                                button { r#type:"button", class:"gs-btn gs-btn--ghost", autofocus:true, onclick:move |_|confirm.set(None),"Cancel" }
+                                button { r#type:"button", class:"gs-btn gs-btn--ghost", autofocus:true, onmounted: move |event| async move { let _ = event.data().set_focus(true).await; }, onclick:move |_|confirm.set(None),"Cancel" }
                                 button { r#type:"button", class:"gs-btn gs-btn--primary", onclick:move |_|submit(before.clone()),"{label}" }
                             }
                         }

@@ -1975,6 +1975,7 @@ pub fn SettingsPage(
                         div { style: "display:flex; justify-content:flex-end; gap:8px; flex-wrap:wrap; margin-top:4px;",
                             button {
                                 style: confirm_idle.clone(),
+                                onmounted: move |event| async move { let _ = event.data().set_focus(true).await; },
                                 onclick: move |_| confirm_reset.set(false),
                                 "{cancel_label}"
                             }

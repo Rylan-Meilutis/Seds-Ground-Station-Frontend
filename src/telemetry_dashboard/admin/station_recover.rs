@@ -112,7 +112,7 @@ pub(in crate::telemetry_dashboard) fn RecoverStationControl(
                     p{style:"margin:0;font-weight:700;","{lines[1]}"}
                     p{style:"margin:0;","{lines[2]}"}
                     div{style:"display:flex;gap:var(--gs-space-2);flex-wrap:wrap;justify-content:flex-end;",
-                        button{r#type:"button",class:"gs-btn",autofocus:true,disabled:sending(),onclick:move |_|confirming.set(false),"Cancel"}
+                        button{r#type:"button",class:"gs-btn",autofocus:true,onmounted:move|event|async move{let _=event.data().set_focus(true).await;},disabled:sending(),onclick:move |_|confirming.set(false),"Cancel"}
                         button{r#type:"button",class:"gs-btn gs-btn--primary",disabled:sending(),
                             onclick:move |_|{
                                 if *sending.peek(){return;}

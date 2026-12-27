@@ -197,15 +197,18 @@ async fn actual_clear_abort_component_captures_dialog_and_confirm_before_task_fi
         dispatch_fill_click(&dom, open);
         let opened = dom.render_immediate_to_vec();
         assert!(dioxus::ssr::render(&dom).contains("Confirm clear abort"));
+        // Cancel comes first (it takes the focus); the confirm button is the
+        // dialog's last click handler.
         let confirm = opened
             .edits
             .iter()
-            .find_map(|edit| match edit {
+            .filter_map(|edit| match edit {
                 dioxus::core::Mutation::NewEventListener { name, id } if name == "click" => {
                     Some(*id)
                 }
                 _ => None,
             })
+            .last()
             .expect("actual confirmation handler");
         if change == "token-before-confirm" {
             dom.in_scope(ScopeId::ROOT, || session("fill-replacement"));

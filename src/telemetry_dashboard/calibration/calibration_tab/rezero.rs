@@ -314,7 +314,7 @@ pub(super) fn rezero_section(
                     if ui.confirm_undo {
                         span { "Put back {zero_text(change.previous_zero_raw, unit, precision)}?" }
                         button { r#type: "button", style: "{button}",
-                            onclick: move |_| ctx.ui.clone().with_mut(|u| u.confirm_undo = false), "Keep" }
+                            onmounted: move |event| async move { let _ = event.data().set_focus(true).await; }, onclick: move |_| ctx.ui.clone().with_mut(|u| u.confirm_undo = false), "Keep" }
                         crate::telemetry_dashboard::setting_confirm::PointerConfirm { style: danger.clone(), test_id: "calibration-rezero-undo-confirm".to_string(),
                             disabled: ui.busy, armed: ctx.armed,
                             on_confirm: {

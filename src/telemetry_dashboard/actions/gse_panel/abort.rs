@@ -115,6 +115,7 @@ pub(in crate::telemetry_dashboard) fn ClearGseAbort() -> Element {
             if *confirming.read() {
                 p { style:"margin:0;max-width:48ch;", "Confirm the system is safe. This clears the ground station operation abort, returns it to Idle and resets operation checks. It does not clear individual board aborts or command outputs. In Connectivity → Board state and recovery, request fresh status and use Recover Abort for boards that support it. Unsupported or unavailable board recovery requires local servicing." }
                 div { style:"display:flex;gap:8px;flex-wrap:wrap;",
+                    button {r#type:"button",onmounted:move|event|async move{let _=event.data().set_focus(true).await;},disabled:*busy.read(),onclick:move |_|{confirming.set(false);confirmation_owner.set(None);},"Cancel"}
                     button { r#type:"button", disabled:*busy.read(), onclick:move |_| {
                         if !alive.load(Ordering::Acquire) || *busy.peek() || !auth::can_send_command("ValveSelfTest") {return;}
                         let Some(owner) = confirmation_owner.peek().clone().filter(|owner| owner.is_current()) else {
@@ -137,7 +138,6 @@ pub(in crate::telemetry_dashboard) fn ClearGseAbort() -> Element {
                             busy.set(false);
                         });
                     }, "Confirm clear abort" }
-                    button {r#type:"button",disabled:*busy.read(),onclick:move |_|{confirming.set(false);confirmation_owner.set(None);},"Cancel"}
                 }
             }
             if !message.read().is_empty() {p {role:"status",style:"margin:0;","{message}"}}

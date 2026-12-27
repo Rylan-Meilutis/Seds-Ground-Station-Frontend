@@ -758,7 +758,7 @@ pub(in crate::telemetry_dashboard) fn LayoutEditor(
                         h2 { "Save {target.title}?" }
                         ul { for (index, line) in changes.iter().enumerate() { li { key: "{index}", "{line}" } } }
                         div { class: "gs26-le-actions",
-                            button { r#type: "button", onclick: move |_| confirming.set(false), "Back" }
+                            button { r#type: "button", onmounted: move |event| async move { let _ = event.data().set_focus(true).await; }, onclick: move |_| confirming.set(false), "Back" }
                             button { r#type: "button", class: "gs26-le-save", onclick: {
                                 let on_save = target.on_save;
                                 let changes = changes.clone();
@@ -779,7 +779,7 @@ pub(in crate::telemetry_dashboard) fn LayoutEditor(
                         h2 { "Discard changes?" }
                         ul { for (index, line) in changes.iter().enumerate() { li { key: "{index}", "{line}" } } }
                         div { class: "gs26-le-actions",
-                            button { r#type: "button", onclick: move |_| confirm_discard.set(false), "Keep editing" }
+                            button { r#type: "button", onmounted: move |event| async move { let _ = event.data().set_focus(true).await; }, onclick: move |_| confirm_discard.set(false), "Keep editing" }
                             button { r#type: "button", onclick: move |_| { confirm_discard.set(false); on_close.call(()); }, "Discard" }
                         }
                     }

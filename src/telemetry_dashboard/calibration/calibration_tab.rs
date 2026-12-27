@@ -1017,7 +1017,7 @@ pub fn CalibrationTab(
                     section {class:"gs26-modal",style:"width:min(460px,100%);max-height:calc(var(--gs26-app-height,100dvh) - 40px);overflow:auto;box-sizing:border-box;padding:18px;border-radius:14px;background:{theme.panel_background};color:{theme.text_primary};display:grid;gap:12px;",
                         h3 {style:"margin:0;","Discard unsaved calibration changes?"}
                         p {"This removes this client’s draft only after the current station calibration has loaded. No station calibration is changed."}
-                        button {r#type:"button",onclick:move |_|confirm_discard.set(false),"Keep editing"}
+                        button {r#type:"button",onmounted:move|event|async move{let _=event.data().set_focus(true).await;},onclick:move |_|confirm_discard.set(false),"Keep editing"}
                         button {class:"gs26-modal-danger",r#type:"button",onclick:move |_|{
                             confirm_discard.set(false);
                             let mut cfg=cfg;let mut dirty=dirty;let mut status=status;
@@ -2310,6 +2310,7 @@ pub fn CalibrationTab(
                         div { class: "gs26-cal-dialog-actions", style: "display:flex; justify-content:flex-end; gap:8px; flex-wrap:wrap;",
                             button {
                                 style: "{neutral_button_style}",
+                                onmounted: move |event| async move { let _ = event.data().set_focus(true).await; },
                                 onclick: {
                                     let mut sequence_dialog_open = sequence_dialog_open;
                                     move |_| sequence_dialog_open.set(false)

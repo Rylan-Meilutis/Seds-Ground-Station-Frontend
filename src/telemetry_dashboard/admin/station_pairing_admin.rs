@@ -268,8 +268,8 @@ pub(crate) fn StationPairingAdmin() -> Element {
                     div {class:"station-location-actions",
                         if *confirm_unpair.read() {
                             p {class:"station-location-hint","Unpairing deletes this station's identity. Signed control, sync and portable sign-ins stop; sessions signed with it must sign in again. Unpair the {peer_name} too."}
+                            button {onmounted:move|event|async move{let _=event.data().set_focus(true).await;},disabled:*busy.read(),onclick:move |_|confirm_unpair.set(false),"Keep pairing"}
                             button {disabled:*busy.read(),onclick:move |_|{confirm_unpair.set(false);post("/api/station/pairing/unpair",serde_json::json!({}),"Unpaired. Restart this station's service to stop paired features.");},"Unpair this station"}
-                            button {disabled:*busy.read(),onclick:move |_|confirm_unpair.set(false),"Keep pairing"}
                         } else {
                             button {disabled:*busy.read(),onclick:move |_|confirm_unpair.set(true),"Unpair…"}
                         }

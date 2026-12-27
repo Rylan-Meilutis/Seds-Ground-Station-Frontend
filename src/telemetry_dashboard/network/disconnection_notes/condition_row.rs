@@ -352,6 +352,7 @@ pub(in crate::telemetry_dashboard) fn OfflineNotice(
             } else if control {
                 button {
                     class: "gs-btn gs-btn--ghost", style: button_style, r#type: "button",
+                    onmounted: move |event| async move { let _ = event.data().set_focus(true).await; },
                     onclick: move |_| selection.set(None), "Cancel"
                 }
                 button {

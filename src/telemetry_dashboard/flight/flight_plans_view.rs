@@ -598,8 +598,8 @@ fn PlanRow(
                         if on_map { "Hide from map" } else { "Show on map" } }
                 }
                 if confirm() {
+                    button { r#type: "button", class: "gs-btn", onmounted: move |event| async move { let _ = event.data().set_focus(true).await; }, onclick: move |_| confirm.set(false), "Keep" }
                     button { r#type: "button", class: "gs-btn gs-btn--danger", disabled: busy || reason.is_some(), onclick: { let id = id.clone(); move |_| { confirm.set(false); on_delete.call(id.clone()); } }, "Confirm delete" }
-                    button { r#type: "button", class: "gs-btn", onclick: move |_| confirm.set(false), "Keep" }
                 } else {
                     button { r#type: "button", class: "gs-btn", disabled: busy || reason.is_some(), title: reason.clone().unwrap_or_default(), onclick: move |_| confirm.set(true), "Delete" }
                 }
