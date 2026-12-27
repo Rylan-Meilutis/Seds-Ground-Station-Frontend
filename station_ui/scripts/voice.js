@@ -485,7 +485,8 @@ async function join(auto=false){
           const flags=`${p.admin_muted?' · muted by an admin':''}${p.deafened?' · deafened':''}`;
           li.textContent=`${p.name}${p.device==='watch'?' (watch)':''}${p.id===s.id?' (you)':''} · ${p.transmitting?'On air':p.waiting?'Waiting to talk':'Listening'}${flags}`;
           li.className=p.transmitting?'talking':p.waiting?'waiting':'';
-          if(s.canModerate&&p.id!==s.id)li.append(peerActions(p));
+          // Administrators are not moderated (the station refuses it): no controls on their rows.
+          if(s.canModerate&&p.id!==s.id&&p.admin!==true)li.append(peerActions(p));
           $('peers').append(li);
         }
         // The roster is resent every second: it also repairs a lost floor message.

@@ -434,7 +434,9 @@ the same socket) and `"rejoin": true` on an automatic rejoin (refused with
 `{"type":"error","code":"kicked"}` after a kick). It reads `joined.can_moderate`,
 `moderation` (`muted`, `deafened`: the station's mute/deafen of this account),
 `moderation_list` (administrators: `disabled[]` with `user`, `remaining_ms`,
-`by`) and the roster's `admin_muted`/`deafened`, and administrators post
+`by`) and the roster's `admin_muted`/`deafened`/`admin` (administrators get
+no moderation controls on another administrator's row; the station refuses
+moderating one with 403), and administrators post
 `POST /api/voice/moderation` (`{action, peer | user, minutes?}`). The
 dashboard's `gs26-session` message to the embedded page carries `link` (its
 own link to the station), `account` (the signed-in username, empty when

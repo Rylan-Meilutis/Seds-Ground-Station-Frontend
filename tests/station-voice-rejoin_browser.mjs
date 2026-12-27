@@ -219,7 +219,7 @@ try {
 
   // --- Administrator controls: on others' rows only, for administrators only.
   {
-    const roster={type:'roster',peers:[{id:1,name:'ada',transmitting:false,waiting:false,device:'web'},{id:2,name:'bob',transmitting:false,waiting:false,device:'web',admin_muted:false,deafened:false}]};
+    const roster={type:'roster',peers:[{id:1,name:'ada',transmitting:false,waiting:false,device:'web'},{id:2,name:'bob',transmitting:false,waiting:false,device:'web',admin_muted:false,deafened:false},{id:3,name:'cy',transmitting:false,waiting:false,device:'web',admin:true}]};
     const {context,page,errors}=await standalone();
     await page.click('#join');await page.getByText('Connected to voice chat.',{exact:true}).waitFor();
     await page.evaluate(r=>window.__emit(r),roster);
@@ -231,6 +231,7 @@ try {
     assert.equal(await page.locator('#peers li').nth(0).locator('button').count(),0,'none on your own row');
     const bob=page.locator('#peers li').nth(1);
     assert.deepEqual(await bob.locator('button').allTextContents(),['Mute','Deafen','Remove from call','Disable voice']);
+    assert.equal(await page.locator('#peers li').nth(2).locator('button, select').count(),0,'none on another administrator\'s row');
     await bob.getByRole('button',{name:'Mute'}).click();
     await bob.locator('select').selectOption('30');await bob.getByRole('button',{name:'Disable voice'}).click();
     for(let i=0;i<50&&moderations.length<2;i++)await quiet(20);

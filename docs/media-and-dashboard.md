@@ -42,15 +42,18 @@ keeps it. A full call
 shows **Voice call is full (24/24)** (the station's numbers) for a new join
 and a rejoin alike, and you join by yourself when a place frees.
 
-**Admin moderation.** An application administrator sees, on everyone
-else's row, **Mute**/**Unmute**, **Deafen**/**Undeafen**, **Remove from call**
+**Admin moderation.** An application administrator sees, on the row of
+every participant who is not an administrator, **Mute**/**Unmute**, **Deafen**/**Undeafen**, **Remove from call**
 and **Disable voice** for 5, 10, 30 or 60 minutes, and a **Voice disabled**
 list with the time left and **Lift**. Nobody else sees these. The station
 enforces them and logs each one. The person affected sees "Muted by an admin"
 (their own Mute and push to talk are unavailable until an admin unmutes),
 "Deafened by an admin", "Removed from the call by an admin" (their app does
 not rejoin) or "Voice disabled for 10 min by an admin" (their app rejoins when
-it ends or is lifted).
+it ends or is lifted). Administrators cannot moderate each other or
+themselves. Mutes, deafens and disables stay in force across a station
+restart; a disable that ends while the station is off is gone when it
+starts again.
 
 **Mission Live** displays only the broadcast stream (the delayed programme).
 While the programme shows no camera (none is set up, none is started, or a
