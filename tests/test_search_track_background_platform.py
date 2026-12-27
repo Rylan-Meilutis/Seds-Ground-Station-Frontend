@@ -183,7 +183,9 @@ class IosPhone(unittest.TestCase):
         with (ROOT / "platform/macos/Info.plist").open("rb") as f:
             info = plistlib.load(f)
         self.assertIn("only if you choose to share your track", info["NSLocationWhenInUseUsageDescription"])
-        self.assertEqual(info["UIBackgroundModes"], ["location"])
+        # The full list (location, and audio for voice calls) is pinned in
+        # tests/test_background_launch_policy.py.
+        self.assertIn("location", info["UIBackgroundModes"])
 
 
 class Watches(unittest.TestCase):

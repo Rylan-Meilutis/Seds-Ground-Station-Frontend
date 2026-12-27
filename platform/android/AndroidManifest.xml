@@ -20,6 +20,10 @@
     <!-- Wear OS companion: keep the watch publisher running while a watch is connected. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"/>
+    <!-- Voice chat in the background (VoiceCallService): a microphone
+         foreground service, started only from a call the user joined in the
+         open app and stopped when it ends. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <!-- Android 16 Live Updates: the lock-screen live status
@@ -208,5 +212,15 @@
                 android:exported="false"
                 android:stopWithTask="true"
                 android:foregroundServiceType="location"/>
+
+        <!-- Voice chat: keeps the call's microphone and rejoin running with
+             the app in the background while the user is in a call (ongoing
+             "In a voice call" notification). Started and stopped by Rust
+             (native_voice_call.rs); never for the camera. -->
+        <service
+                android:name="com.ubseds.gs26.VoiceCallService"
+                android:exported="false"
+                android:stopWithTask="true"
+                android:foregroundServiceType="microphone"/>
     </application>
 </manifest>

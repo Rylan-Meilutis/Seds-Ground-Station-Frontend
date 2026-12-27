@@ -81,7 +81,9 @@ class ApplePlistContract(unittest.TestCase):
         for key in ["NSLocationWhenInUseUsageDescription", "NSLocationAlwaysAndWhenInUseUsageDescription"]:
             self.assertIn("stays on this", info[key], key)
         self.assertIn("proximity lock", info["NSLocationAlwaysAndWhenInUseUsageDescription"])
-        self.assertEqual(info["UIBackgroundModes"], ["location"])
+        # The full list (location, and audio for voice calls) is pinned in
+        # tests/test_background_launch_policy.py.
+        self.assertIn("location", info["UIBackgroundModes"])
 
     def test_ios_patch_adds_strings_and_location_mode_once(self):
         harness = ios_tests.IOSPlistMetadataTests("test_legacy_manual_script_defaults_to_device_labels")

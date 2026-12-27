@@ -711,6 +711,31 @@ The service account needs no extra permission: "Release to testing tracks"
 covers the Wear OS testing tracks. Production for Wear OS, as for the phone,
 is promoted by hand in Play Console.
 
+### Store declarations for voice in the background
+
+Voice chat keeps a call's microphone running with the app in the
+background (docs/media-and-dashboard.md, "Voice in the background"). Before
+the first release with it, by hand (CI does not set these):
+
+- **Play Console → App content → Foreground service permissions:** declare
+  `FOREGROUND_SERVICE_MICROPHONE` (type `microphone`), use "a voice call the
+  user joined keeps its microphone and reconnects while the app is in the
+  background; it stops when the user leaves the call". Play asks for a short
+  video: join voice, background the app, show the "In a voice call"
+  notification and voice still working, leave.
+- **Play Console → Data safety:** audio ("Voice or sound recordings") is
+  sent to the team's own ground station for live voice chat, not to the
+  developer, not stored by the app; recording on the station is the
+  deployment's opt-in (docs/backend/crew-voice.md). Already declared for
+  foreground voice; check it says the same.
+- **App Store Connect → App Review information (notes):** the `audio`
+  background mode is used only while the user is in a voice chat call they
+  joined; how to test it (sign in, Join voice, lock the phone).
+- **App Store Connect → App Privacy:** audio data as above (unchanged from
+  foreground voice).
+- The microphone usage string (`NSMicrophoneUsageDescription`) now says the
+  call keeps working in the background until the user leaves.
+
 ### Certificate expiry
 
 | Credential | Expires |

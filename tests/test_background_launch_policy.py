@@ -47,12 +47,16 @@ IOS_RELAUNCH_APIS = [
     "requestSceneSessionActivation",
 ]
 
-# The only background mode the iPhone app declares: standard location
-# updates while the user takes part in the proximity lock or shares a
-# recovery search track. Never fetch, processing, remote-notification,
-# voip or audio (the app's voice chat runs only in the foreground on the
-# phone).
-IOS_BACKGROUND_MODES = ["location"]
+# The background modes the iPhone app declares: standard location updates
+# while the user takes part in the proximity lock or shares a recovery
+# search track, and audio while the user is in a voice chat call (added
+# 2026-12 by request: a call keeps its microphone and rejoins after a drop
+# with the app in the background; it ends with Leave voice, a kick or a
+# disable, and nothing starts it but a Join the user pressed). The audio
+# mode only keeps a running app running while it records; it never launches
+# or relaunches the app. Never fetch, processing, remote-notification or
+# voip (VoIP push relaunches a closed app).
+IOS_BACKGROUND_MODES = ["location", "audio"]
 
 
 def phone_apple_sources():
@@ -77,7 +81,7 @@ class IOSNeverRelaunches(unittest.TestCase):
                         "BGTaskScheduler", "registerForRemoteNotifications"]:
                 self.assertNotIn(api, text, f"{path.relative_to(ROOT)} uses {api}")
 
-    def test_patch_plist_declares_only_location(self):
+    def test_patch_plist_declares_only_location_and_audio(self):
         script = (ROOT / "scripts/patch_plist.sh").read_text(encoding="utf-8")
         added = re.findall(r"Add :UIBackgroundModes:\$bg_idx string (\w+)", script)
         self.assertEqual(added, IOS_BACKGROUND_MODES)
@@ -85,7 +89,7 @@ class IOSNeverRelaunches(unittest.TestCase):
                     "NSSupportsLiveActivitiesFrequentUpdates"]:
             self.assertNotIn(key, script)
 
-    def test_shared_apple_plist_declares_only_location(self):
+    def test_shared_apple_plist_declares_only_location_and_audio(self):
         with (ROOT / "platform/macos/Info.plist").open("rb") as f:
             info = plistlib.load(f)
         self.assertEqual(info.get("UIBackgroundModes"), IOS_BACKGROUND_MODES)
@@ -215,6 +219,39 @@ class WatchWakesThePhoneAppOnlyOnDemand(unittest.TestCase):
         self.assertIn("self?.requestSnapshotOnOpen()", timer)
 
 
+class VoiceInTheBackgroundOnlyDuringACall(unittest.TestCase):
+    """Background voice runs only while the user is in a call they joined."""
+
+    def test_android_microphone_service_is_started_only_by_the_call(self):
+        manifest = ET.parse(ROOT / "platform/android/AndroidManifest.xml").getroot()
+        names = {e.get(ANDROID + "name") for e in manifest.findall("uses-permission")}
+        self.assertIn("android.permission.FOREGROUND_SERVICE_MICROPHONE", names)
+        service = next(s for s in manifest.find("application").findall("service")
+                       if s.get(ANDROID + "name") == "com.ubseds.gs26.VoiceCallService")
+        self.assertEqual(service.get(ANDROID + "foregroundServiceType"), "microphone")
+        kotlin = ROOT / "platform/android/kotlin/com/ubseds/gs26"
+        source = (kotlin / "VoiceCallService.kt").read_text(encoding="utf-8")
+        self.assertIn("ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE", source)
+        self.assertIn(".setOngoing(true)", source)
+        started = [p.name for p in (ROOT / "platform/android/kotlin").rglob("*.kt")
+                   if "VoiceCallService::class.java" in p.read_text(encoding="utf-8")]
+        self.assertEqual(started, ["VoiceCallBridge.kt"])
+        rust = (ROOT / "src/native_voice_call.rs").read_text(encoding="utf-8")
+        self.assertIn('const CLASS: &str = "com.ubseds.gs26.VoiceCallBridge";', rust)
+
+    def test_the_page_reports_the_call_and_ends_it_on_leave_kick_and_disable(self):
+        voice = (ROOT / "station_ui/scripts/voice.js").read_text(encoding="utf-8")
+        self.assertIn("type:'gs26-voice-call',active", voice)
+        self.assertIn("const active=!!intent&&callJoined&&!callDisabled;", voice)
+        self.assertIn("if(m.code==='disabled')setCallDisabled(true);", voice)
+
+    def test_the_camera_stays_foreground_only(self):
+        media = (ROOT / "station_ui/pages/media.html").read_text(encoding="utf-8")
+        self.assertNotIn("gs26-voice-call", media)
+        rust = (ROOT / "src/native_voice_call.rs").read_text(encoding="utf-8")
+        self.assertNotIn("camera", rust.split("//! The camera stays foreground-only.")[1].split("#[cfg(test)]")[0].lower())
+
+
 class AndroidNeverRestarts(unittest.TestCase):
     def setUp(self):
         self.manifest = ET.parse(ROOT / "platform/android/AndroidManifest.xml").getroot()
@@ -236,6 +273,7 @@ class AndroidNeverRestarts(unittest.TestCase):
             "com.ubseds.gs26.WatchLinkService",
             "com.ubseds.gs26.ProximityService",
             "com.ubseds.gs26.SearchTrackService",
+            "com.ubseds.gs26.VoiceCallService",
         }, "no WearableListenerService or other entry point the system could start")
         for name, service in services.items():
             self.assertEqual(service.get(ANDROID + "stopWithTask"), "true", name)

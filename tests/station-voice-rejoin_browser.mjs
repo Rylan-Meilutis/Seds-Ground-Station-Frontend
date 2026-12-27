@@ -15,7 +15,8 @@ const host = `<!doctype html><meta charset=utf-8><body style="margin:0"><iframe 
 // and sends the session, the link and the intent back (gs26-session).
 window.dashboardIntent={};
 addEventListener('message',e=>{if(e.data?.type==='gs26-intent'){if(e.data.intent)window.dashboardIntent[e.data.kind]=e.data.intent;else delete window.dashboardIntent[e.data.kind];}});
-window.session=(link=true,intent=window.dashboardIntent,token='t',account='ada')=>document.getElementById('voice').contentWindow.postMessage({type:'gs26-session',token,account,visible:true,app:{platform:'web'},link,intent},location.origin);
+window.callStates=[];addEventListener('message',e=>{if(e.data?.type==='gs26-voice-call')window.callStates.push(e.data.active);});
+window.session=(link=true,intent=window.dashboardIntent,token='t',account='ada',platform='web')=>document.getElementById('voice').contentWindow.postMessage({type:'gs26-session',token,account,visible:true,app:{platform},link,intent},location.origin);
 </script>`;
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
@@ -241,6 +242,49 @@ try {
     await page.locator('#disabled-list').getByRole('button',{name:'Lift'}).click();
     for(let i=0;i<50&&!moderations.length;i++)await quiet(20);
     assert.deepEqual(moderations.splice(0),[{action:'enable',user:'bob'}]);
+    assert.deepEqual(errors,[]);await context.close();
+  }
+
+  // --- In the phone apps: the call (joined, or rejoining after a drop) is
+  // reported for background voice; a first Join still waiting is not a call;
+  // leave and disable end it. iOS in the background parks the microphone
+  // across a drop and the rejoin reuses it.
+  {
+    const context=await browser.newContext({permissions:['microphone']});
+    const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+    await page.addInitScript(fakes);
+    await page.goto(`${origin}/host`);
+    const frame=page.frameLocator('#voice');
+    const voice=()=>page.frames().find(f=>f.url().includes('/radio'));
+    await page.waitForFunction(()=>document.getElementById('voice').contentDocument?.readyState==='complete');
+    await quiet(200);await page.evaluate(()=>window.session(true,{},'t','ada','ios'));
+    await frame.getByText('Ready. Choose Join voice.').waitFor();
+    // A full call: waiting for a place is not a call yet.
+    await voice().evaluate(()=>{window.__onAuth=()=>({type:'waiting',reason:'full',participants:24,max_participants:24,message:'Voice call is full (24/24)'});});
+    await frame.locator('#join').click();await frame.getByText(/Voice call is full \(24\/24\)/).waitFor();
+    await quiet(200);assert.deepEqual(await page.evaluate(()=>window.callStates),[],'no call while the first Join waits');
+    await voice().evaluate(()=>{window.__onAuth=null;window.__emit({type:'joined',id:1,max_participants:24,max_talkers:4});});
+    await frame.getByText(/connected to voice chat/i).waitFor();
+    await page.waitForFunction(()=>window.callStates.join()==='true');
+    // Backgrounded, the connection drops: the microphone is parked, not closed.
+    const mics=await voice().evaluate(()=>window.__mics.length);
+    await voice().evaluate(()=>{window.__hidden=true;document.dispatchEvent(new Event('visibilitychange'));window.__down=true;window.__sockets.at(-1).drop();});
+    await frame.getByText(/Voice connection lost\. Rejoining automatically/).waitFor();
+    assert.deepEqual(await voice().evaluate(()=>window.__mics.at(-1).getAudioTracks().map(t=>[t.readyState,t.enabled])),[['live',false]],'parked: live and muted');
+    assert.deepEqual(await page.evaluate(()=>window.callStates),[true],'still in the call while it rejoins');
+    await voice().evaluate(()=>{window.__down=false;dispatchEvent(new Event('online'));});
+    await frame.getByText('Rejoined voice chat.',{exact:true}).waitFor();
+    assert.equal(await voice().evaluate(()=>window.__mics.length),mics,'the parked microphone was reused');
+    // Leave ends the call and releases everything.
+    await frame.locator('#leave').click();
+    await page.waitForFunction(()=>window.callStates.join()==='true,false');
+    assert.ok(await voice().evaluate(()=>window.__mics.every(s=>s.getTracks().every(t=>t.readyState==='ended'))));
+    // A disable ends the call too (the page still rejoins when it ends).
+    await voice().evaluate(()=>{window.__hidden=false;document.dispatchEvent(new Event('visibilitychange'));});
+    await frame.locator('#join').click();await frame.getByText('Connected to voice chat.',{exact:true}).waitFor();
+    await page.waitForFunction(()=>window.callStates.join()==='true,false,true');
+    await voice().evaluate(()=>window.__emit({type:'error',code:'disabled',message:'Voice disabled for 10 min by an admin',remaining_ms:600000}));
+    await page.waitForFunction(()=>window.callStates.join()==='true,false,true,false');
     assert.deepEqual(errors,[]);await context.close();
   }
 

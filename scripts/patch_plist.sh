@@ -300,7 +300,7 @@ set_string "NSLocationAlwaysUsageDescription" \
 set_string "NSCameraUsageDescription" \
   "Share your camera as a Ground Station stream when you choose Start sharing."
 set_string "NSMicrophoneUsageDescription" \
-  "Use your microphone for voice chat when you choose Join voice."
+  "Use your microphone for voice chat when you choose Join voice. While you are in a call it keeps working with the app in the background until you leave."
 set_string "NSMotionUsageDescription" \
   "Use device orientation to help aim your antenna and orient the map."
 
@@ -322,6 +322,21 @@ while bg_val="$("$PB" -c "Print :UIBackgroundModes:$bg_idx" "$PLIST" 2>/dev/null
 done
 if [[ "$bg_has" != true ]]; then
   pb "Add :UIBackgroundModes:$bg_idx string location"
+  bg_idx=$((bg_idx + 1))
+fi
+# Voice chat: a call the user joined keeps its microphone and rejoins after a
+# drop with the app in the background (native_voice_call.rs). Only keeps a
+# running app running while it records; never launches it.
+bg_idx=0
+bg_has=false
+while bg_val="$("$PB" -c "Print :UIBackgroundModes:$bg_idx" "$PLIST" 2>/dev/null)"; do
+  if [[ "$(printf '%s' "$bg_val" | tr -d '\r' | xargs)" == "audio" ]]; then
+    bg_has=true
+  fi
+  bg_idx=$((bg_idx + 1))
+done
+if [[ "$bg_has" != true ]]; then
+  pb "Add :UIBackgroundModes:$bg_idx string audio"
 fi
 
 # Voice, camera and recording pages load station documents (LAN HTTP or .local)

@@ -42,6 +42,20 @@ keeps it. A full call
 shows **Voice call is full (24/24)** (the station's numbers) for a new join
 and a rejoin alike, and you join by yourself when a place frees.
 
+**Voice in the background** (phone apps). While you are in a call (joined,
+or rejoining after a drop) voice keeps your microphone and rejoins with the
+app in the background, with the same mode and mute. Leave voice, being
+removed or disabled by an admin, or signing out ends it; a first Join that is
+still waiting for a place in a full call is not a call yet. Closing the app
+(swiping it away) ends it and nothing restarts it. The camera stays
+foreground-only.
+
+| Platform | How | What you see |
+| --- | --- | --- |
+| Android 14+ (and older) | `VoiceCallService`: a foreground service of type `microphone` (`FOREGROUND_SERVICE_MICROPHONE`), started by `native_voice_call.rs` from the page's `gs26-voice-call` message while the app is open, stopped when the call ends. Needs the microphone permission; started from the background (a call that began with the app closed is impossible) it is refused and voice runs while the app is open. | Ongoing "In a voice call" notification (opens the app). Without the notification permission (Android 13+) it still runs and shows in the task manager. |
+| iOS | The `audio` background mode keeps the app running while WebKit records. A drop in the background parks the microphone (muted, not sending) instead of closing it, so the app stays running while it rejoins, and the rejoin reuses it; in the foreground a drop releases it as before. | The system's microphone indicator while in the call. |
+| Browsers, desktop | No change: the page keeps running in a background tab as the browser allows. | — |
+
 **Admin moderation.** An application administrator sees, on the row of
 every participant who is not an administrator, **Mute**/**Unmute**, **Deafen**/**Undeafen**, **Remove from call**
 and **Disable voice** for 5, 10, 30 or 60 minutes, and a **Voice disabled**

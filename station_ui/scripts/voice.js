@@ -194,9 +194,41 @@ async function bounded(promise,ms,message){
 // rejoins; nothing is written to storage, so a relaunched app joins nothing.
 let intent=null,rejoinTimer=0,rejoinAttempts=0,link=null,adminMuted=false;
 function postIntent(){
+  postCall();
   if(parent===window||!dashboardOrigin)return;
   parent.postMessage({type:'gs26-intent',kind:'voice',intent},dashboardOrigin==='null'?'*':dashboardOrigin);
 }
+// <background> In the phone apps a voice call keeps running, and rejoins,
+// with the app in the background: the dashboard runs Android's microphone
+// foreground service (with its ongoing notification) while this page says
+// the call is on (`gs26-voice-call`): joined, or rejoining after a drop
+// (a first Join still waiting for a place is not a call yet). Leaving, a
+// kick, a disable or signing out ends it. On iOS the app keeps running while
+// WebKit records (the "audio" background mode), so a drop in the background
+// parks the microphone, muted, instead of closing it, and the rejoin reuses
+// it; back in the foreground a parked microphone is closed as before.
+let callJoined=false,callDisabled=false,callPosted=false,parked=null;
+function postCall(){
+  const active=!!intent&&callJoined&&!callDisabled;
+  if(active===callPosted)return;
+  callPosted=active;
+  if(!active)dropParked();
+  if(parent===window||!dashboardOrigin)return;
+  parent.postMessage({type:'gs26-voice-call',active},dashboardOrigin==='null'?'*':dashboardOrigin);
+}
+function setCallDisabled(disabled){callDisabled=disabled;postCall();}
+function parkMicrophone(s){
+  if(appInfo?.platform!=='ios'||!document.hidden||!s?.stream||callDisabled)return false;
+  s.source?.disconnect();s.source=null;
+  s.stream.getAudioTracks().forEach(t=>{t.enabled=false;t.onended=null;});
+  parked={stream:s.stream,device:$('device').value};s.stream=null;
+  return true;
+}
+function dropParked(){
+  if(!parked)return;
+  parked.stream.getTracks().forEach(t=>{t.onended=null;t.stop();});parked=null;
+}
+// </background>
 function rememberIntent(){
   if(!intent)return;
   intent={mode:$('mode').value,muted,device:$('device').value,noise:$('noise-suppression').checked};
@@ -204,7 +236,8 @@ function rememberIntent(){
 }
 function forgetIntent(){
   clearTimeout(rejoinTimer);rejoinTimer=0;rejoinAttempts=0;
-  if(intent){intent=null;postIntent();}
+  callJoined=false;
+  if(intent){intent=null;postIntent();}else postCall();
 }
 // The next automatic attempt: at once on an event that says the station may
 // be back (the dashboard's link, the browser's online event, the page
@@ -222,7 +255,7 @@ function scheduleRejoin(now=false){
 function stationMayBeBack(){if(intent&&!session&&!joining)scheduleRejoin(true);}
 addEventListener('online',stationMayBeBack);
 addEventListener('pageshow',stationMayBeBack);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)stationMayBeBack();});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(!session||session.waiting)dropParked();stationMayBeBack();}});
 function moderationNotice(text){$('moderation-notice').textContent=text;$('moderation-notice').hidden=!text;}
 // </rejoin>
 function updateControls(){
@@ -273,8 +306,8 @@ function transmit(){
 function leave(message='Left voice. Microphone released.',keep=false){
   window.GS26StayAwake?.setActive('voice',false);
   const old=session;session=null;held=false;joining=false;adminMuted=false;$('radio-enable').checked=false;
-  if(old){clearInterval(old.ping);clearTimeout(old.joinTimeout);old.ws?.close();old.stream?.getTracks().forEach(t=>t.stop());old.node?.disconnect();old.context?.close().catch(()=>{});}
-  if(!keep)forgetIntent();
+  if(old){clearInterval(old.ping);clearTimeout(old.joinTimeout);old.ws?.close();if(keep)parkMicrophone(old);old.stream?.getTracks().forEach(t=>t.stop());old.node?.disconnect();old.context?.close().catch(()=>{});}
+  if(!keep){forgetIntent();dropParked();}
   $('peers').replaceChildren();$('count').textContent='0';$('level').value=0;$('moderation').hidden=true;transmit();notice(message);outputActive();
   if(keep)scheduleRejoin();
 }
@@ -304,8 +337,10 @@ $('logout').onclick=async()=>{
 };
 // Opens the chosen microphone into the session's audio processor.
 async function openMicrophone(s){
+  const reuse=parked&&parked.device===$('device').value&&parked.stream.getAudioTracks().some(t=>t.readyState==='live')?parked.stream:null;
+  if(reuse)parked=null;else dropParked();
   notice('Waiting for microphone permission…');
-  const microphone=navigator.mediaDevices.getUserMedia({audio:{deviceId:$('device').value?{exact:$('device').value}:undefined,channelCount:1,echoCancellation:true,...noiseConstraint($('noise-suppression').checked),autoGainControl:false}});
+  const microphone=reuse?Promise.resolve(reuse):navigator.mediaDevices.getUserMedia({audio:{deviceId:$('device').value?{exact:$('device').value}:undefined,channelCount:1,echoCancellation:true,...noiseConstraint($('noise-suppression').checked),autoGainControl:false}});
   microphone.then(stream=>{if(session!==s||s.waiting)stream.getTracks().forEach(track=>track.stop());},()=>{});
   const stream=await bounded(microphone,30000,`Microphone access is still pending. ${permissionHint()}`);
   if(session!==s||s.waiting){stream.getTracks().forEach(t=>t.stop());return false;}
@@ -421,13 +456,16 @@ async function join(auto=false){
         if(m.code==='kicked'){moderationNotice('Removed from the call by an admin');leave(m.message||'Removed from the call by an admin');return;}
         if(m.code==='disabled'||m.code==='full'){
           // The intent stays; the next attempt waits at the station.
+          if(m.code==='disabled')setCallDisabled(true);
           moderationNotice(m.code==='disabled'?(m.message||'Voice disabled by an admin'):'');
           leave(m.message,true);return;
         }
         leave(m.message);return;
       }
       if(m.type==='waiting'){
-        clearTimeout(s.joinTimeout);s.waiting=m.reason||'full';closeMicrophone(s);
+        clearTimeout(s.joinTimeout);s.waiting=m.reason||'full';
+        if(m.reason==='disabled')setCallDisabled(true);
+        if(!parkMicrophone(s))closeMicrophone(s);
         moderationNotice(m.reason==='disabled'?(m.message||'Voice disabled by an admin'):'');
         notice(waitingText(m));transmit();return;
       }
@@ -471,6 +509,7 @@ async function join(auto=false){
           if(session!==s)return;
           s.ready=true;s.id=m.id;s.maxParticipants=Number.isInteger(m.max_participants)?m.max_participants:0;s.floorControl=Number.isInteger(m.max_talkers);s.maxTalkers=m.max_talkers;s.floor='idle';s.canModerate=m.can_moderate===true;
           joining=false;rejoinAttempts=0;window.GS26StayAwake?.setActive('voice',true);
+          callJoined=true;setCallDisabled(false);
           if(!adminMuted)moderationNotice('');
           transmit();notice(auto?'Rejoined voice chat.':waited?'A place freed: connected to voice chat.':'Connected to voice chat.');
         };

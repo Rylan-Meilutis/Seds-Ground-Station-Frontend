@@ -21,19 +21,21 @@
         <key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
         <string>If the station uses its proximity lock, this phone keeps telling the station only whether you are near the rocket while the app is in the background, so arming and filling wait while people are at the pad. Your location stays on this phone. You can opt out in Settings > Proximity.</string>
 
-        <!-- iOS: the proximity lock keeps reporting, and a recovery search
-             track the user chose to share keeps recording, in the
+        <!-- iOS: the proximity lock keeps reporting, a recovery search
+             track the user chose to share keeps recording, and a voice chat
+             call the user joined keeps its microphone and rejoins, in the
              background (macOS ignores this key). -->
         <key>UIBackgroundModes</key>
         <array>
             <string>location</string>
+            <string>audio</string>
         </array>
 
         <key>NSCameraUsageDescription</key>
         <string>Share your camera as a Ground Station stream when you choose Start sharing.</string>
 
         <key>NSMicrophoneUsageDescription</key>
-        <string>Use your microphone for voice chat when you choose Join voice.</string>
+        <string>Use your microphone for voice chat when you choose Join voice. While you are in a call it keeps working with the app in the background until you leave.</string>
 
         <!-- Voice, camera and recording pages are station documents loaded in
              the web view, often from a LAN address over plain HTTP or a

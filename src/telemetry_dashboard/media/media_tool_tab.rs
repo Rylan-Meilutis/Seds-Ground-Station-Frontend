@@ -146,7 +146,8 @@ fn use_audio_output_messages(id: &'static str) {
 }
 
 /// The voice page's `gs26-intent` messages, from this tab's own frame and
-/// origin only, go to `stream_intent` (memory only, per station).
+/// origin only, go to `stream_intent` (memory only, per station), and its
+/// `gs26-voice-call` messages to `native_voice_call`.
 fn use_intent_messages(id: &'static str) {
     use_future(move || async move {
         let frame = serde_json::to_string(id).unwrap();
@@ -157,12 +158,20 @@ fn use_intent_messages(id: &'static str) {
                 if (!frame || event.source !== frame.contentWindow) return;
                 if (event.origin !== new URL(frame.src, location.href).origin) return;
                 const data = event.data;
+                if (data?.type === 'gs26-voice-call') {{ dioxus.send({{type: data.type, active: data.active === true}}); return; }}
                 if (data?.type !== 'gs26-intent') return;
                 dioxus.send({{type: data.type, kind: String(data.kind), intent: data.intent && typeof data.intent === 'object' ? data.intent : null}});
             }});
             "#
         ));
         while let Ok(message) = script.recv::<serde_json::Value>().await {
+            // The call keeps background voice on the phones (Android's
+            // microphone service); signed out, no call can be on.
+            if super::stream_intent::current_owner().is_none() {
+                crate::native_voice_call::signed_out();
+            } else {
+                crate::native_voice_call::page_message(&message);
+            }
             super::stream_intent::page_message(
                 &UrlConfig::base_http(),
                 super::stream_intent::current_owner().as_ref(),
@@ -179,6 +188,9 @@ fn send_session(id: &str, token: Option<&str>, visible: bool) {
     let owner = token
         .filter(|t| !t.is_empty())
         .and_then(|_| super::stream_intent::current_owner());
+    if owner.is_none() {
+        crate::native_voice_call::signed_out();
+    }
     let payload = serde_json::json!({
         "type": "gs26-session", "token": token.unwrap_or(""), "visible": visible,
         // The page names this platform's settings and never says "browser" in an app.
