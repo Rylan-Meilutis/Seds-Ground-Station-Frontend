@@ -31,7 +31,7 @@ async function desk(){
  await context.route('**/*',route=>{
   const url=new URL(route.request().url());
   // Stands in for the dashboard: the session (token, link) every 100 ms.
-  if(url.pathname==='/fixture')return route.fulfill({contentType:'text/html',body:`<iframe id="desk" src="/studio-audio?embedded=1" style="border:0;width:100%;height:860px" allow="microphone;autoplay"></iframe><script>window.fixtureToken='studio-fixture';window.fixtureLink=true;setInterval(()=>document.querySelector('iframe').contentWindow.postMessage({type:'gs26-session',token:fixtureToken,link:fixtureLink,visible:true},location.origin),100);</script>`});
+  if(url.pathname==='/fixture')return route.fulfill({contentType:'text/html',body:`<iframe id="desk" src="/studio-audio?embedded=1" style="border:0;width:100%;height:860px" allow="microphone;autoplay"></iframe><script>window.fixtureToken='studio-fixture';window.fixtureAccount='ada';window.fixtureLink=true;setInterval(()=>document.querySelector('iframe').contentWindow.postMessage({type:'gs26-session',token:fixtureToken,account:fixtureToken?fixtureAccount:'',link:fixtureLink,visible:true},location.origin),100);</script>`});
   if(url.pathname==='/studio-audio')return route.fulfill({contentType:'text/html',body:fs.readFileSync('station_ui/pages/studio-audio.html')});
   if(url.pathname==='/assets/studio-audio.js')return route.fulfill({contentType:'text/javascript',body:fs.readFileSync('station_ui/scripts/studio-audio.js')});
   if(url.pathname==='/assets/voice-worklet.js')return route.fulfill({contentType:'text/javascript',body:fs.readFileSync('station_ui/scripts/voice-worklet.js')});
@@ -114,11 +114,22 @@ try{
   const {context,page,frame,doc,station}=await desk();
   station.down=true;station.program.at(-1).close();
   await frame.getByText(/^Commentary connection lost/).waitFor();
-  await page.evaluate(()=>{window.fixtureToken='other-account';});
+  await page.evaluate(()=>{window.fixtureToken='other-account';window.fixtureAccount='bob';});
   await frame.getByRole('button',{name:'Start commentary microphone'}).waitFor();
   assert.equal(await frame.locator('#mic-state').textContent(),'Microphone off');
   station.down=false;await doc().evaluate(()=>dispatchEvent(new Event('online')));await quiet(2500);
   assert.equal(station.program.length,1,'nothing restarts for another session');
+  assert.deepEqual(station.errors,[]);await context.close();
+ }
+ // The same account's session renewed (a new token): commentary goes on,
+ // reconnected with the new token, like voice chat.
+ {
+  const {context,page,frame,station}=await desk();
+  await page.evaluate(()=>{window.fixtureToken='studio-renewed';});
+  for(let i=0;i<80&&station.lastToken!=='studio-renewed';i++)await quiet(100);
+  assert.equal(station.lastToken,'studio-renewed','commentary reconnected with the renewed session');
+  await frame.getByText('Commentary to audience only',{exact:true}).waitFor();
+  assert.equal(await frame.getByRole('button',{name:'Stop commentary microphone'}).count(),1);
   assert.deepEqual(station.errors,[]);await context.close();
  }
  // A reloaded or relaunched desk starts nothing by itself.
@@ -132,5 +143,5 @@ try{
   assert.equal(await doc().evaluate(()=>micRequests),0);
   assert.deepEqual(station.errors,[]);await context.close();
  }
- console.log('PASS: commentary restarts after a drop (foreground, link-driven in the app), a stop by hand, a refusal or another session restarts nothing, and a reloaded desk starts nothing');
+ console.log('PASS: commentary restarts after a drop (foreground, link-driven in the app) and across a renewed session of the same account; a stop by hand, a refusal or another account restarts nothing, and a reloaded desk starts nothing');
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}

@@ -8,7 +8,7 @@ const links={crew:null,program:null};let captureEpoch=0,captureRoute='off',nextL
 // Commentary the operator started and has not stopped: a dropped connection
 // (Wi-Fi out and back, a station restart, the app's link) restarts it by
 // itself. Memory only: a reloaded or relaunched page starts nothing.
-let commentaryIntent=false,rejoinTimer=0,rejoinAttempts=0,link=null;
+let commentaryIntent=false,rejoinTimer=0,rejoinAttempts=0,link=null,account='';
 function forgetCommentary(){commentaryIntent=false;clearTimeout(rejoinTimer);rejoinTimer=0;rejoinAttempts=0;}
 function scheduleCommentary(now=false){
  if(!commentaryIntent||commentating||!token||stopped)return;
@@ -154,7 +154,10 @@ if(new URLSearchParams(location.search).get('embedded')==='1'&&parent!==window){
   if(e.source!==parent||e.data?.type!=='gs26-session'||typeof e.data.token!=='string')return;
   if(e.data.theme)for(const [name,value]of Object.entries(e.data.theme)){if(name.startsWith('--gs26-')&&typeof value==='string'&&value.length<160&&!/[;{}]/.test(value))document.documentElement.style.setProperty(name,value);}
   const wasLink=link;if(typeof e.data.link==='boolean')link=e.data.link;
-  if(token!==e.data.token){stopAll();token=e.data.token;caps={};settings();refresh();}
+  const nextAccount=typeof e.data.account==='string'?e.data.account:'';
+  // Signing out or another account forgets the commentary intent; a renewed
+  // session of the same account keeps it and reconnects with the new token.
+  if(token!==e.data.token||account!==nextAccount){const keep=commentaryIntent&&!!e.data.token&&!!nextAccount&&nextAccount===account;stopAll(keep?'Session renewed. Restarting commentary…':undefined);account=nextAccount;token=e.data.token;caps={};if(keep)commentaryIntent=true;settings();refresh().then(()=>{if(keep)scheduleCommentary(true);});}
   else if(wasLink===false&&link===true)stationMayBeBack();
   if(!e.data.visible)release();
  });
