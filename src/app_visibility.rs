@@ -290,6 +290,10 @@ pub(crate) fn use_app_visibility() {
             return;
         };
         let change = set_hidden(reason, hidden);
+        if platform_event == PlatformEvent::Resumed {
+            // A voice call's service the platform refused in the background.
+            crate::native_voice_call::resumed();
+        }
         // WebView2 keeps rendering and running timers at full rate while its
         // window is minimized unless told it is not visible.
         #[cfg(target_os = "windows")]

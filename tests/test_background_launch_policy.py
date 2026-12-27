@@ -239,6 +239,23 @@ class VoiceInTheBackgroundOnlyDuringACall(unittest.TestCase):
         rust = (ROOT / "src/native_voice_call.rs").read_text(encoding="utf-8")
         self.assertIn('const CLASS: &str = "com.ubseds.gs26.VoiceCallBridge";', rust)
 
+    def test_a_stop_never_reaches_a_service_before_it_is_in_the_foreground(self):
+        kotlin = ROOT / "platform/android/kotlin/com/ubseds/gs26"
+        bridge = (kotlin / "VoiceCallBridge.kt").read_text(encoding="utf-8")
+        stop = bridge[bridge.index("fun stop("):]
+        # Stopping a service that has not called startForeground crashes the
+        # app: a starting one stops itself once in the foreground instead.
+        self.assertLess(stop.index("if (VoiceCallService.instance == null) return"),
+                        stop.index("stopService("))
+        service = (kotlin / "VoiceCallService.kt").read_text(encoding="utf-8")
+        command = service[service.index("fun onStartCommand("):service.index("fun onTaskRemoved(")]
+        self.assertLess(command.index("startForeground(NOTIFICATION_ID"), command.index("if (!wanted)"))
+        # Ordered: one worker thread, no thread per request.
+        rust = (ROOT / "src/native_voice_call.rs").read_text(encoding="utf-8")
+        code = rust.split("#[cfg(test)]\nmod tests")[0]
+        self.assertEqual(code.count("std::thread::Builder::new()"), 1)
+        self.assertIn("while let Ok(request) = rx.recv()", code)
+
     def test_the_page_reports_the_call_and_ends_it_on_leave_kick_and_disable(self):
         voice = (ROOT / "station_ui/scripts/voice.js").read_text(encoding="utf-8")
         self.assertIn("type:'gs26-voice-call',active", voice)

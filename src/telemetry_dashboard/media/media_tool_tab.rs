@@ -44,6 +44,19 @@ pub(super) fn MediaToolTab(
     #[cfg(not(target_arch = "wasm32"))]
     use_audio_output_messages(id);
     use_intent_messages(id);
+    // A call this frame's page held ends with the frame: removed, or pointed
+    // at another station (`native_voice_call::frame_gone`).
+    use_drop(move || crate::native_voice_call::frame_gone(id));
+    let mut station = use_signal(UrlConfig::base_http);
+    use_effect(use_reactive(
+        (&UrlConfig::base_http(),),
+        move |(current,)| {
+            if *station.peek() != current {
+                crate::native_voice_call::frame_gone(id);
+                station.set(current);
+            }
+        },
+    ));
     use_effect(use_reactive((&visible,), move |(visible,)| {
         if visible {
             opened.set(true);
@@ -66,7 +79,12 @@ pub(super) fn MediaToolTab(
                     style: "flex:1 1 auto;min-height:0;height:100%;width:100%;border:0;",
                     allow: "camera; microphone; autoplay; fullscreen; screen-wake-lock",
                     "sandbox": "allow-scripts allow-same-origin allow-forms allow-downloads",
-                    onload: move |_| send_session(id, token.read().as_deref(), visible),
+                    onload: move |_| {
+                        // A new document: the old page's call is over; a page
+                        // that rejoins says so again.
+                        crate::native_voice_call::frame_gone(id);
+                        send_session(id, token.read().as_deref(), visible)
+                    },
                 }
             }
         }
@@ -170,7 +188,7 @@ fn use_intent_messages(id: &'static str) {
             if super::stream_intent::current_owner().is_none() {
                 crate::native_voice_call::signed_out();
             } else {
-                crate::native_voice_call::page_message(&message);
+                crate::native_voice_call::page_message(id, &message);
             }
             super::stream_intent::page_message(
                 &UrlConfig::base_http(),

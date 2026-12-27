@@ -18,53 +18,126 @@
 //! The camera stays foreground-only. Nothing here is stored: a relaunched
 //! app starts no service.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+//!
+//! Start and stop requests go to the platform in the order they were made,
+//! on one worker thread (`Worker`), so a quick join-and-leave never leaves the
+//! notification up. A start the platform refused (the app was not in front)
+//! is asked again when the app comes back to the foreground (`resumed`). The
+//! call ends when the voice frame goes (`frame_gone`: unmounted, reloaded, or
+//! switched to another station) or the dashboard signs out.
 
-static ACTIVE: AtomicBool = AtomicBool::new(false);
+use std::sync::Mutex;
+
+/// The call state: on, and the dashboard frame whose page said so.
+static CALL: Mutex<Option<String>> = Mutex::new(None);
 
 /// Whether this platform runs a native service for a call in the background.
 pub(crate) const fn runs_service(platform: &str) -> bool {
     matches!(platform.as_bytes(), b"android")
 }
 
-/// The page's `gs26-voice-call` message; anything else is ignored.
-pub(crate) fn page_message(message: &serde_json::Value) {
+/// A request to the platform, carried out in order (`Worker`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Request {
+    Start,
+    Stop,
+}
+
+/// The page's `gs26-voice-call` message from dashboard frame `frame`;
+/// anything else is ignored.
+pub(crate) fn page_message(frame: &str, message: &serde_json::Value) {
     if message["type"] != "gs26-voice-call" {
         return;
     }
     if let Some(active) = message["active"].as_bool() {
-        set_active(active);
+        set_call(active.then_some(frame));
     }
 }
 
 /// The dashboard has no signed-in session: no call can be on.
 pub(crate) fn signed_out() {
-    set_active(false);
+    set_call(None);
 }
 
-/// Records the call state and starts or stops the service on a change;
-/// returns whether it changed.
-pub(crate) fn set_active(active: bool) -> bool {
-    if ACTIVE.swap(active, Ordering::SeqCst) == active {
-        return false;
+/// Dashboard frame `frame` was removed, reloaded or pointed at another
+/// station: a call its page held is over.
+pub(crate) fn frame_gone(frame: &str) {
+    let owned = lock().as_deref() == Some(frame);
+    if owned {
+        set_call(None);
     }
-    crate::debug_log::append(&format!(
-        "[voice-call] {}",
-        if active {
-            "call on: background voice kept"
-        } else {
-            "call ended: background voice released"
+}
+
+/// The app came back to the foreground: a start the platform refused while
+/// it was in the background is asked again (a no-op while the service runs).
+/// The browser build has no app lifecycle.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+pub(crate) fn resumed() {
+    if lock().is_some() {
+        send(Request::Start);
+    }
+}
+
+fn lock() -> std::sync::MutexGuard<'static, Option<String>> {
+    CALL.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Records the call state (`Some(frame)`: on) and starts or stops the
+/// service on a change; returns whether it changed.
+fn set_call(frame: Option<&str>) -> bool {
+    let active = frame.is_some();
+    {
+        let mut call = lock();
+        let was = call.is_some();
+        *call = frame.map(str::to_owned);
+        if was == active {
+            return false;
         }
-    ));
-    if runs_service(crate::native_voice_audio::platform()) {
-        platform::apply(active);
+        crate::debug_log::append(&format!(
+            "[voice-call] {}",
+            if active {
+                "call on: background voice kept"
+            } else {
+                "call ended: background voice released"
+            }
+        ));
+        // Queued under the lock: the requests keep the order of the changes.
+        send(if active {
+            Request::Start
+        } else {
+            Request::Stop
+        });
     }
     true
 }
 
+/// One thread carries out the requests in order (JNI calls into the activity
+/// and service, off the UI thread).
+fn send(request: Request) {
+    if !runs_service(crate::native_voice_audio::platform()) && !cfg!(test) {
+        return;
+    }
+    static WORKER: Mutex<Option<std::sync::mpsc::Sender<Request>>> = Mutex::new(None);
+    let mut worker = WORKER.lock().unwrap_or_else(|e| e.into_inner());
+    if worker.as_ref().is_some_and(|tx| tx.send(request).is_ok()) {
+        return;
+    }
+    let (tx, rx) = std::sync::mpsc::channel::<Request>();
+    let spawned = std::thread::Builder::new()
+        .name("gs26-voice-call".into())
+        .spawn(move || {
+            while let Ok(request) = rx.recv() {
+                platform::apply(request);
+            }
+        });
+    if spawned.is_ok() && tx.send(request).is_ok() {
+        *worker = Some(tx);
+    }
+}
+
 #[cfg(test)]
 pub(crate) fn is_active() -> bool {
-    ACTIVE.load(Ordering::SeqCst)
+    lock().is_some()
 }
 
 #[cfg(target_os = "android")]
@@ -73,26 +146,32 @@ mod platform {
 
     const CLASS: &str = "com.ubseds.gs26.VoiceCallBridge";
 
-    pub(super) fn apply(active: bool) {
-        let method = if active { "start" } else { "stop" };
-        // Off the UI thread: the bridge calls into the activity and service.
-        let _ = std::thread::Builder::new()
-            .name("gs26-voice-call".into())
-            .spawn(move || {
-                let _ = call_class(
-                    CLASS,
-                    method,
-                    "(Landroid/content/Context;)V",
-                    &[],
-                    |_, _| Some(()),
-                );
-            });
+    pub(super) fn apply(request: super::Request) {
+        let method = match request {
+            super::Request::Start => "start",
+            super::Request::Stop => "stop",
+        };
+        let _ = call_class(
+            CLASS,
+            method,
+            "(Landroid/content/Context;)V",
+            &[],
+            |_, _| Some(()),
+        );
     }
 }
 
 #[cfg(not(target_os = "android"))]
 mod platform {
-    pub(super) fn apply(_active: bool) {}
+    /// What the worker carried out, in order (tests).
+    #[cfg(test)]
+    pub(super) static DONE: std::sync::Mutex<Vec<super::Request>> =
+        std::sync::Mutex::new(Vec::new());
+
+    pub(super) fn apply(_request: super::Request) {
+        #[cfg(test)]
+        DONE.lock().unwrap().push(_request);
+    }
 }
 
 #[cfg(test)]
@@ -107,18 +186,96 @@ mod tests {
         }
     }
 
+    /// The call state is one process static: its tests take turns.
+    static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn on(frame: &str) {
+        page_message(
+            frame,
+            &serde_json::json!({"type":"gs26-voice-call","active":true}),
+        );
+    }
+
+    /// What the worker carried out since `from`, once it has caught up.
+    fn done_after(from: usize, expected: usize) -> Vec<Request> {
+        for _ in 0..200 {
+            let done = platform::DONE.lock().unwrap();
+            if done.len() >= from + expected {
+                return done[from..].to_vec();
+            }
+            drop(done);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        platform::DONE.lock().unwrap()[from..].to_vec()
+    }
+
     #[test]
     fn the_call_follows_the_page_and_ends_on_sign_out() {
+        let _turn = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         signed_out();
         assert!(!is_active());
-        page_message(&serde_json::json!({"type":"gs26-voice-call","active":true}));
+        on("voice");
         assert!(is_active());
         // Repeats and malformed messages change nothing.
-        assert!(!set_active(true));
-        page_message(&serde_json::json!({"type":"gs26-voice-call","active":"no"}));
-        page_message(&serde_json::json!({"type":"gs26-intent","active":false}));
+        assert!(!set_call(Some("voice")));
+        page_message(
+            "voice",
+            &serde_json::json!({"type":"gs26-voice-call","active":"no"}),
+        );
+        page_message(
+            "voice",
+            &serde_json::json!({"type":"gs26-intent","active":false}),
+        );
         assert!(is_active());
         signed_out();
+        assert!(!is_active());
+    }
+
+    /// Requests reach the platform in the order of the changes, however
+    /// quickly they come: a join and leave never ends with the service up.
+    #[test]
+    fn starts_and_stops_reach_the_platform_in_order() {
+        let _turn = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        signed_out();
+        let from = platform::DONE.lock().unwrap().len();
+        for _ in 0..50 {
+            on("voice");
+            signed_out();
+        }
+        let done = done_after(from, 100);
+        assert_eq!(done.len(), 100);
+        for pair in done.chunks(2) {
+            assert_eq!(pair, [Request::Start, Request::Stop]);
+        }
+    }
+
+    /// A refused start is asked again on the way back to the foreground;
+    /// nothing is asked with no call on.
+    #[test]
+    fn a_call_asks_for_its_service_again_when_the_app_resumes() {
+        let _turn = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        signed_out();
+        let from = platform::DONE.lock().unwrap().len();
+        resumed();
+        on("voice");
+        resumed();
+        signed_out();
+        assert_eq!(
+            done_after(from, 3),
+            [Request::Start, Request::Start, Request::Stop]
+        );
+    }
+
+    /// The frame whose page holds the call going (unmounted, reloaded, another
+    /// station) ends it; another frame going does not.
+    #[test]
+    fn the_call_ends_with_its_frame() {
+        let _turn = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        signed_out();
+        on("gs26-crew-voice");
+        frame_gone("gs26-media");
+        assert!(is_active());
+        frame_gone("gs26-crew-voice");
         assert!(!is_active());
     }
 

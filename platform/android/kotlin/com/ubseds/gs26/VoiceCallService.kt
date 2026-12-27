@@ -33,10 +33,17 @@ class VoiceCallService : Service() {
         } catch (t: Throwable) {
             // From the background, or without the microphone permission (Android 14+).
             Log.w(TAG, "voice call foreground service refused", t)
+            starting = false
             stopSelf()
             return START_NOT_STICKY
         }
         instance = this
+        starting = false
+        // The call ended while this was starting ([VoiceCallBridge.stop]):
+        // now in the foreground, it may stop.
+        if (!wanted) {
+            stopSelf()
+        }
         return START_NOT_STICKY
     }
 
@@ -61,6 +68,14 @@ class VoiceCallService : Service() {
         @Volatile
         var instance: VoiceCallService? = null
             private set
+
+        /** A call is on (set by [VoiceCallBridge]). */
+        @Volatile
+        var wanted = false
+
+        /** Asked to start and not yet in the foreground. */
+        @Volatile
+        var starting = false
 
         private fun notification(context: Context): Notification {
             val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

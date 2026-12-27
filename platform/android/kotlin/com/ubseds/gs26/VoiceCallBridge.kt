@@ -18,13 +18,20 @@ import android.util.Log
 object VoiceCallBridge {
     private const val TAG = "GsVoiceCall"
 
-    /** Starts the service (no-op while it runs or without the microphone permission). */
+    /**
+     * Starts the service (no-op while it runs or is starting, or without the
+     * microphone permission). Rust calls [start] and [stop] in order on one
+     * thread, and [start] again when the app comes back to the foreground, so
+     * a start refused in the background is retried then.
+     */
     @JvmStatic
     fun start(context: Context) {
-        if (VoiceCallService.instance != null) return
+        VoiceCallService.wanted = true
+        if (VoiceCallService.instance != null || VoiceCallService.starting) return
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
         SearchTrackBridge.askForNotifications(context)
         val intent = Intent(context, VoiceCallService::class.java)
+        VoiceCallService.starting = true
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)
@@ -33,13 +40,22 @@ object VoiceCallBridge {
             }
         } catch (t: Throwable) {
             // Not allowed from the background (the call started while the app
-            // was not in front): voice runs while the app is open.
+            // was not in front): voice runs while the app is open, and the
+            // start is asked again when it comes to the front.
+            VoiceCallService.starting = false
             Log.w(TAG, "voice call service refused", t)
         }
     }
 
+    /**
+     * Stops the service. One still starting is not stopped here (stopping it
+     * before it calls startForeground crashes the app): it sees [VoiceCallService.wanted]
+     * false once in the foreground and stops itself.
+     */
     @JvmStatic
     fun stop(context: Context) {
+        VoiceCallService.wanted = false
+        if (VoiceCallService.instance == null) return
         try {
             context.stopService(Intent(context, VoiceCallService::class.java))
         } catch (t: Throwable) {
