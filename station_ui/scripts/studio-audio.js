@@ -5,6 +5,19 @@ const $=id=>document.getElementById(id);
 let token='',caps={},context,node,source,microphone,micPending=null,micGeneration=0;
 let commentating=false,held=false,monitor=false,stopped=false,refreshing=false;
 const links={crew:null,program:null};let captureEpoch=0,captureRoute='off',nextLinkId=0;
+// Commentary the operator started and has not stopped: a dropped connection
+// (Wi-Fi out and back, a station restart, the app's link) restarts it by
+// itself. Memory only: a reloaded or relaunched page starts nothing.
+let commentaryIntent=false,rejoinTimer=0,rejoinAttempts=0,link=null;
+function forgetCommentary(){commentaryIntent=false;clearTimeout(rejoinTimer);rejoinTimer=0;rejoinAttempts=0;}
+function scheduleCommentary(now=false){
+ if(!commentaryIntent||commentating||!token||stopped)return;
+ if(link===false&&!now)return; // the dashboard says the station is away; it tells us when it is back
+ clearTimeout(rejoinTimer);
+ const delay=now?0:Math.min(30000,1000*2**Math.min(rejoinAttempts,5));
+ rejoinTimer=setTimeout(()=>{rejoinTimer=0;if(commentaryIntent&&!commentating&&token){rejoinAttempts++;startCommentary(true);}},delay);
+}
+function stationMayBeBack(){if(commentaryIntent&&!commentating)scheduleCommentary(true);}
 const notice=text=>{$('status').textContent=text;};
 async function bounded(promise,ms,message){let timer;try{return await Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error(message)),ms);})]);}finally{clearTimeout(timer);}}
 function route(){return held?'crew':commentating?'program':'off';}
@@ -18,9 +31,9 @@ function settings(){
   const link=links[kind],enabled=!!ready&&target===kind;
   if(link?.ready&&link.ws.readyState===WebSocket.OPEN&&link.transmitting!==enabled){link.transmitting=enabled;link.ws.send(JSON.stringify({type:'transmitting',enabled}));}
  }
- $('commentate').setAttribute('aria-pressed',String(commentating));$('commentate').textContent=commentating?'Stop commentary microphone':'Start commentary microphone';
+ const on=commentating||commentaryIntent;$('commentate').setAttribute('aria-pressed',String(on));$('commentate').textContent=on?'Stop commentary microphone':'Start commentary microphone';
  $('speak').setAttribute('aria-pressed',String(held&&!!ready));
- $('mic-state').textContent=target==='crew'?(ready?'Speaking to VC · commentary paused':'Preparing voice chat microphone…'):target==='program'?(ready?'Commentary to audience only':'Preparing commentary microphone…'):'Microphone off';
+ $('mic-state').textContent=target==='crew'?(ready?'Speaking to VC · commentary paused':'Preparing voice chat microphone…'):target==='program'?(ready?'Commentary to audience only':'Preparing commentary microphone…'):commentaryIntent?'Microphone off · commentary restarts automatically':'Microphone off';
  $('commentate').disabled=!token||!caps.can_commentate||!caps.commentary_enabled;
  $('monitor').disabled=!token||!caps.can_listen;$('speak').disabled=!token||!caps.can_transmit;
  $('noise').disabled=!!microphone||!!micPending;
@@ -28,7 +41,7 @@ function settings(){
 function closeLink(kind){const old=links[kind];links[kind]=null;if(old){clearInterval(old.ping);clearTimeout(old.timer);old.ws?.close();old.reject?.(Error('Audio connection closed'));}}
 function stopMicrophone(){micGeneration++;microphone?.getTracks().forEach(t=>{t.onended=null;t.stop();});microphone=null;source?.disconnect();source=null;micPending=null;}
 function stopAll(message='Audio stopped. Microphone released.'){
- commentating=false;held=false;monitor=false;$('monitor').checked=false;stopMicrophone();closeLink('program');closeLink('crew');node?.disconnect();node=null;context?.close().catch(()=>{});context=null;settings();notice(message);
+ forgetCommentary();commentating=false;held=false;monitor=false;$('monitor').checked=false;stopMicrophone();closeLink('program');closeLink('crew');node?.disconnect();node=null;context?.close().catch(()=>{});context=null;settings();notice(message);
 }
 async function audio(){
  if(node)return;
@@ -60,11 +73,13 @@ async function connect(kind){
    if(links[kind]!==link)return;
    if(event.data instanceof ArrayBuffer){if(kind==='crew'&&monitor&&event.data.byteLength===644&&node){const id=new DataView(event.data).getUint32(0,true),buffer=event.data.slice(4);node.port.postMessage({type:'audio',id,buffer},[buffer]);}return;}
    let m;try{m=JSON.parse(event.data);}catch{return;}
-   if(m.type==='error'){reject(Error(m.message||'Audio access denied'));if(kind==='program')commentating=false;else{held=false;monitor=false;$('monitor').checked=false;}closeLink(kind);settings();notice(m.message);return;}
+   if(m.type==='error'){reject(Object.assign(Error(m.message||'Audio access denied'),{final:true}));if(kind==='program'){commentating=false;forgetCommentary();}else{held=false;monitor=false;$('monitor').checked=false;}closeLink(kind);settings();notice(m.message);return;}
    if(m.type==='joined'){clearTimeout(link.timer);link.ready=true;link.reject=null;resolve();settings();}
-   if(kind==='program'&&m.type==='program_state'&&!m.enabled&&commentating){commentating=false;closeLink('program');if(!held)stopMicrophone();settings();notice('Programme commentary was disabled. Microphone stopped.');}
+   if(kind==='program'&&m.type==='program_state'&&!m.enabled&&commentating){forgetCommentary();commentating=false;closeLink('program');if(!held)stopMicrophone();settings();notice('Programme commentary was disabled. Microphone stopped.');}
   };
-  ws.onclose=()=>{if(links[kind]===link){links[kind]=null;clearInterval(link.ping);clearTimeout(link.timer);if(kind==='program')commentating=false;else{held=false;monitor=false;$('monitor').checked=false;}if(route()==='off')stopMicrophone();settings();notice('Audio disconnected. Microphone routing stopped; reconnect explicitly.');}reject(Error('Audio disconnected'));};
+  ws.onclose=()=>{if(links[kind]===link){links[kind]=null;clearInterval(link.ping);clearTimeout(link.timer);if(kind==='program')commentating=false;else{held=false;monitor=false;$('monitor').checked=false;}if(route()==='off')stopMicrophone();settings();
+   if(kind==='program'&&commentaryIntent){notice('Commentary connection lost. Restarting automatically when the station is back; Stop commentary microphone cancels.');scheduleCommentary();}
+   else notice('Audio disconnected. Microphone routing stopped; reconnect explicitly.');}reject(Error('Audio disconnected'));};
   ws.onerror=()=>reject(Error('Audio connection failed'));
   link.timer=setTimeout(()=>{reject(Error('Audio connection timed out'));closeLink(kind);},10000);
   link.ping=setInterval(()=>{if(ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify({type:'ping'}));},10000);
@@ -87,14 +102,30 @@ async function mic(){
 }
 async function refresh(){
  if(!token||refreshing||stopped)return;refreshing=true;
- try{const response=await fetch('/api/voice/status',{headers:{Authorization:`Bearer ${token}`},cache:'no-store',signal:AbortSignal.timeout(8000)});if(!response.ok)throw Error('Audio session unavailable. Sign in again.');caps=await response.json();if(!caps.can_commentate||!caps.commentary_enabled){if(commentating){commentating=false;closeLink('program');if(!held)stopMicrophone();}}if(!caps.can_transmit&&held)release();if(!caps.can_listen&&monitor){monitor=false;$('monitor').checked=false;closeLink('crew');}settings();}
- catch(e){caps={};stopAll(e.message);}finally{refreshing=false;}
+ try{const response=await fetch('/api/voice/status',{headers:{Authorization:`Bearer ${token}`},cache:'no-store',signal:AbortSignal.timeout(8000)});if(!response.ok)throw Object.assign(Error('Audio session unavailable. Sign in again.'),{refused:response.status===401||response.status===403});caps=await response.json();if(!caps.can_commentate||!caps.commentary_enabled){forgetCommentary();if(commentating){commentating=false;closeLink('program');if(!held)stopMicrophone();}}if(!caps.can_transmit&&held)release();if(!caps.can_listen&&monitor){monitor=false;$('monitor').checked=false;closeLink('crew');}settings();}
+ catch(e){
+  // Station away while commentary should run: keep it and its restart; any
+  // other failure (or a refused session) stops everything as before.
+  if(commentaryIntent&&!e.refused)return;
+  caps={};stopAll(e.message);
+ }finally{refreshing=false;}
+}
+async function startCommentary(auto){
+ commentating=true;settings();notice(auto?'Restarting commentary…':'Preparing programme-only microphone…');
+ try{
+  await audio();await connect('program');
+  if(commentating){await mic();commentaryIntent=true;rejoinAttempts=0;notice(auto?'Commentary restarted. It reaches only the audience programme, with its delay.':'Commentary reaches only the audience programme, with its delay.');}
+ }catch(e){
+  commentating=false;closeLink('program');if(!held)stopMicrophone();settings();
+  if(auto&&commentaryIntent&&!e.final){notice('Commentary connection lost. Restarting automatically when the station is back; Stop commentary microphone cancels.');scheduleCommentary();}
+  else{forgetCommentary();notice(e.message);}
+ }
 }
 $('commentate').onclick=async()=>{
- if(commentating){commentating=false;closeLink('program');if(!held)stopMicrophone();settings();return;}
- commentating=true;settings();notice('Preparing programme-only microphone…');
- try{await audio();await connect('program');if(commentating){await mic();notice('Commentary reaches only the audience programme, with its delay.');}}
- catch(e){commentating=false;closeLink('program');if(!held)stopMicrophone();settings();notice(e.message);}
+ // Stopping is remembered: nothing restarts. Pressing it while a restart is
+ // pending also cancels.
+ if(commentating||commentaryIntent){forgetCommentary();commentating=false;closeLink('program');if(!held)stopMicrophone();settings();notice('Commentary stopped. Microphone released.');return;}
+ await startCommentary(false);
 };
 $('monitor').onchange=async()=>{
  monitor=$('monitor').checked;settings();
@@ -112,7 +143,9 @@ $('speak').onpointerdown=e=>{if($('speak').disabled)return;e.preventDefault();$(
 for(const event of ['pointerup','pointercancel','lostpointercapture'])$('speak').addEventListener(event,release);
 $('speak').onkeydown=e=>{if(['Space','Enter'].includes(e.code)&&!e.repeat){e.preventDefault();speak();}};
 $('speak').onkeyup=e=>{if(['Space','Enter'].includes(e.code)){e.preventDefault();release();}};
-window.addEventListener('blur',release);document.addEventListener('visibilitychange',()=>{if(document.hidden)release();});
+window.addEventListener('blur',release);
+window.addEventListener('online',stationMayBeBack);window.addEventListener('pageshow',stationMayBeBack);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)stationMayBeBack();});document.addEventListener('visibilitychange',()=>{if(document.hidden)release();});
 $('volume').oninput=settings;$('stop').onclick=()=>stopAll();
 $('login').onsubmit=async e=>{e.preventDefault();const password=$('password').value;$('password').value='';try{const result=await signIn($('username').value,password);stopAll();token=result.token;await refresh();notice('Choose commentary, VC monitoring or hold-to-speak.');}catch(e){notice(e.message);}};
 if(new URLSearchParams(location.search).get('embedded')==='1'&&parent!==window){
@@ -120,7 +153,9 @@ if(new URLSearchParams(location.search).get('embedded')==='1'&&parent!==window){
  window.addEventListener('message',e=>{
   if(e.source!==parent||e.data?.type!=='gs26-session'||typeof e.data.token!=='string')return;
   if(e.data.theme)for(const [name,value]of Object.entries(e.data.theme)){if(name.startsWith('--gs26-')&&typeof value==='string'&&value.length<160&&!/[;{}]/.test(value))document.documentElement.style.setProperty(name,value);}
+  const wasLink=link;if(typeof e.data.link==='boolean')link=e.data.link;
   if(token!==e.data.token){stopAll();token=e.data.token;caps={};settings();refresh();}
+  else if(wasLink===false&&link===true)stationMayBeBack();
   if(!e.data.visible)release();
  });
 }
