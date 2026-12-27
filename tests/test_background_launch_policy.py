@@ -250,6 +250,10 @@ class VoiceInTheBackgroundOnlyDuringACall(unittest.TestCase):
         service = (kotlin / "VoiceCallService.kt").read_text(encoding="utf-8")
         command = service[service.index("fun onStartCommand("):service.index("fun onTaskRemoved(")]
         self.assertLess(command.index("startForeground(NOTIFICATION_ID"), command.index("if (!wanted)"))
+        # Refused: on Android 8-11 it still reaches the foreground before it stops.
+        refused = command[command.index("catch (t: Throwable)"):]
+        self.assertIn("Build.VERSION.SDK_INT < Build.VERSION_CODES.S", refused)
+        self.assertLess(refused.index("startForeground(NOTIFICATION_ID"), refused.index("stopSelf()"))
         # Ordered: one worker thread, no thread per request.
         rust = (ROOT / "src/native_voice_call.rs").read_text(encoding="utf-8")
         code = rust.split("#[cfg(test)]\nmod tests")[0]

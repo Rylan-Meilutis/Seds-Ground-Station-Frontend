@@ -33,7 +33,18 @@ class VoiceCallService : Service() {
         } catch (t: Throwable) {
             // From the background, or without the microphone permission (Android 14+).
             Log.w(TAG, "voice call foreground service refused", t)
+            // Android 8-11 end the app if a service started with
+            // startForegroundService stops before it reached the foreground:
+            // reach it with a plain notification first, then stop.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                try {
+                    startForeground(NOTIFICATION_ID, notification(this))
+                } catch (inner: Throwable) {
+                    Log.w(TAG, "voice call service could not reach the foreground", inner)
+                }
+            }
             starting = false
+            leaveForeground()
             stopSelf()
             return START_NOT_STICKY
         }
@@ -45,6 +56,15 @@ class VoiceCallService : Service() {
             stopSelf()
         }
         return START_NOT_STICKY
+    }
+
+    private fun leaveForeground() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            stopForeground(Service.STOP_FOREGROUND_REMOVE)
+        } else {
+            @Suppress("DEPRECATION")
+            stopForeground(true)
+        }
     }
 
     /** The user swiped the app away: closing it ends the call's background work. */
