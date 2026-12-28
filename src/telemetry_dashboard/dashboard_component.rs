@@ -3858,6 +3858,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                         launch_zero_notice::LaunchZeroNotice {action_policy, theme:theme.clone()}
                         hitl_launch_notice::HitlLaunchResetNotice {action_policy, theme:theme.clone()}
                         auto_vent_notice::AutoVentNotice {status:sequence_status, theme:theme.clone()}
+                        fill_mass_limit_notice::FillMassLimitNotice {status:sequence_status, theme:theme.clone()}
                         fc_estimator_notice::FcEstimatorNotice {theme:theme.clone()}
                         radio_reject_test::RadioTestRuntime {}
                         radio_reject_test::RadioTestBanner {theme:theme.clone()}

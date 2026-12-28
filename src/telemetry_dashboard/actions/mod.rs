@@ -12,6 +12,7 @@ pub(super) mod command_confirmation;
 pub(super) mod command_owner;
 pub(super) mod control_progress;
 pub(super) mod disabled_reason;
+pub(super) mod fill_mass_limit_notice;
 pub(super) mod gse_panel;
 pub(super) mod hitl_launch_notice;
 pub(super) mod launch_zero_notice;

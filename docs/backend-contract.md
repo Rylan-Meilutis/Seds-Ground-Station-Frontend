@@ -573,7 +573,8 @@ GroundStation26 detail: `docs/backend/station-positions.md`,
 | GET | `/api/auto_zero` | → `{enabled?, before_launch?}` | Settings → Fill & launch | send_commands | option shown off |
 | POST | `/api/auto_zero` | `{enabled}` or `{before_launch}` → same | same | send_commands | M |
 | POST | `/api/auto_zero/launch/cancel` | empty → 2xx | launch zero notice | `Launch` allowed | M |
-| GET | `/api/gse/status` | → GSE status (sequences, pressures, qualification) | GSE panel, sequence progress, settings | view_data | H |
+| GET | `/api/gse/status` | → GSE status (sequences, pressures, qualification). Optional `fill_mass_limit` (also in the pushed copy): `{limit_kg, release_below_kg, release_hold_s, cell, reading_kg\|null, watched, note\|null, locked, ignored: null\|{by, at_ms, reading_kg}, refuses_open, reason\|null, ignored_notice\|null, storage_error, switch: {label, on, path, permission, confirm: null\|{title, message, button}}}`. While `ignored` is set every page shows `ignored_notice` in red; while `refuses_open` it shows `reason` (warning colours). Both show `note` as a small line and offer `switch.label` to an account that may send `switch.permission`: ignoring asks first with `switch.confirm` (when set), turning it back on does not. A field without its text, or a `switch.path` outside `/api/`, shows nothing (`actions::fill_mass_limit_notice`, `tests/fill-mass-limit-browser.mjs`) | GSE panel, sequence progress, settings, fill mass limit notice | view_data | H |
+| POST | `fill_mass_limit.switch.path` (GroundStation26: `/api/gse/fill-mass-limit/ignore`) | `{"ignore": true\|false}` → the new `fill_mass_limit` object, shown until the next status; 403/409 text is shown in the notice | fill mass limit notice | send_commands + `switch.permission` | M |
 | GET | `/api/gse/config` | → GSE settings, incl. optional `launch_mass_min_kg` / `launch_mass_max_kg` ([detail](backend-api.md#gse-configuration-fields)) | Settings → Sequences (`gse_config_compatibility.rs`) | send_commands | M |
 | POST | `/api/gse/config` | settings → saved settings; unknown keys are not sent (feature-detected); the Launch mass window is sent only when the GET carried both fields | same | send_commands | M |
 | POST | `/api/gse/abort/clear` | `{}` → any | GSE panel, Actions | send_commands | M |
@@ -1669,6 +1670,7 @@ for another vehicle should only need to supply different data on these routes.
 | Saved-data replay view names and tabs | `/api/recordings/{id}/replay/context` `view_profiles` |
 | About safety build name | `/api/safety/about` `build_label` |
 | Fill targets, GSE sequence parameters | `/api/fill_targets`, `/api/gse/config`, `/api/gse/status` |
+| Fill mass limit notice: its texts, switch label, route, permission and confirmation | `/api/gse/status` `fill_mass_limit` |
 | Which Ground Station settings each account may change (each setting's required permission and the account's answer) | `/api/station/settings/access`; contract fixtures `settings-access/*` |
 | Equipment values set ahead of time (regulator set pressures, N2 bottle pressure): ids, labels, sections, cards, units, ranges, defaults (today N2 regulator 1000 psi, N2O regulator 750 psi, N2 bottle 2200 psi), help and who may edit; which set points are above their regulator and the warning text | `/api/station/parameters` (the UI has no list of its own: a parameter the station adds appears in Settings → Ground Station without a UI change); contract fixtures `station-parameters/*` |
 | Camera angles, broadcast stats, programme | `/api/live_streams` |
@@ -2840,6 +2842,7 @@ section 5. WebSocket upgrades are listed as `GET`.
 - `POST /api/auto_zero`
 - `POST /api/auto_zero/launch/cancel`
 - `GET /api/gse/status`
+- `POST /api/gse/fill-mass-limit/ignore` (from `fill_mass_limit.switch.path`)
 - `GET /api/gse/config`
 - `POST /api/gse/config`
 - `POST /api/gse/abort/clear`

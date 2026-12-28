@@ -405,6 +405,12 @@ Fill start/pause/cancel, nitrogen-test, and valve self-test macros remain in
 **Actions**, even for older/custom layouts, with existing safety interlocks and
 permissions. CSV viewing does not grant permission to operate valves.
 
+The station's fill mass limit: while the station refuses to open the fill valve at
+its limit, a notice shows its reason and note, with the station's switch to ignore
+the limit (an account that may send Nitrous; the station's confirmation first).
+While the limit is ignored, every page shows the station's red notice, with the
+switch to turn the limit back on. All texts come from the station.
+
 **Actions** is one system (`actions/actions_tab.css`): a single status area at the
 top with one line per real problem (Actions disabled, software controls off by the
 station, a send error, not recording, the RRLS link, the launch latch, recovery
