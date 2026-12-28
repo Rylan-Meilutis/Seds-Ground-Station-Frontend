@@ -455,6 +455,15 @@ held. `GET /api/media-assets/program/audio` leaves crew and radio frames out
 for a deafened account (commentary frames stay, `cursor` still advances) and
 adds `"moderation":{"deafened":true,"message":…}`; the programme player
 (`program-audio.js`) shows that message in place of "Voice chat included".
+While an administrator has deafened the whole stream the batch has no crew or
+radio frames for anyone and carries `"stream_deafened":{"message":…}`, which the
+player shows first. The broadcast studio reads `GET /api/voice/stream-deafen`
+(`deafened`, `readable`, `by`, `message`, `can_change`) every 3 s for its notice
+and, when `can_change`, posts `POST /api/voice/stream-deafen` `{"deafened": bool}`
+(`stream_deafen.rs`). The broadcast settings it posts to
+`/api/live_streams/control` round-trip `comms_audio_gain_db` and
+`commentary_audio_gain_db` (dB, the station accepts -24 to +12), set with the
+studio's two level sliders.
 The dashboard's `gs26-session` message to the embedded page carries `link` (its
 own link to the station), `account` (the signed-in username, empty when
 signed out), `device` (a random id per app run, memory only) and `intent` (the page's last `gs26-intent`, kept per station and
@@ -1563,7 +1572,7 @@ They are not part of the Dioxus app but call the backend themselves:
 `offset`, `limit`), `/api/video/publish` (POST, query `name`),
 `/api/stage-models`, `/api/stage-models/{stage}/{name}` (GET/PUT),
 `/api/vehicle_visualization`, `/api/live_streams`, `/api/voice/status`,
-`/api/voice/ws`, `/api/voice/moderation` (GET/POST, administrators), `/api/program/commentary/ws`,
+`/api/voice/ws`, `/api/voice/moderation` (GET/POST, administrators), `/api/voice/stream-deafen` (GET stream managers, POST administrators), `/api/program/commentary/ws`,
 `/api/media-assets/program/state` (query `ticket`, `trajectory_after`) and `/api/media-assets/program/audio`
 (query `ticket`, `after`), `/assets/three/trajectory-view.js` and the
 three.js modules it imports, `/api/media-assets/recorded-vehicle/...`, and

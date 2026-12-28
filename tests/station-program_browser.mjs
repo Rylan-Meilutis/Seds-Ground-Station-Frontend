@@ -14,7 +14,7 @@ try {
   const page=await browser.newPage({viewport:{width:360,height:800}});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   const start=Date.now()-20000;
-  let deafened=false,live=true,offline=false,layout='hero',scene='inherit',delay=3,audioCursor=0,replay=null,live3dRequests=0,profile='ground',phase='Idle',stats=[{label:'Altitude',value:12,precision:1,unit:'m'}];
+  let streamCut=false,deafened=false,live=true,offline=false,layout='hero',scene='inherit',delay=3,audioCursor=0,replay=null,live3dRequests=0,profile='ground',phase='Idle',stats=[{label:'Altitude',value:12,precision:1,unit:'m'}];
   await page.addInitScript(()=>{
     window.audioFrames=0;
     const start=AudioBufferSourceNode.prototype.start;
@@ -33,7 +33,7 @@ try {
       if(offline)return route.fulfill({status:503,body:'offline'});
       return route.fulfill({json:{server_now_ms:Date.now(),broadcast:{replay:replay&&Date.now()<replay.started_at_ms+replay.duration_seconds*1000/replay.speed?replay:null,delay_seconds:delay,comms_audio_enabled:true,label:'Test mission',featured_stream_id:'camera',layout,interview:{main_stream_id:'other',pip_stream_id:'camera',main_audio:true,pip_audio:false}},streams:live?(replay&&Date.now()<replay.started_at_ms+replay.duration_seconds*1000/replay.speed?replay.cameras.map(c=>c.id):['camera','other']).map(id=>({id,label:id,url:`/hls/${id}/index.m3u8`})):[],telemetry:{scene,profile,cycle_seconds:1,stats_per_page:1,phase,t_clock:'T− 00:10.00',stats}}});
     }
-    if(path==='/api/media-assets/program/audio')return route.fulfill({json:{enabled:true,generation:1,cursor:++audioCursor,frames:[{id:1,pcm:Buffer.alloc(640).toString('base64')}],...(deafened?{moderation:{deafened:true,message:'Deafened by an admin · crew audio is off in the stream'}}:{})}});
+    if(path==='/api/media-assets/program/audio')return route.fulfill({json:{enabled:true,generation:1,cursor:++audioCursor,frames:[{id:1,pcm:Buffer.alloc(640).toString('base64')}],...(deafened?{moderation:{deafened:true,message:'Deafened by an admin · crew audio is off in the stream'}}:{}),...(streamCut?{stream_deafened:{message:'Crew audio is off in the stream: an admin deafened the stream'}}:{})}});
     if(path.endsWith('index.m3u8')){
       const frozen=replay&&Date.now()<replay.started_at_ms+replay.duration_seconds*1000/replay.speed;
       const first=frozen?Math.max(0,Math.floor((replay.source_end_ms-replay.duration_seconds*1000-start)/1000)):0;
@@ -56,6 +56,10 @@ try {
   // A deafened account: the station withholds crew audio and says why.
   deafened=true;
   await page.waitForFunction(()=>document.querySelector('#audio-status')?.textContent==='Deafened by an admin · crew audio is off in the stream');
+  // The whole stream deafened (every viewer): said, and it wins.
+  streamCut=true;
+  await page.waitForFunction(()=>document.querySelector('#audio-status')?.textContent==='Crew audio is off in the stream: an admin deafened the stream');
+  streamCut=false;
   deafened=false;
   await page.waitForFunction(()=>document.querySelector('#audio-status')?.textContent==='Voice chat included');
   const beforeRestoreAudio=await page.evaluate(()=>audioFrames);

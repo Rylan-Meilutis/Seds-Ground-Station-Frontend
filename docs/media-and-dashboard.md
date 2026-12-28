@@ -79,7 +79,9 @@ The same moderation reaches the stream and commentary: a deafened account's
 programme sound has no crew audio (commentary stays) and its stream sound
 label reads "Deafened by an admin · crew audio is off in the stream"; mute and
 disable keep an account off programme commentary (see
-[broadcast-studio.md](broadcast-studio.md)).
+[broadcast-studio.md](broadcast-studio.md)). An administrator can also deafen
+the whole stream, and stream managers set the voice levels in the stream mix
+(same page).
 
 **Mission Live** displays only the broadcast stream (the delayed programme).
 While the programme shows no camera (none is set up, none is started, or a

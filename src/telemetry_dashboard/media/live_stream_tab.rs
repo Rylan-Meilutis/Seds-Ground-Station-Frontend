@@ -46,6 +46,12 @@ pub(crate) struct BroadcastState {
     pub replay: Option<ReplayPlan>,
     #[serde(default)]
     pub commentary_audio_enabled: bool,
+    /// The voice chat and commentary levels in the stream mix, in dB (the
+    /// station bounds them, GroundStation26 `voice/stream_gain.rs`).
+    #[serde(default)]
+    pub comms_audio_gain_db: f32,
+    #[serde(default)]
+    pub commentary_audio_gain_db: f32,
     #[serde(default)]
     pub interview: InterviewScene,
     #[serde(default, skip_serializing_if = "Option::is_none")]

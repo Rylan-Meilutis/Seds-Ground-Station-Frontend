@@ -80,7 +80,9 @@ async function poll(){
       cursor=batch.cursor;
       for(const frame of batch.frames)play(frame);
       // A deafened account gets commentary only; the station says why.
-      label.textContent=batch.moderation?.deafened?String(batch.moderation.message||'Crew audio is off for this account'):'Voice chat included';
+      // The station says why crew audio is held back: the whole stream
+      // deafened by an admin, or this account deafened.
+      label.textContent=batch.stream_deafened?String(batch.stream_deafened.message||'Crew audio is off in the stream'):batch.moderation?.deafened?String(batch.moderation.message||'Crew audio is off for this account'):'Voice chat included';
     }catch(error){if(!stopped&&epoch===lifecycle){reset();label.textContent=error.message;}}
     finally{if(!stopped&&epoch===lifecycle)pollTimer=setTimeout(poll,100);}
     return;

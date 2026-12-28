@@ -71,6 +71,16 @@ fn TranscodingHosts() -> Element {
     }}
 }
 
+/// The levels the station accepts, in whole dB here.
+const GAIN_RANGE_DB: (i32, i32) = (-24, 12);
+fn level_text(db: i32) -> String {
+    if db == 0 {
+        "0 dB (unchanged)".into()
+    } else {
+        format!("{db:+} dB")
+    }
+}
+
 #[derive(Clone, Deserialize)]
 struct Account {
     username: String,
@@ -92,6 +102,8 @@ pub(super) fn StreamStudio(
     let delay = use_signal(|| broadcast.delay_seconds);
     let mut comms_audio = use_signal(|| broadcast.comms_audio_enabled);
     let mut commentary_audio = use_signal(|| broadcast.commentary_audio_enabled);
+    let mut comms_gain = use_signal(|| broadcast.comms_audio_gain_db.round() as i32);
+    let mut commentary_gain = use_signal(|| broadcast.commentary_audio_gain_db.round() as i32);
     let mut audio_desk = use_signal(|| false);
     let mut label = use_signal(|| broadcast.label.clone());
     let mut message = use_signal(String::new);
@@ -127,10 +139,16 @@ pub(super) fn StreamStudio(
        label { input {r#type:"checkbox",checked:*comms_audio.read(),disabled:*busy.read(),"aria-describedby":"audience-audio-help",onchange:move|e|comms_audio.set(e.checked())} " Include voice chat (VC)" }
        label {input {r#type:"checkbox",checked:commentary_audio(),disabled:busy(),onchange:move|e|commentary_audio.set(e.checked())}" Include programme commentary microphones"}
        p {id:"audience-audio-help","Viewers can listen without joining the call."}
+       div {class:"gs26-studio-fields",
+        label {"Voice chat level in the stream: {level_text(comms_gain())}" input {r#type:"range",min:"{GAIN_RANGE_DB.0}",max:"{GAIN_RANGE_DB.1}",step:"1",value:"{comms_gain}",disabled:busy(),oninput:move|e|if let Ok(v)=e.value().parse(){comms_gain.set(v)}}}
+        label {"Commentary level in the stream: {level_text(commentary_gain())}" input {r#type:"range",min:"{GAIN_RANGE_DB.0}",max:"{GAIN_RANGE_DB.1}",step:"1",value:"{commentary_gain}",disabled:busy(),oninput:move|e|if let Ok(v)=e.value().parse(){commentary_gain.set(v)}}}
+       }
+       p {class:"gs26-studio-help","Levels change only the audience programme; loud speech is limited, never clipped. The crew's own call is unchanged."}
+       super::stream_deafen::StreamDeafen {}
       }
       div {
        button {disabled:*busy.read()||!(3..=60).contains(&*delay.read()),onclick:move |_|{
-         let mut next=broadcast.clone();next.delay_seconds = *delay.read();next.label=label.read().clone();next.comms_audio_enabled = *comms_audio.read();next.commentary_audio_enabled=commentary_audio();if !authority.current(){return;}busy.set(true);
+         let mut next=broadcast.clone();next.delay_seconds = *delay.read();next.label=label.read().clone();next.comms_audio_enabled = *comms_audio.read();next.commentary_audio_enabled=commentary_audio();next.comms_audio_gain_db=comms_gain() as f32;next.commentary_audio_gain_db=commentary_gain() as f32;if !authority.current(){return;}busy.set(true);
          authority.spawn(async move{match authority.post::<BroadcastState,BroadcastState>("/api/live_streams/control",&next).await{Ok(_)=>message.set("Broadcast settings saved.".into()),Err(e)=>message.set(e)}busy.set(false);});
        },"Apply broadcast settings"}
       }
@@ -286,6 +304,23 @@ pub(super) fn ReplayControls(
 #[cfg(test)]
 mod replay_tests {
     use super::*;
+    /// The levels round-trip through the broadcast the studio posts back
+    /// (a save never resets them), and read as the station bounds them.
+    #[test]
+    fn voice_levels_round_trip_and_read_in_db() {
+        let state: BroadcastState = serde_json::from_value(
+            serde_json::json!({"comms_audio_gain_db":-6.0,"commentary_audio_gain_db":3.0}),
+        )
+        .unwrap();
+        let back = serde_json::to_value(&state).unwrap();
+        assert_eq!(back["comms_audio_gain_db"], -6.0);
+        assert_eq!(back["commentary_audio_gain_db"], 3.0);
+        assert_eq!(BroadcastState::default().comms_audio_gain_db, 0.0);
+        assert_eq!(level_text(0), "0 dB (unchanged)");
+        assert_eq!(level_text(-6), "-6 dB");
+        assert_eq!(level_text(12), "+12 dB");
+        assert_eq!(GAIN_RANGE_DB, (-24, 12));
+    }
     #[test]
     fn stale_control_response_cannot_replace_newer_broadcast() {
         let current = BroadcastState {
