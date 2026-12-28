@@ -209,7 +209,7 @@ fn PreferenceField(
     let disabled = disabled || !p.editable || !row.well_defined();
     let id = format!("gs-site-pref-{}", p.id);
     let unit = p.unit.clone();
-    let is_choice = !row.choices.is_empty();
+    let is_choice = !row.parameter.choices.is_empty();
     let permission_reason = row.disabled_reason.as_deref().unwrap_or("View only.");
     rsx! {
         div { class:"gs-form-row", "data-site-preference":"{p.id}",
@@ -218,9 +218,9 @@ fn PreferenceField(
                 else { label { r#for:"{id}", "{p.label}" } }
                 if !p.help.is_empty() { info_modal::InfoButton { title:p.label.clone(), body:p.help.clone() } }
             }
-            if is_choice && row.choices.len() <= form_controls::MAX_BUTTON_CHOICES {
+            if is_choice && row.parameter.choices.len() <= form_controls::MAX_BUTTON_CHOICES {
                 div { class:"gs-btn-row", role:"group", aria_label:"{p.label}",
-                    for (choice_key, choice) in list_keys::keyed(row.choices.clone(), |c|format_value(c.value)) {
+                    for (choice_key, choice) in list_keys::keyed(row.parameter.choices.clone(), |c|format_value(c.value)) {
                         {
                             let number = format_value(choice.value);
                             let active = number == value;
@@ -234,7 +234,7 @@ fn PreferenceField(
                 }
             } else if is_choice {
                 form_controls::SettingSelect { label:String::new(), aria_label:p.label.clone(), id:id.clone(), value,
-                    options:row.choices.iter().map(|choice|form_controls::SelectOption::new(format_value(choice.value),choice.label.clone())).collect::<Vec<_>>(),
+                    options:row.parameter.choices.iter().map(|choice|form_controls::SelectOption::new(format_value(choice.value),choice.label.clone())).collect::<Vec<_>>(),
                     disabled, onchange:move |text|on_edit.call(Draft::Text(text))
                 }
             } else {

@@ -1,6 +1,8 @@
 //! Descriptions of shared, non-operational station preferences. The reserved
 //! namespace never enters the legacy equipment editor or its write payload.
-use super::{Draft, List, Parameter, SupplyWarning, check, format_value};
+use super::{
+    Draft, List, Parameter, SupplyWarning, check, choices_valid, control_valid, format_value,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -22,18 +24,9 @@ pub(super) struct WireList {
 }
 
 #[derive(Deserialize, Clone, PartialEq, Debug)]
-pub(super) struct Choice {
-    value: f64,
-    label: String,
-}
-
-#[derive(Deserialize, Clone, PartialEq, Debug)]
 pub(super) struct Preference {
     #[serde(flatten)]
     parameter: Parameter,
-    #[serde(default)]
-    choices: Vec<Choice>,
-    control: Option<String>,
     #[serde(default, alias = "read_only_reason", alias = "reason")]
     disabled_reason: Option<String>,
     saved_value_error: Option<String>,
@@ -45,35 +38,11 @@ impl Preference {
         let kind = matches!(p.kind.as_str(), "number" | "integer");
         let values = [p.default, p.value];
         let range = p.min <= p.max && values.iter().all(|v| self.accepts_number(*v));
-        let unique = self.choices.iter().enumerate().all(|(idx, choice)| {
-            !choice.label.trim().is_empty()
-                && self.accepts_number(choice.value)
-                && !self.choices[..idx]
-                    .iter()
-                    .any(|previous| previous.value == choice.value)
-        });
-        let control = match self.control.as_deref() {
-            None => true,
-            Some("choice") => !self.choices.is_empty(),
-            Some("boolean") => {
-                p.kind == "integer"
-                    && p.min == 0.0
-                    && p.max == 1.0
-                    && p.step == Some(1.0)
-                    && self.choices.len() == 2
-                    && self
-                        .choices
-                        .iter()
-                        .all(|c| c.value == 0.0 || c.value == 1.0)
-            }
-            _ => false,
-        };
         kind && range
-            && unique
-            && control
+            && (p.choices.is_empty() || choices_valid(p))
+            && control_valid(p)
             && !p.label.trim().is_empty()
             && p.step.is_none_or(|step| step.is_finite() && step > 0.0)
-            && values.iter().all(|v| self.allowed_choice(*v))
     }
 
     fn accepts_number(&self, value: f64) -> bool {
@@ -85,7 +54,8 @@ impl Preference {
     }
 
     fn allowed_choice(&self, value: f64) -> bool {
-        self.choices.is_empty() || self.choices.iter().any(|choice| choice.value == value)
+        let choices = &self.parameter.choices;
+        choices.is_empty() || choices.iter().any(|choice| choice.value == value)
     }
 
     fn chosen(&self, text: &str) -> Result<f64, String> {

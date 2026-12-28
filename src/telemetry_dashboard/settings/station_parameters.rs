@@ -59,6 +59,118 @@ pub(crate) struct Parameter {
     pub updated_at_ms: Option<i64>,
     #[serde(default)]
     pub updated_by: Option<String>,
+    /// Named values (`{value, label}`), present only for a parameter with
+    /// them; shown as buttons, or a select past [`MAX_BUTTON_CHOICES`].
+    ///
+    /// [`MAX_BUTTON_CHOICES`]: super::form_controls::MAX_BUTTON_CHOICES
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub choices: Vec<Choice>,
+    /// `boolean` (an on/off switch: an `integer` 0-1 with two choices) or
+    /// `choice`; any other value is shown as the number field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub control: Option<String>,
+}
+
+/// One named value of a parameter.
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
+pub(crate) struct Choice {
+    pub value: f64,
+    pub label: String,
+    /// Shown but not choosable; the station's reason is shown with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disabled_reason: Option<String>,
+}
+
+/// How a parameter is edited, from its `control` and `choices`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Control {
+    Number,
+    /// `"control":"boolean"`: an on/off switch.
+    Switch,
+    /// Three or fewer choices: a button group.
+    Buttons,
+    /// More than three choices: a select.
+    Select,
+}
+
+/// A value the parameter's range and type accept.
+fn in_range(parameter: &Parameter, value: f64) -> bool {
+    value.is_finite()
+        && value >= parameter.min
+        && value <= parameter.max
+        && (parameter.kind != "integer" || value.fract() == 0.0)
+}
+
+/// Whether `choices` are usable: labelled, unique, each in range, with the
+/// current value and the default among them.
+pub(crate) fn choices_valid(parameter: &Parameter) -> bool {
+    let choices = &parameter.choices;
+    let offered = |value: f64| choices.iter().any(|c| c.value == value);
+    !choices.is_empty()
+        && choices.iter().enumerate().all(|(idx, choice)| {
+            !choice.label.trim().is_empty()
+                && in_range(parameter, choice.value)
+                && !choices[..idx].iter().any(|c| c.value == choice.value)
+        })
+        && offered(parameter.value)
+        && offered(parameter.default)
+}
+
+/// Whether `control` is one this app renders and its description fits it.
+pub(crate) fn control_valid(parameter: &Parameter) -> bool {
+    match parameter.control.as_deref() {
+        None => true,
+        Some("choice") => !parameter.choices.is_empty(),
+        Some("boolean") => {
+            parameter.kind == "integer"
+                && parameter.min == 0.0
+                && parameter.max == 1.0
+                && parameter.step == Some(1.0)
+                && parameter.choices.len() == 2
+                && parameter
+                    .choices
+                    .iter()
+                    .all(|c| c.value == 0.0 || c.value == 1.0)
+        }
+        _ => false,
+    }
+}
+
+/// The control a parameter is edited with. A description this app does not
+/// understand stays the range-checked number field.
+pub(crate) fn control_of(parameter: &Parameter) -> Control {
+    if parameter.choices.is_empty() || !control_valid(parameter) || !choices_valid(parameter) {
+        return Control::Number;
+    }
+    if parameter.control.as_deref() == Some("boolean") {
+        Control::Switch
+    } else if parameter.choices.len() <= super::form_controls::MAX_BUTTON_CHOICES {
+        Control::Buttons
+    } else {
+        Control::Select
+    }
+}
+
+/// The label a value is shown with: its choice's, else the number and unit.
+fn value_text(parameter: &Parameter, value: f64) -> String {
+    if control_of(parameter) != Control::Number
+        && let Some(choice) = parameter.choices.iter().find(|c| c.value == value)
+    {
+        return choice.label.clone();
+    }
+    with_unit(value, &parameter.unit)
+}
+
+/// A select option's text: a disabled choice carries its reason.
+fn choice_text(choice: &Choice) -> String {
+    match choice
+        .disabled_reason
+        .as_deref()
+        .filter(|r| !r.trim().is_empty())
+    {
+        Some(reason) => format!("{} ({reason})", choice.label),
+        None => choice.label.clone(),
+    }
 }
 
 fn number() -> String {
@@ -230,6 +342,18 @@ pub(crate) fn changes(
             }
             Some(Draft::Text(text)) => {
                 let value = check(parameter, text)?;
+                if value != parameter.value && control_of(parameter) != Control::Number {
+                    match parameter.choices.iter().find(|c| c.value == value) {
+                        None => return Err(format!("Choose an option for {}.", parameter.label)),
+                        Some(Choice {
+                            disabled_reason: Some(reason),
+                            ..
+                        }) if !reason.trim().is_empty() => {
+                            return Err(format!("{}: {reason}", parameter.label));
+                        }
+                        Some(_) => {}
+                    }
+                }
                 if value != parameter.value {
                     out.insert(parameter.id.clone(), Some(value));
                 }
@@ -249,16 +373,19 @@ pub(crate) fn change_text(
         let Some(next) = values.get(&parameter.id) else {
             continue;
         };
-        let unit = if parameter.unit.is_empty() {
-            String::new()
-        } else {
-            format!(" {}", parameter.unit)
-        };
         ids.push(format!("parameter:{}", parameter.id));
-        from.push(format!("{} {}{unit}", parameter.label, parameter.value));
+        from.push(format!(
+            "{} {}",
+            parameter.label,
+            value_text(parameter, parameter.value)
+        ));
         to.push(match next {
-            Some(value) => format!("{} {value}{unit}", parameter.label),
-            None => format!("{} default {}{unit}", parameter.label, parameter.default),
+            Some(value) => format!("{} {}", parameter.label, value_text(parameter, *value)),
+            None => format!(
+                "{} default {}",
+                parameter.label,
+                value_text(parameter, parameter.default)
+            ),
         });
     }
     (ids, from.join(", "), to.join(", "))
@@ -266,15 +393,12 @@ pub(crate) fn change_text(
 
 fn updated_text(parameter: &Parameter) -> String {
     match (&parameter.updated_by, parameter.configured) {
-        (_, false) => format!(
-            "Default ({})",
-            with_unit(parameter.default, &parameter.unit)
-        ),
+        (_, false) => format!("Default ({})", value_text(parameter, parameter.default)),
         (Some(by), true) => format!(
             "Set by {by}; default {}",
-            with_unit(parameter.default, &parameter.unit)
+            value_text(parameter, parameter.default)
         ),
-        (None, true) => format!("Default {}", with_unit(parameter.default, &parameter.unit)),
+        (None, true) => format!("Default {}", value_text(parameter, parameter.default)),
     }
 }
 
@@ -519,23 +643,82 @@ fn ParameterGroup(
                     let invalid = problem.is_some();
                     let disabled = !parameter.editable || sending();
                     let note = if matches!(draft, Some(Draft::Default)) {
-                        format!("Returns to the default ({}) when saved", with_unit(parameter.default, &parameter.unit))
+                        format!("Returns to the default ({}) when saved", value_text(&parameter, parameter.default))
                     } else {
                         updated_text(&parameter)
                     };
                     let step = parameter.step.filter(|s| *s > 0.0).map(format_value).unwrap_or_else(|| "any".into());
                     let id_for_input = id.clone();
                     let id_for_default = id.clone();
+                    let control = control_of(&parameter);
+                    let named = control != Control::Number;
+                    // A switch or a choice only stages the value: Save and its
+                    // confirmation send it, as for a typed number.
+                    let mut stage = move |id: String, value: String| { drafts.write().insert(id, Draft::Text(value)); };
+                    let on = text == "1";
+                    let current_label = parameter.choices.iter().find(|c| format_value(c.value) == text).map(|c| c.label.clone()).unwrap_or_default();
+                    let switch_id = id.clone();
+                    let buttons_id = id.clone();
+                    let select_id = id.clone();
                     let show_default = parameter.editable && (parameter.configured || draft.is_some());
                     rsx! {
                         div { key: "{id}", "data-station-parameter": "{id}", style: "display:grid;gap:4px;min-width:0;",
                             div { class: "gs26-info-heading",
-                                label { r#for: "{input_id}", class: "gs26-station-label", "{parameter.label}" }
+                                if named && control != Control::Select {
+                                    span { class: "gs26-station-label", "{parameter.label}" }
+                                } else {
+                                    label { r#for: "{input_id}", class: "gs26-station-label", "{parameter.label}" }
+                                }
                                 if !parameter.help.is_empty() {
                                     super::info_modal::InfoButton { title: parameter.label.clone(), body: parameter.help.clone() }
                                 }
                             }
                             div { style: "display:flex;flex-wrap:wrap;gap:8px;align-items:center;min-width:0;",
+                                if control == Control::Switch {
+                                    label { class: "gs26-station-switch", style: "display:inline-flex;gap:8px;align-items:center;min-width:0;",
+                                        input { id: "{input_id}", r#type: "checkbox", role: "switch",
+                                            "data-station-parameter-switch": "",
+                                            aria_label: "{parameter.label}",
+                                            checked: on, "aria-checked": "{on}", disabled,
+                                            style: "width:20px;height:20px;flex:none;margin:0;",
+                                            onchange: move |event: Event<FormData>| stage(switch_id.clone(), if event.checked() { "1".into() } else { "0".into() }),
+                                        }
+                                        span { aria_hidden: "true", "{current_label}" }
+                                    }
+                                } else if control == Control::Buttons {
+                                    div { class: "gs-btn-row", role: "group", aria_label: "{parameter.label}",
+                                        for (choice_key, choice) in crate::telemetry_dashboard::list_keys::keyed(parameter.choices.clone(), |c| format_value(c.value)) {
+                                            {
+                                                let number = format_value(choice.value);
+                                                let active = number == text;
+                                                let reason = choice.disabled_reason.clone().filter(|r| !r.trim().is_empty());
+                                                let id = buttons_id.clone();
+                                                rsx! {
+                                                    button { key: "{choice_key}", r#type: "button",
+                                                        class: if active { "gs-btn" } else { "gs-btn gs-btn--ghost" },
+                                                        aria_pressed: active, disabled: disabled || (reason.is_some() && !active),
+                                                        onclick: move |_| stage(id.clone(), number.clone()),
+                                                        "{choice_text(&choice)}"
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                } else if control == Control::Select {
+                                    super::form_controls::SettingSelect {
+                                        label: String::new(),
+                                        aria_label: parameter.label.clone(),
+                                        id: input_id.clone(),
+                                        value: text.clone(),
+                                        options: parameter.choices.iter().map(|c| {
+                                            let number = format_value(c.value);
+                                            let off = c.disabled_reason.as_deref().is_some_and(|r| !r.trim().is_empty()) && number != text;
+                                            super::form_controls::SelectOption::new(number, choice_text(c)).disabled(off)
+                                        }).collect::<Vec<_>>(),
+                                        disabled,
+                                        onchange: move |value: String| stage(select_id.clone(), value),
+                                    }
+                                } else {
                                 super::form_controls::NumberWithUnit {
                                     label: String::new(),
                                     aria_label: parameter.label.clone(),
@@ -551,6 +734,7 @@ fn ParameterGroup(
                                     // The message below the row says why.
                                     quiet: true,
                                     oninput: move |raw: String| { drafts.write().insert(id_for_input.clone(), Draft::Text(raw)); },
+                                }
                                 }
                                 if show_default {
                                     button { r#type: "button", class: "gs-btn", disabled,

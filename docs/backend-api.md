@@ -872,6 +872,17 @@ group left empty has no card.
 - `value` is the effective value (`default` unless `configured`).
 - `edit_permission`: `send_commands` or `admin`; `editable` is for the
   requesting account.
+- `control` and `choices` (present only for a parameter with named values):
+  `choices: [{"value": 1.0, "label": "On"}, {"value": 0.0, "label": "Off"}]`,
+  each optionally with `disabled_reason` (shown with its label, not
+  choosable). `"control": "boolean"` (an `integer` 0-1, `step` 1, exactly two
+  choices with values 0 and 1; today `stream_voice_levelling`) is an on/off
+  switch showing its current choice's label. Other valid choices (no
+  `control`, or `"choice"`) are a button group for up to three and a select
+  for more. Choosing only stages the value: Save and its confirmation, which
+  names the choice labels, send it. An unknown `control`, or choices outside
+  the range, a duplicate value, a blank label or a value/default not among
+  them, leave the number field.
 - `warnings` (may be absent from an older station: none): each pressure set
   point above the regulator feeding it, `{id, target, target_psi, regulator,
   regulator_label, regulator_psi, sections, basis, message}`, e.g.

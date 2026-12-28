@@ -146,6 +146,35 @@ fixture+=`try {
    assert.deepEqual(errors,[]);await context.close();
   }
 
+  // A boolean row (control "boolean", choices On/Off) is a switch, not a number field.
+  // Flipping it only stages the change: nothing is sent until Save and its confirmation.
+  {
+   globalThis.parameters=fresh();globalThis.parameterPuts=[];
+   const {context,page,errors}=await open(width,{section:false});
+   await page.getByRole('navigation',{name:'Ground Station settings sections'}).locator('[data-station-section="network"]').click();
+   const card=page.locator('[data-station-parameters-group="Stream audio"]');await card.waitFor({timeout:30000});
+   const toggle=card.getByRole('switch',{name:'Level crew voices in the stream',exact:true});
+   assert.equal(await toggle.isChecked(),true);
+   assert.equal(await card.locator('[data-station-parameter="stream_voice_levelling"] input[type="number"],[data-station-parameter="stream_voice_levelling"] input[inputmode]').count(),0,'no number field');
+   assert.match(await card.locator('[data-station-parameter="stream_voice_levelling"]').innerText(),/On/);
+   assert.equal(await field(card,'stream_voice_level_dbfs').inputValue(),'-20');
+   await toggle.focus();await page.keyboard.press('Space');
+   assert.equal(await toggle.isChecked(),false);
+   assert.match(await card.locator('[data-station-parameter="stream_voice_levelling"]').innerText(),/Off/);
+   await page.waitForTimeout(2500);
+   assert.equal(globalThis.parameterPuts.length,0,'a switch press sends nothing by itself');
+   await card.locator('[data-station-parameters-save]').click();
+   const confirm=page.getByTestId('setting-confirm-button');await confirm.waitFor();
+   assert.equal(globalThis.parameterPuts.length,0,'nothing before the confirmation');
+   await confirm.click();
+   await card.locator('[data-station-parameters-result="saved"]').waitFor();
+   assert.deepEqual(globalThis.parameterPuts.at(-1),{expected_revision:0,values:{stream_voice_levelling:0}});
+   assert.equal(await toggle.isChecked(),false);
+   await fits(page,card,width);
+   if(artifacts)await card.screenshot({path:artifacts+'/station-parameters-switch-'+tag+'.png'});
+   assert.deepEqual(errors,[]);await context.close();
+  }
+
   // No command permission: the parameters are not shown at all (no read-only card), and
   // Fill & launch, left with nothing this account may change, is not listed.
   {
@@ -159,6 +188,6 @@ fixture+=`try {
    session.roles=['admin'];session.permissions.send_commands=true;
   }
  }
- console.log('PASS station parameters in Settings > Ground Station > Fill & launch (render, help, validation, save, supply warning shown, cleared and followed live, station refusal, defaults, permission denied, hidden without permission) at 1280 and 390 px');
+ console.log('PASS station parameters in Settings > Ground Station > Fill & launch (render, help, validation, save, supply warning shown, cleared and followed live, station refusal, defaults, permission denied, hidden without permission, boolean switch saved only through Save) at 1280 and 390 px');
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}`;
 try{await import('data:text/javascript;base64,'+Buffer.from(fixture).toString('base64'));}catch(error){console.error(error.name+': '+error.message);process.exitCode=1;}

@@ -151,11 +151,13 @@ fn an_unknown_section_shows_in_fill_and_launch() {
 #[derive(Props, Clone, PartialEq)]
 struct HostProps {
     list: List,
+    #[props(default = "mission".to_string())]
+    section: String,
 }
 
 #[allow(non_snake_case)]
 fn Host(props: HostProps) -> Element {
-    let cards: Vec<(String, Vec<Parameter>)> = groups(&props.list, "mission")
+    let cards: Vec<(String, Vec<Parameter>)> = groups(&props.list, &props.section)
         .into_iter()
         .map(|(name, items)| (name, items.into_iter().cloned().collect()))
         .collect();
@@ -175,7 +177,12 @@ fn Host(props: HostProps) -> Element {
 }
 
 fn render(list: List) -> String {
-    let mut dom = VirtualDom::new_with_props(Host, HostProps { list });
+    render_section(list, "mission")
+}
+
+fn render_section(list: List, section: &str) -> String {
+    let section = section.to_string();
+    let mut dom = VirtualDom::new_with_props(Host, HostProps { list, section });
     dom.rebuild_in_place();
     dioxus::ssr::render(&dom)
 }
@@ -259,5 +266,143 @@ fn configured_preferences_never_enter_legacy_single_revision_writes() {
     assert!(
         groups(&list, "network").is_empty(),
         "a configured preference entered an editor that cannot pin its definition"
+    );
+}
+
+fn named(id: &str, choices: serde_json::Value, control: Option<&str>) -> Parameter {
+    let mut row = serde_json::json!({
+        "id":id,"label":"Mode","section":"network","group":"Modes","type":"integer",
+        "min":0,"max":5,"step":1,"default":0,"value":0,"editable":true,"choices":choices
+    });
+    if let Some(control) = control {
+        row["control"] = control.into();
+    }
+    serde_json::from_value(row).unwrap()
+}
+
+fn options(count: usize) -> serde_json::Value {
+    (0..count)
+        .map(|v| serde_json::json!({"value":v,"label":format!("Option {v}")}))
+        .collect()
+}
+
+#[test]
+fn ordinary_rows_honour_the_station_control_and_choices() {
+    let list = operator();
+    let audio = groups(&list, "network");
+    let (name, items) = audio
+        .iter()
+        .find(|(name, _)| name == "Stream audio")
+        .expect("the stream audio card");
+    assert_eq!(name, "Stream audio");
+    let ids: Vec<&str> = items.iter().map(|p| p.id.as_str()).collect();
+    assert_eq!(ids, ["stream_voice_levelling", "stream_voice_level_dbfs"]);
+    let levelling = items[0];
+    assert_eq!(levelling.control.as_deref(), Some("boolean"));
+    let labels: Vec<&str> = levelling.choices.iter().map(|c| c.label.as_str()).collect();
+    assert_eq!(labels, ["On", "Off"]);
+    assert_eq!(control_of(levelling), Control::Switch);
+    assert_eq!(control_of(items[1]), Control::Number, "a plain range");
+    // The settings select rule: three or fewer named values are buttons,
+    // more is a select.
+    assert_eq!(control_of(&named("m3", options(3), None)), Control::Buttons);
+    assert_eq!(
+        control_of(&named("m4", options(4), Some("choice"))),
+        Control::Select
+    );
+    // A description this app does not understand stays a checked number field.
+    assert_eq!(
+        control_of(&named("bad", options(3), Some("dial"))),
+        Control::Number
+    );
+    assert_eq!(
+        control_of(&named("bool", options(3), Some("boolean"))),
+        Control::Number
+    );
+    assert_eq!(
+        control_of(&named(
+            "range",
+            serde_json::json!([{"value":9,"label":"Nine"}]),
+            None
+        )),
+        Control::Number,
+        "a choice outside the range"
+    );
+}
+
+#[test]
+fn named_values_send_only_an_offered_choice_through_save() {
+    let list = operator();
+    let items: Vec<&Parameter> = list.parameters.iter().collect();
+    let mut drafts = BTreeMap::new();
+    drafts.insert(
+        "stream_voice_levelling".to_string(),
+        Draft::Text("0".into()),
+    );
+    assert_eq!(
+        changes(&items, &drafts).unwrap(),
+        BTreeMap::from([("stream_voice_levelling".to_string(), Some(0.0))])
+    );
+    let values = changes(&items, &drafts).unwrap();
+    let (ids, from, to) = change_text(&items, &values);
+    assert_eq!(ids, ["parameter:stream_voice_levelling"]);
+    assert_eq!(from, "Level crew voices in the stream On");
+    assert_eq!(to, "Level crew voices in the stream Off");
+    let mut four = named("m4", options(4), None);
+    four.choices[2].disabled_reason = Some("Needs the second camera.".into());
+    let refs = vec![&four];
+    let pick = |v: &str| {
+        changes(
+            &refs,
+            &BTreeMap::from([("m4".to_string(), Draft::Text(v.into()))]),
+        )
+    };
+    assert_eq!(pick("3").unwrap()["m4"], Some(3.0));
+    assert_eq!(pick("4").unwrap_err(), "Choose an option for Mode.");
+    assert_eq!(pick("2").unwrap_err(), "Mode: Needs the second camera.");
+}
+
+#[test]
+fn a_boolean_row_renders_as_a_switch_and_many_choices_as_a_select() {
+    let html = render_section(operator(), "network");
+    assert!(
+        html.contains("data-station-parameters-group=\"Stream audio\""),
+        "{html}"
+    );
+    let row = html
+        .split("data-station-parameter=\"stream_voice_levelling\"")
+        .nth(1)
+        .and_then(|rest| rest.split("data-station-parameter=\"").next())
+        .expect("the levelling row");
+    assert!(row.contains("role=\"switch\""), "{row}");
+    assert!(
+        row.contains("type=\"checkbox\"") && row.contains("aria-checked=\"true\""),
+        "{row}"
+    );
+    assert!(
+        row.contains(">On<"),
+        "the station's label for the current value: {row}"
+    );
+    assert!(
+        !row.contains("type=\"number\"") && !row.contains("inputmode"),
+        "{row}"
+    );
+    assert!(row.contains("data-station-parameter-switch"), "{row}");
+    let mut list = operator();
+    let mut four = named("m4", options(4), None);
+    four.choices[2].disabled_reason = Some("Needs the second camera.".into());
+    list.parameters.push(four);
+    list.parameters.push(named("m3", options(3), None));
+    let html = render_section(list, "network");
+    let select = html.split("data-station-parameter=\"m4\"").nth(1).unwrap();
+    assert!(select.contains("<select"), "{select}");
+    assert!(
+        select.contains("Option 2 (Needs the second camera.)"),
+        "a disabled option says why: {select}"
+    );
+    let buttons = html.split("data-station-parameter=\"m3\"").nth(1).unwrap();
+    assert!(
+        buttons.contains("aria-pressed=true") && !buttons.contains("<select"),
+        "{buttons}"
     );
 }
