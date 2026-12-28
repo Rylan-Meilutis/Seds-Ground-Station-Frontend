@@ -729,13 +729,10 @@ pub(crate) fn CurvePlot(
     }
 }
 
-fn table(rows: Vec<(String, String)>, theme: &ThemeConfig) -> Element {
+fn table(rows: Vec<(String, String)>) -> Element {
     rsx! {
-        dl { style: "display:grid;grid-template-columns:minmax(0,max-content) minmax(0,1fr);gap:4px 12px;margin:0;",
-            for (k, v) in rows {
-                dt { style: "color:{theme.text_muted};", "{k}" }
-                dd { style: "margin:0;overflow-wrap:break-word;font-variant-numeric:tabular-nums;", "{v}" }
-            }
+        crate::telemetry_dashboard::KeyValueTiles {
+            for (row_key, (k, v)) in crate::telemetry_dashboard::list_keys::keyed(rows, |r: &(String, String)| r.0.clone()) { crate::telemetry_dashboard::KvTile { key: "{row_key}", label: k, value: v } }
         }
     }
 }
@@ -805,10 +802,10 @@ fn PlanResult(
                     ul { style: "margin:4px 0 0;padding-left:18px;", for w in plan.warnings.iter() { li { "{w}" } } }
                 }
             }
-            div { style: "display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px;",
-                section { h4 { style: "margin:0 0 6px;", "Summary" } {table(flight_plans::summary_rows(&plan), &theme)} }
+            div { style: "display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,18.75rem),1fr));gap:0.75rem;",
+                section { h4 { style: "margin:0 0 6px;", "Summary" } {table(flight_plans::summary_rows(&plan))} }
                 if !dispersion.is_empty() {
-                    section { "data-flight-plan-dispersion": "", h4 { style: "margin:0 0 6px;", "Dispersion" } {table(dispersion, &theme)} }
+                    section { "data-flight-plan-dispersion": "", h4 { style: "margin:0 0 6px;", "Dispersion" } {table(dispersion)} }
                 }
             }
             if !events.is_empty() {

@@ -308,11 +308,8 @@ fn RunCard(
                 if failed { span { class: "gs-badge gs-badge--warn", if row["status"] == "failed" { "Failed" } else { "Stopped" } } }
             }
             if let Some(chart) = spark(&row["preview"], color) { {chart} }
-            dl { style: "display:grid;grid-template-columns:auto 1fr;gap:2px var(--gs-space-2);margin:0;font-size:var(--gs-text-sm);",
-                for (label, value) in figures {
-                    dt { style: "color:var(--gs-text-muted);", "{label}" }
-                    dd { style: "margin:0;font-variant-numeric:tabular-nums;", "{value}" }
-                }
+            crate::telemetry_dashboard::KeyValueTiles {
+                for (row_key, (label, value)) in crate::telemetry_dashboard::list_keys::keyed(figures, |f: &(&str, String)| f.0.to_owned()) { crate::telemetry_dashboard::KvTile { key: "{row_key}", label, value } }
             }
             div { class: "gs-btn-row", style: "justify-content:flex-start;",
                 button { r#type: "button", class: "gs-btn", "data-sim-card-open": "{id}", onclick: move |_| open_run(id.clone()), "Open" }
@@ -328,19 +325,11 @@ fn RunCard(
 /// keeps its width.
 pub(crate) const CSS: &str = ".gs26-simulator-page .gs26-sim-card-grid{display:grid;gap:var(--gs-space-2);min-width:0;grid-template-columns:repeat(auto-fill,minmax(min(100%,16rem),20rem));align-items:stretch}\
 .gs26-simulator-page .gs26-sim-diff{width:100%;border-collapse:collapse;font-size:var(--gs-text-sm)}\
-.gs26-simulator-page .gs26-sim-diff th,.gs26-simulator-page .gs26-sim-diff td{padding:4px var(--gs-space-2);text-align:start;border-bottom:1px solid var(--gs-line);font-variant-numeric:tabular-nums;white-space:nowrap}\
-.gs26-simulator-page .gs26-sim-tiles{display:grid;gap:var(--gs-space-2);grid-template-columns:repeat(auto-fill,minmax(min(100%,12rem),1fr))}\
-.gs26-simulator-page .gs26-sim-tiles>div{display:grid;gap:2px;min-width:0}\
-.gs26-simulator-page .gs26-sim-tiles>div>span:first-child{font-size:var(--gs-text-sm);color:var(--gs-text-muted)}";
+.gs26-simulator-page .gs26-sim-diff th,.gs26-simulator-page .gs26-sim-diff td{padding:4px var(--gs-space-2);text-align:start;border-bottom:1px solid var(--gs-line);font-variant-numeric:tabular-nums;white-space:nowrap}";
 
-/// One figure: its label small above its value.
+/// One figure: a key-value tile, its label small above its value.
 pub(crate) fn tile(label: &str, value: String, test: &str) -> Element {
-    rsx! {
-        div { "data-sim-tile": "{test}",
-            span { "{label}" }
-            strong { style: "font-variant-numeric:tabular-nums;overflow-wrap:anywhere;", "{value}" }
-        }
-    }
+    rsx! { crate::telemetry_dashboard::KvTile { "data-sim-tile": "{test}", label, value } }
 }
 
 #[cfg(test)]

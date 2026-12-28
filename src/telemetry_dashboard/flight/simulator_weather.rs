@@ -206,13 +206,12 @@ pub(in crate::telemetry_dashboard) fn WeatherSnapshot(
                 }
             }
             p { style: "margin:0;font-size:13px;font-weight:700;", "Surface" }
-            ul { class: "gs26-sim-input-list", "data-sim-surface-list": "",
+            crate::telemetry_dashboard::KeyValueTiles { "data-sim-surface-list": "",
                 for r in surface {
                     {
                         let row = super::simulator_page::InputRow { name: r.name.to_string(), value: r.value.clone(), source: r.source.clone(), age: r.age.clone(), note: r.note.clone() };
-                        let kind = kind_label(&r.kind);
-                        rsx! { div { key: "{r.name}", style: "display:contents;", "data-sim-surface": "{r.name}", "data-sim-surface-kind": "{r.kind}",
-                            {super::simulator_page::input_card(&row, Some(kind))} } }
+                        let extra = vec![attr("data-sim-surface", r.name.to_string()), attr("data-sim-surface-kind", r.kind.to_string())];
+                        super::simulator_page::input_card(&row, Some(kind_label(&r.kind)), extra)
                     }
                 }
             }
@@ -222,12 +221,10 @@ pub(in crate::telemetry_dashboard) fn WeatherSnapshot(
                     if let Some(n) = aloft_note(&detail) { " — {n}" } }
             } else {
                 p { style: "margin:0;font-size:13px;font-weight:700;color:{theme.text_primary};", "Winds aloft by height above ground" }
-                // One card per height: the wind and temperature on one line, the source under it.
-                ul { class: "gs26-sim-input-list", "data-sim-layers": "",
-                    for (i, l) in layers.into_iter().enumerate() {
-                        div { key: "{i}", style: "display:contents;", "data-sim-layer-source": "{l[4]}",
-                            {super::simulator_page::input_card(&super::simulator_page::InputRow { name: l[0].clone(), value: format!("{} from {} · {}", l[1], l[2], l[3]), source: l[5].clone(), age: String::new(), note: String::new() }, Some(kind_label(&l[4])))}
-                        }
+                // One tile per height: the wind and temperature under the height, the source under them.
+                crate::telemetry_dashboard::KeyValueTiles { "data-sim-layers": "",
+                    for l in layers {
+                        {super::simulator_page::input_card(&super::simulator_page::InputRow { name: l[0].clone(), value: format!("{} from {} · {}", l[1], l[2], l[3]), source: l[5].clone(), age: String::new(), note: String::new() }, Some(kind_label(&l[4])), vec![attr("data-sim-layer-source", l[4].clone())])}
                     }
                 }
             }
@@ -295,10 +292,9 @@ pub(in crate::telemetry_dashboard) fn CollectedInputs(collected: Value) -> Eleme
         return rsx! {};
     }
     rsx! {
-        dl { "data-sim-collected": "", style: "display:grid;grid-template-columns:minmax(0,max-content) minmax(0,1fr);gap:2px 12px;margin:0;font-size:13px;",
-            for (name, value) in rows {
-                dt { key: "{name}-t", style: "color:var(--gs-text-muted);", "{name}" }
-                dd { "data-sim-collected-item": "{name}", style: "margin:0;", "{value}" }
+        crate::telemetry_dashboard::KeyValueTiles { "data-sim-collected": "",
+            for (row_key, (name, value)) in crate::telemetry_dashboard::list_keys::keyed(rows, |r: &(&str, String)| r.0.to_owned()) {
+                crate::telemetry_dashboard::KvTile { key: "{row_key}", "data-sim-collected-item": "{name}", label: name, value }
             }
         }
     }
@@ -355,6 +351,11 @@ pub(in crate::telemetry_dashboard) fn EditWeatherButton(theme: ThemeConfig) -> E
             }
         }
     }
+}
+
+/// A `data-*` attribute for a tile built by `input_card`.
+fn attr(name: &'static str, value: String) -> Attribute {
+    Attribute::new(name, value, None, false)
 }
 
 #[cfg(test)]

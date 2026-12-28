@@ -206,7 +206,7 @@ pub(crate) fn FlightSetup() -> Element {
                 if let Some(note) = status_note(solution["status"].as_str().unwrap_or("ok")) {
                     p { class: "gs-notice gs-notice--warn", style: "margin:0;", "{note}" }
                 }
-                div { class: "gs26-sim-tiles", "data-sim-flight-setup-result": "",
+                crate::telemetry_dashboard::KeyValueTiles { "data-sim-flight-setup-result": "",
                     for (label, value, id) in tiles { {tile(label, value, id)} }
                 }
                 for (w_key, w) in crate::telemetry_dashboard::list_keys::keyed(warnings, |w: &String| w.clone()) {
@@ -289,7 +289,7 @@ pub(crate) fn Targets() -> Element {
             h3 { style: "margin:0;", "Planning targets" }
             p { class: "gs-lead", style: "margin:0;", "The fill the Simulator's runs start from. The station's fill targets are separate." }
             if planning.is_object() {
-                div { class: "gs26-sim-tiles", "data-sim-planning-targets": "",
+                crate::telemetry_dashboard::KeyValueTiles { "data-sim-planning-targets": "",
                     {tile("Fill mass", sr::f(&planning["fill_mass_kg"]).map(|v| units.mass_text(v)).unwrap_or_default(), "planning-fill")}
                     {tile("Pressure", sr::f(&planning["pressure_psi"]).map(|v| format!("{v:.0} psig")).unwrap_or_default(), "planning-pressure")}
                     {tile("Set", format!("{source} · {}", super::recording_store_view::utc_label(planning["set_ms"].as_i64().unwrap_or(0))), "planning-set")}
@@ -316,7 +316,7 @@ pub(crate) fn Targets() -> Element {
                 }
             }
             h4 { style: "margin:0;", "Station fill targets (read only)" }
-            div { class: "gs26-sim-tiles", "data-sim-operational-targets": "",
+            crate::telemetry_dashboard::KeyValueTiles { "data-sim-operational-targets": "",
                 {tile("Fill mass", sr::f(&operational["fill_mass_kg"]).map(|v| units.mass_text(v)).unwrap_or_default(), "operational-fill")}
                 {tile("Pressure", sr::f(&operational["pressure_psi"]).map(|v| format!("{v:.0} psig")).unwrap_or_default(), "operational-pressure")}
             }

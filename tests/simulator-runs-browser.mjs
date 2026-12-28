@@ -92,7 +92,7 @@ fixture+=String.raw`try {
  async function fitsAndKeepsWords(scope,what){
    const bad=await scope.evaluate(root=>{
      const out=[],canvas=document.createElement('canvas').getContext('2d');
-     for(const el of root.querySelectorAll('.gs26-sim-input-name,figcaption,h3,legend,label')){
+     for(const el of root.querySelectorAll('.gs-kv-label,figcaption,h3,legend,label')){
        const style=getComputedStyle(el);if(!el.offsetParent)continue;
        canvas.font=style.fontWeight+' '+style.fontSize+' '+style.fontFamily;
        const words=(el.innerText||'').split(/\s+/).filter(Boolean);
@@ -281,9 +281,9 @@ fixture+=String.raw`try {
    assert.equal(await resultBadge.isVisible(), true);
    assert.equal((await resultBadge.innerText()).trim(), 'SIMULATION');
    // The figures are the run's.
-   assert.equal(await result.locator('[data-sim-stat="apogee"] strong').innerText(),Math.round(stats.apogee_m).toLocaleString('en-US')+' m');
-   assert.equal(await result.locator('[data-sim-stat="max-mach"] strong').innerText(),stats.max_mach.toFixed(2));
-   assert.equal(await result.locator('[data-sim-stat="max-accel"] strong').innerText(),stats.max_accel_g.toFixed(1)+' g');
+   assert.equal(await result.locator('[data-sim-stat="apogee"] .gs-kv-value').innerText(),Math.round(stats.apogee_m).toLocaleString('en-US')+' m');
+   assert.equal(await result.locator('[data-sim-stat="max-mach"] .gs-kv-value').innerText(),stats.max_mach.toFixed(2));
+   assert.equal(await result.locator('[data-sim-stat="max-accel"] .gs-kv-value').innerText(),stats.max_accel_g.toFixed(1)+' g');
    assert.equal(await result.locator('[data-sim-check]').count(),flightRun.result.checks.length);
    // The charts: the run's series on one time axis, the events marked, the phases as bands.
    const altitude=result.locator('[data-sim-chart="Altitude (AGL)"]');
@@ -338,27 +338,27 @@ fixture+=String.raw`try {
    assert.equal(await compareBadge.isVisible(), true);
    assert.equal((await compareBadge.innerText()).trim(), 'SIMULATION');
    assert.equal(await cmp.locator('[data-sim-chart="Thrust"] polyline').count(),2,'both thrust curves');
-   assert.equal(await cmp.locator('[data-sim-compare-row]').first().locator('.gs26-sim-input-line').count(),2,'one line per run');
+   assert.equal(await cmp.locator('[data-sim-compare-row]').first().locator('[data-sim-compare-run]').count(),2,'one line per run');
    await fitsAndKeepsWords(cmp,'compare');
    await cmp.locator('[data-sim-landing-map]').waitFor();
    await noScroll(page,viewport.width);
    await shot(page,cmp,'after-compare-'+tag+'.png');
    await cmp.locator('[data-sim-compare-close]').click();
-   // The predictor's inputs: one card per input, every value on one line.
+   // The predictor's inputs: one tile per input, every short value on one line.
    const inputs=page.locator('[data-sim-predictor] ~ * [data-sim-inputs]').first();await inputs.waitFor();
    // A number never breaks from its unit; a plain figure ("3048 m") is one line.
-   for(const v of await inputs.locator('.gs26-sim-input-value').all()){
+   for(const v of await inputs.locator('[data-sim-input] .gs-kv-value').all()){
      const text=await v.innerText(),box=await v.boundingBox();if(!box)continue;
      assert.ok(!/\d \S/.test(text),'number and unit kept together: '+JSON.stringify(text));
      if(/^[-−]?[\d.,]+\s?\S*$/.test(text.replace(/\u00a0/g,' ')))assert.ok(box.height<28,'one line: '+text+' '+box.height);
    }
    const vehicle=inputs.locator('[data-sim-input="Vehicle"]');
-   assert.match(await vehicle.locator('.gs26-sim-input-value').innerText(),/SWEET V6/);
+   assert.match(await vehicle.locator('.gs-kv-value').innerText(),/SWEET V6/);
    await vehicle.locator('[data-sim-input-note] button').waitFor();
    const aloft=await inputs.locator('[data-sim-layers]').first().innerText();
    if(aloft.includes('Winds aloft:'))assert.equal(aloft.split('model assumption').length-1,1,'the winds-aloft assumption shows once: '+aloft);
    await fitsAndKeepsWords(inputs.locator('xpath=ancestor::section[1]'),'inputs');
-   // The winds aloft: one card per height, the source under it.
+   // The winds aloft: one tile per height, the source under it.
    const layers=inputs.locator('[data-sim-layers] [data-sim-layer-source]');
    if(await layers.count())await layers.first().locator('.gs26-sim-input-source .gs-badge').waitFor();
    await noScroll(page,viewport.width);

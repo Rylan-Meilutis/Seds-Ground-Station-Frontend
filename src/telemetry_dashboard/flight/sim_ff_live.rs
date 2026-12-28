@@ -195,9 +195,9 @@ pub(in crate::telemetry_dashboard) fn FfLiveCard(block: Value, unit: String) -> 
                 p { class: "gs26-card-note", "The values moved: the next flight flies the newest ones." }
             }
             if !t.figures.is_empty() {
-                div { class: "gs26-sim-figures",
+                crate::telemetry_dashboard::KeyValueTiles {
                     for (figure_key, (l, v)) in crate::telemetry_dashboard::list_keys::keyed(t.figures.clone(), |f: &(String, String)| f.0.clone()) {
-                        div { class: "gs26-sim-figure", key: "{figure_key}", "data-ff-live-figure": "{l}", span { "{l}" } strong { "{v}" } }
+                        crate::telemetry_dashboard::KvTile { key: "{figure_key}", "data-ff-live-figure": "{l}", label: l, value: v }
                     }
                 }
             }

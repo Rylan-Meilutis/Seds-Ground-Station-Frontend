@@ -32,7 +32,7 @@ pub(crate) fn sim_badge(theme: &ThemeConfig) -> Element {
 }
 
 fn tile(label: &str, value: String, test: &str) -> Element {
-    rsx! { div { class: "gs26-sim-figure", "data-sim-stat": "{test}", span { "{label}" } strong { "{value}" } } }
+    rsx! { crate::telemetry_dashboard::KvTile { "data-sim-stat": "{test}", label, value } }
 }
 
 fn when(ms: i64) -> String {
@@ -440,7 +440,7 @@ fn RunResult(
                 p { class: "gs-notice gs-notice--warn", role: "status", style: "margin:0;", "{run[\"error\"].as_str().unwrap_or(\"The run did not finish.\")}" }
             }
             if status == "done" {
-                div { class: "gs26-sim-figures", "data-sim-stats": "",
+                crate::telemetry_dashboard::KeyValueTiles { "data-sim-stats": "",
                     for (label, value, test) in tiles { {tile(&label, value, test)} }
                 }
                 if !checks.is_empty() {
@@ -525,18 +525,17 @@ fn Compare(
                 h3 { style: "margin:0;flex:1;", "Compare {runs.len()} runs" }
                 button { r#type: "button", class: "gs-btn", "data-sim-compare-close": "", onclick: move |_| on_close.call(()), "Close" }
             }
-            // One card per figure, one line per run (its colour, name and value):
+            // One tile per figure, each run's colour and name small over its value:
             // nothing to scroll sideways on a phone.
-            ul { class: "gs26-sim-input-list", "data-sim-compare-table": "{runs.len()}",
+            crate::telemetry_dashboard::KeyValueTiles { "data-sim-compare-table": "{runs.len()}",
                 for (label, vals) in rows {
-                    li { key: "{label}", class: "gs26-sim-input", "data-sim-compare-row": "{label}",
-                        span { class: "gs26-sim-input-name", style: "font-weight:700;", "{label}" }
+                    crate::telemetry_dashboard::KvTile { key: "{label}", "data-sim-compare-row": "{label}", label: label.clone(),
                         for (i, v) in vals.into_iter().enumerate() {
-                            div { key: "{i}", class: "gs26-sim-input-line",
-                                span { class: "gs26-sim-input-name", style: "font-size:12px;color:{theme.text_muted};",
-                                    span { style: "display:inline-block;width:12px;height:3px;background:{sr::RUN_COLORS[i % sr::RUN_COLORS.len()]};margin-right:4px;vertical-align:middle;" }
+                            dd { key: "{i}", class: "gs-kv-value", "data-sim-compare-run": "{i}",
+                                span { class: "gs-kv-detail", style: "display:block;",
+                                    span { style: "display:inline-block;width:0.75rem;height:0.1875rem;background:{sr::RUN_COLORS[i % sr::RUN_COLORS.len()]};margin-right:0.25rem;vertical-align:middle;" }
                                     "{run_names[i]}" }
-                                span { class: "gs26-sim-input-value", "{super::simulator_page::keep_units(&v)}" }
+                                "{super::simulator_page::keep_units(&v)}"
                             }
                         }
                     }

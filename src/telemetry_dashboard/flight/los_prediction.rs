@@ -459,11 +459,8 @@ fn card(theme: &ThemeConfig, s: &LosState, viewer: Option<(f64, f64)>, metric: b
                 strong { style: "color:#f472b6;font-size:0.95rem;", "{title}" }
                 if s.advisory { span { style: "color:{theme.text_muted};font-size:0.78rem;", "advisory: a prediction, not a position fix" } }
             }
-            dl { style: "display:grid;grid-template-columns:minmax(0,max-content) minmax(0,1fr);gap:2px 10px;margin:0;",
-                for (k, v) in rows {
-                    dt { style: "color:{theme.text_muted};", "{k}" }
-                    dd { style: "margin:0;overflow-wrap:break-word;font-variant-numeric:tabular-nums;", "{v}" }
-                }
+            crate::telemetry_dashboard::KeyValueTiles {
+                for (row_key, (k, v)) in crate::telemetry_dashboard::list_keys::keyed(rows, |r: &(String, String)| r.0.clone()) { crate::telemetry_dashboard::KvTile { key: "{row_key}", label: k, value: v } }
             }
         }
     }

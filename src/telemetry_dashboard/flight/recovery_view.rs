@@ -88,13 +88,10 @@ pub(in crate::telemetry_dashboard) fn RecoveryCard(theme: ThemeConfig, place: St
         .or_else(|| rows.iter().find(|r| r.2 == "drift"))
         .map(|r| format!("{}: {}", r.0, r.1));
     let body = rsx! {
-        // Label and value side by side when both fit, else the value under its label.
-        dl { style: "display:grid;gap:4px;margin:0;",
+        // Each label over its value (key-value tiles).
+        crate::telemetry_dashboard::KeyValueTiles {
             for (row_key, (label, value, id)) in crate::telemetry_dashboard::list_keys::keyed(rows.clone(), |r: &(String, String, &'static str)| r.2.to_string()) {
-                div { key: "{row_key}", style: "display:flex;flex-wrap:wrap;gap:0 12px;min-width:0;",
-                    dt { style: "flex:1 1 12rem;min-width:0;color:{theme.text_muted};", "{label}" }
-                    dd { "data-recovery-row": "{id}", style: "flex:1 1 12rem;min-width:0;margin:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;", "{value}" }
-                }
+                crate::telemetry_dashboard::KvTile { key: "{row_key}", "data-recovery-row": "{id}", label, value }
             }
         }
         super::landing_trace_view::LandingTraceTable { trace: r["landing_trace"].clone(), place: format!("recovery_{place}"), units }

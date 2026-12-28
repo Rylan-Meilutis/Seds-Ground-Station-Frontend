@@ -57,6 +57,8 @@ mod telemetry_dashboard {
     pub(crate) mod flightforge;
     pub(crate) mod graph_readout;
     pub(crate) mod graph_zoom;
+    pub(crate) mod key_value_tiles;
+    pub(crate) use key_value_tiles::{KeyValueTiles, KvTile};
     /// The preview has no live data charts; the readout's live source is never built here.
     pub(crate) mod data {
         pub(crate) mod data_chart {

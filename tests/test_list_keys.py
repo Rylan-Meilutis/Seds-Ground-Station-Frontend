@@ -55,7 +55,7 @@ BEFORE = {
     "telemetry_dashboard/flight/sim_run_view.rs": 11,
     "telemetry_dashboard/flight/sim_weather_settings.rs": 9,
     "telemetry_dashboard/flight/simulator_page.rs": 2,
-    "telemetry_dashboard/flight/simulator_weather.rs": 4,
+    "telemetry_dashboard/flight/simulator_weather.rs": 1,
     "telemetry_dashboard/live_diagrams/mod.rs": 2,
     "telemetry_dashboard/live_diagrams/render.rs": 3,
     "telemetry_dashboard/map/map_tab/layers_sheet.rs": 2,

@@ -128,8 +128,8 @@ fixture+=String.raw`try {
    const trace=rec.locator('[data-landing-trace]');await trace.locator('summary').click();
    assert.equal(await trace.locator('[data-landing-trace-row]').count(),4,'four landing estimates '+tag);
    assert.match(await trace.innerText(),/After landing \(last fix, latest winds\)/);
-   // The table and its note scale with the text size, like the rows above them.
-   const sizes=await rec.evaluate(e=>({row:parseFloat(getComputedStyle(e.querySelector('dd')).fontSize),cell:parseFloat(getComputedStyle(e.querySelector('[data-landing-trace-row] span')).fontSize)}));
+   // The table and its note scale with the text size, like the labels above them.
+   const sizes=await rec.evaluate(e=>({row:parseFloat(getComputedStyle(e.querySelector('.gs-kv-label')).fontSize),cell:parseFloat(getComputedStyle(e.querySelector('[data-landing-trace-row] span')).fontSize)}));
    assert(sizes.cell>=0.75*sizes.row,tag+' trace table scales with the text: '+JSON.stringify(sizes));
    await noScroll(page,tag);await fits(live,'live card '+tag);await fits(rec,'recovery '+tag);await narrowest(rec,'recovery '+tag);await narrowest(live,'live card '+tag);
    await shot(live,'ff-live-card-'+tag+'.png');await shot(rec,'recovery-simulator-'+tag+'.png');
@@ -191,7 +191,7 @@ fixture+=String.raw`try {
    await shot(flying,'ff-live-in-flight-'+tag+'.png');
    // Headline, then the figures, then the notes, at either text size; the In flight card's altitudes use the station's unit.
    const order=async(card,what,headline)=>{const f=await card.evaluate((e,h)=>{const px=x=>x?parseFloat(getComputedStyle(x).fontSize):0;
-     const all=s=>[...e.querySelectorAll(s)].map(px);return {head:h?px(e.querySelector(h)):0,value:Math.min(...all('.gs26-sim-figure strong')),label:Math.max(...all('.gs26-sim-figure span')),note:Math.max(...all('.gs26-card-note')),other:Math.max(...all('p:not(.gs26-card-note),summary,li'))};},headline);
+     const all=s=>[...e.querySelectorAll(s)].map(px);return {head:h?px(e.querySelector(h)):0,value:Math.min(...all('.gs-kv-value')),label:Math.max(...all('.gs-kv-label')),note:Math.max(...all('.gs26-card-note')),other:Math.max(...all('p:not(.gs26-card-note),summary,li'))};},headline);
      if(headline){assert(f.head>f.value,what+' headline '+f.head+' above the figures '+f.value);assert(f.head>=f.other,what+' headline is the largest text');}
      assert(f.note<f.value&&f.label<f.value,what+' notes '+f.note+' and labels '+f.label+' below the figures '+f.value);};
    await order(flying,'live card '+tag,'[data-ff-live-headline]');

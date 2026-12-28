@@ -200,7 +200,9 @@ pub(crate) use runtime_pump::*;
 mod connection_state;
 pub use connection_state::*;
 
+pub(crate) mod key_value_tiles;
 mod persist;
+pub(crate) use key_value_tiles::{KeyValueTiles, KvTile};
 pub(crate) mod remembered_details;
 pub(crate) use remembered_details::RememberedDetails;
 

@@ -239,7 +239,7 @@ fn scalar_rows(list: &Value) -> Vec<(String, String, String)> {
 }
 
 fn figure(label: &str, value: String, test: &str) -> Element {
-    rsx! { div {class:"gs26-sim-figure","data-motor-figure":"{test}",style:"display:grid;gap:2px;min-width:0;", span {style:"font-size:12px;color:var(--gs-text-muted);","{label}"} strong {"{value}"}} }
+    rsx! { crate::telemetry_dashboard::KvTile {"data-motor-figure":"{test}", label, value} }
 }
 
 /// Only format the comparison fields supplied by the station.
@@ -427,7 +427,7 @@ pub(in crate::telemetry_dashboard) fn MotorSection(theme: ThemeConfig, block: Va
                 p {"data-measured-source":"{block[\"measured\"][\"measured_thrust_source\"].as_str().unwrap_or(\"\")}",class:"gs-notice gs-notice--info",style:"margin:0;font-weight:700;","{label}"}
             }
             if !test_fire { {flight_table.clone()} }
-            div {class:"gs26-sim-figures",
+            crate::telemetry_dashboard::KeyValueTiles {
                 {figure("Impulse needed for the target", kns(opt(&imp["required_ns"])), "required-impulse")}
                 {figure("Impulse of this fill", kns(opt(&imp["available_ns"])), "available-impulse")}
                 {figure("Liquid burn", value_text(opt(&ph["liquid_burn_s"]), "s"), "liquid-burn")}
@@ -562,7 +562,7 @@ pub(in crate::telemetry_dashboard) fn MissionMotorPanel(theme: ThemeConfig) -> E
                     if let Some(label) = measured_label(&block) {
                         p {"data-measured-label":"",style:"margin:0;font-weight:700;","{label}"}
                     }
-                    div {class:"gs26-sim-figures",style:"display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:8px;",
+                    crate::telemetry_dashboard::KeyValueTiles {
                         {figure("Impulse needed", kns(opt(&summary["required_impulse_ns"])), "required-impulse")}
                         {figure("Margin", signed_pct(opt(&summary["margin_pct"])), "margin")}
                         {figure("Liquid burn", value_text(opt(&summary["liquid_burn_s"]), "s"), "liquid-burn")}

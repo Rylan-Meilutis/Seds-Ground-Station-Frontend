@@ -300,7 +300,7 @@ fn RefinedValues(refined: Value, units: Units, may_edit: bool) -> Element {
                 strong { "Values in use" }
                 span { class: "gs-badge gs-badge--info", "Refined" }
             }
-            div { class: "gs26-sim-tiles",
+            crate::telemetry_dashboard::KeyValueTiles {
                 if let Some(v) = sr::f(&refined["cd_scale"]) { {tile("Drag scale", format!("{v:.3}"), "refined-cd")} }
                 if let Some(v) = sr::f(&refined["dry_mass_kg"]) { {tile("Dry mass", units.mass_text(v), "refined-mass")} }
                 {tile("Kept", super::recording_store_view::utc_label(refined["set_ms"].as_i64().unwrap_or(0)), "refined-set")}
@@ -449,7 +449,7 @@ fn RefineDetail(
         div { "data-sim-refine-detail": "{id}", style: "display:grid;gap:var(--gs-space-2);min-width:0;",
             h4 { style: "margin:0;overflow-wrap:anywhere;", "{d[\"label\"].as_str().unwrap_or(\"Refine\")}" }
             if !tiles.is_empty() {
-                div { class: "gs26-sim-tiles", for (label, value, t) in tiles { {tile(label, value, t)} } }
+                crate::telemetry_dashboard::KeyValueTiles { for (label, value, t) in tiles { {tile(label, value, t)} } }
             }
             if let Some(e) = d["error"].as_str() { p { class: "gs-notice gs-notice--warn", style: "margin:0;", "{e}" } }
             for (w_key, w) in crate::telemetry_dashboard::list_keys::keyed(warnings, |w: &String| w.clone()) {

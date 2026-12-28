@@ -955,13 +955,8 @@ fn PlanPanel(theme: super::layout::ThemeConfig, plan: Plan, unit: String) -> Ele
             if let Some(problem) = problem {
                 p { role: "alert", "data-plan-unreachable": "", class: "gs-notice gs-notice--danger", style: "margin:0;", "{problem}" }
             }
-            dl { style: "display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 12px;margin:0;",
-                for (label, value) in rows {
-                    div { key: "{label}", style: "display:contents;",
-                        dt { style: "font-weight:700;", "{label}" }
-                        dd { style: "margin:0;overflow-wrap:break-word;font-variant-numeric:tabular-nums;", "{value}" }
-                    }
-                }
+            crate::telemetry_dashboard::KeyValueTiles {
+                for (label, value) in rows { crate::telemetry_dashboard::KvTile { key: "{label}", label, value } }
             }
             if rail_low {
                 p { role: "alert", "data-rail-exit-low": "", class: "gs-notice gs-notice--warn", style: "margin:0;",

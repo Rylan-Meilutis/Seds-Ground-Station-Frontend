@@ -62,6 +62,12 @@ for(const width of [1280,390]){
    assert.ok(await page.locator('button[data-show-landing-zone]').isVisible(),'landing zone on the map');
    assert.match(await page.locator('[data-plan="ok"]').textContent(),/Predicted landing.*95% zone 1280 × 420 m/);
    assert.match(await page.locator('[data-plan="ok"]').textContent(),/N2 1000 psi, N2O 750 psi/);
+   // The plan's figures are key-value tiles: each value under its own label.
+   const astray=await page.evaluate(()=>[...document.querySelectorAll('[data-plan] .gs-kv-tile')].flatMap(t=>{
+     const l=t.querySelector(':scope>dt').getBoundingClientRect();
+     return [...t.querySelectorAll(':scope>dd')].map(d=>d.getBoundingClientRect()).filter(v=>v.top+0.5<l.bottom||Math.abs(v.left-l.left)>1).map(()=>t.textContent);}));
+   assert.deepEqual(astray,[],'every plan value under its label');
+   assert.ok(await page.locator('[data-plan] .gs-kv-tile').count()>3,'the plan as key-value tiles');
    // Phone width: nothing wider than the screen.
    const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-window.innerWidth);
    assert.ok(overflow<=1,`${name} at ${width}px overflows by ${overflow}px`);

@@ -66,8 +66,8 @@ fixture+=String.raw`try {
    await dialog.getByRole('button',{name:'Close',exact:true}).click();await dialog.waitFor({state:'detached'});
    // The estimate is one figure, not repeated as a sentence under it.
    assert.equal(await sim.getByText('Est. apogee from current fill').count(),1,'the estimate shows once');
-   // The inputs are cards: the value on one line (no number broken from its unit).
-   for(const v of await sim.locator('.gs26-sim-input-value').all())assert.ok(!/\d \S/.test(await v.innerText()),'a number keeps its unit: '+await v.innerText());
+   // The inputs are key-value tiles: no number broken from its unit.
+   for(const v of await sim.locator('[data-sim-input] .gs-kv-value').all())assert.ok(!/\d \S/.test(await v.innerText()),'a number keeps its unit: '+await v.innerText());
    assert.equal(await page.locator('[data-sim-landing-source]').getAttribute('data-sim-landing-source'),status.landing.area.source);
    await page.getByText(status.landing.area.source_label,{exact:true}).waitFor();
    await page.locator('[data-predicted-label]').first().waitFor();
@@ -84,7 +84,7 @@ fixture+=String.raw`try {
    await page.locator('[data-sim-history-entry="'+stored.id+'"]').click();
    await page.locator('[data-sim-run="'+stored.id+'"] [data-sim-input="Target apogee"]').waitFor();
    // The vehicle by the station's name, its file behind the (i).
-   assert.match(await page.locator('[data-sim-run="'+stored.id+'"] [data-sim-input="Vehicle"] .gs26-sim-input-value').innerText(),/SWEET V6/);
+   assert.match(await page.locator('[data-sim-run="'+stored.id+'"] [data-sim-input="Vehicle"] .gs-kv-value').innerText(),/SWEET V6/);
    // The one control: the station's run kind select (what is put first).
    // No station-predictor inputs: the run form is the station's simulation runs (simulator-runs-browser.mjs), absent here.
    assert.equal(await sim.locator('[data-sim-predictor] ~ * input, [data-sim-predictor] ~ * select:not([data-setting-select="run_kind"]), [data-sim-predictor] ~ * textarea').count(),0,'no inputs in the predictor');

@@ -15,6 +15,7 @@
 //! that changes only what is put first.
 use super::layout::ThemeConfig;
 use crate::telemetry_dashboard::map::place_preview::{OverlayPreview, Preview};
+use crate::telemetry_dashboard::{KeyValueTiles, KvTile};
 use dioxus::prelude::*;
 use serde_json::Value;
 
@@ -244,12 +245,6 @@ pub(in crate::telemetry_dashboard) fn headline(entry: &Value) -> String {
     }
 }
 
-/// One input as a card: the name and the value on one line (the value
-/// right-aligned in tabular digits, its number and unit kept together), the
-/// source and age as a small muted line under it, a long note behind (i).
-/// A value longer than this goes on its own line under the input's name.
-const LONG_VALUE_CHARS: usize = 22;
-
 /// A number and its unit never break apart: the space after a digit is a
 /// non-breaking one ("3048 m", "4.0 m/s from 300°"); the value still wraps
 /// between its words.
@@ -267,33 +262,35 @@ pub(in crate::telemetry_dashboard) fn keep_units(text: &str) -> String {
     out
 }
 
-pub(in crate::telemetry_dashboard) fn input_card(r: &InputRow, kind: Option<&str>) -> Element {
-    // A long value (several words) takes its own line under the name, so
-    // the name is never squeezed into breaking inside a word.
-    let long = r.value.chars().count() > LONG_VALUE_CHARS;
+/// One input as a key-value tile: the name over the value (tabular digits,
+/// its number and unit kept together), the source and age as a small muted
+/// line under it, a long note behind (i) beside the name. `extra`
+/// attributes (`data-*`) go on the tile.
+pub(in crate::telemetry_dashboard) fn input_card(
+    r: &InputRow,
+    kind: Option<&str>,
+    extra: Vec<Attribute>,
+) -> Element {
     let source = match (r.source.is_empty(), r.age.is_empty()) {
         (true, _) => String::new(),
         (false, true) => r.source.clone(),
         (false, false) => format!("{} · {}", r.source, r.age),
     };
-    rsx! {
-        li { class: if long { "gs26-sim-input gs26-sim-input--long" } else { "gs26-sim-input" }, key: "{r.name}", "data-sim-input": "{r.name}",
-            div { class: "gs26-sim-input-line",
-                span { class: "gs26-sim-input-name", "{r.name}" }
-                span { class: "gs26-sim-input-value", "{keep_units(&r.value)}" }
-                if !r.note.is_empty() {
-                    span { class: "gs26-sim-input-info", "data-sim-input-note": "{r.name}",
-                        crate::telemetry_dashboard::info_modal::InfoButton { title: r.name.clone(), body: r.note.clone() }
-                    }
-                }
-            }
-            if kind.is_some() || !source.is_empty() {
-                div { class: "gs26-sim-input-source",
-                    if let Some(k) = kind { span { class: "gs-badge", "{k}" } }
-                    span { "{source}" }
-                }
+    let note = (!r.note.is_empty()).then(|| rsx! {
+        span { class: "gs26-sim-input-info", "data-sim-input-note": "{r.name}",
+            crate::telemetry_dashboard::info_modal::InfoButton { title: r.name.clone(), body: r.note.clone() }
+        }
+    });
+    let detail = (kind.is_some() || !source.is_empty()).then(|| {
+        rsx! {
+            span { class: "gs26-sim-input-source",
+                if let Some(k) = kind { span { class: "gs-badge", "{k}" } }
+                span { "{source}" }
             }
         }
+    });
+    rsx! {
+        KvTile { key: "{r.name}", "data-sim-input": "{r.name}", label: r.name.clone(), value: keep_units(&r.value), label_extra: note, detail, extra_attributes: extra }
     }
 }
 
@@ -311,17 +308,17 @@ fn InputsTable(theme: ThemeConfig, inputs: Value) -> Element {
     rsx! {
         div {"data-sim-inputs":"",style:"display:grid;gap:6px;min-width:0;",
             if detailed { super::simulator_weather::WeatherSnapshot {theme:theme.clone(),inputs:inputs.clone()} }
-            ul { class: "gs26-sim-input-list", "data-sim-input-list": "",
-                for r in rows.iter() { {input_card(r, None)} }
+            KeyValueTiles { "data-sim-input-list": "",
+                for r in rows.iter() { {input_card(r, None, Vec::new())} }
             }
             if detailed {
             } else if winds.is_empty() {
                 p {"data-sim-winds":"none",style:"margin:0;font-size:13px;","Winds aloft: " strong {"not available"} if !aloft.2.is_empty() {" — {aloft.2}"}}
             } else {
                 p {style:"margin:0;font-size:13px;font-weight:700;","Winds aloft — {aloft.0}" if !aloft.1.is_empty() {" · {aloft.1}"}}
-                ul { class: "gs26-sim-input-list", "data-sim-winds": "",
+                KeyValueTiles { "data-sim-winds": "",
                     for w in winds.iter() {
-                        {input_card(&InputRow { name: w[0].clone(), value: format!("{} from {} · {}", w[1], w[2], w[3]), source: String::new(), age: String::new(), note: String::new() }, None)}
+                        {input_card(&InputRow { name: w[0].clone(), value: format!("{} from {} · {}", w[1], w[2], w[3]), source: String::new(), age: String::new(), note: String::new() }, None, Vec::new())}
                     }
                 }
             }
@@ -339,32 +336,22 @@ fn Card(title: String, children: Element) -> Element {
     }
 }
 
-/// Keeps every block inside the page width on a phone; the input cards
-/// (one per input, value right-aligned in tabular digits, never broken
-/// inside a number), the run form's grid and the charts' grid.
+/// Keeps every block inside the page width on a phone; the inputs' (i) and
+/// source line (their tiles are key_value_tiles.rs), the run form's grid
+/// and the charts' grid.
 const SIMULATOR_CSS: &str = ".gs26-dashboard-shell .gs26-simulator-page button:is([data-sim-open],[data-sim-history-entry]){height:auto !important;white-space:normal}
 .gs26-simulator-page section,.gs26-simulator-page table{min-width:0;max-width:100%;box-sizing:border-box}
 .gs26-simulator-page td,.gs26-simulator-page th{overflow-wrap:break-word}
 .gs26-simulator-page td[style*=\"text-align:right\"],.gs26-simulator-page th[style*=\"text-align:right\"]{white-space:nowrap;overflow-wrap:normal;font-variant-numeric:tabular-nums}
 .gs26-simulator-page table{display:block;overflow-x:auto}
-.gs26-simulator-page .gs26-sim-figures{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:8px}
-.gs26-simulator-page .gs26-sim-figure{display:grid;gap:2px;min-width:0}
-.gs26-simulator-page .gs26-sim-figure span{font-size:12px;color:var(--gs-text-muted)}
-.gs26-simulator-page .gs26-sim-figure strong{font-size:18px;font-variant-numeric:tabular-nums;overflow-wrap:normal;word-break:keep-all}
 .gs26-simulator-page .gs26-scaled-card h3{font-size:0.875rem}
 .gs26-simulator-page .gs26-scaled-card .gs26-card-headline{margin:0;font-size:1.125rem}
-.gs26-simulator-page .gs26-scaled-card .gs26-sim-figure span{font-size:0.75rem}
-.gs26-simulator-page .gs26-scaled-card .gs26-sim-figure strong{font-size:1rem}
+.gs26-simulator-page .gs26-scaled-card .gs-kv-label{font-size:0.75rem}
+.gs26-simulator-page .gs26-scaled-card .gs-kv-value{font-size:1rem}
 .gs26-simulator-page .gs26-scaled-card .gs26-card-body{margin:0;font-size:0.875rem}
 .gs26-simulator-page .gs26-scaled-card .gs26-card-note{margin:0;font-size:0.75rem;color:var(--gs-text-muted)}
-.gs26-simulator-page .gs26-sim-input-list{list-style:none;margin:0;padding:0;display:grid;gap:6px;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))}
-.gs26-simulator-page .gs26-sim-input{display:grid;gap:2px;min-width:0;padding:6px 8px;border:1px solid var(--gs-border-soft,rgba(148,163,184,.25));border-radius:8px;overflow-wrap:normal;word-break:normal}
-.gs26-simulator-page .gs26-sim-input-line{display:flex;align-items:baseline;gap:4px 8px;min-width:0;flex-wrap:wrap}
-.gs26-simulator-page .gs26-sim-input-name{flex:1 1 auto;min-width:min-content;font-size:13px;overflow-wrap:normal;word-break:normal;hyphens:manual}
-.gs26-simulator-page .gs26-sim-input-value{flex:0 1 auto;margin-left:auto;text-align:right;font-weight:700;font-size:14px;font-variant-numeric:tabular-nums;min-width:0;overflow-wrap:normal;word-break:keep-all}
-.gs26-simulator-page .gs26-sim-input--long .gs26-sim-input-value{flex:1 1 100%;order:3;margin-left:0;text-align:left}
-.gs26-simulator-page .gs26-sim-input-info{flex:0 0 auto}
-.gs26-simulator-page .gs26-sim-input-source{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px;font-size:12px;color:var(--gs-text-muted);min-width:0;overflow-wrap:break-word}
+.gs26-simulator-page .gs26-sim-input-info{margin-left:0.375rem}
+.gs26-simulator-page .gs26-sim-input-source{display:flex;flex-wrap:wrap;align-items:baseline;gap:0.25rem;min-width:0}
 .gs26-simulator-page .gs26-sim-input-source .gs-badge{flex:0 0 auto}
 .gs26-simulator-page .gs26-sim-num-table th,.gs26-simulator-page .gs26-sim-num-table td{text-align:right;padding:2px 8px;white-space:nowrap;font-variant-numeric:tabular-nums;overflow-wrap:normal}
 .gs26-simulator-page .gs26-sim-num-table th:first-child,.gs26-simulator-page .gs26-sim-num-table td:first-child{padding-left:0}
@@ -392,20 +379,17 @@ const SIMULATOR_CSS: &str = ".gs26-dashboard-shell .gs26-simulator-page button:i
 .gs26-simulator-page .gs26-sim-section-head{display:flex;gap:8px;align-items:center;flex-wrap:wrap}";
 
 fn figure(label: &str, value: String, test: &str) -> Element {
-    rsx! { div {class:"gs26-sim-figure","data-sim-figure":"{test}", span {"{label}"} strong {"{value}"}} }
+    rsx! { KvTile {"data-sim-figure":"{test}", label, value} }
 }
 
 /// A figure with the band's (i) detail when the station served one.
 fn band_figure(label: &str, value: String, test: &str, info: Option<String>) -> Element {
-    rsx! { div {class:"gs26-sim-figure","data-sim-figure":"{test}",
-        span {"{label}"}
-        strong {"{value}"
-            if let Some(body) = info {
-                span {"data-sim-band-info":"{test}",style:"margin-left:6px;font-size:inherit;",
-                    crate::telemetry_dashboard::info_modal::InfoButton {title:"Apogee band".to_string(),body}
-                }
+    rsx! { KvTile {"data-sim-figure":"{test}", label, value,
+        value_extra: info.map(|body| rsx! {
+            span {"data-sim-band-info":"{test}",style:"margin-left:0.375rem;font-size:inherit;",
+                crate::telemetry_dashboard::info_modal::InfoButton {title:"Apogee band".to_string(),body}
             }
-        }
+        }),
     } }
 }
 
@@ -701,7 +685,7 @@ pub(in crate::telemetry_dashboard) fn SimulatorTab(theme: ThemeConfig) -> Elemen
             }
             Card {title:"Targets and estimate".to_string(),
                 if t.is_object() || e.is_object() {
-                    div {class:"gs26-sim-figures",
+                    KeyValueTiles {
                         {figure("Fill mass target", num(&t["fill_mass_kg"], 2, " kg"), "fill-target")}
                         {figure("Pressure target", num(&t["pressure_psi"], 0, " psi"), "pressure-target")}
                         {figure("Target apogee", alt(&t["target_apogee_m"]), "target-apogee")}
@@ -723,7 +707,7 @@ pub(in crate::telemetry_dashboard) fn SimulatorTab(theme: ThemeConfig) -> Elemen
             if pred.is_object() {
                 section {class:"gs-card gs26-scaled-card","data-sim-in-flight":"",style:"display:grid;gap:6px;min-width:0;",
                     h3 {style:"margin:0;","In flight"}
-                    div {class:"gs26-sim-figures",
+                    KeyValueTiles {
                         if let Some(a) = actual {
                             {figure("Actual apogee (FC)", alt(&Value::from(a)), "actual-apogee")}
                             {figure("Predicted apogee (comparison)", alt(&pred["apogee_m_agl"]), "path-apogee")}
@@ -741,7 +725,7 @@ pub(in crate::telemetry_dashboard) fn SimulatorTab(theme: ThemeConfig) -> Elemen
                 section {class:"gs-card gs26-scaled-card","data-sim-landing-area":"",style:"display:grid;gap:6px;min-width:0;",
                     h3 {style:"margin:0;","Landing area"}
                     p {"data-sim-landing-source":"{area[\"source\"].as_str().unwrap_or(\"\")}",class:"gs26-card-headline",strong {"{area[\"source_label\"].as_str().unwrap_or(\"\")}"}}
-                    div {class:"gs26-sim-figures",
+                    KeyValueTiles {
                         {figure("Position", format!("{}, {}", coord(&area["estimate"]["lat_deg"]), coord(&area["estimate"]["lon_deg"])), "landing-position")}
                         {figure("Radius", dist(&area["estimate"]["radius_m"], units), "landing-radius")}
                         {figure("Drift so far", dist(&area["estimate"]["moved_m"], units), "landing-moved")}

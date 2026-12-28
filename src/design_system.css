@@ -285,3 +285,31 @@ button.gs26-info-button.gs26-info-button{display:inline-flex;align-items:center;
    tests/test_page_gutter.py hold every page to it. */
 @media (max-width: 600px) { :root { --gs-page-gutter: var(--gs-space-3); } }
 .gs26-page { padding: var(--gs-page-gutter) !important; box-sizing: border-box; }
+
+/* Key-value tiles (telemetry_dashboard/key_value_tiles.rs): every simulator,
+   FlightForge and prediction key-value grid. The label muted over its own
+   value, any detail small under it: a pair reads as one unit and a value never
+   sits beside another tile's label. Tiles at least 10.75rem wide (172 px at
+   normal text size), up to six on a row, 1.5rem apart across and 0.75rem down
+   against 0.125rem from a label to its value; all in rem, so the tiles follow
+   the text size. A wide tile takes a row of its own and its value reads as
+   prose. tests/kv-tiles-browser.mjs holds the layout. */
+.gs-kv-tiles {
+  display: grid; min-width: 0; margin: 0; padding: 0; align-items: start;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(10.75rem, (100% - 7.5rem) / 6)), 1fr));
+  gap: 0.75rem 1.5rem;
+}
+.gs-kv-tile { display: flex; flex-direction: column; gap: 0.125rem; min-width: 0; }
+.gs-kv-tile[hidden] { display: none; }
+.gs-kv-tile--wide { grid-column: 1 / -1; }
+.gs-kv-tile > :is(dt, dd) {
+  margin: 0; min-width: 0; white-space: normal; word-break: normal;
+  overflow-wrap: break-word; hyphens: manual;
+}
+.gs-kv-label { font: 400 0.8125rem/1.3 var(--gs-font); color: var(--gs-text-muted); }
+.gs-kv-value {
+  font: 700 1.125rem/1.25 var(--gs-font); color: var(--gs-text);
+  font-variant-numeric: tabular-nums;
+}
+.gs-kv-tile--wide .gs-kv-value { font-weight: 400; font-size: 0.9375rem; line-height: 1.4; }
+.gs-kv-detail { font: 400 0.75rem/1.35 var(--gs-font); color: var(--gs-text-muted); }

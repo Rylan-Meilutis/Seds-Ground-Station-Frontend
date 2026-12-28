@@ -84,12 +84,10 @@ pub(super) fn figures(
             if rows.is_empty() {
                 p { class: "gs-empty", "No figures in this run." }
             } else {
-                dl {
+                crate::telemetry_dashboard::KeyValueTiles {
                     for (figure_key, (_, label, output, figure)) in list_keys::keyed(rows, |row| row.0.to_owned()) {
-                        div { key: "{figure_key}", class: "gs-form-row",
-                            dt { "{label}" }
-                            dd { {figure_value(output, figure, output.is_some_and(|output| output.key), metric)} }
-                        }
+                        crate::telemetry_dashboard::KvTile { key: "{figure_key}", label,
+                            value_extra: figure_value(output, figure, output.is_some_and(|output| output.key), metric) }
                     }
                 }
             }

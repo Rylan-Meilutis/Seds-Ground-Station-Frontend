@@ -340,20 +340,13 @@ fn comparison_figures(
             for (figure_key, (id, label, output)) in list_keys::keyed(rows, |row| row.0.to_string()) {
                 section { class: "gs-card", key: "{figure_key}", aria_label: "{label}",
                     h4 { class: "gs-section-label", "{label}" }
-                    dl {
-                        div { class: "gs-form-row", dt { "{first_label}" }
-                            dd {
-                                if let Some(figure) = first.results.get(id) {
-                                    {run_results::figure_value(output, figure, false, metric)}
-                                } else { "No result" }
-                            }
-                        }
-                        div { class: "gs-form-row", dt { "{second_label}" }
-                            dd {
-                                if let Some(figure) = second.results.get(id) {
-                                    {run_results::figure_value(output, figure, false, metric)}
-                                } else { "No result" }
-                            }
+                    crate::telemetry_dashboard::KeyValueTiles {
+                        for (run_label, run) in [(first_label, first), (second_label, second)] {
+                            crate::telemetry_dashboard::KvTile { label: run_label,
+                                value_extra: match run.results.get(id) {
+                                    Some(figure) => run_results::figure_value(output, figure, false, metric),
+                                    None => rsx! { "No result" },
+                                } }
                         }
                     }
                 }
