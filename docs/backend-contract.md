@@ -568,7 +568,7 @@ GroundStation26 detail: `docs/backend/station-positions.md`,
 | --- | --- | --- | --- | --- | --- |
 | GET | `/flightstate` | → `{state, ...detail}` ([detail](backend-api.md#get-flightstate)) | header, mission phase, connect test | view_data | K |
 | GET | `/api/launch_clock` | → `LaunchClockMsg` ([detail](backend-api.md#get-apilaunch_clock)) | seed | view_data | K |
-| GET | `/api/fill_targets` | → `FillTargetsConfig` ([detail](backend-api.md#get-apifill_targets), [example](api-examples/fill-targets.json)) | seed, Data tab, Loadcells settings | view_data | K |
+| GET | `/api/fill_targets` | → `FillTargetsConfig` ([detail](backend-api.md#get-apifill_targets), [example](api-examples/fill-targets.json)); optional `fill_source_choices` `[{value, label, disabled, reason, note?}]`: the station's label wins for that source; a disabled source stays in the list, not choosable, as "label — reason"; the selected source's `note` shows under the list (`station_settings::fill_source_choices`, `tests/fill-source-choices-browser.mjs`). A POST refused with 409 shows the station's text | seed, Data tab, Loadcells settings | view_data | K |
 | POST | `/api/fill_targets` | `FillTargetsConfig` → same ([detail](backend-api.md#post-apifill_targets)) | Settings | send_commands | M |
 | GET | `/api/auto_zero` | → `{enabled?, before_launch?}` | Settings → Fill & launch | send_commands | option shown off |
 | POST | `/api/auto_zero` | `{enabled}` or `{before_launch}` → same | same | send_commands | M |

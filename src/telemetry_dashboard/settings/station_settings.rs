@@ -5,6 +5,7 @@ use super::{
     layout::{ActionsTabLayout, ThemeConfig},
 };
 use dioxus::prelude::*;
+mod fill_source_choices;
 mod select_readout;
 
 #[component]
@@ -581,6 +582,8 @@ fn FillSourceSetting(mut fill_targets: Signal<Option<FillTargetsConfig>>) -> Ele
     let mut busy = use_signal(|| false);
     let mut message = use_signal(String::new);
     let mut supported = use_signal(|| false);
+    // The station's `fill_source_choices`, as last read.
+    let mut station_choices = use_signal(|| serde_json::Value::Null);
     // Bumped when a change is cancelled, to redraw the select on the saved value.
     let mut redraw = use_signal(|| 0u64);
     use_effect(move || {
@@ -594,6 +597,7 @@ fn FillSourceSetting(mut fill_targets: Signal<Option<FillTargetsConfig>>) -> Ele
                         .get("fill_source")
                         .and_then(|v| v.as_str())
                         .is_some_and(|source| matches!(source, "kg50" | "kg1000_absolute"));
+                    station_choices.set(raw.clone());
                     match serde_json::from_value::<FillTargetsConfig>(raw) {
                         Ok(cfg) => {
                             supported.set(has_source);
@@ -632,6 +636,16 @@ fn FillSourceSetting(mut fill_targets: Signal<Option<FillTargetsConfig>>) -> Ele
     if let Some(copy) = &copy {
         copy.describe_options(&mut options);
     }
+    let notes = fill_source_choices::apply(&station_choices.read(), &mut options);
+    let selected = value
+        .read()
+        .as_ref()
+        .map(|cfg| cfg.fill_source.clone())
+        .unwrap_or_default();
+    let note = notes
+        .into_iter()
+        .find(|(source, _)| *source == selected)
+        .map(|(_, note)| note);
     rsx! {section {class:"gs-card gs26-station-card",
             if let Some(help) = help {
                 div { class:"gs26-info-heading", super::info_modal::InfoButton { title:label.clone(), body:help.to_owned(), full_size:true } }
@@ -647,6 +661,7 @@ fn FillSourceSetting(mut fill_targets: Signal<Option<FillTargetsConfig>>) -> Ele
                 onchange:move|requested:String|{
                     if busy()||!supported(){return;}let Some(mut cfg)=value.read().clone()else{return;};
     if !matches!(requested.as_str(),"kg50"|"kg1000_absolute"){return;}
+                    if fill_source_choices::refused(&station_choices.read(),&requested){*redraw.write()+=1;return;}
                     let from=source_label(&cfg.fill_source);let to=source_label(&requested);
                     cfg.fill_source=requested.clone();busy.set(true);
                     spawn(async move {
@@ -658,6 +673,9 @@ fn FillSourceSetting(mut fill_targets: Signal<Option<FillTargetsConfig>>) -> Ele
                     }busy.set(false);});
                 },
             } }
+            if let Some(note) = note {
+                p {class:"gs26-station-note","data-fill-source-note":"true","{note}"}
+            }
             if !message().is_empty() {
                 if value.read().is_none() || !supported() {
                     div {role:"status",class:"gs26-info-heading",

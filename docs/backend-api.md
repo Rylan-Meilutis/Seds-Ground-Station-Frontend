@@ -1879,7 +1879,7 @@ only. Shapes: [backend-contract.md](backend-contract.md#launch-weather).
 
 The ordinary station parameter catalog may add numeric or whole-number controls under `site.*`. A row can declare a finite set of labeled numeric choices, including a 0/1 switch. Use its stable `id`, the original value revision and the opaque `schema_revision` in a `PUT /api/station/parameters` following an explicit user save. The matching request member is `expected_schema_revision`. Only the server's `editable` rows can be written. After success, read `GET /api/station/parameters` again. Display a returned refusal, schema problem or saved-value explanation as supplied. An app talking to an older station keeps its existing parameter forms. [Wire example](backend-contract.md#configured-station-preferences)
 
-On the existing Loadcells source field, the optional `help` and `choices:[{"value":"…","label":"…"}]` of the `fill_source` settings-access row supply plain display text. Stable existing values determine matching. The app preserves its original field and option names when descriptions are absent.
+On the existing Loadcells source field, the optional `help` and `choices:[{"value":"…","label":"…"}]` of the `fill_source` settings-access row supply plain display text. Stable existing values determine matching. The app preserves its original field and option names when descriptions are absent. `GET /api/fill_targets` `fill_source_choices:[{"value","label","disabled","reason","note"?}]` wins over both: its label replaces the option's, a disabled source is listed but not choosable as "label — reason" (GroundStation26: the 1000 kg cell while the tank may hold nitrous), and the selected source's note is shown under the field.
 
 ### Station choice readout
 
