@@ -3,3 +3,6 @@
 [data-obs-source] .gs-btn--ghost { background:var(--gs-surface); color:var(--gs-text); border-color:var(--gs-line); }
 [data-obs-source] .gs-btn--primary { background:var(--gs-info-bg); color:var(--gs-info-text); border-color:var(--gs-accent); }
 [data-obs-source] .gs-btn--danger { background:var(--gs-danger-bg); color:var(--gs-danger-text); border-color:var(--gs-danger-line); }
+/* Deafen the stream: the notice, and an unsaved or refused change as an alert. */
+.gs26-stream-studio .gs26-stream-deafened{font-weight:600}
+.gs26-stream-studio .gs26-stream-unsaved{background:var(--gs-danger-bg,#3a1518);color:var(--gs-danger-text,#ffd7d7);border:1px solid var(--gs-danger-line,#b4454d);border-radius:8px;padding:8px 10px;font-weight:600}

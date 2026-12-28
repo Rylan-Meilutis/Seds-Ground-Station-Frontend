@@ -458,9 +458,12 @@ adds `"moderation":{"deafened":true,"message":…}`; the programme player
 While an administrator has deafened the whole stream the batch has no crew or
 radio frames for anyone and carries `"stream_deafened":{"message":…}`, which the
 player shows first. The broadcast studio reads `GET /api/voice/stream-deafen`
-(`deafened`, `readable`, `by`, `message`, `can_change`) every 3 s for its notice
-and, when `can_change`, posts `POST /api/voice/stream-deafen` `{"deafened": bool}`
-(`stream_deafen.rs`). The broadcast settings it posts to
+(`deafened`, `readable`, `saved`, `unsaved`, `by`, `message`, `can_change`) every
+3 s for its notice and, when `can_change`, posts `POST /api/voice/stream-deafen`
+`{"deafened": bool}` (`stream_deafen.rs`). A refusal, including 503 for a change
+the station applied but could not save (`saved: false`, `error`), and a `GET`
+with `unsaved` are shown as an alert (`role="alert"`), never as success.
+`stream_deafened` in `/api/voice/status` is public (any viewer). The broadcast settings it posts to
 `/api/live_streams/control` round-trip `comms_audio_gain_db` and
 `commentary_audio_gain_db` (dB, the station accepts -24 to +12), set with the
 studio's two level sliders.
