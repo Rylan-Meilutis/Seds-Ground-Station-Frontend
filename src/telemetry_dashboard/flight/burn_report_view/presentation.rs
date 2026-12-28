@@ -143,16 +143,27 @@ pub(crate) fn summary_metrics(r: &Report) -> Rows {
     if r.summary.burn_detected == Some(false) {
         return rows;
     }
+    // A recording that ends in the burn (or a thrust cell beyond its range)
+    // gives lower bounds: the station says so with `impulse_lower_bound` and
+    // `incomplete`.
+    let at_least = |yes: bool| if yes { "≥ " } else { "" };
+    let cut = r.incomplete.is_some();
     if let Some(n) = r.summary.peak_thrust_n {
         rows.push((
             "Peak thrust".into(),
-            format!("{n:.0} N ({:.1} kgf)", n / 9.80665),
+            format!(
+                "{}{n:.0} N ({:.1} kgf)",
+                at_least(cut || r.impulse_lower_bound),
+                n / 9.80665
+            ),
         ));
     }
     if r.summary.total_impulse_ns.is_some() {
         rows.push(("Total impulse".into(), impulse_text(r)));
     }
-    reading(&mut rows, "Burn time", r.summary.burn_time_s, 2, "s");
+    if let Some(s) = r.summary.burn_time_s {
+        rows.push(("Burn time".into(), format!("{}{s:.2} s", at_least(cut))));
+    }
     reading(
         &mut rows,
         "Fill at ignition",
@@ -256,9 +267,15 @@ fn thrust(r: &Report) -> Section {
     if r.summary.burn_time_s.is_some() {
         notes.push("Burn time is measured at 5% of peak thrust.".into());
     }
-    if r.impulse_lower_bound {
+    if r.impulse_lower_bound && r.over_range_gap_s > 0.0 {
         notes.push(
             "Total impulse is a lower bound because a thrust load cell exceeded its range.".into(),
+        );
+    } else if r.impulse_lower_bound {
+        // Another reason (a recording that ends in the burn, readings above
+        // the cell's rating): the station's notes on this report name it.
+        notes.push(
+            "Total impulse is a lower bound; the station's notes on this report say why.".into(),
         );
     } else if r.over_range_gap_s > 0.0 {
         notes.push("The thrust data gap occurred when a load cell exceeded its range.".into());

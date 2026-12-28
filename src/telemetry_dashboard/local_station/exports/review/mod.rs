@@ -84,6 +84,8 @@ pub(crate) const INPUTS_PATH: &str = "derived/review_inputs.json";
 /// station's motor setup (`motor_setup.rs`).
 const REVIEW_PATH: &str = "derived/flight_review.json";
 const MODEL_DIR: &str = "models/hybrid_motor";
+/// The station's parameters at export (the 1000 kg cells' ratings).
+const PARAMETERS_PATH: &str = "config/station/station_parameters.json";
 const NEED_STATION: u16 = 501;
 
 /// GroundStation26 `flight_review::RecordingReview` (the same fields, in the same order).
@@ -115,6 +117,7 @@ pub(crate) struct Bundle {
     inputs: Vec<u8>,
     model: Option<[Vec<u8>; 3]>,
     review: Option<Vec<u8>>,
+    parameters: Option<Vec<u8>>,
     parsed: OnceCell<Result<Rc<Inputs>, String>>,
 }
 
@@ -133,6 +136,7 @@ impl Bundle {
                 _ => None,
             },
             review: files.get(REVIEW_PATH).cloned(),
+            parameters: files.get(PARAMETERS_PATH).cloned(),
             parsed: OnceCell::new(),
         })
     }
@@ -140,7 +144,12 @@ impl Bundle {
     fn inputs(&self) -> Result<Rc<Inputs>, (u16, String)> {
         self.parsed
             .get_or_init(|| {
-                Inputs::parse(&self.inputs, self.model.as_ref(), self.review.as_deref())
+                Inputs::parse(
+                    &self.inputs,
+                    self.model.as_ref(),
+                    self.review.as_deref(),
+                    self.parameters.as_deref(),
+                )
                     .map(Rc::new)
             })
             .clone()
@@ -180,6 +189,7 @@ impl Inputs {
         bytes: &[u8],
         model: Option<&[Vec<u8>; 3]>,
         review: Option<&[u8]>,
+        parameters: Option<&[u8]>,
     ) -> Result<Self, String> {
         let v: Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
         if v["format"] != "seds-gs-review-inputs" || v["version"].as_u64() != Some(1) {
@@ -270,7 +280,7 @@ impl Inputs {
             data,
             extra_daq,
             model,
-            station: Rc::new(motor_setup::Station::from_bundle(&v, review)),
+            station: Rc::new(motor_setup::Station::from_bundle(&v, review, parameters)),
         })
     }
 }

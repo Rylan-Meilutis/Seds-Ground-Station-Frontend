@@ -93,17 +93,42 @@ pub(crate) struct Station {
     /// Why its motor provider could not predict for the recording's purpose
     /// (None: it could).
     pub prediction_refusal: Option<String>,
+    /// The rated loads of its DAQ and HTFP 1000 kg cells (kg), its station
+    /// parameters `kg1000_rated_kg` and `htfp_kg1000_rated_kg` at export
+    /// (`config/station/station_parameters.json`); None: not in the bundle.
+    pub kg1000_rated_kg: Option<f64>,
+    pub htfp_kg1000_rated_kg: Option<f64>,
+}
+
+/// A station parameter's value from `GET /api/station/parameters`.
+fn parameter(parameters: Option<&serde_json::Value>, id: &str) -> Option<f64> {
+    parameters?["parameters"]
+        .as_array()?
+        .iter()
+        .find(|p| p["id"] == id)?["value"]
+        .as_f64()
+        .filter(|v| v.is_finite() && *v > 0.0)
 }
 
 impl Station {
     /// From the review inputs (`motor_setup`, `prediction_refusal`); a bundle
     /// from before those keys: the bundle's own review (`review`) and its
     /// setup's refusal.
-    pub(crate) fn from_bundle(inputs: &serde_json::Value, review: Option<&[u8]>) -> Self {
+    pub(crate) fn from_bundle(
+        inputs: &serde_json::Value,
+        review: Option<&[u8]>,
+        parameters: Option<&[u8]>,
+    ) -> Self {
+        let parameters =
+            parameters.and_then(|b| serde_json::from_slice::<serde_json::Value>(b).ok());
+        let kg1000_rated_kg = parameter(parameters.as_ref(), "kg1000_rated_kg");
+        let htfp_kg1000_rated_kg = parameter(parameters.as_ref(), "htfp_kg1000_rated_kg");
         if inputs.get("motor_setup").is_some_and(|v| !v.is_null()) {
             return Self {
                 setup: serde_json::from_value(inputs["motor_setup"].clone()).ok(),
                 prediction_refusal: inputs["prediction_refusal"].as_str().map(str::to_owned),
+                kg1000_rated_kg,
+                htfp_kg1000_rated_kg,
             };
         }
         let setup = review
@@ -112,6 +137,8 @@ impl Station {
         Self {
             prediction_refusal: setup.as_ref().and_then(|s| s.refusal.clone()),
             setup,
+            kg1000_rated_kg,
+            htfp_kg1000_rated_kg,
         }
     }
 }
@@ -129,6 +156,15 @@ pub(crate) fn use_station(station: Option<Rc<Station>>) {
 /// The setup set by [`use_station`], if any.
 pub(crate) fn current_setup() -> Option<Setup> {
     STATION.with(|s| s.borrow().as_ref().and_then(|s| s.setup.clone()))
+}
+
+/// The 1000 kg cells' ratings set by [`use_station`] (DAQ, HTFP).
+pub(crate) fn kg1000_ratings() -> (Option<f64>, Option<f64>) {
+    STATION.with(|s| {
+        s.borrow().as_ref().map_or((None, None), |s| {
+            (s.kg1000_rated_kg, s.htfp_kg1000_rated_kg)
+        })
+    })
 }
 
 /// The refusal set by [`use_station`], if any.
@@ -187,4 +223,30 @@ pub fn mismatch(stamped: &Setup, p: &Predicted) -> Option<String> {
 
 fn short(sha: Option<&str>) -> &str {
     sha.and_then(|s| s.get(..12)).unwrap_or("unknown")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The 1000 kg cells' ratings are the station's parameters at export; an
+    /// older bundle without them gives none.
+    #[test]
+    fn the_cells_ratings_come_from_the_station_parameters_at_export() {
+        let parameters = br#"{"parameters":[{"id":"n2_bottle_psi","value":2200.0},{"id":"kg1000_rated_kg","value":1200.0},{"id":"htfp_kg1000_rated_kg","value":900.0}]}"#;
+        let station = Station::from_bundle(&serde_json::json!({}), None, Some(parameters));
+        assert_eq!(
+            (station.kg1000_rated_kg, station.htfp_kg1000_rated_kg),
+            (Some(1200.0), Some(900.0))
+        );
+        let older = Station::from_bundle(&serde_json::json!({}), None, None);
+        assert_eq!(
+            (older.kg1000_rated_kg, older.htfp_kg1000_rated_kg),
+            (None, None)
+        );
+        use_station(Some(Rc::new(station)));
+        assert_eq!(kg1000_ratings(), (Some(1200.0), Some(900.0)));
+        use_station(None);
+        assert_eq!(kg1000_ratings(), (None, None));
+    }
 }

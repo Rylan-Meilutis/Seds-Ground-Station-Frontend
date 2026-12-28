@@ -92,6 +92,7 @@ mod tests {
                     card
                 })
                 .collect(),
+            ..List::default()
         }
     }
 

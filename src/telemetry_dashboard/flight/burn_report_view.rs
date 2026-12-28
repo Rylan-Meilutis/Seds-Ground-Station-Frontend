@@ -44,6 +44,19 @@ pub(crate) struct Summary {
 #[serde(default)]
 pub(crate) struct List {
     pub reports: Vec<catalog::Card>,
+    /// Burns the station could make no report of, each with its reason.
+    pub missing: Vec<Missing>,
+}
+
+/// A burn without a report (GroundStation26 `burn_report/missing.rs`).
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub(crate) struct Missing {
+    pub id: String,
+    pub capture_label: String,
+    pub simulated: bool,
+    /// The station's sentence, shown as it is.
+    pub text: String,
 }
 
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
@@ -244,6 +257,9 @@ pub(crate) struct Report {
     pub impulse_lower_bound: bool,
     /// Unbridged over-range time of the thrust load cells in the window, s.
     pub over_range_gap_s: f64,
+    /// Why the recording lacks a part of the burn (the station's sentence):
+    /// total impulse, burn time and peak thrust are then lower bounds.
+    pub incomplete: Option<String>,
     /// Highest ox tank pressure around the burn, psig.
     pub tank_psi_max: Option<f64>,
     pub phases: Option<Phases>,
@@ -446,9 +462,18 @@ pub(super) fn BurnReportsView(
                 info:"Choose a report to see its saved measurements. A provisional report may change when the station receives the board data.".to_string(),
             }
             if selected.is_none() {
+                if let Some(Ok(l)) = &list {
+                    for (missing_key, m) in crate::telemetry_dashboard::list_keys::keyed(l.missing.iter(), |m| m.id.clone()) {
+                        p { key: "{missing_key}", role: "status", class: "gs-notice gs-notice--warn", "data-burn-missing": "{m.id}", style: "margin:0;",
+                            if m.simulated { "SIMULATED " }
+                            "{m.capture_label}: {m.text}"
+                        }
+                    }
+                }
                 match list {
                     None => rsx! { p { role:"status", "Reading saved reports…" } },
                     Some(Err(e)) => rsx! { p { role:"status", class:"gs-notice gs-notice--warn", "{e}" } },
+                    Some(Ok(l)) if l.reports.is_empty() && !l.missing.is_empty() => rsx! {},
                     Some(Ok(l)) if l.reports.is_empty() => rsx! { p { role:"status", "No saved reports yet." } },
                     Some(Ok(l)) => rsx! { catalog::Catalog { cards:l.reports, on_open } },
                 }
@@ -567,10 +592,9 @@ fn BurnReportDetail(theme: super::layout::ThemeConfig, report: Report) -> Elemen
     }
     let metrics = summary_metrics(&report);
     let sections = presentation::sections(&report);
-    let has_flags = report
-        .quality_flags
-        .iter()
-        .any(|f| !f.message.trim().is_empty());
+    let has_flags = report.quality_flags.iter().any(|f| {
+        !f.message.trim().is_empty() && report.incomplete.as_deref() != Some(f.message.as_str())
+    });
     if metrics.is_empty()
         && sections.is_empty()
         && report.curve.is_empty()
@@ -600,6 +624,11 @@ fn BurnReportDetail(theme: super::layout::ThemeConfig, report: Report) -> Elemen
                 " {s.capture_label}"
                 if !mode.trim().is_empty() { " ({mode})" }
             }
+            // The station's sentence when the recording ends in the burn:
+            // first, since it decides how every value below is read.
+            if let Some(why) = report.incomplete.as_ref().filter(|w| !w.trim().is_empty()) {
+                p { role: "status", class: "gs-notice gs-notice--danger", "data-burn-incomplete": "", style: "margin:0;max-width:80ch;", "{why}" }
+            }
             {review_details::metrics(metrics)}
             {presentation::render_sections(sections)}
             if let Some(label) = distinct_caption(&report) {
@@ -612,7 +641,7 @@ fn BurnReportDetail(theme: super::layout::ThemeConfig, report: Report) -> Elemen
             {review_details::section("Review", Vec::new(), presentation::review_notes(&report))}
             if has_flags {
                 ul { "data-burn-flags": "",
-                    for (flag_key, f) in crate::telemetry_dashboard::list_keys::keyed(report.quality_flags.iter().filter(|f| !f.message.trim().is_empty()), |f| f.code.clone()) {
+                    for (flag_key, f) in crate::telemetry_dashboard::list_keys::keyed(report.quality_flags.iter().filter(|f| !f.message.trim().is_empty() && report.incomplete.as_deref() != Some(f.message.as_str())), |f| f.code.clone()) {
                         li { key: "{flag_key}", class: severity_class(&f.severity), "data-flag": "{f.code}", "{f.message}" }
                     }
                 }
@@ -661,6 +690,27 @@ mod tests {
         );
         let page = render(List::default(), Some(over));
         assert!(page.contains("a lower bound because a thrust load cell exceeded its range"));
+        // A recording that ends in the burn: the station's sentence first,
+        // once, and peak thrust and burn time as lower bounds.
+        let mut cut = r.clone();
+        cut.impulse_lower_bound = true;
+        let why = "Not the whole burn was recorded: the last reading of the 1000 kg cell is at T+2.00 s with 700 kg still on it. Total impulse, burn time and peak thrust are at least the values shown.";
+        cut.incomplete = Some(why.into());
+        cut.quality_flags.insert(
+            0,
+            serde_json::from_value(
+                json!({"code": "burn_not_fully_recorded", "severity": "bad", "message": why}),
+            )
+            .unwrap(),
+        );
+        let page = render(List::default(), Some(cut));
+        assert_eq!(page.matches(why).count(), 1, "{page}");
+        assert!(page.contains("data-burn-incomplete"), "{page}");
+        assert!(
+            page.contains("≥ 3295 N") && page.contains("≥ 5.65 s"),
+            "{page}"
+        );
+        assert!(page.contains("notes on this report say why"), "{page}");
         let empty: Report = serde_json::from_value(json!({})).unwrap();
         // A live provisional report has no capture yet: the list still decodes.
         let live: List = serde_json::from_value(
@@ -773,6 +823,7 @@ mod tests {
         let page = render(
             List {
                 reports: vec![listed_card(&prov.summary)],
+                ..List::default()
             },
             Some(prov),
         );
@@ -787,6 +838,7 @@ mod tests {
         let page = render(
             List {
                 reports: vec![listed_card(&fin.summary)],
+                ..List::default()
             },
             Some(fin),
         );
@@ -795,6 +847,18 @@ mod tests {
             "{page}"
         );
         assert!(render(List::default(), None).contains("No saved reports yet."));
+        // A burn without a report: the station's sentence, not "no reports".
+        let list: List = serde_json::from_value(json!({"reports": [], "missing": [{
+            "id": "launch.x", "capture_id": "x", "capture_label": "Fire 3", "simulated": false,
+            "reason": "r", "text": "No burn report: r. The recording and its raw data are kept."}]}))
+        .unwrap();
+        let page = render(list, None);
+        assert!(
+            page.contains("Fire 3: No burn report: r. The recording and its raw data are kept."),
+            "{page}"
+        );
+        assert!(page.contains("data-burn-missing"), "{page}");
+        assert!(!page.contains("No saved reports yet."));
     }
 
     /// The fire's tank and chamber PT sources: which the station used, why,
@@ -891,6 +955,7 @@ mod tests {
         let page = render(
             List {
                 reports: vec![listed_card(&r.summary)],
+                ..List::default()
             },
             Some(r.clone()),
         );
@@ -905,7 +970,8 @@ mod tests {
         assert!(
             !render(
                 List {
-                    reports: vec![listed_card(&old.summary)]
+                    reports: vec![listed_card(&old.summary)],
+                    ..List::default()
                 },
                 Some(old)
             )
@@ -931,6 +997,7 @@ mod tests {
         let page = render(
             List {
                 reports: vec![listed_card(&r.summary)],
+                ..List::default()
             },
             Some(r),
         );
@@ -975,6 +1042,7 @@ mod tests {
         let page = render(
             List {
                 reports: vec![listed_card(&s)],
+                ..List::default()
             },
             None,
         );
@@ -1014,6 +1082,7 @@ mod tests {
         let page = render(
             List {
                 reports: vec![listed_card(&listed)],
+                ..List::default()
             },
             Some(report.clone()),
         );
@@ -1022,6 +1091,7 @@ mod tests {
         let page = render(
             List {
                 reports: vec![listed_card(&listed)],
+                ..List::default()
             },
             Some(report),
         );
@@ -1086,6 +1156,7 @@ mod tests {
         let page = render(
             List {
                 reports: vec![listed_card(&empty.summary)],
+                ..List::default()
             },
             Some(empty),
         );
@@ -1110,6 +1181,7 @@ mod tests {
             let page = render(
                 List {
                     reports: vec![listed_card(&empty.summary)],
+                    ..List::default()
                 },
                 Some(empty),
             );

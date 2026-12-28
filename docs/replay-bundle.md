@@ -416,6 +416,12 @@ what the station's review reads from the recording, for its whole span:
   `purpose`, else the station's mode at export). `prediction_refusal`: why
   the station's motor provider could not predict for that purpose at export
   (`null` when it could). Bundles from before these keys have neither.
+- The 1000 kg cells' rated loads come from the station's parameters at
+  export, `config/station/station_parameters.json` (`kg1000_rated_kg` for the
+  DAQ's cell, `htfp_kg1000_rated_kg` for the HTFP's; `review/motor_setup.rs`
+  `Station`): the burn report leaves out readings above them, as the station
+  does with its parameters. A bundle without that entry leaves out no reading
+  for its height (only the converter's over-range markers).
 
 For a request with a window the UI clips the rows as the station clips its
 read (`Data::clip`), runs the station's review (burn report, hybrid model
@@ -424,7 +430,7 @@ prediction, flight summary) and writes the station's export
 `zip.rs`, `plot.rs`, `thrust.rs`, `merge.rs`, `hybrid.rs` and `labels.rs`
 (what is SIMULATED: a simulated source, never the mode alone) are copies
 checked by `scripts/check_review_port.py` (and `tests/test_review_port.py`
-when a GroundStation26 checkout is next to this one); `burn.rs`, `data.rs`,
+when a GroundStation26 checkout is next to this one); `burn.rs` (with `burn/ignition.rs`), `data.rs`,
 `motor.rs`, `flight.rs`, `export.rs` and `review/mod.rs` are ports. The time
 the station would stamp (`created_ms`, `generated_ms`) is the device's clock.
 
