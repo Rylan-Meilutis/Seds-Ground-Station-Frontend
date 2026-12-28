@@ -74,11 +74,15 @@ try{
                 await row('site.display_digits').waitFor();
                 const digits=row('site.display_digits').getByRole('combobox');
                 assert.equal(await digits.locator('option').count(),4);
-                assert.equal(await row('site.show_labels').getByRole('button',{name:'Visible',exact:true}).count(),1);
+                const labels=row('site.show_labels').getByRole('switch',{name:'Show labels',exact:true});
+                assert.equal(await labels.count(),1,'a site boolean is the same switch as an ordinary row');
+                assert.equal(await labels.isChecked(),true);
+                assert.equal(await row('site.show_labels').locator('button[aria-pressed]').count(),0,'no Visible/Hidden button pair');
+                assert.match(await row('site.show_labels').innerText(),/Visible/);
                 assert.equal(await row('site.grid_spacing').getByRole('textbox').count(),1);
                 if(!allowed){
                     assert.ok(await digits.isDisabled());
-                    assert.ok(await row('site.show_labels').getByRole('button',{name:'Hidden',exact:true}).isDisabled());
+                    assert.ok(await labels.isDisabled());
                     assert.ok(await row('site.grid_spacing').getByRole('textbox').isDisabled());
                     await panel.getByText('View only.',{exact:true}).first().waitFor();
                     await capture(page,selector,'preferences-read-only',theme);
@@ -88,7 +92,11 @@ try{
                 assert.ok(await save.isDisabled(),'unchanged draft cannot save');
                 await capture(page,selector,'preferences-bench',theme);
                 await digits.selectOption('3');
-                await row('site.show_labels').getByRole('button',{name:'Hidden',exact:true}).click();
+                await labels.focus();await page.keyboard.press('Space');
+                assert.equal(await labels.isChecked(),false);
+                assert.match(await row('site.show_labels').innerText(),/Hidden/);
+                await page.waitForTimeout(2500);
+                assert.deepEqual(app.puts,[],'a switch press only stages the value');
                 await row('site.grid_spacing').getByRole('textbox').fill('2.5');
                 const put=page.waitForRequest(r=>new URL(r.url()).pathname===parameters && r.method()==='PUT');
                 fixture.holdPut();

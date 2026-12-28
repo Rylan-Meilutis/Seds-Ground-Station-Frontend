@@ -1,5 +1,7 @@
 //! Ordinary station preferences are saved only by an explicit gesture.
-use super::{Catalog, Draft, Edits, List, Preference, Update, format_value, refusal};
+use super::{
+    Catalog, Control, Draft, Edits, List, Preference, Update, control_of, format_value, refusal,
+};
 use crate::telemetry_dashboard::{
     list_keys,
     settings::{form_controls, info_modal, station_settings_request},
@@ -193,7 +195,7 @@ pub(in crate::telemetry_dashboard::settings::station_parameters) fn SitePreferen
 }
 
 #[component]
-fn PreferenceField(
+pub(super) fn PreferenceField(
     row: Preference,
     draft: Option<Draft>,
     disabled: bool,
@@ -210,6 +212,16 @@ fn PreferenceField(
     let id = format!("gs-site-pref-{}", p.id);
     let unit = p.unit.clone();
     let is_choice = !row.parameter.choices.is_empty();
+    // A boolean is the same on/off switch as an ordinary station-parameter
+    // row; flipping it only stages the value for Save.
+    let switch = control_of(p) == Control::Switch;
+    let on = value == "1";
+    let current_label = p
+        .choices
+        .iter()
+        .find(|c| format_value(c.value) == value)
+        .map(|c| c.label.clone())
+        .unwrap_or_default();
     let permission_reason = row.disabled_reason.as_deref().unwrap_or("View only.");
     rsx! {
         div { class:"gs-form-row", "data-site-preference":"{p.id}",
@@ -218,7 +230,16 @@ fn PreferenceField(
                 else { label { r#for:"{id}", "{p.label}" } }
                 if !p.help.is_empty() { info_modal::InfoButton { title:p.label.clone(), body:p.help.clone() } }
             }
-            if is_choice && row.parameter.choices.len() <= form_controls::MAX_BUTTON_CHOICES {
+            if switch {
+                label { class:"gs26-station-switch", style:"display:inline-flex;gap:8px;align-items:center;min-width:0;",
+                    input { id:"{id}", r#type:"checkbox", role:"switch", "data-site-preference-switch":"",
+                        aria_label:"{p.label}", checked:on, "aria-checked":"{on}", disabled,
+                        style:"width:20px;height:20px;flex:none;margin:0;",
+                        onchange:move |event: Event<FormData>| on_edit.call(Draft::Text(if event.checked() { "1".into() } else { "0".into() })),
+                    }
+                    span { aria_hidden:"true", "{current_label}" }
+                }
+            } else if is_choice && row.parameter.choices.len() <= form_controls::MAX_BUTTON_CHOICES {
                 div { class:"gs-btn-row", role:"group", aria_label:"{p.label}",
                     for (choice_key, choice) in list_keys::keyed(row.parameter.choices.clone(), |c|format_value(c.value)) {
                         {

@@ -167,3 +167,49 @@ fn site_refresh_failures_keep_last_values_without_allowing_a_write() {
     assert!(!list.site.mark_stale("A later failure."));
     assert!(!Catalog::default().mark_stale("Reading paused."));
 }
+
+fn render_field(row: Preference, disabled: bool) -> String {
+    use dioxus::prelude::*;
+    #[derive(Props, Clone, PartialEq)]
+    struct FieldProps {
+        row: Preference,
+        disabled: bool,
+    }
+    #[allow(non_snake_case)]
+    fn Field(props: FieldProps) -> Element {
+        rsx! {
+            view::PreferenceField { row: props.row, draft: None, disabled: props.disabled, reset: 0, on_edit: |_| {} }
+        }
+    }
+    let mut dom = VirtualDom::new_with_props(Field, FieldProps { row, disabled });
+    dom.rebuild_in_place();
+    dioxus::ssr::render(&dom)
+}
+
+#[test]
+fn a_site_boolean_row_is_the_same_switch_as_an_ordinary_row() {
+    let boolean = json!({"id":"site.labels","label":"Show labels","group":"Shared display","section":"network","type":"integer","min":0,"max":1,"step":1,"value":1,"default":1,"editable":true,"control":"boolean","choices":[{"value":0,"label":"Hidden"},{"value":1,"label":"Visible"}]});
+    let list = catalog(vec![boolean]);
+    let labels = list.site.rows[0].clone();
+    let html = render_field(labels.clone(), false);
+    assert!(html.contains("role=\"switch\""), "{html}");
+    assert!(
+        html.contains("type=\"checkbox\"") && html.contains("aria-checked=\"true\""),
+        "{html}"
+    );
+    assert!(html.contains("data-site-preference-switch"), "{html}");
+    assert!(html.contains(">Visible<"), "the current choice's label: {html}");
+    assert!(!html.contains("aria-pressed"), "no button pair: {html}");
+    assert!(!html.contains(">Hidden<"), "{html}");
+    let html = render_field(labels, true);
+    assert!(
+        html.contains("role=\"switch\"") && html.contains("disabled"),
+        "{html}"
+    );
+    // A three-choice row stays a button group.
+    let html = render_field(catalog(vec![row("site.rows")]).site.rows[0].clone(), false);
+    assert!(
+        html.contains("aria-pressed") && !html.contains("role=\"switch\""),
+        "{html}"
+    );
+}
