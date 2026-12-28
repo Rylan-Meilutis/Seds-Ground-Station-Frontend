@@ -125,6 +125,8 @@ fn send(request: Request) {
     static WORKER: Mutex<Option<std::sync::mpsc::Sender<Request>>> = Mutex::new(None);
     let mut worker = WORKER.lock().unwrap_or_else(|e| e.into_inner());
     if worker.as_ref().is_some_and(|tx| tx.send(request).is_ok()) {
+        #[cfg(test)]
+        platform::SENT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         return;
     }
     let (tx, rx) = std::sync::mpsc::channel::<Request>();
@@ -136,6 +138,8 @@ fn send(request: Request) {
             }
         });
     if spawned.is_ok() && tx.send(request).is_ok() {
+        #[cfg(test)]
+        platform::SENT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         *worker = Some(tx);
     }
 }
@@ -172,10 +176,21 @@ mod platform {
     #[cfg(test)]
     pub(super) static DONE: std::sync::Mutex<Vec<super::Request>> =
         std::sync::Mutex::new(Vec::new());
+    /// Signalled after each request the worker carried out (tests).
+    #[cfg(test)]
+    pub(super) static APPLIED: std::sync::Condvar = std::sync::Condvar::new();
+    /// How many requests were queued for the worker (tests).
+    #[cfg(test)]
+    pub(super) static SENT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
     pub(super) fn apply(_request: super::Request) {
         #[cfg(test)]
-        DONE.lock().unwrap().push(_request);
+        {
+            DONE.lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push(_request);
+            APPLIED.notify_all();
+        }
     }
 }
 
@@ -201,17 +216,27 @@ mod tests {
         );
     }
 
-    /// What the worker carried out since `from`, once it has caught up.
-    fn done_after(from: usize, expected: usize) -> Vec<Request> {
-        for _ in 0..200 {
-            let done = platform::DONE.lock().unwrap();
-            if done.len() >= from + expected {
-                return done[from..].to_vec();
-            }
-            drop(done);
-            std::thread::sleep(std::time::Duration::from_millis(5));
+    /// Waits until the worker has carried out every request queued so far
+    /// (an earlier test's included) and returns all it carried out. Taken
+    /// at a test's start and end, the window holds that test's requests only.
+    fn settled() -> Vec<Request> {
+        use std::sync::atomic::Ordering;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        let mut done = platform::DONE.lock().unwrap_or_else(|e| e.into_inner());
+        while done.len() < platform::SENT.load(Ordering::SeqCst) {
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            assert!(!left.is_zero(), "the worker never caught up");
+            done = platform::APPLIED
+                .wait_timeout(done, left)
+                .unwrap_or_else(|e| e.into_inner())
+                .0;
         }
-        platform::DONE.lock().unwrap()[from..].to_vec()
+        done.clone()
+    }
+
+    /// What the worker carried out since `from` (a `settled` length).
+    fn done_after(from: usize) -> Vec<Request> {
+        settled()[from..].to_vec()
     }
 
     #[test]
@@ -244,12 +269,12 @@ mod tests {
     fn starts_and_stops_reach_the_platform_in_order() {
         let _turn = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         signed_out();
-        let from = platform::DONE.lock().unwrap().len();
+        let from = settled().len();
         for _ in 0..50 {
             on("voice");
             signed_out();
         }
-        let done = done_after(from, 100);
+        let done = done_after(from);
         assert_eq!(done.len(), 100);
         for pair in done.chunks(2) {
             assert_eq!(pair, [Request::Start, Request::Stop]);
@@ -262,13 +287,13 @@ mod tests {
     fn a_call_asks_for_its_service_again_when_the_app_resumes() {
         let _turn = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         signed_out();
-        let from = platform::DONE.lock().unwrap().len();
+        let from = settled().len();
         resumed();
         on("voice");
         resumed();
         signed_out();
         assert_eq!(
-            done_after(from, 3),
+            done_after(from),
             [Request::Start, Request::Start, Request::Stop]
         );
     }
