@@ -342,6 +342,10 @@ pub(in crate::telemetry_dashboard) fn CommandConfirmation() -> Element {
 }
 
 #[cfg(test)]
+#[path = "fill_zero_confirm_tests.rs"]
+mod fill_zero_confirm_tests;
+
+#[cfg(test)]
 mod retired_dialog_tests {
     use super::*;
 
