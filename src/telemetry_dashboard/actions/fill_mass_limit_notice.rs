@@ -5,7 +5,9 @@
 //! confirmation come from the station; a station without the field shows
 //! nothing. While the limit is ignored, every page says so in red. When the
 //! station says the limit cannot be watched (its `note`: the cell is dead or
-//! frozen), that shows too, also while nothing is locked.
+//! frozen), that shows too, also while nothing is locked. While the station
+//! locks Nitrous it offers its reopen button ("Allow Nitrous again"), grey with
+//! its reason until the station says the mass allows it.
 use super::auth;
 use super::layout::ThemeConfig;
 use super::sequence_progress_host::StatusObservation;
@@ -27,6 +29,51 @@ pub(in crate::telemetry_dashboard) struct Switch {
     /// What a press asks the station for: `{"ignore": ignore}`.
     pub ignore: bool,
     pub confirm: Option<Confirm>,
+    /// The station's `available` (true when it does not say): otherwise the
+    /// switch is shown disabled with `unavailable_reason`.
+    pub available: bool,
+    pub unavailable_reason: Option<String>,
+}
+
+/// The station's reopen button (`fill_mass_limit.reopen`) while it is `shown`.
+#[derive(Clone, Debug, PartialEq)]
+pub(in crate::telemetry_dashboard) struct Reopen {
+    pub label: String,
+    pub path: String,
+    pub permission: String,
+    /// Only when the station says so: otherwise shown disabled with the reason.
+    pub available: bool,
+    pub unavailable_reason: Option<String>,
+    pub confirm: Option<Confirm>,
+}
+
+/// One station button press: its route, body and confirmation.
+#[derive(Clone, Debug, PartialEq)]
+pub(in crate::telemetry_dashboard) struct Press {
+    pub path: String,
+    pub body: Value,
+    pub confirm: Option<Confirm>,
+}
+
+impl Switch {
+    pub(in crate::telemetry_dashboard) fn press(&self) -> Press {
+        Press {
+            path: self.path.clone(),
+            body: serde_json::json!({"ignore": self.ignore}),
+            confirm: self.confirm.clone(),
+        }
+    }
+}
+
+impl Reopen {
+    /// The station reads no body from the reopen route.
+    pub(in crate::telemetry_dashboard) fn press(&self) -> Press {
+        Press {
+            path: self.path.clone(),
+            body: serde_json::json!({}),
+            confirm: self.confirm.clone(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -39,6 +86,7 @@ pub(in crate::telemetry_dashboard) struct Notice {
     pub title: String,
     pub note: Option<String>,
     pub switch: Option<Switch>,
+    pub reopen: Option<Reopen>,
 }
 
 fn text(value: &Value) -> Option<String> {
@@ -70,6 +118,23 @@ fn switch(value: &Value, ignore: bool) -> Option<Switch> {
         } else {
             None
         },
+        available: value["available"].as_bool().unwrap_or(true),
+        unavailable_reason: text(&value["unavailable_reason"]),
+    })
+}
+
+/// The reopen button, while the station shows it. Only a station route.
+fn reopen(value: &Value) -> Option<Reopen> {
+    if value["shown"].as_bool() != Some(true) {
+        return None;
+    }
+    Some(Reopen {
+        label: text(&value["label"])?,
+        path: text(&value["path"]).filter(|path| path.starts_with("/api/"))?,
+        permission: text(&value["permission"])?,
+        available: value["available"].as_bool() == Some(true),
+        unavailable_reason: text(&value["unavailable_reason"]),
+        confirm: confirm(&value["confirm"]),
     })
 }
 
@@ -83,6 +148,7 @@ pub(in crate::telemetry_dashboard) fn notice_of(limit: &Value) -> Option<Notice>
             title: text(&limit["ignored_notice"])?,
             note,
             switch: switch(&limit["switch"], false),
+            reopen: reopen(&limit["reopen"]),
         });
     }
     if limit["refuses_open"].as_bool() == Some(true) {
@@ -92,6 +158,7 @@ pub(in crate::telemetry_dashboard) fn notice_of(limit: &Value) -> Option<Notice>
             title: text(&limit["reason"])?,
             note,
             switch: switch(&limit["switch"], true),
+            reopen: reopen(&limit["reopen"]),
         });
     }
     // Nothing locked, but the station cannot watch the limit (the 50 kg cell
@@ -102,6 +169,7 @@ pub(in crate::telemetry_dashboard) fn notice_of(limit: &Value) -> Option<Notice>
         title: note?,
         note: None,
         switch: None,
+        reopen: None,
     })
 }
 
@@ -117,7 +185,8 @@ pub(in crate::telemetry_dashboard) fn FillMassLimitNotice(
 ) -> Element {
     // The station's answer to a press, until the next status changes the field.
     let answer = use_signal(|| None::<(Value, Value)>);
-    let mut asking = use_signal(|| false);
+    // The press waiting for its confirmation.
+    let mut asking = use_signal(|| None::<Press>);
     let busy = use_signal(|| false);
     let error = use_signal(|| None::<String>);
     let current = status.read().value["fill_mass_limit"].clone();
@@ -145,16 +214,20 @@ pub(in crate::telemetry_dashboard) fn FillMassLimitNotice(
         .switch
         .clone()
         .filter(|switch| auth::can_send_command(&switch.permission));
+    let reopen = n
+        .reopen
+        .clone()
+        .filter(|reopen| auth::can_send_command(&reopen.permission));
     let send = {
         let current = current.clone();
-        move |switch: Switch| {
-            // Copies, so this closure stays `Fn` for both buttons.
+        move |press: Press| {
+            // Copies, so this closure stays `Fn` for every button.
             let (mut answer, mut asking, mut busy, mut error) = (answer, asking, busy, error);
             let current = current.clone();
             let owner = super::recording_download::ExportOwner::capture_ordinary_selected(|| true);
             let request = super::station_settings_request::post_captured::<_, Value>(
-                &switch.path,
-                &serde_json::json!({"ignore": switch.ignore}),
+                &press.path,
+                &press.body,
                 owner,
             );
             busy.set(true);
@@ -162,7 +235,7 @@ pub(in crate::telemetry_dashboard) fn FillMassLimitNotice(
             spawn(async move {
                 let reply = request.await;
                 busy.set(false);
-                asking.set(false);
+                asking.set(None);
                 match reply {
                     Ok(limit) if limit.is_object() => answer.set(Some((current, limit))),
                     Ok(_) => {}
@@ -171,6 +244,28 @@ pub(in crate::telemetry_dashboard) fn FillMassLimitNotice(
             });
         }
     };
+    let ask = {
+        let send = send.clone();
+        move |press: Press| {
+            let mut asking = asking; // A copy, so this closure stays `Fn`.
+            if press.confirm.is_some() {
+                asking.set(Some(press));
+            } else {
+                send(press);
+            }
+        }
+    };
+    // The waiting press, with the station's current texts, only while its
+    // button is still offered and available.
+    let pending = asking.read().as_ref().and_then(|asked| {
+        [
+            reopen.as_ref().filter(|r| r.available).map(Reopen::press),
+            switch.as_ref().filter(|s| s.available).map(Switch::press),
+        ]
+        .into_iter()
+        .flatten()
+        .find(|press| press.path == asked.path && press.body == asked.body)
+    });
     rsx! {
         aside {
             role: if n.ignored { "alert" } else { "status" },
@@ -186,34 +281,54 @@ pub(in crate::telemetry_dashboard) fn FillMassLimitNotice(
                     p { role: "alert", "{text}" }
                 }
             }
+            if let Some(reopen) = reopen.clone() {
+                button {
+                    r#type: "button",
+                    class: "gs-btn",
+                    "data-fill-mass-limit-reopen": "true",
+                    disabled: busy() || !reopen.available,
+                    title: reopen.unavailable_reason.clone().filter(|_| !reopen.available).unwrap_or_default(),
+                    onclick: {
+                        let ask = ask.clone();
+                        let reopen = reopen.clone();
+                        move |_| if reopen.available { ask(reopen.press()) }
+                    },
+                    "{reopen.label}"
+                }
+                if !reopen.available && let Some(reason) = reopen.unavailable_reason.as_deref() {
+                    p { "data-fill-mass-limit-reopen-reason": "true", style: "font-size:0.85em;opacity:0.9;margin:0;", "{reason}" }
+                }
+            }
             if let Some(switch) = switch.clone() {
                 button {
                     r#type: "button",
                     class: "gs-btn",
                     "data-fill-mass-limit-switch": "true",
-                    disabled: busy(),
+                    disabled: busy() || !switch.available,
+                    title: switch.unavailable_reason.clone().filter(|_| !switch.available).unwrap_or_default(),
                     onclick: {
-                        let send = send.clone();
+                        let ask = ask.clone();
                         let switch = switch.clone();
-                        move |_| {
-                            if switch.confirm.is_some() { asking.set(true); } else { send(switch.clone()); }
-                        }
+                        move |_| if switch.available { ask(switch.press()) }
                     },
                     "{switch.label}"
                 }
+                if !switch.available && let Some(reason) = switch.unavailable_reason.as_deref() {
+                    p { "data-fill-mass-limit-switch-reason": "true", style: "font-size:0.85em;opacity:0.9;margin:0;", "{reason}" }
+                }
             }
         }
-        if asking() && let Some(switch) = switch.clone() && let Some(confirm) = switch.confirm.clone() {
+        if let Some(press) = pending && let Some(confirm) = press.confirm.clone() {
             super::igt_view::ConfirmDialog {
                 id: "gs26-fill-mass-limit-confirm",
                 title: confirm.title.clone(),
                 lines: if confirm.message.is_empty() { vec![] } else { vec![confirm.message.clone()] },
                 confirm_label: confirm.button.clone(),
                 busy: busy(),
-                on_cancel: move |_| asking.set(false),
+                on_cancel: move |_| asking.set(None),
                 on_confirm: {
                     let send = send.clone();
-                    move |_| send(switch.clone())
+                    move |_| send(press.clone())
                 },
             }
         }

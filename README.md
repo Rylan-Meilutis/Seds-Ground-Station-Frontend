@@ -411,7 +411,12 @@ the limit (an account that may send Nitrous; the station's confirmation first).
 While the limit is ignored, every page shows the station's red notice, with the
 switch to turn the limit back on. When the station cannot watch the limit (the
 50 kg cell is dead or frozen), its note shows too, also while nothing is locked.
-All texts come from the station.
+While the station locks Nitrous it offers its reopen button (GroundStation26:
+"Allow Nitrous again"), shown disabled with the station's reason until the mass
+allows it; a press asks the station's confirmation, then posts the station's route.
+The switch is shown disabled with the station's reason while the station says it is
+unavailable. Both buttons need the station's permission (Nitrous); without it they
+are hidden. All texts come from the station.
 
 **Actions** is one system (`actions/actions_tab.css`): a single status area at the
 top with one line per real problem (Actions disabled, software controls off by the

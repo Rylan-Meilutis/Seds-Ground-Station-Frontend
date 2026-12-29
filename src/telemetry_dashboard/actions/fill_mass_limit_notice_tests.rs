@@ -105,5 +105,76 @@ fn a_limit_that_cannot_be_watched_says_so_also_while_nothing_is_locked() {
     status["fill_mass_limit"]["note"] = json!(note);
     let n = notice(&status).unwrap();
     assert!(!n.watch_only);
-    assert_eq!((n.title.as_str(), n.note.as_deref()), ("Refused.", Some(note)));
+    assert_eq!(
+        (n.title.as_str(), n.note.as_deref()),
+        ("Refused.", Some(note))
+    );
+}
+
+fn locked(ready: bool) -> Value {
+    let mut status = station(Value::Null, true, json!("Nitrous is locked."));
+    status["fill_mass_limit"]["release_ready"] = json!(ready);
+    status["fill_mass_limit"]["reopen"] = json!({
+        "label":"Allow Nitrous again","path":"/api/gse/fill-mass-limit/reopen",
+        "permission":"Nitrous","shown":true,"available":ready,
+        "unavailable_reason": if ready { Value::Null } else { json!("Wait for the mass to drop.") },
+        "confirm":{"title":"Allow Nitrous again?","message":"Nothing opens now.","button":"Allow Nitrous again"}});
+    status
+}
+
+#[test]
+fn the_reopen_button_is_grey_with_the_reason_until_the_station_allows_it() {
+    let reopen = notice(&locked(false)).unwrap().reopen.unwrap();
+    assert_eq!(reopen.label, "Allow Nitrous again");
+    assert!(!reopen.available);
+    assert_eq!(
+        reopen.unavailable_reason.as_deref(),
+        Some("Wait for the mass to drop.")
+    );
+    let reopen = notice(&locked(true)).unwrap().reopen.unwrap();
+    assert!(reopen.available);
+    assert_eq!(reopen.permission, "Nitrous");
+    let press = reopen.press();
+    assert_eq!(
+        (press.path.as_str(), &press.body),
+        ("/api/gse/fill-mass-limit/reopen", &json!({}))
+    );
+    assert_eq!(
+        press.confirm.map(|c| c.title),
+        Some("Allow Nitrous again?".into())
+    );
+}
+
+#[test]
+fn the_reopen_button_only_while_shown_with_station_texts_and_routes() {
+    let mut status = locked(true);
+    status["fill_mass_limit"]["reopen"]["shown"] = json!(false);
+    assert_eq!(notice(&status).unwrap().reopen, None);
+    let mut status = locked(true);
+    status["fill_mass_limit"]["reopen"]["path"] = json!("https://elsewhere.invalid/x");
+    assert_eq!(notice(&status).unwrap().reopen, None);
+    let mut status = locked(true);
+    status["fill_mass_limit"]["reopen"]["label"] = Value::Null;
+    assert_eq!(notice(&status).unwrap().reopen, None);
+    // No `available` from the station: not available.
+    let mut status = locked(true);
+    status["fill_mass_limit"]["reopen"]["available"] = Value::Null;
+    assert!(!notice(&status).unwrap().reopen.unwrap().available);
+}
+
+#[test]
+fn the_switch_is_grey_with_the_station_reason_while_unavailable() {
+    let mut status = station(Value::Null, true, json!("Refused."));
+    // A station without the field: as before.
+    assert!(notice(&status).unwrap().switch.unwrap().available);
+    status["fill_mass_limit"]["switch"]["available"] = json!(false);
+    status["fill_mass_limit"]["switch"]["unavailable_reason"] =
+        json!("Only while it locks Nitrous or during a fill.");
+    let switch = notice(&status).unwrap().switch.unwrap();
+    assert!(!switch.available);
+    assert_eq!(
+        switch.unavailable_reason.as_deref(),
+        Some("Only while it locks Nitrous or during a fill.")
+    );
+    assert_eq!(switch.press().body, json!({"ignore": true}));
 }

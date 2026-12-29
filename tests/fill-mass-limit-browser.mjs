@@ -1,4 +1,5 @@
-// The station's fill mass limit (GSE status `fill_mass_limit`): its note while
+// The station's fill mass limit (GSE status `fill_mass_limit`): the reopen button
+// (grey with its reason, then confirmed POST), the switch grey while unavailable, its note while
 // the limit cannot be watched (also unlocked), the reason and note while it refuses to open, its switch behind its own confirmation (Cancel
 // posts nothing), the red "ignored" notice on every page, the switch back without a
 // question, no switch for a viewer, nothing from a station without the field.
@@ -79,9 +80,33 @@ const test=async({server,origin,browser,session,dashboardLayout,setPolicy,setGse
   assert.equal(await dialogs.count(),0,'turning the limit back on asks nothing');
   assert.deepEqual(posts,[{ignore:true},{ignore:false}]);
   await page.waitForFunction(()=>document.querySelector('[data-fill-mass-limit]')?.dataset.fillMassLimit==='refuses-open',null,{timeout:10000});
+  // Locked: the station's reopen button, grey with its reason until the mass allows it.
+  const reopenConfirm={title:'Allow Nitrous again?',message:'Nitrous opens are allowed again; nothing opens now.',button:'Allow Nitrous again'};
+  const lockedAt=(ready)=>({...limit(false),release_ready:ready,reason:ready?'The mass is now below 8.7 kg; press Allow Nitrous again.':'Nitrous is locked until the mass drops.',
+   switch:{...limit(false).switch,available:false,unavailable_reason:'The fill mass limit can be ignored only while it locks Nitrous or during a fill.'},
+   reopen:{label:'Allow Nitrous again',path:'/api/gse/fill-mass-limit/reopen',permission:'Nitrous',shown:true,available:ready,unavailable_reason:ready?null:'Nitrous can be allowed again once the 50 kg cell reads below 8.7 kg for 3 s.',confirm:reopenConfirm}});
+  const reopens=[];
+  await context.route('**/api/gse/fill-mass-limit/reopen',async route=>{reopens.push(route.request().headers()['authorization']||'');current={...limit(false),locked:false,refuses_open:false,reason:null,note:null,switch:{...limit(false).switch,available:true}};setGse(status());await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(current)});});
+  current=lockedAt(false);setGse(status());
+  const reopen=page.locator('[data-fill-mass-limit-reopen]');await reopen.waitFor({timeout:10000});
+  assert.equal(await reopen.innerText(),'Allow Nitrous again');
+  assert.equal(await reopen.isDisabled(),true,'grey until the mass allows it');
+  assert.match(await notice.innerText(),/below 8\.7 kg for 3 s/);
+  assert.equal(await page.locator('[data-fill-mass-limit-switch]').isDisabled(),true,'the switch is grey while the station says so');
+  assert.match(await notice.innerText(),/can be ignored only while it locks Nitrous/);
+  current=lockedAt(true);setGse(status());
+  await page.waitForFunction(()=>document.querySelector('[data-fill-mass-limit-reopen]')?.disabled===false,null,{timeout:10000});
+  await reopen.click();
+  assert.equal(await dialogs.count(),1,'the station confirmation shows');
+  assert.equal(await dialogs.first().locator('h2').innerText(),reopenConfirm.title);
+  await dialogs.first().getByRole('button',{name:'Cancel'}).click();
+  await page.waitForTimeout(400);assert.deepEqual(reopens,[],'Cancel posts nothing');
+  await reopen.click();await dialogs.first().getByRole('button',{name:reopenConfirm.button}).click();
+  await page.waitForFunction(()=>!document.querySelector('[data-fill-mass-limit-reopen]'),null,{timeout:10000});
+  assert.equal(reopens.length,1,'one POST');assert.match(reopens[0],/ui-token/,'with the session token');
   assert.deepEqual(errors,[],'page errors');
   await context.close();
-  console.log('PASS fill-mass-limit: cannot-be-watched note while unlocked, station reason and note, confirmed ignore, red on every page, switch back without asking, hidden for a viewer');
+  console.log('PASS fill-mass-limit: reopen grey with its reason then confirmed POST, switch grey while unavailable, cannot-be-watched note while unlocked, station reason and note, confirmed ignore, red on every page, switch back without asking, hidden for a viewer');
  }finally{await browser.close();server.closeAllConnections?.();await new Promise(r=>server.close(r));}
 };
 await new AsyncFunction('__import','assert','fs','http','path','process','test',body.replaceAll('import(','__import(')+'\nawait test({server,origin,browser,session,dashboardLayout,setPolicy:p=>{actionPolicy=p;},setGse:g=>{gseStatus=g;}});')(name=>import(name),assert,fs,http,path,process,test);
