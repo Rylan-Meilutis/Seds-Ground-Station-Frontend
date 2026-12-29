@@ -72,14 +72,22 @@ or closes.
 - Key: `gs26_window_v1` in `storage.json` (above), a JSON object
   `{"maximized": bool, "position": [x, y], "width": w, "height": h}`. The size
   is the window's content in logical pixels (the same on any display scale).
-  The position is the window's top-left corner in the system's desktop
-  coordinates: points on macOS, physical pixels on Windows and Linux. Wayland
-  reports no window position, so there only the size is kept.
+  The position is in the system's desktop coordinates: points on macOS,
+  physical pixels on Windows and Linux. It is the corner the window is
+  created from, so a relaunch lands exactly where the window was: the content
+  area's top-left on macOS (below the title bar), the outer frame's top-left
+  on Windows and Linux. On macOS the content size is read from the window
+  frame minus the title bar, because the webview replaces the view whose size
+  tao reports. Wayland reports no window position, so there only the size is
+  kept.
 - Only the un-maximised geometry is stored: maximising keeps the last normal
   size and place, so leaving maximised after a relaunch lands there. A
-  minimised or fullscreen window changes nothing.
-- Saved shortly (0.6 s) after the window stops moving or resizing and when it
-  closes. It is a device setting, not a station one: it is also saved during a
+  minimised or fullscreen window changes nothing. macOS has no separate
+  maximised state: tao reports a zoomed window (green button, or a frame
+  exactly equal to the screen's usable area) as maximised; a window dragged
+  to nearly full screen is saved as a normal window.
+- Saved shortly (0.6 s) after the window stops moving or resizing, when it
+  closes and when the app quits (Cmd-Q). It is a device setting, not a station one: it is also saved during a
   demo or replay (it bypasses the local-station scratch overlay).
 - On launch the saved place is checked against the monitors connected now.
   If the middle of the title bar is on no monitor (a monitor was unplugged,

@@ -235,3 +235,139 @@ fn stored_entry_round_trips_and_launch_seeds_it() {
         "fullscreen is not a normal rect"
     );
 }
+
+/// A modelled platform window: how tao's builder turns a restore rect into a
+/// real window, and what that window then reports.
+struct ModelWindow {
+    frame: PositionFrame,
+    /// Title bar height and side/bottom border, desktop units.
+    title_bar: i32,
+    border: i32,
+    /// Desktop units per logical pixel.
+    scale: f64,
+}
+
+impl ModelWindow {
+    /// macOS: the builder takes the content rect; logical points; the
+    /// webview replaced tao's view, so `inner_size` stays at `stale`.
+    fn macos() -> Self {
+        Self {
+            frame: PositionFrame::Inner,
+            title_bar: 32,
+            border: 0,
+            scale: 1.0,
+        }
+    }
+
+    /// Windows at 150 %: the builder places the outer frame, which includes
+    /// invisible resize borders and the title bar (physical pixels).
+    fn windows() -> Self {
+        Self {
+            frame: PositionFrame::Outer,
+            title_bar: 45,
+            border: 11,
+            scale: 1.5,
+        }
+    }
+
+    /// Linux (X11, server-side decorations): the builder moves the frame.
+    fn linux() -> Self {
+        Self {
+            frame: PositionFrame::Outer,
+            title_bar: 37,
+            border: 1,
+            scale: 1.0,
+        }
+    }
+
+    /// The window the builder makes for `rect` and the operator then resized
+    /// to `content` (logical), as the platform reports it.
+    fn open(&self, rect: RestoreRect, content: (f64, f64), stale: (f64, f64)) -> Observed {
+        let (x, y) = rect.position.unwrap();
+        let (outer, inner) = match self.frame {
+            PositionFrame::Inner => ((x, y - self.title_bar), (x, y)),
+            PositionFrame::Outer => ((x, y), (x + self.border, y + self.title_bar)),
+        };
+        let extra_w = f64::from(2 * self.border) / self.scale;
+        let extra_h = f64::from(self.title_bar + self.border) / self.scale;
+        Observed {
+            outer_position: Some(outer),
+            inner_position: Some(inner),
+            outer_size: (content.0 + extra_w, content.1 + extra_h),
+            inner_size: match self.frame {
+                PositionFrame::Inner => stale,
+                PositionFrame::Outer => content,
+            },
+        }
+    }
+}
+
+#[test]
+fn restore_of_save_is_the_same_window_on_every_platform() {
+    let primary_hidpi = Monitor {
+        scale: 1.5,
+        ..PRIMARY
+    };
+    for (name, model, monitor) in [
+        ("macos", ModelWindow::macos(), PRIMARY),
+        ("windows", ModelWindow::windows(), primary_hidpi),
+        ("linux", ModelWindow::linux(), PRIMARY),
+    ] {
+        let mut rect = RestoreRect {
+            position: Some((200, 150)),
+            width: 1000.0,
+            height: 700.0,
+        };
+        // Several relaunches: no drift in position or size.
+        for launch in 0..4 {
+            let window = model.open(rect, (rect.width, rect.height), (1210.0, 786.0));
+            let saved = geometry_to_save(window, model.frame);
+            assert_eq!(saved, rect, "{name} launch {launch}");
+            let entry = stored(SavedWindow {
+                maximized: false,
+                position: saved.position,
+                width: saved.width,
+                height: saved.height,
+            });
+            let next = decide(Some(&entry), false, &[monitor], Some(monitor));
+            assert_eq!(next.mode, LaunchMode::Normal, "{name}");
+            assert_eq!(next.restore, rect, "{name} launch {launch}");
+            rect = next.restore;
+        }
+    }
+}
+
+#[test]
+fn user_resize_is_saved_even_when_the_reported_inner_size_is_stale() {
+    // macOS: opened at the default 1210x786, then drag-resized to 900x600.
+    let model = ModelWindow::macos();
+    let opened = RestoreRect {
+        position: Some((151, 98)),
+        width: 1210.0,
+        height: 786.0,
+    };
+    let window = model.open(opened, (900.0, 600.0), (1210.0, 786.0));
+    let saved = geometry_to_save(window, PositionFrame::Inner);
+    assert_eq!((saved.width, saved.height), (900.0, 600.0));
+    assert_eq!(saved.position, Some((151, 98)));
+    // Windows and Linux report the inner size correctly.
+    for model in [ModelWindow::windows(), ModelWindow::linux()] {
+        let window = model.open(opened, (900.0, 600.0), (0.0, 0.0));
+        let saved = geometry_to_save(window, model.frame);
+        assert_eq!((saved.width, saved.height), (900.0, 600.0));
+        assert_eq!(saved.position, Some((151, 98)));
+    }
+}
+
+#[test]
+fn inner_frame_without_positions_falls_back_to_the_reported_size() {
+    let observed = Observed {
+        outer_position: None,
+        inner_position: None,
+        outer_size: (1000.0, 732.0),
+        inner_size: (1000.0, 700.0),
+    };
+    let saved = geometry_to_save(observed, PositionFrame::Inner);
+    assert_eq!(saved.position, None);
+    assert_eq!((saved.width, saved.height), (1000.0, 700.0));
+}

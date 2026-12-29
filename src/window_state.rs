@@ -14,6 +14,15 @@
 //! described in the same desktop coordinates, so the checks compare like with
 //! like on mixed-DPI and multi-monitor setups.
 //!
+//! Frames: the position saved is the one the window builder takes back, so
+//! a relaunch lands exactly where the window was ([`geometry_to_save`]). On
+//! macOS tao creates the window from its content rectangle, so the content
+//! (inner) top-left is saved; on Windows and Linux the builder places the
+//! outer frame, so the outer top-left is saved. On macOS the webview replaces
+//! tao's content view, after which tao's `inner_size` keeps reporting the
+//! creation size, so the content size is taken from the window frame minus
+//! the title bar instead.
+//!
 //! The decision is [`decide`], a pure function; [`use_window_state_saver`]
 //! records the window while it runs.
 
@@ -194,6 +203,55 @@ fn showing_monitor(position: (i32, i32), width: f64, monitors: &[Monitor]) -> Op
     })
 }
 
+/// Which window frame the platform's window builder positions, and so which
+/// one is saved.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum PositionFrame {
+    /// The content (inner) top-left: macOS.
+    Inner,
+    /// The outer frame's top-left: Windows and Linux.
+    Outer,
+}
+
+/// What the running window reports: positions in desktop coordinates, sizes
+/// in logical pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Observed {
+    pub outer_position: Option<(i32, i32)>,
+    pub inner_position: Option<(i32, i32)>,
+    pub outer_size: (f64, f64),
+    pub inner_size: (f64, f64),
+}
+
+/// The un-maximised geometry to store for `observed`, in the frame the
+/// builder takes back. With [`PositionFrame::Inner`] (macOS, where desktop
+/// units are logical points) the content height is the frame height minus
+/// the title bar (inner top minus outer top) and the width is the frame
+/// width, because the reported inner size is stale there.
+pub(crate) fn geometry_to_save(observed: Observed, frame: PositionFrame) -> RestoreRect {
+    match frame {
+        PositionFrame::Outer => RestoreRect {
+            position: observed.outer_position,
+            width: observed.inner_size.0,
+            height: observed.inner_size.1,
+        },
+        PositionFrame::Inner => {
+            let (width, height) = match (observed.outer_position, observed.inner_position) {
+                (Some(outer), Some(inner)) => {
+                    let title_bar = f64::from(inner.1 - outer.1).max(0.0);
+                    (observed.outer_size.0, observed.outer_size.1 - title_bar)
+                }
+                _ => observed.inner_size,
+            };
+            RestoreRect {
+                position: observed.inner_position,
+                width,
+                height,
+            }
+        }
+    }
+}
+
 /// A default un-maximised size, centred on `monitor` when one is known.
 fn default_restore(monitor: Option<Monitor>) -> RestoreRect {
     let Some(monitor) = monitor else {
@@ -311,6 +369,43 @@ mod desktop {
         }
     }
 
+    /// The frame tao's window builder positions on this platform.
+    const BUILDER_FRAME: PositionFrame = if cfg!(target_os = "macos") {
+        PositionFrame::Inner
+    } else {
+        PositionFrame::Outer
+    };
+
+    /// A physical position in desktop coordinates (see the module notes).
+    fn desktop_position(position: PhysicalPosition<i32>, scale: f64) -> (i32, i32) {
+        if cfg!(target_os = "macos") {
+            let position = position.to_logical::<f64>(scale);
+            (position.x.round() as i32, position.y.round() as i32)
+        } else {
+            (position.x, position.y)
+        }
+    }
+
+    fn observe(window: &Window) -> Observed {
+        let scale = window.scale_factor();
+        let outer_size = window.outer_size().to_logical::<f64>(scale);
+        let inner_size = window.inner_size().to_logical::<f64>(scale);
+        Observed {
+            outer_position: window
+                .outer_position()
+                .ok()
+                .map(|position| desktop_position(position, scale)),
+            // Only the inner frame is saved on macOS; Windows' inner_position
+            // panics when the window cannot report it, so it is not asked.
+            inner_position: (BUILDER_FRAME == PositionFrame::Inner)
+                .then(|| window.inner_position().ok())
+                .flatten()
+                .map(|position| desktop_position(position, scale)),
+            outer_size: (outer_size.width, outer_size.height),
+            inner_size: (inner_size.width, inner_size.height),
+        }
+    }
+
     /// Folds the window's current state into what is saved. Minimised and
     /// fullscreen windows change nothing; a maximised one keeps the last
     /// un-maximised geometry.
@@ -330,19 +425,11 @@ mod desktop {
         if window.is_maximized() {
             saved.maximized = true;
         } else {
-            let scale = window.scale_factor();
-            let size = window.inner_size().to_logical::<f64>(scale);
+            let restore = geometry_to_save(observe(window), BUILDER_FRAME);
             saved.maximized = false;
-            saved.width = size.width;
-            saved.height = size.height;
-            saved.position = window.outer_position().ok().map(|position| {
-                if cfg!(target_os = "macos") {
-                    let position = position.to_logical::<f64>(scale);
-                    (position.x.round() as i32, position.y.round() as i32)
-                } else {
-                    (position.x, position.y)
-                }
-            });
+            saved.position = restore.position;
+            saved.width = restore.width;
+            saved.height = restore.height;
         }
         *current = Some(saved);
     }
@@ -358,7 +445,8 @@ mod desktop {
     }
 
     /// Records the app window while it runs: debounced after moves, resizes
-    /// and maximise changes, and at once when it closes.
+    /// and maximise changes (tao reports a user's drag-resize as `Resized`
+    /// and a drag as `Moved`), and at once when it closes or the app quits.
     pub(crate) fn use_window_state_saver() {
         let context = dioxus_desktop::use_window();
         let changes = use_hook({
@@ -401,7 +489,12 @@ mod desktop {
                     }
                     _ => {}
                 },
-                Event::LoopDestroyed => save(),
+                // Quitting the app (Cmd-Q) ends the loop without a close
+                // request; the window still answers here.
+                Event::LoopDestroyed => {
+                    record(&context.window);
+                    save();
+                }
                 _ => {}
             }
         });
