@@ -177,11 +177,11 @@
       "sha256": "91e0351e88c681f7d68617bd83ddb339319551f5cf139e13fb8668925ec61318"
     },
     {
-      "bytes": 157,
+      "bytes": 704,
       "media_type": "application/json",
       "path": "config/station/fill_targets.json",
       "route": "/api/fill_targets",
-      "sha256": "f7a2656485c6dedb72695df1bf5c7c1ea79e72bebb9981bb9f294d02bbcfdf4d"
+      "sha256": "088d9dcc16dd09a2dedaafbd1789add23a40e3cba440db0bbad8eb330cf08b1a"
     },
     {
       "bytes": 16,
@@ -219,11 +219,11 @@
       "sha256": "b9e73929b676999e847b3b3b9ea2a8b246bc8d4a9f6d723e438d85012aa8455b"
     },
     {
-      "bytes": 112073,
+      "bytes": 114450,
       "media_type": "application/json",
       "path": "config/station/safety_about.json",
       "route": "/api/safety/about",
-      "sha256": "7378c37a3150ff07b8c97de0586cd2000483a2a10522e07a5b8a99ff1be1a500"
+      "sha256": "f089d578fabf1cfa400df3fb31bbfe0397e3e0647c006ea6ce961f719a30da0d"
     },
     {
       "bytes": 11848,
