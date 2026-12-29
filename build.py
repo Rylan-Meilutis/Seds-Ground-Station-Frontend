@@ -2602,10 +2602,32 @@ def _android_signing_settings(frontend_dir: Path) -> dict[str, str]:
     return settings
 
 
+# Lowest Android target API the app may be built for. Google Play requires 36
+# and older targets are deprecated, so ANDROID_TARGET_SDK may raise the target
+# but never lower it, and compileSdk must be at least the target.
+ANDROID_MIN_TARGET_SDK = 36
+
+
 def _android_sdk_levels() -> tuple[int, int, int]:
     min_sdk = int(os.environ.get("ANDROID_MIN_SDK", "24").strip() or "24")
-    target_sdk = int(os.environ.get("ANDROID_TARGET_SDK", "36").strip() or "36")
+    default_target = str(ANDROID_MIN_TARGET_SDK)
+    target_sdk = int(os.environ.get("ANDROID_TARGET_SDK", default_target).strip() or default_target)
     compile_sdk = int(os.environ.get("ANDROID_COMPILE_SDK", str(target_sdk)).strip() or str(target_sdk))
+    if target_sdk < ANDROID_MIN_TARGET_SDK:
+        print(
+            f"Error: ANDROID_TARGET_SDK={target_sdk} is below the minimum target API "
+            f"{ANDROID_MIN_TARGET_SDK} (Google Play requires it; older targets are deprecated). "
+            f"Unset it or use {ANDROID_MIN_TARGET_SDK} or higher.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    if compile_sdk < target_sdk:
+        print(
+            f"Error: ANDROID_COMPILE_SDK={compile_sdk} is below the target API {target_sdk}; "
+            "compileSdk must be at least targetSdk. Unset it to compile against the target.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
     return min_sdk, target_sdk, compile_sdk
 
 
@@ -7178,8 +7200,8 @@ def print_usage(exit_code: int = 1) -> None:
     print("  ANDROID_KEY_PASSWORD=...          # defaults from macOS Keychain service gs26-android-key-pass")
     print("  ANDROID_KEYSTORE_TYPE=...         # defaults to JKS")
     print("  ANDROID_MIN_SDK=...               # defaults to 24")
-    print("  ANDROID_TARGET_SDK=...            # defaults to 36")
-    print("  ANDROID_COMPILE_SDK=...           # defaults to ANDROID_TARGET_SDK")
+    print(f"  ANDROID_TARGET_SDK=...            # defaults to {ANDROID_MIN_TARGET_SDK}; lower values are refused")
+    print("  ANDROID_COMPILE_SDK=...           # defaults to ANDROID_TARGET_SDK; below it is refused")
     print("")
     print("Development provisioning profile path:")
     print(f"  {DEVELOPMENT_MOBILEPROVISION_REL} or installed Xcode-managed profile")

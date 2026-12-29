@@ -52,7 +52,10 @@ Store minimums the release checks:
   macOS 27 image the Apple silicon DMG is made with `diskutil image` (APFS
   volume), since `hdiutil create` is deprecated there; the Intel DMG stays
   HFS+ from `hdiutil`.
-- **Google Play:** target API 36, and 16 KB page support for every 64-bit
+- **Google Play:** target API 36 or higher (older targets are deprecated).
+  `build.py` refuses `ANDROID_TARGET_SDK` below 36 or `ANDROID_COMPILE_SDK`
+  below the target, and `tests/test_android_alignment.py` fails if the Wear OS
+  app's `targetSdk` drops below 36. Also 16 KB page support for every 64-bit
   native library (NDK r28c plus `-z max-page-size=16384`). The release APK
   and the Play AAB both go through `scripts/check_android_alignment.py
   --release`, which also requires stripped native libraries (no `.debug_*`
