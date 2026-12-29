@@ -864,19 +864,13 @@ impl BoardAbortSnapshot {
         {
             return;
         }
+        let declared = policy.command_flags.clone();
         for control in &mut policy.controls {
-            if policy.local_phase_controls
-                && matches!(
-                    control.cmd.as_str(),
-                    "AdvanceFlightState" | "RewindFlightState"
-                )
-            {
+            let flags = crate::control_flags::resolve_in(declared.as_ref(), &control.cmd);
+            if policy.local_phase_controls && flags.phase_step {
                 continue;
             }
-            if matches!(
-                control.cmd.as_str(),
-                "Launch" | "GroundStationLaunch" | "AdvanceFlightState" | "RewindFlightState"
-            ) {
+            if flags.blocked_by_board_abort {
                 control.enabled = false;
                 control.blink = BlinkMode::None;
             }

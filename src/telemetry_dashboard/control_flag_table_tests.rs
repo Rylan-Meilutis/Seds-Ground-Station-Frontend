@@ -341,15 +341,42 @@ fn allowed(cmds: impl Iterator<Item = &'static str>) -> Value {
     json!(cmds.collect::<Vec<_>>())
 }
 
-/// How the decisions are reached (one way before the station declared flags).
-pub(super) struct Inputs;
+/// Where the decisions take each command's flags from.
+pub(super) enum Inputs {
+    /// No declaration: a station that sends no `command_flags` (and the
+    /// policy before one arrives); the app's built-in table.
+    Undeclared,
+    /// The station's declaration, as its action policy serves it (contract
+    /// fixture `action-policy/get`).
+    Station(Value),
+    /// A declaration naming no emergency command: ignored, so ABORT is never
+    /// locked out.
+    WithoutEmergency,
+}
 
 impl Inputs {
+    fn declaration(&self) -> Option<Value> {
+        match self {
+            Self::Undeclared => None,
+            Self::Station(flags) => Some(flags.clone()),
+            Self::WithoutEmergency => Some(json!({"Pilot": {"bypass_proxy": true}})),
+        }
+    }
     fn policy(&self, value: &Value) -> ActionPolicyMsg {
-        decode_policy(value)
+        let mut value = value.clone();
+        if let (Some(flags), Some(object)) = (self.declaration(), value.as_object_mut()) {
+            object.insert("command_flags".into(), flags);
+        }
+        decode_policy(&value)
+    }
+    fn flags(&self, cmd: &str) -> crate::control_flags::ControlFlags {
+        let declared = self
+            .declaration()
+            .map(|flags| serde_json::from_value(flags).expect("command_flags decode"));
+        crate::control_flags::resolve_in(declared.as_ref(), cmd)
     }
     fn can_send(&self, status: &SessionStatus, cmd: &str) -> bool {
-        crate::auth::can_send_command_for_status(status, cmd)
+        crate::auth::can_send_command_with_flags(status, cmd, &self.flags(cmd))
     }
     fn authority(
         &self,
@@ -470,13 +497,39 @@ pub(super) fn recorded() -> Value {
     serde_json::from_str(&text).expect("before-table fixture is JSON")
 }
 
+fn station_declaration() -> Value {
+    let flags = crate::backend_contract::fixture("action-policy/get")["command_flags"].clone();
+    assert!(flags.is_object(), "the station declares command_flags");
+    flags
+}
+
 #[test]
 fn control_flag_table_matches_the_recorded_before_table() {
-    let now = table(&Inputs);
+    let now = table(&Inputs::Undeclared);
     if std::env::var_os("CONTROL_FLAG_TABLE_WRITE").is_some() {
         let path = fixture_path();
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, serde_json::to_string_pretty(&now).unwrap() + "\n").unwrap();
     }
-    assert_eq!(now, recorded(), "a command decision changed");
+    assert_eq!(now, recorded(), "a command decision changed without flags");
+}
+
+#[test]
+fn the_stations_declared_flags_give_the_recorded_before_table() {
+    assert_eq!(
+        table(&Inputs::Station(station_declaration())),
+        recorded(),
+        "a command decision changed with the station's flags"
+    );
+}
+
+#[test]
+fn a_declaration_without_an_emergency_command_gives_the_recorded_before_table() {
+    assert_eq!(table(&Inputs::WithoutEmergency), recorded());
+}
+
+#[test]
+fn the_websocket_policy_frame_declares_the_same_flags() {
+    let frame = crate::backend_contract::fixture("websocket/action-policy");
+    assert_eq!(frame["data"]["command_flags"], station_declaration());
 }
