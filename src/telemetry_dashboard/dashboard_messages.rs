@@ -200,6 +200,10 @@ pub struct ActionPolicyMsg {
     #[serde(default)]
     pub hitl_launch_reset: Option<HitlLaunchResetWarning>,
     pub controls: Vec<ActionControl>,
+    /// The station's per-command flags (`crate::control_flags`); absent from
+    /// a station that does not declare them.
+    #[serde(default)]
+    pub command_flags: Option<crate::control_flags::CommandFlags>,
 }
 
 /// The station's HITL valve-press warning (to-do 413).
@@ -237,7 +241,12 @@ impl ActionPolicyMsg {
             station_recovery: None,
             hitl_launch_reset: None,
             controls: Vec::new(),
+            command_flags: None,
         }
+    }
+    /// `cmd`'s flags under this policy's declaration.
+    pub(crate) fn command_flags(&self, cmd: &str) -> crate::control_flags::ControlFlags {
+        crate::control_flags::resolve_in(self.command_flags.as_ref(), cmd)
     }
 }
 

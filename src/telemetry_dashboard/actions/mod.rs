@@ -10,6 +10,7 @@ pub(super) mod auto_vent_notice;
 pub(super) mod blink;
 pub(super) mod command_confirmation;
 pub(super) mod command_owner;
+pub(super) mod control_flag_fallback;
 pub(super) mod control_progress;
 pub(super) mod disabled_reason;
 pub(super) mod fill_mass_limit_notice;

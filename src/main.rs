@@ -5,6 +5,7 @@ mod app_visibility;
 mod auth;
 #[cfg(test)]
 mod backend_contract;
+mod control_flags;
 mod debug_log;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 #[path = "native_app_icon/desktop.rs"]

@@ -215,6 +215,7 @@ mod dashboard_messages;
 pub use dashboard_messages::*;
 #[cfg(test)]
 mod control_flag_table_tests;
+pub(crate) use actions::control_flag_fallback::fallback as control_flag_fallback;
 
 pub(crate) use network_metrics::FrontendNetworkMetrics;
 use network_metrics::{

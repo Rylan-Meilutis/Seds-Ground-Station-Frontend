@@ -797,6 +797,36 @@ press shows that dialog (the one dialog of the press; it replaces the layout's
 (`{"cmd", "confirm"}` on the WebSocket, `{"command", "confirm"}` on
 `POST /api/command`). A `confirm` without an `id` is ignored.
 
+Optional `command_flags`, `{"<cmd>": {flags}}`: the station's per-command flags.
+The app's generic command code (account permissions, button enable, the command
+owner, the board-abort constraint) asks these flags and names no command
+(`src/control_flags.rs`). Only set flags are listed; a command without an entry
+has none:
+
+- `emergency`: the emergency stop. Sendable when `controls` does not list it,
+  and it keeps the legacy emergency authority while the station does not fence
+  commands by policy epoch.
+- `bypass_proxy`: an RRLS sends it without the primary command link.
+- `blocked_by_board_abort`: disabled while the board-abort snapshot blocks
+  Launch (the "Launch disabled: …" reason).
+- `phase_step`: that block does not apply while `local_phase_controls` is set.
+- `permission_alias`: the `allowed_commands` entry that grants it (a close
+  toggle granted by its valve's entry).
+
+```json
+"command_flags": {
+  "Abort": {"emergency": true, "bypass_proxy": true},
+  "Launch": {"blocked_by_board_abort": true},
+  "AdvanceFlightState": {"blocked_by_board_abort": true, "phase_step": true},
+  "NitrogenClose": {"permission_alias": "Nitrogen"}
+}
+```
+
+Without `command_flags` (an older station, or before the first policy
+arrives), or with a declaration that names no `emergency` command, the app
+uses its built-in table (`actions/control_flag_fallback.rs`), which equals
+GroundStation26's declaration, so the emergency stop is never locked out.
+
 ### `GET /api/fill_targets`
 
 Response type:

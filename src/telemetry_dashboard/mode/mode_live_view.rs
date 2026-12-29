@@ -99,6 +99,7 @@ pub(in crate::telemetry_dashboard) fn synchronize() {
     *BOARD_ABORT_SIGNAL.write() = BoardAbortSnapshot::default();
     ALERT_CONDITION_VIEW.write().retire_applied_context();
     *ACTION_POLICY_SIGNAL.write() = ActionPolicyMsg::default_locked();
+    crate::control_flags::declare(None);
     let Some(mut view) = MOUNTED.peek().clone() else {
         return;
     };
