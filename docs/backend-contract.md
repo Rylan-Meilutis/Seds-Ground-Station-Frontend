@@ -579,7 +579,7 @@ GroundStation26 detail: `docs/backend/station-positions.md`,
 | POST | `/api/gse/abort/clear` | `{}` → any | GSE panel, Actions | send_commands | M |
 | POST | `/api/gse/self-test-confirmation` | `{confirmed}` → any | isolation checkbox (`actions_tab.rs`) | send_commands | M |
 | POST | `/api/gse/cold-flow/start` | `{}` → any | cold flow, sequence host | send_commands | M |
-| POST | `/api/gse/cold-flow/release` | run intent → any | sequence host | send_commands | M |
+| POST | `/api/gse/cold-flow/release` | run intent → any; the Release button follows the run's live gate `sequence_progress.controls[].release: {allowed, reason}` (optional, served while the cold flow awaits its release): present, the button is drawn, disabled with the station's `reason` when `allowed` is false (a launch lock); absent (older stations), the button shows only while the run's `cold_flow_release_allowed` is true (`sequence_progress_view.rs`) | sequence host | send_commands | M |
 | POST | `/api/gse/cold-flow/override` | `{reason}` → any | GSE panel | send_commands | M |
 | POST | `/api/gse/qualification/reset` | `{}` → any | GSE panel | send_commands | M |
 | POST | `/api/gse/overpressure/acknowledge` | `{}` → any | GSE panel | send_commands | M |

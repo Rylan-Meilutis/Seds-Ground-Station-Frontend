@@ -339,6 +339,11 @@ pub struct RunControls {
     /// The nitrogen test holds pressure and offers Cold flow or Dump.
     #[serde(default)]
     pub hold_choice: Option<HoldChoice>,
+    /// Auto cold flow awaiting its release: whether opening PILOT/main is
+    /// available now, with the station's reason when not. Absent from older
+    /// stations and outside the release hold.
+    #[serde(default)]
+    pub release: Option<Gate>,
 }
 
 /// Station-provided choice at a nitrogen-test pressure hold, with reasons.
@@ -362,6 +367,7 @@ impl RunControls {
                 .into_iter()
                 .chain(choice.map(|c| &c.cold_flow))
                 .chain(choice.map(|c| &c.dump))
+                .chain(self.release.as_ref())
                 .all(|gate| gate.reason.as_ref().is_none_or(|r| r.len() <= 512))
     }
 }

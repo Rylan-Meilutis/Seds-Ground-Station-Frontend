@@ -34,6 +34,7 @@ fn live(value: Snapshot, pause: bool, resume: bool, reason: &str) -> Envelope {
             reason: None,
         },
         hold_choice: None,
+        release: None,
     }];
     header.active = vec![value];
     header
@@ -168,4 +169,61 @@ fn cancelled_run_closes_its_live_modal() {
     model.accept_envelope(0, header, 20, 20).unwrap();
     assert!(!model.panels()[0].visible, "cancel auto-closes the modal");
     assert!(model.controls(&key).is_none());
+}
+#[test]
+fn run_controls_parse_with_and_without_the_release_gate() {
+    let key = serde_json::json!({"backend_instance":"11111111111111111111111111111111","reset_epoch":"2222222222222222","run_id":"33333333333333333333333333333333"});
+    let older: RunControls = serde_json::from_value(serde_json::json!({
+        "key": key, "pause": {"allowed": true}, "resume": {"allowed": false}, "cancel": {"allowed": true}
+    }))
+    .unwrap();
+    assert!(older.release.is_none());
+    assert!(older.valid());
+    let locked: RunControls = serde_json::from_value(serde_json::json!({
+        "key": key, "pause": {"allowed": true}, "resume": {"allowed": false}, "cancel": {"allowed": true},
+        "release": {"allowed": false, "reason": "Station reason"}
+    }))
+    .unwrap();
+    assert_eq!(
+        locked.release,
+        Some(Gate {
+            allowed: false,
+            reason: Some("Station reason".into()),
+        })
+    );
+    assert!(locked.valid());
+    let mut long = locked.clone();
+    long.release = Some(Gate {
+        allowed: false,
+        reason: Some("x".repeat(513)),
+    });
+    assert!(
+        !long.valid(),
+        "the release reason is bounded like the others"
+    );
+}
+#[test]
+fn a_served_release_gate_must_allow_the_release() {
+    let mut value = super::tests::run();
+    value.kind = Kind::ColdFlow;
+    value.title = "Auto Cold Flow".into();
+    value.cold_flow_release_allowed = true;
+    let key = value.key.clone();
+    let with = |release: Option<Gate>| {
+        let mut header = live(value.clone(), true, false, "Already running");
+        header.controls[0].release = release;
+        let mut model = Model::default();
+        model.set_surface(true);
+        model.accept_envelope(0, header, 10, 10).unwrap();
+        model.can_release(&key, 11, true)
+    };
+    assert!(with(None), "no gate: the run's release flag decides");
+    assert!(with(Some(Gate {
+        allowed: true,
+        reason: None,
+    })));
+    assert!(!with(Some(Gate {
+        allowed: false,
+        reason: Some("Station reason".into()),
+    })));
 }

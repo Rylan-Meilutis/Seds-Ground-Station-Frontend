@@ -566,9 +566,14 @@ impl Model {
         }
         false
     }
+    /// The station's release flag, and its live release gate when it serves one.
     pub fn can_release(&self, key: &RunKey, now: u64, permission: bool) -> bool {
         !self.unavailable
             && !self.release_pending.contains(key)
+            && self
+                .controls(key)
+                .and_then(|c| c.release.as_ref())
+                .is_none_or(|gate| gate.allowed)
             && self
                 .panels
                 .iter()

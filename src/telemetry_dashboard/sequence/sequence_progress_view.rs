@@ -161,6 +161,20 @@ pub fn SequenceProgressView(
     let pause_reason = (!can_pause).then(|| reason(controls.as_ref().map(|c| &c.pause)));
     let resume_reason = (!can_resume).then(|| reason(controls.as_ref().map(|c| &c.resume)));
     let cancel_reason = (!can_cancel).then(|| reason(controls.as_ref().map(|c| &c.cancel)));
+    // A served release gate draws Release even when it is unavailable (with
+    // the station's reason); without one, only the run's release flag does.
+    let release_gate = controls.as_ref().and_then(|c| c.release.clone());
+    let show_release = release_gate.is_some() || panel.snapshot.cold_flow_release_allowed;
+    let release_ok = current_authority
+        && can_release_cold_flow
+        && release_gate.as_ref().is_none_or(|g| g.allowed);
+    let release_reason =
+        (!release_ok).then(|| match release_gate.as_ref().filter(|g| !g.allowed) {
+            Some(gate) => reason(Some(gate)),
+            None => local_reason
+                .clone()
+                .unwrap_or_else(|| "This session cannot release Cold Flow".into()),
+        });
     let current = panel
         .snapshot
         .current_step
@@ -255,10 +269,10 @@ pub fn SequenceProgressView(
                 footer {
                     if panel.snapshot.kind==Kind::ColdFlow && !terminal {
                         p {class:"gs26-sequence-legend","Cold Flow opens PILOT/main only. No igniter or launch countdown. Cancel closes supplies/main, then dump and vent."}
-                        if panel.snapshot.cold_flow_release_allowed {
-                            button {class:"gs26-sequence-cancel",r#type:"button",disabled:!current_authority||!can_release_cold_flow,onclick:move |_|on_release_cold_flow.call(release_key.clone()),"Cold Flow · open PILOT/main"}
-                            if !current_authority||!can_release_cold_flow {
-                                p {class:"gs26-sequence-control-reason","data-control":"cold-flow-release","Release unavailable: {local_reason.clone().unwrap_or_else(|| \"This session cannot release Cold Flow\".into())}"}
+                        if show_release {
+                            button {class:"gs26-sequence-cancel",r#type:"button",disabled:!release_ok,title:release_reason.clone().unwrap_or_default(),onclick:move |_|on_release_cold_flow.call(release_key.clone()),"Cold Flow · open PILOT/main"}
+                            if let Some(text)=&release_reason {
+                                p {class:"gs26-sequence-control-reason","data-control":"cold-flow-release","Release unavailable: {text}"}
                             }
                         }
                     }
@@ -523,6 +537,7 @@ mod tests {
                 reason: Some("Vehicle is not in a prelaunch state".into()),
             },
             hold_choice: None,
+            release: None,
         };
         #[derive(Props, Clone, PartialEq)]
         struct P {
@@ -627,5 +642,77 @@ mod tests {
         })).unwrap();
         assert!(controls.hold_choice.is_none());
         assert!(!controlled("running", true, false).contains("data-hold-choice"));
+    }
+
+    /// The cold-flow modal with the run's release flag, the station's
+    /// optional release gate, and the session's own release admission.
+    fn released(flag: bool, gate: Option<(bool, Option<&str>)>, can_release: bool) -> String {
+        let snapshot:Snapshot=serde_json::from_value(serde_json::json!({"version":1,"key":{"backend_instance":"11111111111111111111111111111111","reset_epoch":"2222222222222222","run_id":"33333333333333333333333333333333"},"revision":1,"kind":"cold_flow","outcome":"running","title":"Auto Cold Flow","message":"Isolated hold","current_step":null,"next_step":null,"steps":[],"observed_age_ms":0,"valid_for_ms":2000,"cancel_allowed":true,"cold_flow_release_allowed":flag})).unwrap();
+        let mut controls = serde_json::json!({
+            "key": snapshot.key.clone(),
+            "pause": {"allowed": true}, "resume": {"allowed": false}, "cancel": {"allowed": true}
+        });
+        if let Some((allowed, reason)) = gate {
+            controls["release"] = serde_json::json!({"allowed": allowed, "reason": reason});
+        }
+        let controls: super::super::sequence_progress_model::RunControls =
+            serde_json::from_value(controls).unwrap();
+        #[derive(Props, Clone, PartialEq)]
+        struct P {
+            snapshot: Snapshot,
+            controls: super::super::sequence_progress_model::RunControls,
+            can_release: bool,
+        }
+        fn view(p: P) -> Element {
+            let mut model = Model::default();
+            model.set_surface(true);
+            model.accept(0, p.snapshot.clone(), 0, 0).unwrap();
+            let panel = model.panels()[0].clone();
+            rsx! {SequenceProgressView{panel,now_ms:0,can_send_commands:true,cancel_api_version:Some(1),controls:Some(p.controls),can_release_cold_flow:p.can_release,on_release_cold_flow:move|_|{},on_minimize:move|_|{},on_restore:move|_|{},on_cancel:move|_|{},on_dismiss:move|_|{}}}
+        }
+        let mut dom = VirtualDom::new_with_props(
+            view,
+            P {
+                snapshot,
+                controls,
+                can_release,
+            },
+        );
+        dom.rebuild_in_place();
+        dioxus::ssr::render(&dom)
+    }
+    /// The Release button's opening tag, when it is drawn.
+    fn release_button(html: &str) -> Option<&str> {
+        let label = html.find("Cold Flow · open PILOT/main")?;
+        let start = html[..label].rfind("<button")?;
+        Some(&html[start..label])
+    }
+    #[test]
+    fn served_release_gate_draws_release_enabled_or_disabled_with_the_station_reason() {
+        let allowed = released(true, Some((true, None)), true);
+        let button = release_button(&allowed).expect("drawn while allowed");
+        assert!(!button.contains("disabled"), "{button}");
+        assert!(!allowed.contains("Release unavailable"));
+        // The station serves the flag false with the gate during a lock.
+        let locked = released(false, Some((false, Some("Station lock reason"))), false);
+        let button = release_button(&locked).expect("drawn while unavailable");
+        assert!(button.contains("disabled"), "{button}");
+        assert!(button.contains("Station lock reason"), "{button}");
+        assert!(locked.contains("Release unavailable: Station lock reason"));
+        // The gate wins over a stale flag and session admission.
+        let refused = released(true, Some((false, Some("Station lock reason"))), true);
+        assert!(release_button(&refused).unwrap().contains("disabled"));
+        assert!(refused.contains("Release unavailable: Station lock reason"));
+    }
+    #[test]
+    fn without_a_release_gate_release_follows_the_run_flag_as_before() {
+        let offered = released(true, None, true);
+        let button = release_button(&offered).expect("flag set: drawn");
+        assert!(!button.contains("disabled"), "{button}");
+        assert!(!offered.contains("Release unavailable"));
+        let session = released(true, None, false);
+        assert!(release_button(&session).unwrap().contains("disabled"));
+        assert!(session.contains("Release unavailable: This session cannot release Cold Flow"));
+        assert!(release_button(&released(false, None, true)).is_none());
     }
 }
