@@ -533,3 +533,23 @@ fn the_websocket_policy_frame_declares_the_same_flags() {
     let frame = crate::backend_contract::fixture("websocket/action-policy");
     assert_eq!(frame["data"]["command_flags"], station_declaration());
 }
+
+#[test]
+fn the_launch_capture_window_is_the_layouts_else_the_mode_values_used_before() {
+    let mut value = crate::backend_contract::fixture("replay-export/flight")["layout"].clone();
+    let window = |value: &Value| {
+        serde_json::from_value::<layout::LayoutConfig>(value.clone())
+            .expect("layout decodes")
+            .launch_capture_window_ms()
+    };
+    value
+        .as_object_mut()
+        .unwrap()
+        .remove("launch_capture_window_ms");
+    value["test_fire_mode"] = json!(true);
+    assert_eq!(window(&value), 30_000);
+    value["test_fire_mode"] = json!(false);
+    assert_eq!(window(&value), 600_000);
+    value["launch_capture_window_ms"] = json!(45_000);
+    assert_eq!(window(&value), 45_000);
+}

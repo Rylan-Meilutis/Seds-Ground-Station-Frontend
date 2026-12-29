@@ -115,7 +115,9 @@ impl<K: Ord + Clone> History<K> {
         self.identity = None;
     }
 
-    pub fn observe_launch(&mut self, identity: String, anchor: Option<i64>, test_fire: bool) {
+    /// Captures `window_ms` from the launch-clock `anchor` (the layout's
+    /// `launch_capture_window_ms`); the transport knows no station mode.
+    pub fn observe_launch(&mut self, identity: String, anchor: Option<i64>, window_ms: i64) {
         if self.identity.as_ref() != Some(&identity) {
             self.launch = None;
             self.identity = Some(identity);
@@ -129,13 +131,13 @@ impl<K: Ord + Clone> History<K> {
         if self.launch.is_some_and(|(start, _)| start == anchor) {
             return;
         }
-        self.launch(anchor, test_fire);
+        self.launch(anchor, window_ms);
     }
-    fn launch(&mut self, anchor: i64, test_fire: bool) {
+    fn launch(&mut self, anchor: i64, window_ms: i64) {
         if self.launch.is_some_and(|(start, _)| start == anchor) {
             return;
         }
-        let end = anchor.saturating_add(if test_fire { 30_000 } else { 600_000 });
+        let end = anchor.saturating_add(window_ms);
         self.launch = Some((anchor, end));
         for series in self.series.values_mut() {
             series.capture.clear();
@@ -326,7 +328,7 @@ mod tests {
     #[test]
     fn testfire_capture_is_retained_and_new_launch_resets_it() {
         let mut history = History::default();
-        history.launch(10_000, true);
+        history.launch(10_000, 30_000);
         for t in [9_999, 10_000, 40_000, 40_001, 700_000] {
             history.record("DAQ", sample(t, t as f32));
         }
@@ -334,9 +336,9 @@ mod tests {
             history.test_points(&"DAQ", true),
             vec![sample(10_000, 10_000.), sample(40_000, 40_000.)]
         );
-        history.launch(10_000, false); // Repeated snapshot cannot extend the window.
+        history.launch(10_000, 600_000); // Repeated snapshot cannot extend the window.
         assert_eq!(history.launch, Some((10_000, 40_000)));
-        history.launch(700_000, false);
+        history.launch(700_000, 600_000);
         assert_eq!(history.launch, Some((700_000, 1_300_000)));
         assert_eq!(
             history.test_points(&"DAQ", true),
@@ -346,7 +348,7 @@ mod tests {
     #[test]
     fn flight_capture_stops_at_ten_minutes_and_survives_live_expiry() {
         let mut history = History::default();
-        history.launch(0, false);
+        history.launch(0, 600_000);
         for t in [0, 600_000, 600_001, 900_000] {
             history.record("FC", sample(t, t as f32));
         }
@@ -362,7 +364,7 @@ mod tests {
     #[test]
     fn bounded_even_at_high_rate_and_sparse_gaps_are_not_filled() {
         let mut history = History::default();
-        history.launch(0, false);
+        history.launch(0, 600_000);
         for t in 0..700_000 {
             history.record(0, sample(t, (t % 123) as f32));
         }
@@ -386,7 +388,7 @@ mod tests {
         history.record(("DAQ", 0), sample(10_000, 12.));
         history.record(("FC", 0), sample(10_000, 100.));
         history.record(("FC", 1), sample(10_000, -2.));
-        history.launch(9_000, false);
+        history.launch(9_000, 600_000);
         assert_eq!(
             history.test_points(&("DAQ", 0), true),
             vec![sample(10_000, 12.)]
@@ -399,7 +401,7 @@ mod tests {
     #[test]
     fn canonical_capture_is_independent_of_receipt_pause_speed_and_missing_clock() {
         let mut history = History::default();
-        history.observe_launch("session-a".into(), Some(100_000), true);
+        history.observe_launch("session-a".into(), Some(100_000), 30_000);
         // Model advances 100ms while receipt moves 20s; then pauses another20s.
         history.record_source("DAQ", sample(1_000_000, 1.), Some(100_000));
         history.record_source("DAQ", sample(1_020_000, 9.), Some(100_100));
@@ -413,12 +415,12 @@ mod tests {
                 .all(|s| s.time <= 130_000 && s.value != 100.)
         );
         assert!(captured.iter().any(|s| s.time == 100_100 && s.value == 9.));
-        history.observe_launch("session-a".into(), None, true); // reconnect clock missing
+        history.observe_launch("session-a".into(), None, 30_000); // reconnect clock missing
         assert_eq!(history.test_points(&"DAQ", true), captured);
-        history.observe_launch("session-b".into(), None, true); // reset session
+        history.observe_launch("session-b".into(), None, 30_000); // reset session
         assert_eq!(history.launch, None);
         assert!(history.test_points(&"DAQ", true).is_empty());
-        history.observe_launch("session-b".into(), Some(130_000), false);
+        history.observe_launch("session-b".into(), Some(130_000), 600_000);
         assert_eq!(history.launch, Some((130_000, 730_000)));
     }
     #[test]
@@ -449,7 +451,7 @@ mod tests {
     #[test]
     fn explicit_display_epoch_reset_allows_backstep_and_discards_old_graph_epoch() {
         let mut history = History::default();
-        history.observe_launch("old-session".into(), Some(900_000), true);
+        history.observe_launch("old-session".into(), Some(900_000), 30_000);
         history.record("DAQ", sample(900_000, 500.));
         history.reset_display_epoch();
         assert!(history.samples(&"DAQ", false).is_empty());
@@ -469,7 +471,7 @@ mod tests {
     #[test]
     fn missing_source_time_breaks_aggregate_without_fake_canonical_timestamp() {
         let mut history = History::default();
-        history.observe_launch("session".into(), Some(1000), true);
+        history.observe_launch("session".into(), Some(1000), 30_000);
         history.record_source("DAQ", sample(50_000, 1.), Some(1000));
         history.record_source("DAQ", sample(50_001, 99.), None);
         history.record_source("DAQ", sample(50_002, 10.), Some(1002));

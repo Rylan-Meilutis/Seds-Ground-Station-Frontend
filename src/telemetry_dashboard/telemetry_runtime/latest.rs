@@ -800,12 +800,12 @@ fn dashboard_trend_samples_raw(
 pub(in crate::telemetry_dashboard) fn observe_dashboard_launch(
     session: String,
     anchor: Option<i64>,
-    test_fire: bool,
+    window_ms: i64,
 ) {
     if let Ok(mut store) = UI_TELEMETRY_STORE.lock() {
         store
             .dashboard_history
-            .observe_launch(session, anchor, test_fire);
+            .observe_launch(session, anchor, window_ms);
     }
 }
 

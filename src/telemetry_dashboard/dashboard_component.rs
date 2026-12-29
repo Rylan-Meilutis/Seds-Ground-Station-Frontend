@@ -251,7 +251,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
         let (session, anchor) = recovery_marker::dashboard_clock();
         let layout = layout_config.read().clone();
         if let Some(layout) = layout {
-            observe_dashboard_launch(session, anchor, layout.test_fire_mode);
+            observe_dashboard_launch(session, anchor, layout.launch_capture_window_ms());
         }
     });
     let flight_state = use_signal(|| "Startup".to_string());

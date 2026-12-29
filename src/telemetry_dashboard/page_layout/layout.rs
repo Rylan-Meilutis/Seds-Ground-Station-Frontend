@@ -17,6 +17,12 @@ pub struct LayoutConfig {
     pub flight_phase_version: u8,
     #[serde(default)]
     pub test_fire_mode: bool,
+    /// How long after the launch-clock anchor the dashboard keeps its launch
+    /// capture, in ms (GroundStation `layout.launch_capture_window_ms`);
+    /// absent from older stations and saved layouts:
+    /// [`LayoutConfig::launch_capture_window_ms`] falls back to the mode.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launch_capture_window_ms: Option<u32>,
     /// The live-diagram view for the station's mode (GroundStation resolves
     /// the layout's `live_diagrams` map); absent from older stations and
     /// replay bundles (`live_diagrams::mode_view` falls back to the mode).
@@ -161,6 +167,14 @@ fn default_main_tabs() -> Vec<String> {
 }
 
 impl LayoutConfig {
+    /// The dashboard's launch capture window: the station's, else 30 s in a
+    /// test fire and 10 min otherwise (what the app used before stations
+    /// served it).
+    pub fn launch_capture_window_ms(&self) -> i64 {
+        self.launch_capture_window_ms
+            .map(i64::from)
+            .unwrap_or(if self.test_fire_mode { 30_000 } else { 600_000 })
+    }
     pub fn validate(&self) -> Result<(), String> {
         let mut main_tab_ids = HashSet::new();
         for tab in &self.main_tabs {

@@ -39,7 +39,7 @@ fn dashboard_captures_every_ingress_extreme_and_reseed_preserves_capture() {
     let source = intern_telemetry_text("DAQ");
     store
         .dashboard_history
-        .observe_launch("test".into(), Some(1000), true);
+        .observe_launch("test".into(), Some(1000), 30_000);
     store.apply_rows([
         {
             let mut row = indexed_test_row(1000, "LOADCELL_WEIGHT_KG", "DAQ", vec![Some(-5.)]);
