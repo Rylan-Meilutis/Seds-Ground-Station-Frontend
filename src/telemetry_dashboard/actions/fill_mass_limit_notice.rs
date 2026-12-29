@@ -173,6 +173,49 @@ pub(in crate::telemetry_dashboard) fn notice_of(limit: &Value) -> Option<Notice>
     })
 }
 
+/// The `fill_mass_limit` shown: the station's answer to a press until the next
+/// status changes the field, else the status.
+fn shown_of(current: &Value, answer: Option<&(Value, Value)>) -> Value {
+    match answer {
+        Some((before, after)) if before == current => after.clone(),
+        _ => current.clone(),
+    }
+}
+
+/// The buttons offered to this account: the station's, each only with its
+/// permission (without it the button is hidden).
+pub(in crate::telemetry_dashboard) fn offered(
+    notice: &Notice,
+    can_send: impl Fn(&str) -> bool,
+) -> (Option<Switch>, Option<Reopen>) {
+    (
+        notice.switch.clone().filter(|s| can_send(&s.permission)),
+        notice.reopen.clone().filter(|r| can_send(&r.permission)),
+    )
+}
+
+/// The press waiting for its confirmation, with the station's current texts,
+/// while its button is still offered and available. Once it is not, the wait
+/// ends (`asking` is cleared), so the dialog never comes back by itself.
+pub(in crate::telemetry_dashboard) fn settle(
+    asking: &mut Option<Press>,
+    switch: Option<&Switch>,
+    reopen: Option<&Reopen>,
+) -> Option<Press> {
+    let asked = asking.as_ref()?;
+    let current = [
+        reopen.filter(|r| r.available).map(Reopen::press),
+        switch.filter(|s| s.available).map(Switch::press),
+    ]
+    .into_iter()
+    .flatten()
+    .find(|press| press.path == asked.path && press.body == asked.body);
+    if current.is_none() {
+        *asking = None;
+    }
+    current
+}
+
 #[cfg(test)]
 pub(in crate::telemetry_dashboard) fn notice(status: &Value) -> Option<Notice> {
     notice_of(&status["fill_mass_limit"])
@@ -189,11 +232,20 @@ pub(in crate::telemetry_dashboard) fn FillMassLimitNotice(
     let mut asking = use_signal(|| None::<Press>);
     let busy = use_signal(|| false);
     let error = use_signal(|| None::<String>);
+    // A confirmation whose button is gone or unavailable ends (see `settle`).
+    use_effect(move || {
+        let current = status.read().value["fill_mass_limit"].clone();
+        let shown = shown_of(&current, answer.read().as_ref());
+        let (switch, reopen) = notice_of(&shown)
+            .map(|n| offered(&n, auth::can_send_command))
+            .unwrap_or_default();
+        let mut asked = asking.read().clone();
+        if asked.is_some() && settle(&mut asked, switch.as_ref(), reopen.as_ref()).is_none() {
+            asking.set(None);
+        }
+    });
     let current = status.read().value["fill_mass_limit"].clone();
-    let shown = match answer.read().as_ref() {
-        Some((before, after)) if *before == current => after.clone(),
-        _ => current.clone(),
-    };
+    let shown = shown_of(&current, answer.read().as_ref());
     let Some(n) = notice_of(&shown) else {
         return rsx! {};
     };
@@ -210,14 +262,7 @@ pub(in crate::telemetry_dashboard) fn FillMassLimitNotice(
             theme.warning_text.clone(),
         )
     };
-    let switch = n
-        .switch
-        .clone()
-        .filter(|switch| auth::can_send_command(&switch.permission));
-    let reopen = n
-        .reopen
-        .clone()
-        .filter(|reopen| auth::can_send_command(&reopen.permission));
+    let (switch, reopen) = offered(&n, auth::can_send_command);
     let send = {
         let current = current.clone();
         move |press: Press| {
@@ -255,17 +300,8 @@ pub(in crate::telemetry_dashboard) fn FillMassLimitNotice(
             }
         }
     };
-    // The waiting press, with the station's current texts, only while its
-    // button is still offered and available.
-    let pending = asking.read().as_ref().and_then(|asked| {
-        [
-            reopen.as_ref().filter(|r| r.available).map(Reopen::press),
-            switch.as_ref().filter(|s| s.available).map(Switch::press),
-        ]
-        .into_iter()
-        .flatten()
-        .find(|press| press.path == asked.path && press.body == asked.body)
-    });
+    // The waiting press (render only; the effect above clears a stale one).
+    let pending = settle(&mut asking.read().clone(), switch.as_ref(), reopen.as_ref());
     rsx! {
         aside {
             role: if n.ignored { "alert" } else { "status" },

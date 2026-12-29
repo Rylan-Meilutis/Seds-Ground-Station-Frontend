@@ -178,3 +178,31 @@ fn the_switch_is_grey_with_the_station_reason_while_unavailable() {
     );
     assert_eq!(switch.press().body, json!({"ignore": true}));
 }
+
+#[test]
+fn a_confirmation_ends_once_its_button_is_unavailable_and_does_not_come_back() {
+    let ready = notice(&locked(true)).unwrap();
+    let (switch, reopen) = offered(&ready, |_| true);
+    let mut asking = Some(reopen.clone().unwrap().press());
+    assert!(settle(&mut asking, switch.as_ref(), reopen.as_ref()).is_some());
+    // The mass rose again: the button is unavailable, the wait ends.
+    let waiting = notice(&locked(false)).unwrap();
+    let (switch, reopen) = offered(&waiting, |_| true);
+    assert_eq!(settle(&mut asking, switch.as_ref(), reopen.as_ref()), None);
+    assert_eq!(asking, None, "the stale confirmation is cleared");
+    // Available again: no dialog by itself.
+    let (switch, reopen) = offered(&ready, |_| true);
+    assert_eq!(settle(&mut asking, switch.as_ref(), reopen.as_ref()), None);
+    // The button gone altogether ends it too.
+    let mut asking = Some(ready.reopen.clone().unwrap().press());
+    assert_eq!(settle(&mut asking, None, None), None);
+    assert_eq!(asking, None);
+}
+
+#[test]
+fn a_viewer_without_the_permission_sees_neither_button() {
+    let n = notice(&locked(true)).unwrap();
+    assert_eq!(offered(&n, |_| false), (None, None));
+    let (switch, reopen) = offered(&n, |permission| permission == "Nitrous");
+    assert!(switch.is_some() && reopen.is_some());
+}

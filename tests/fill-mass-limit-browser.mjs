@@ -82,8 +82,9 @@ const test=async({server,origin,browser,session,dashboardLayout,setPolicy,setGse
   await page.waitForFunction(()=>document.querySelector('[data-fill-mass-limit]')?.dataset.fillMassLimit==='refuses-open',null,{timeout:10000});
   // Locked: the station's reopen button, grey with its reason until the mass allows it.
   const reopenConfirm={title:'Allow Nitrous again?',message:'Nitrous opens are allowed again; nothing opens now.',button:'Allow Nitrous again'};
-  const lockedAt=(ready)=>({...limit(false),release_ready:ready,reason:ready?'The mass is now below 8.7 kg; press Allow Nitrous again.':'Nitrous is locked until the mass drops.',
-   switch:{...limit(false).switch,available:false,unavailable_reason:'The fill mass limit can be ignored only while it locks Nitrous or during a fill.'},
+  // The station serves the switch available while locked; `switchOff` is the station saying it is not.
+  const lockedAt=(ready,switchOff=false)=>({...limit(false),release_ready:ready,reason:ready?'The mass is now below 8.7 kg; press Allow Nitrous again.':'Nitrous is locked until the mass drops.',
+   switch:{...limit(false).switch,available:!switchOff,unavailable_reason:switchOff?'The fill mass limit can be ignored only while it locks Nitrous or during a fill.':null},
    reopen:{label:'Allow Nitrous again',path:'/api/gse/fill-mass-limit/reopen',permission:'Nitrous',shown:true,available:ready,unavailable_reason:ready?null:'Nitrous can be allowed again once the 50 kg cell reads below 8.7 kg for 3 s.',confirm:reopenConfirm}});
   const reopens=[];
   await context.route('**/api/gse/fill-mass-limit/reopen',async route=>{reopens.push(route.request().headers()['authorization']||'');current={...limit(false),locked:false,refuses_open:false,reason:null,note:null,switch:{...limit(false).switch,available:true}};setGse(status());await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(current)});});
@@ -92,13 +93,25 @@ const test=async({server,origin,browser,session,dashboardLayout,setPolicy,setGse
   assert.equal(await reopen.innerText(),'Allow Nitrous again');
   assert.equal(await reopen.isDisabled(),true,'grey until the mass allows it');
   assert.match(await notice.innerText(),/below 8\.7 kg for 3 s/);
-  assert.equal(await page.locator('[data-fill-mass-limit-switch]').isDisabled(),true,'the switch is grey while the station says so');
+  assert.equal(await page.locator('[data-fill-mass-limit-switch]').isDisabled(),false,'locked, the station serves the switch available');
+  assert.doesNotMatch(await notice.innerText(),/can be ignored only while/);
+  // The station says the switch is unavailable: grey with its reason.
+  current=lockedAt(false,true);setGse(status());
+  await page.waitForFunction(()=>document.querySelector('[data-fill-mass-limit-switch]')?.disabled===true,null,{timeout:10000});
   assert.match(await notice.innerText(),/can be ignored only while it locks Nitrous/);
   current=lockedAt(true);setGse(status());
   await page.waitForFunction(()=>document.querySelector('[data-fill-mass-limit-reopen]')?.disabled===false,null,{timeout:10000});
   await reopen.click();
   assert.equal(await dialogs.count(),1,'the station confirmation shows');
   assert.equal(await dialogs.first().locator('h2').innerText(),reopenConfirm.title);
+  // The mass rises again while the dialog is open: the dialog ends and does not come back by itself.
+  current=lockedAt(false);setGse(status());
+  await page.waitForFunction(()=>!document.querySelector('[role=alertdialog]'),null,{timeout:10000});
+  current=lockedAt(true);setGse(status());
+  await page.waitForFunction(()=>document.querySelector('[data-fill-mass-limit-reopen]')?.disabled===false,null,{timeout:10000});
+  await page.waitForTimeout(2500);assert.equal(await dialogs.count(),0,'a stale confirmation does not return');
+  assert.deepEqual(reopens,[],'nothing posted');
+  await reopen.click();assert.equal(await dialogs.count(),1);
   await dialogs.first().getByRole('button',{name:'Cancel'}).click();
   await page.waitForTimeout(400);assert.deepEqual(reopens,[],'Cancel posts nothing');
   await reopen.click();await dialogs.first().getByRole('button',{name:reopenConfirm.button}).click();
@@ -106,7 +119,13 @@ const test=async({server,origin,browser,session,dashboardLayout,setPolicy,setGse
   assert.equal(reopens.length,1,'one POST');assert.match(reopens[0],/ui-token/,'with the session token');
   assert.deepEqual(errors,[],'page errors');
   await context.close();
-  console.log('PASS fill-mass-limit: reopen grey with its reason then confirmed POST, switch grey while unavailable, cannot-be-watched note while unlocked, station reason and note, confirmed ignore, red on every page, switch back without asking, hidden for a viewer');
+  // A viewer without the Nitrous permission: the reason, neither button.
+  current=lockedAt(true);setGse(status());
+  {const {context,page}=await open('viewer');const notice=page.locator('[data-fill-mass-limit]');await notice.waitFor({timeout:20000});
+   assert.match(await notice.innerText(),/press Allow Nitrous again/);
+   assert.equal(await page.locator('[data-fill-mass-limit-reopen]').count(),0,'no reopen button without the permission');
+   assert.equal(await page.locator('[data-fill-mass-limit-switch]').count(),0,'no switch without the permission');await context.close();}
+  console.log('PASS fill-mass-limit: reopen grey with its reason then confirmed POST, a stale confirmation does not return, reopen hidden for a viewer, switch available while locked and grey when the station says so, cannot-be-watched note while unlocked, station reason and note, confirmed ignore, red on every page, switch back without asking, hidden for a viewer');
  }finally{await browser.close();server.closeAllConnections?.();await new Promise(r=>server.close(r));}
 };
 await new AsyncFunction('__import','assert','fs','http','path','process','test',body.replaceAll('import(','__import(')+'\nawait test({server,origin,browser,session,dashboardLayout,setPolicy:p=>{actionPolicy=p;},setGse:g=>{gseStatus=g;}});')(name=>import(name),assert,fs,http,path,process,test);
