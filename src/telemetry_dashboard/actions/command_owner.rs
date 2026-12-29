@@ -21,17 +21,17 @@ pub(in crate::telemetry_dashboard) enum AuthorityKind {
     LegacyEmergency,
 }
 
-/// The authority a press of `command` captures: an observed emergency
-/// classification while epoch fencing is required, the legacy emergency
-/// exception while it is not, else an ordinary lease.
+/// The authority a press captures: an observed emergency classification
+/// while epoch fencing is required, the legacy emergency exception for the
+/// station's `emergency` command while it is not, else an ordinary lease.
 pub(in crate::telemetry_dashboard) fn authority_kind(
     required: bool,
     observed_emergency: bool,
-    command: &str,
+    emergency: bool,
 ) -> AuthorityKind {
     if required && observed_emergency {
         AuthorityKind::ObservedEmergency
-    } else if !required && command == "Abort" {
+    } else if !required && emergency {
         // Existing legacy protocol only. This exception cannot survive the
         // first supported observation and never classifies a new command.
         AuthorityKind::LegacyEmergency
@@ -62,7 +62,7 @@ pub(in crate::telemetry_dashboard) struct CommandOwner {
 /// safe while rendering. None when capture would take it. Only a hint; a
 /// press still captures, and capture alone decides.
 pub(in crate::telemetry_dashboard) fn capture_refusal(command: &str) -> Option<String> {
-    let (control_origin_missing, observed_emergency, emergency_enabled) = {
+    let (control_origin_missing, observed_emergency, emergency_enabled, emergency) = {
         let policy = super::ACTION_POLICY_SIGNAL.read();
         let control_origin_missing = policy
             .controls
@@ -77,7 +77,8 @@ pub(in crate::telemetry_dashboard) fn capture_refusal(command: &str) -> Option<S
             .peekable();
         let observed = emergency.peek().is_some();
         let enabled = emergency.any(|c| c.enabled);
-        (control_origin_missing, observed, enabled)
+        let flagged = policy.command_flags(command).emergency;
+        (control_origin_missing, observed, enabled, flagged)
     };
     if station_policy_context::control_origin_required() && control_origin_missing {
         return Some(
@@ -85,18 +86,17 @@ pub(in crate::telemetry_dashboard) fn capture_refusal(command: &str) -> Option<S
         );
     }
     let required = station_policy_context::epoch_fencing_required();
-    let authority = if required && observed_emergency {
-        station_policy_context::capture_emergency_current().and_then(|_| {
-            if emergency_enabled {
-                Ok(())
-            } else {
-                Err("Emergency classification is no longer available.".into())
-            }
-        })
-    } else if !required && command == "Abort" {
-        Ok(())
-    } else {
-        station_policy_context::admission_current()
+    let authority = match authority_kind(required, observed_emergency, emergency) {
+        AuthorityKind::ObservedEmergency => station_policy_context::capture_emergency_current()
+            .and_then(|_| {
+                if emergency_enabled {
+                    Ok(())
+                } else {
+                    Err("Emergency classification is no longer available.".into())
+                }
+            }),
+        AuthorityKind::LegacyEmergency => Ok(()),
+        AuthorityKind::Ordinary => station_policy_context::admission_current(),
     };
     if let Err(reason) = authority {
         return Some(reason);
@@ -129,7 +129,11 @@ impl CommandOwner {
             .controls
             .iter()
             .any(|c| c.cmd == command && c.epoch_fence == EpochFence::EmergencyStop);
-        let (authority, epoch) = match authority_kind(required, observed_emergency, command) {
+        let emergency = super::ACTION_POLICY_SIGNAL
+            .read()
+            .command_flags(command)
+            .emergency;
+        let (authority, epoch) = match authority_kind(required, observed_emergency, emergency) {
             AuthorityKind::ObservedEmergency => {
                 let lease = station_policy_context::capture_emergency_current()?;
                 let epoch = Some(lease.epoch().to_owned());

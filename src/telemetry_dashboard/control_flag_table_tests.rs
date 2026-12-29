@@ -353,14 +353,15 @@ impl Inputs {
     }
     fn authority(
         &self,
-        _policy: &ActionPolicyMsg,
+        policy: &ActionPolicyMsg,
         required: bool,
         observed: bool,
         cmd: &str,
     ) -> String {
+        let emergency = policy.command_flags(cmd).emergency;
         format!(
             "{:?}",
-            command_owner::authority_kind(required, observed, cmd)
+            command_owner::authority_kind(required, observed, emergency)
         )
     }
 }
