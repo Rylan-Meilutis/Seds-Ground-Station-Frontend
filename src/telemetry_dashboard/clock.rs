@@ -133,8 +133,10 @@ pub(super) fn action_policy_control_enabled_for(
         return false;
     }
 
+    // A control the policy does not list stays disabled, except the
+    // emergency stop, which is never locked out.
     let Some(control) = action_control(policy, cmd) else {
-        return cmd == "Abort";
+        return policy.command_flags(cmd).emergency;
     };
     control.enabled
 }
