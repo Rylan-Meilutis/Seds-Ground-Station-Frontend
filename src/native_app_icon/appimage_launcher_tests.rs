@@ -16,7 +16,7 @@ fn choose(home: &Path, dirs: &[std::path::PathBuf], file: &Path, id: &str) {
 
 #[test]
 fn appimagekit_user_entry_matches_executable_and_restores_exactly() {
-    let (home, dirs) = roots("generated-user");
+    let (_root, home, dirs) = roots("generated-user");
     let image = home.join("Station Example.AppImage");
     let foreign = dirs[0].join("Station Example.AppImage");
     fs::write(&image, b"fixture").unwrap();
@@ -58,7 +58,7 @@ fn appimagekit_user_entry_matches_executable_and_restores_exactly() {
 
 #[test]
 fn appimagekit_system_override_refreshes_and_preserves_user_edits() {
-    let (home, dirs) = roots("generated-system");
+    let (_root, home, dirs) = roots("generated-system");
     let image = home.join("Demo.AppImage");
     fs::write(&image, b"fixture").unwrap();
     let original = appimage_entry(&image);
@@ -95,7 +95,7 @@ fn appimagekit_system_override_refreshes_and_preserves_user_edits() {
 fn appimagekit_symlinks_and_invalid_entries_do_not_block_the_owned_entry() {
     use std::os::unix::fs::symlink;
 
-    let (home, dirs) = roots("generated-shadow");
+    let (_root, home, dirs) = roots("generated-shadow");
     let image = home.join("Demo.AppImage");
     fs::write(&image, b"fixture").unwrap();
     let source = home.join("original");
@@ -124,7 +124,7 @@ fn appimagekit_symlinks_and_invalid_entries_do_not_block_the_owned_entry() {
 fn appimagekit_index_reuses_names_and_rediscovers_new_or_removed_entries() {
     use std::os::unix::fs::MetadataExt;
 
-    let (home, dirs) = roots("generated-index");
+    let (_root, home, dirs) = roots("generated-index");
     let image = home.join("Demo.AppImage");
     fs::write(&image, b"fixture").unwrap();
     let folder = home.join("applications");
@@ -165,7 +165,7 @@ fn appimagekit_index_reuses_names_and_rediscovers_new_or_removed_entries() {
 fn appimagekit_shadowing_and_path_aliases_use_the_effective_executable() {
     use std::os::unix::fs::symlink;
 
-    let (home, mut dirs) = roots("generated-priority");
+    let (_root, home, mut dirs) = roots("generated-priority");
     let lower = home.join("low");
     fs::create_dir_all(lower.join("applications")).unwrap();
     dirs.push(lower.clone());
@@ -204,7 +204,7 @@ fn appimagekit_shadowing_and_path_aliases_use_the_effective_executable() {
 fn appimagekit_index_preserves_a_user_symlink_and_rejects_path_components() {
     use std::os::unix::fs::symlink;
 
-    let (home, dirs) = roots("generated-index-keys");
+    let (_root, home, dirs) = roots("generated-index-keys");
     let image = home.join("Demo.AppImage");
     fs::write(&image, b"fixture").unwrap();
     let occupied = home.join("private-notes");

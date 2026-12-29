@@ -2,6 +2,25 @@ use super::*;
 
 const IDS: [&str; 6] = ["station", "light", "dish", "pad", "mono", "ubseds"];
 
+/// A test's own directory under the temporary directory, removed when the test ends, whether it
+/// passes, fails or panics. A leftover of an earlier, killed run is removed first.
+struct TempRoot(std::path::PathBuf);
+
+impl TempRoot {
+    fn new(name: &str) -> Self {
+        let path = std::env::temp_dir().join(name);
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir_all(&path).unwrap();
+        Self(path)
+    }
+}
+
+impl Drop for TempRoot {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
 #[test]
 fn desktop_icon_all_packaged_choices_decode_and_unrecognized_ids_fall_back() {
     for id in IDS {
@@ -11,11 +30,11 @@ fn desktop_icon_all_packaged_choices_decode_and_unrecognized_ids_fall_back() {
         assert!(picture(choice.taskbar).is_ok());
     }
     assert!(images("../dish").is_none());
-    let root = std::env::temp_dir().join(format!("desktop-icon-{}-saved", std::process::id()));
-    atomic_write(&preference(&root), b"retired").unwrap();
-    assert_eq!(saved(&root).unwrap(), DEFAULT);
-    atomic_write(&preference(&root), b"dish").unwrap();
-    assert_eq!(saved(&root).unwrap(), "dish");
+    let root = TempRoot::new(&format!("desktop-icon-{}-saved", std::process::id()));
+    atomic_write(&preference(&root.0), b"retired").unwrap();
+    assert_eq!(saved(&root.0).unwrap(), DEFAULT);
+    atomic_write(&preference(&root.0), b"dish").unwrap();
+    assert_eq!(saved(&root.0).unwrap(), "dish");
 }
 
 #[cfg(target_os = "linux")]
@@ -29,13 +48,14 @@ mod linux {
 
     const ENTRY: &str = "[Desktop Entry]\nType=Application\nExec=ubseds-groundstation %f\nIcon=package-icon\nName=Ground station\n\n[Desktop Action Inspect]\nIcon=action-icon\n";
 
-    fn roots(test: &str) -> (std::path::PathBuf, Vec<std::path::PathBuf>) {
-        let dir = std::env::temp_dir().join(format!("icon-{}-{test}", std::process::id()));
-        let package = dir.join("system");
+    /// The test keeps the returned TempRoot until it ends; dropping it removes everything.
+    fn roots(test: &str) -> (TempRoot, std::path::PathBuf, Vec<std::path::PathBuf>) {
+        let dir = TempRoot::new(&format!("icon-{}-{test}", std::process::id()));
+        let package = dir.0.join("system");
         fs::create_dir_all(package.join("applications")).unwrap();
-        let home = dir.join("user");
+        let home = dir.0.join("user");
         fs::create_dir_all(home.join("applications")).unwrap();
-        (home, vec![package])
+        (dir, home, vec![package])
     }
 
     fn update(home: &Path, dirs: &[std::path::PathBuf], id: &str) {
@@ -44,7 +64,7 @@ mod linux {
 
     #[test]
     fn desktop_icon_package_override_restores_and_refreshes_from_upgraded_package() {
-        let (home, dirs) = roots("installed");
+        let (_root, home, dirs) = roots("installed");
         let name = "applications/ubseds-groundstation.desktop";
         fs::write(dirs[0].join(name), ENTRY).unwrap();
         update(&home, &dirs, "dish");
@@ -73,7 +93,7 @@ mod linux {
 
     #[test]
     fn desktop_icon_user_launcher_restores_exactly_and_retains_its_permissions() {
-        let (home, dirs) = roots("custom");
+        let (_root, home, dirs) = roots("custom");
         let file = home.join("applications/com.ubseds.gs26.desktop");
         let original = ENTRY.replace('\n', "\r\n");
         fs::write(&file, &original).unwrap();
@@ -91,7 +111,7 @@ mod linux {
 
     #[test]
     fn desktop_icon_preserves_custom_edits_during_selection() {
-        let (home, dirs) = roots("edits");
+        let (_root, home, dirs) = roots("edits");
         let name = "applications/ubseds-groundstation.desktop";
         fs::write(dirs[0].join(name), ENTRY).unwrap();
         update(&home, &dirs, "light");
@@ -109,7 +129,7 @@ mod linux {
 
     #[test]
     fn desktop_icon_matches_only_the_running_appimage_with_desktop_quoting() {
-        let (home, dirs) = roots("appimage");
+        let (_root, home, dirs) = roots("appimage");
         let current = home.join("Ground \"Station\".AppImage");
         let other = home.join("Another application.AppImage");
         fs::write(&current, b"fixture; never executed").unwrap();
@@ -135,7 +155,7 @@ mod linux {
 
     #[test]
     fn desktop_icon_never_changes_an_unrelated_or_absent_launcher() {
-        let (home, dirs) = roots("unrelated");
+        let (_root, home, dirs) = roots("unrelated");
         let other = dirs[0].join("applications/other.desktop");
         fs::write(&other, ENTRY).unwrap();
         let reused = dirs[0].join("applications/ubseds-groundstation.desktop");
@@ -150,7 +170,7 @@ mod linux {
 
     #[test]
     fn desktop_icon_preserves_unrelated_artwork_and_launcher_symlinks() {
-        let (home, dirs) = roots("conflicts");
+        let (_root, home, dirs) = roots("conflicts");
         let name = "applications/ubseds-groundstation.desktop";
         fs::write(dirs[0].join(name), ENTRY).unwrap();
         let artwork = home.join("icons/hicolor/256x256/apps/com.ubseds.gs26.choice.pad.png");
