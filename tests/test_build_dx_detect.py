@@ -1,0 +1,91 @@
+import importlib.util
+import os
+import stat
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+_SPEC = importlib.util.spec_from_file_location("frontend_build_dx", Path(__file__).parents[1] / "build.py")
+build = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(build)
+
+
+def _fake_dx(directory: Path, version_line: str) -> Path:
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / "dx"
+    path.write_text(f"#!/bin/sh\necho '{version_line}'\n")
+    path.chmod(path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    return path
+
+
+@unittest.skipIf(os.name == "nt", "fake dx scripts are POSIX shell")
+class FindDxTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        build._DX_CACHE.clear()
+        self.addCleanup(build._DX_CACHE.clear)
+        env = {k: v for k, v in os.environ.items() if k not in ("DX", "DIOXUS_CLI")}
+        env["HOME"] = str(self.root / "home")
+        patcher = patch.dict(os.environ, env, clear=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        # Keep the system install places (/usr/local/bin/dx etc.) out of the test.
+        orig = build._dx_candidates
+        prefix = str(self.root)
+        p2 = patch.object(build, "_dx_candidates",
+                          lambda pv: [c for c in orig(pv) if str(c).startswith(prefix)])
+        p2.start()
+        self.addCleanup(p2.stop)
+
+    def test_skips_a_deno_dx_earlier_on_path_and_picks_dioxus(self):
+        deno = _fake_dx(self.root / "brew", "dx 2.9.10 (deno package runner)")
+        dioxus = _fake_dx(self.root / "cargo", "dioxus 0.7.10 (abc1234)")
+        path_value = os.pathsep.join([str(deno.parent), str(dioxus.parent)])
+        self.assertEqual(build._find_dx(path_value), dioxus)
+
+    def test_only_a_non_dioxus_dx_gives_a_clear_error(self):
+        deno = _fake_dx(self.root / "brew", "deno 2.9.10")
+        with self.assertRaises(build.NotDioxusCliError) as ctx:
+            build._find_dx(str(deno.parent))
+        message = str(ctx.exception)
+        self.assertIn(str(deno), message)
+        self.assertIn("deno 2.9.10", message)
+        self.assertIn("cargo install dioxus-cli", message)
+
+    def test_cargo_bin_dx_is_found_when_path_has_only_deno(self):
+        deno = _fake_dx(self.root / "brew", "deno 2.9.10")
+        dioxus = _fake_dx(self.root / "home" / ".cargo" / "bin", "dioxus 0.7.10")
+        self.assertEqual(build._find_dx(str(deno.parent)), dioxus)
+
+    def test_no_dx_at_all_returns_none(self):
+        self.assertIsNone(build._find_dx(str(self.root / "empty")))
+
+    def test_env_override_wins_and_is_checked(self):
+        dioxus = _fake_dx(self.root / "custom", "dioxus 0.7.10")
+        deno = _fake_dx(self.root / "brew", "deno 2.9.10")
+        with patch.dict(os.environ, {"DX": str(dioxus)}):
+            self.assertEqual(build._find_dx(str(deno.parent)), dioxus)
+        build._DX_CACHE.clear()
+        with patch.dict(os.environ, {"DX": str(deno)}):
+            with self.assertRaises(build.NotDioxusCliError):
+                build._find_dx("")
+
+    def test_installed_version_ignores_a_non_dioxus_dx(self):
+        deno = _fake_dx(self.root / "brew", "deno 2.9.10")
+        self.assertIsNone(build._installed_dx_version(self.root, {"PATH": str(deno.parent)}))
+
+
+class FailureHintTests(unittest.TestCase):
+    def test_wrong_binary_hint_for_unable_to_choose_binary(self):
+        hints = build._contextual_failure_hints(
+            "dx bundle --platform macos", "error: Unable to choose binary for bundle\nAvailable bins: (empty)")
+        self.assertTrue(any("wrong `dx`" in h for h in hints))
+        self.assertFalse(any("Gradle" in h for h in hints))
+
+
+if __name__ == "__main__":
+    unittest.main()

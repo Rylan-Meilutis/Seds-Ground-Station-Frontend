@@ -139,10 +139,13 @@ def _print_command_failure(context: str, err: subprocess.CalledProcessError, cwd
 
     if printed_specific:
         return
-    if "dx bundle" in cmd_s:
+    if "dx bundle" in cmd_s and "android" in cmd_s:
         print("Hint: `dx` launched successfully; the failure came from a downstream build step.", file=sys.stderr)
         print("      Read the Gradle/Android error block above for the actual cause.", file=sys.stderr)
         print("      This usually means an Android SDK/Gradle/project issue, not a missing Dioxus install.",
+              file=sys.stderr)
+    elif "dx bundle" in cmd_s:
+        print("Hint: `dx` launched; the failure came from the bundle step. Read the dx output above.",
               file=sys.stderr)
     elif "cargo build" in cmd_s:
         print("Hint: run `cargo build` directly in the same cwd for full compiler diagnostics.", file=sys.stderr)
@@ -175,6 +178,12 @@ def _print_missing_tool(context: str, err: FileNotFoundError, cwd: Path) -> None
 def _contextual_failure_hints(cmd_s: str, text: str) -> list[str]:
     low = text.lower()
     hints: list[str] = []
+
+    if "dx bundle" in cmd_s and "unable to choose binary for bundle" in low:
+        hints.append("Hint: `dx` could not find the app binary to bundle (\"Available bins: (empty)\").")
+        hints.append("      This usually means the wrong `dx` ran or the dx/Dioxus versions differ: check the")
+        hints.append("      \"Using Dioxus CLI\" line above, or set DX=/path/to/dioxus/dx.")
+        return hints
 
     if "dx bundle" in cmd_s:
         if "gradle could not start your build" in low or "filelockcontentionhandler" in low:
@@ -4410,7 +4419,10 @@ def _parse_semver(version: str) -> Optional[tuple[int, int, int, str]]:
 
 def _installed_dx_version(frontend_dir: Path, env: Optional[dict[str, str]]) -> Optional[str]:
     path_value = (env or {}).get("PATH", os.environ.get("PATH", ""))
-    dx_path = _find_dx(path_value)
+    try:
+        dx_path = _find_dx(path_value)
+    except NotDioxusCliError:
+        return None
     if dx_path is None:
         return None
     try:
@@ -4538,33 +4550,115 @@ def _find_brotli(path_value: str) -> Optional[Path]:
     return _which_in_path("brotli", path_value)
 
 
-def _find_dx(path_value: str) -> Optional[Path]:
-    path_dx = _which_in_path("dx", path_value)
-    if path_dx:
-        return path_dx
+class NotDioxusCliError(RuntimeError):
+    """Every `dx` found is some other program (e.g. the deno package runner)."""
 
-    candidates = [
-        Path("/usr/local/bin/dx"),
-        Path("/usr/bin/dx"),
-        Path(str(Path.home() / ".cargo" / "bin" / "dx")),
-    ]
-    if _is_root_user():
-        candidates.append(Path("/root/.cargo/bin/dx"))
-    if os.name == "nt":
-        candidates.extend(
-            [
-                Path(str(Path.home() / ".cargo" / "bin" / "dx.exe")),
-                Path(str(Path.home() / ".cargo" / "bin" / "dx.cmd")),
-                Path(str(Path.home() / ".cargo" / "bin" / "dx.bat")),
-            ]
+
+_DX_CACHE: dict[str, Optional[Path]] = {}
+
+
+def _dx_version_line(path: Path) -> Optional[str]:
+    try:
+        out = subprocess.run(
+            [str(path), "--version"],
+            capture_output=True,
+            text=True,
+            timeout=20,
+            check=False,
         )
-    for cand in candidates:
+    except (OSError, subprocess.SubprocessError):
+        return None
+    text = (out.stdout or "").strip() or (out.stderr or "").strip()
+    return text.splitlines()[0].strip() if text else ""
+
+
+def _is_dioxus_version_line(line: Optional[str]) -> bool:
+    return bool(line) and line.lower().startswith("dioxus")
+
+
+def _dx_candidates(path_value: str) -> list[Path]:
+    """Every `dx` that could run: each PATH entry in order, then the usual install places."""
+    names = ["dx"]
+    if os.name == "nt":
+        names = ["dx.exe", "dx.cmd", "dx.bat", "dx"]
+    found: list[Path] = []
+    for raw_dir in path_value.split(os.pathsep):
+        if not raw_dir:
+            continue
+        for name in names:
+            found.append(Path(raw_dir) / name)
+    found.extend(
+        [
+            Path("/usr/local/bin/dx"),
+            Path("/usr/bin/dx"),
+            Path(str(Path.home() / ".cargo" / "bin" / "dx")),
+        ]
+    )
+    if _is_root_user():
+        found.append(Path("/root/.cargo/bin/dx"))
+    if os.name == "nt":
+        found.extend(Path(str(Path.home() / ".cargo" / "bin" / n)) for n in ("dx.exe", "dx.cmd", "dx.bat"))
+    unique: list[Path] = []
+    seen: set[str] = set()
+    for cand in found:
         try:
-            is_executable = cand.exists() and os.access(cand, os.X_OK)
+            if not (cand.exists() and os.access(cand, os.X_OK)) or cand.is_dir():
+                continue
+            key = os.path.realpath(cand)
         except OSError:
-            is_executable = False
-        if is_executable:
+            continue
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(cand)
+    return unique
+
+
+def _find_dx(path_value: str) -> Optional[Path]:
+    """The Dioxus CLI to run.
+
+    Other tools also install a `dx` (Homebrew's deno ships its package runner as
+    `dx`), so the first `dx` on PATH is not trusted: each candidate is asked for
+    `--version` and the first that says "dioxus" wins. `DX` or `DIOXUS_CLI` in
+    the environment names the binary directly. Returns None when no `dx` exists
+    at all; raises NotDioxusCliError when only other programs called `dx` exist.
+    """
+    override = os.environ.get("DIOXUS_CLI") or os.environ.get("DX")
+    cache_key = f"{override or ''}\0{path_value}"
+    if cache_key in _DX_CACHE:
+        return _DX_CACHE[cache_key]
+
+    if override:
+        chosen = Path(override)
+        line = _dx_version_line(chosen)
+        if not _is_dioxus_version_line(line):
+            raise NotDioxusCliError(
+                f"DX/DIOXUS_CLI points at {chosen} ({line or 'no --version output'}), not the Dioxus CLI"
+            )
+        print(f"Using Dioxus CLI from DX/DIOXUS_CLI: {chosen} ({line})")
+        _DX_CACHE[cache_key] = chosen
+        return chosen
+
+    others: list[tuple[Path, str]] = []
+    for cand in _dx_candidates(path_value):
+        line = _dx_version_line(cand)
+        if _is_dioxus_version_line(line):
+            if others:
+                skipped = ", ".join(f"{p} ({l or 'no --version output'})" for p, l in others)
+                print(f"Skipping non-Dioxus dx: {skipped}")
+            print(f"Using Dioxus CLI: {cand} ({line})")
+            _DX_CACHE[cache_key] = cand
             return cand
+        others.append((cand, line or ""))
+
+    if others:
+        first, first_line = others[0]
+        raise NotDioxusCliError(
+            f"the `dx` on PATH is {first} ({first_line or 'no --version output'}), not the Dioxus CLI; "
+            "install dioxus-cli (cargo install dioxus-cli) or put ~/.cargo/bin first on PATH, "
+            "or set DX=/path/to/dioxus/dx"
+        )
+    _DX_CACHE[cache_key] = None
     return None
 
 
@@ -6774,10 +6868,14 @@ def build_frontend(
 
         # Find dx using the same PATH we will run with (important in containers)
         dx_path = None
-        if env is not None:
-            dx_path = _find_dx(env["PATH"])
-        else:
-            dx_path = _find_dx(os.environ.get("PATH", ""))
+        try:
+            if env is not None:
+                dx_path = _find_dx(env["PATH"])
+            else:
+                dx_path = _find_dx(os.environ.get("PATH", ""))
+        except NotDioxusCliError as exc:
+            print(f"\nError: {exc}", file=sys.stderr)
+            sys.exit(1)
 
         if dx_path:
             cmd = [str(dx_path), "bundle"]
