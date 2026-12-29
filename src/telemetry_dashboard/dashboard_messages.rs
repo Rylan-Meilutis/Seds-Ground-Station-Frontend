@@ -201,8 +201,9 @@ pub struct ActionPolicyMsg {
     pub hitl_launch_reset: Option<HitlLaunchResetWarning>,
     pub controls: Vec<ActionControl>,
     /// The station's per-command flags (`crate::control_flags`); absent from
-    /// a station that does not declare them.
-    #[serde(default)]
+    /// a station that does not declare them, and a malformed declaration
+    /// reads as absent rather than rejecting the policy.
+    #[serde(default, deserialize_with = "crate::control_flags::lenient")]
     pub command_flags: Option<crate::control_flags::CommandFlags>,
 }
 

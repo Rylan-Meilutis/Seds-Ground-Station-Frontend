@@ -822,10 +822,17 @@ has none:
 }
 ```
 
-Without `command_flags` (an older station, or before the first policy
-arrives), or with a declaration that names no `emergency` command, the app
-uses its built-in table (`actions/control_flag_fallback.rs`), which equals
-GroundStation26's declaration, so the emergency stop is never locked out.
+The app's built-in table (`actions/control_flag_fallback.rs`, equal to
+GroundStation26's declaration) bounds every declaration: `emergency`,
+`bypass_proxy` and `phase_step` are always the built-in table's (a declaration
+can neither give them to another command nor take them from the emergency
+stop), `blocked_by_board_abort` is the built-in table's or the declaration's (a
+declaration may add the block, never remove it), and a `permission_alias` counts
+only where the built-in table has the same alias. Anything refused is written
+to the app's debug log once. Without a usable declaration (an older station,
+before the first policy arrives, a malformed `command_flags`, which never
+rejects the policy, or one that does not mark the emergency stop) the built-in
+table alone applies, so the emergency stop is never locked out.
 
 ### `GET /api/fill_targets`
 

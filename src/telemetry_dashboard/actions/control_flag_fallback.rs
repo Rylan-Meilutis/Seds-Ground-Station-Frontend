@@ -1,10 +1,14 @@
-//! The command flags the app uses when the station declares none
-//! (`crate::control_flags`): before the first action policy arrives, and
-//! from a station that does not send `command_flags`. Application layer: the
-//! one place the app names these commands for its generic command code. It
-//! equals the station's declaration (test below), so either gives the same
+//! The app's built-in command flags (`crate::control_flags`). Application
+//! layer: the one place the app names these commands for its generic command
+//! code. They apply alone without a usable declaration (before the first
+//! action policy, a station that sends no `command_flags`) and bound every
+//! declaration otherwise (powers capped, the board-abort block floored). They
+//! equal the station's declaration (test below), so either gives the same
 //! buttons, permissions and reasons.
 use crate::control_flags::ControlFlags;
+
+/// The emergency stop(s): a usable declaration must mark them `emergency`.
+pub(crate) const EMERGENCY_COMMANDS: &[&str] = &["Abort"];
 
 pub(crate) fn fallback(cmd: &str) -> ControlFlags {
     match cmd {
@@ -54,5 +58,8 @@ mod tests {
             );
         }
         assert_ne!(super::fallback("Abort"), ControlFlags::default());
+        for cmd in super::EMERGENCY_COMMANDS {
+            assert!(super::fallback(cmd).emergency, "{cmd}");
+        }
     }
 }

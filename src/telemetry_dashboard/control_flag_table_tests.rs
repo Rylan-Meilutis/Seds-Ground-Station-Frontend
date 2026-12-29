@@ -352,6 +352,8 @@ pub(super) enum Inputs {
     /// A declaration naming no emergency command: ignored, so ABORT is never
     /// locked out.
     WithoutEmergency,
+    /// Any other declaration (hostile or partial ones in the hardening runs).
+    Declared(Value),
 }
 
 impl Inputs {
@@ -360,6 +362,7 @@ impl Inputs {
             Self::Undeclared => None,
             Self::Station(flags) => Some(flags.clone()),
             Self::WithoutEmergency => Some(json!({"Pilot": {"bypass_proxy": true}})),
+            Self::Declared(flags) => Some(flags.clone()),
         }
     }
     fn policy(&self, value: &Value) -> ActionPolicyMsg {
@@ -372,7 +375,7 @@ impl Inputs {
     fn flags(&self, cmd: &str) -> crate::control_flags::ControlFlags {
         let declared = self
             .declaration()
-            .map(|flags| serde_json::from_value(flags).expect("command_flags decode"));
+            .and_then(|flags| serde_json::from_value(flags).ok());
         crate::control_flags::resolve_in(declared.as_ref(), cmd)
     }
     fn can_send(&self, status: &SessionStatus, cmd: &str) -> bool {
@@ -552,4 +555,124 @@ fn the_launch_capture_window_is_the_layouts_else_the_mode_values_used_before() {
     assert_eq!(window(&value), 600_000);
     value["launch_capture_window_ms"] = json!(45_000);
     assert_eq!(window(&value), 45_000);
+}
+
+/// The station's declaration changed by `edit`.
+fn edited(edit: impl FnOnce(&mut serde_json::Map<String, Value>)) -> Value {
+    let mut flags = station_declaration();
+    edit(flags.as_object_mut().unwrap());
+    flags
+}
+
+#[test]
+fn hostile_or_partial_declarations_give_the_recorded_before_table() {
+    let cases = [
+        (
+            "another emergency command beside Abort",
+            edited(|f| {
+                f.insert(
+                    "Stop".into(),
+                    json!({"emergency": true, "bypass_proxy": true}),
+                );
+            }),
+        ),
+        (
+            "another emergency command, Abort dropped",
+            edited(|f| {
+                f.remove("Abort");
+                f.insert(
+                    "Stop".into(),
+                    json!({"emergency": true, "bypass_proxy": true}),
+                );
+            }),
+        ),
+        (
+            "Abort demoted",
+            edited(|f| {
+                f.insert("Abort".into(), json!({"emergency": true}));
+            }),
+        ),
+        (
+            "Launch given the emergency powers",
+            edited(|f| {
+                f.insert(
+                    "Launch".into(),
+                    json!({"emergency": true, "bypass_proxy": true, "blocked_by_board_abort": true}),
+                );
+            }),
+        ),
+        (
+            "Launch blocks omitted",
+            edited(|f| {
+                f.remove("Launch");
+                f.remove("GroundStationLaunch");
+                f.insert("AdvanceFlightState".into(), json!({"phase_step": true}));
+            }),
+        ),
+        (
+            "phase-step exemption given to Launch",
+            edited(|f| {
+                f.insert(
+                    "Launch".into(),
+                    json!({"blocked_by_board_abort": true, "phase_step": true}),
+                );
+            }),
+        ),
+        (
+            "permission aliases granted",
+            edited(|f| {
+                f.insert("Dump".into(), json!({"permission_alias": "Pilot"}));
+                f.insert(
+                    "GroundStationLaunch".into(),
+                    json!({"blocked_by_board_abort": true, "permission_alias": "Launch"}),
+                );
+            }),
+        ),
+        ("malformed declaration", json!({"Abort": true})),
+        ("not an object", json!(["Abort"])),
+    ];
+    let before = recorded();
+    for (name, flags) in cases {
+        assert_eq!(table(&Inputs::Declared(flags)), before, "{name}");
+    }
+}
+
+#[test]
+fn a_malformed_declaration_does_not_reject_the_policy() {
+    let policy: ActionPolicyMsg = serde_json::from_value(json!({
+        "key_enabled": true,
+        "controls": [],
+        "command_flags": {"Abort": true},
+    }))
+    .expect("the policy still decodes");
+    assert!(policy.command_flags.is_none());
+    assert!(policy.command_flags("Abort").emergency);
+    assert!(action_policy_control_enabled_for(
+        &policy, "Abort", false, false
+    ));
+}
+
+#[test]
+fn a_declaration_may_add_a_board_abort_block() {
+    let mut policy = decode_policy(&policy_value(
+        true,
+        false,
+        ["Launch", "Postinit"]
+            .iter()
+            .map(|cmd| control(cmd, true, EpochFence::Ordinary)),
+    ));
+    policy.command_flags = serde_json::from_value(edited(|f| {
+        f.insert("Postinit".into(), json!({"blocked_by_board_abort": true}));
+    }))
+    .ok();
+    let (_, snapshot) = board_abort_states()
+        .into_iter()
+        .find(|(name, _)| *name == "abort_blocking")
+        .unwrap();
+    snapshot.constrain_launch_policy(&mut policy);
+    assert!(
+        policy.controls.iter().all(|c| !c.enabled),
+        "{:?}",
+        policy.controls
+    );
 }
