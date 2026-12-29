@@ -198,6 +198,44 @@ class DxOutputRootTests(unittest.TestCase):
             self.assertFalse(stale.exists())
             self.assertIn(str(stale), said.call_args.args[0])
 
+    def test_macos_cargo_identity_files_in_an_external_target_are_cleared(self):
+        # The macOS bundle run clears deps/.fingerprint under <target>/<triple>/desktop-release;
+        # with CARGO_TARGET_DIR outside the checkout (absolute or ../ relative) printing them must not raise.
+        for relative in (False, True):
+            with self.subTest(relative=relative), tempfile.TemporaryDirectory() as tmp:
+                base = Path(tmp).resolve()
+                app, shared = base / "checkout" / "app", base / "app-target"
+                app.mkdir(parents=True)
+                configured = "../../app-target" if relative else str(shared)
+                profile = shared / "aarch64-apple-darwin" / "desktop-release"
+                stale = [profile / "deps" / "dioxus_cli_config-0123abcd.d",
+                         profile / "deps" / "groundstation_frontend-0123abcd",
+                         profile / ".fingerprint" / "dioxus-cli-config-0123abcd"]
+                kept = profile / "deps" / "serde-0123abcd.d"
+                for path in (*stale, kept):
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text("")
+                with patch.dict(os.environ, {"CARGO_TARGET_DIR": configured}), patch("builtins.print") as said:
+                    build._clear_dioxus_bundle_identity_cache(app, "aarch64-apple-darwin", False, "macos")
+                self.assertEqual([path for path in stale if path.exists()], [])
+                self.assertTrue(kept.exists())
+                message = said.call_args.args[0]
+                for path in stale:
+                    self.assertIn(str(path), message)
+                self.assertNotIn("..", message)
+
+    def test_cleared_paths_inside_the_workspace_print_relative(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app = Path(tmp).resolve() / "app"
+            stale = app / "target" / "desktop-release" / "deps" / "dioxus_cli_config-0123abcd.d"
+            stale.parent.mkdir(parents=True)
+            stale.write_text("")
+            with patch.dict(os.environ, {"CARGO_TARGET_DIR": ""}), patch("builtins.print") as said:
+                build._clear_dioxus_bundle_identity_cache(app, None, False, "linux")
+            self.assertFalse(stale.exists())
+            self.assertIn(str(Path("target/desktop-release/deps/dioxus_cli_config-0123abcd.d")), said.call_args.args[0])
+            self.assertNotIn(str(app), said.call_args.args[0])
+
 
 if __name__ == "__main__":
     unittest.main()

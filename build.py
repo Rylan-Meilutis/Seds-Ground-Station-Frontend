@@ -2541,9 +2541,16 @@ def _clear_dioxus_bundle_identity_cache(
                 remove_path(path)
 
     if removed:
-        # A shared CARGO_TARGET_DIR is outside the workspace: show those paths whole.
-        workspace = _workspace_root(frontend_dir)
-        rel = ", ".join(str(p.relative_to(workspace) if p.is_relative_to(workspace) else p) for p in removed)
+        # A shared CARGO_TARGET_DIR (absolute, or relative like ../app-target) can be
+        # outside the workspace: show those paths whole. Compare normalized paths so
+        # relative_to never raises and no "frontend/../" prefix is printed.
+        workspace = Path(os.path.abspath(_workspace_root(frontend_dir)))
+
+        def shown(path: Path) -> str:
+            path = Path(os.path.abspath(path))
+            return str(path.relative_to(workspace) if path.is_relative_to(workspace) else path)
+
+        rel = ", ".join(shown(p) for p in removed)
         print(f"Cleared stale {platform_name} Dioxus identity cache: {rel}")
 
 
