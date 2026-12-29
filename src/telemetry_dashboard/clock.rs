@@ -106,11 +106,26 @@ pub(super) fn action_control<'a>(
 }
 
 pub(crate) fn action_policy_control_enabled(policy: &ActionPolicyMsg, cmd: &str) -> bool {
-    let local_rrls = auth::current_status().station_role.as_deref() == Some("rrls")
-        && auth::is_local_station_command(cmd);
+    action_policy_control_enabled_for(
+        policy,
+        cmd,
+        auth::current_status().station_role.as_deref() == Some("rrls"),
+        station_policy_context::epoch_fencing_required(),
+    )
+}
+
+/// [`action_policy_control_enabled`] for a given station role (`rrls`) and
+/// epoch-fencing requirement.
+pub(super) fn action_policy_control_enabled_for(
+    policy: &ActionPolicyMsg,
+    cmd: &str,
+    rrls: bool,
+    epoch_fencing_required: bool,
+) -> bool {
+    let local_rrls = rrls && auth::is_local_station_command(cmd);
     // A supported, explicit server Stop classification bypasses only ordinary
     // software closure. The gesture still needs its original applied seal.
-    let explicit_emergency = station_policy_context::epoch_fencing_required()
+    let explicit_emergency = epoch_fencing_required
         && action_control(policy, cmd).is_some_and(|control| {
             control.epoch_fence == EpochFence::EmergencyStop && control.enabled
         });

@@ -13,6 +13,33 @@ enum Authority {
     ObservedEmergency(station_policy_context::EmergencyLease),
     LegacyEmergency,
 }
+/// Which authority a press captures (see [`authority_kind`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::telemetry_dashboard) enum AuthorityKind {
+    Ordinary,
+    ObservedEmergency,
+    LegacyEmergency,
+}
+
+/// The authority a press of `command` captures: an observed emergency
+/// classification while epoch fencing is required, the legacy emergency
+/// exception while it is not, else an ordinary lease.
+pub(in crate::telemetry_dashboard) fn authority_kind(
+    required: bool,
+    observed_emergency: bool,
+    command: &str,
+) -> AuthorityKind {
+    if required && observed_emergency {
+        AuthorityKind::ObservedEmergency
+    } else if !required && command == "Abort" {
+        // Existing legacy protocol only. This exception cannot survive the
+        // first supported observation and never classifies a new command.
+        AuthorityKind::LegacyEmergency
+    } else {
+        AuthorityKind::Ordinary
+    }
+}
+
 #[derive(Clone)]
 pub(in crate::telemetry_dashboard) struct CommandOwner {
     command: String,
@@ -102,18 +129,18 @@ impl CommandOwner {
             .controls
             .iter()
             .any(|c| c.cmd == command && c.epoch_fence == EpochFence::EmergencyStop);
-        let (authority, epoch) = if required && observed_emergency {
-            let lease = station_policy_context::capture_emergency_current()?;
-            let epoch = Some(lease.epoch().to_owned());
-            (Authority::ObservedEmergency(lease), epoch)
-        } else if !required && command == "Abort" {
-            // Existing legacy protocol only. This exception cannot survive the
-            // first supported observation and never classifies a new command.
-            (Authority::LegacyEmergency, None)
-        } else {
-            let lease = station_policy_context::capture_current()?;
-            let epoch = lease.epoch().map(str::to_owned);
-            (Authority::Ordinary(lease), epoch)
+        let (authority, epoch) = match authority_kind(required, observed_emergency, command) {
+            AuthorityKind::ObservedEmergency => {
+                let lease = station_policy_context::capture_emergency_current()?;
+                let epoch = Some(lease.epoch().to_owned());
+                (Authority::ObservedEmergency(lease), epoch)
+            }
+            AuthorityKind::LegacyEmergency => (Authority::LegacyEmergency, None),
+            AuthorityKind::Ordinary => {
+                let lease = station_policy_context::capture_current()?;
+                let epoch = lease.epoch().map(str::to_owned);
+                (Authority::Ordinary(lease), epoch)
+            }
         };
         let owner = Self {
             command: command.to_owned(),

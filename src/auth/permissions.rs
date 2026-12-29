@@ -140,7 +140,7 @@ pub fn primary_proxy_unavailable_reason(cmd: &str) -> Option<String> {
     }
 }
 
-pub(super) fn can_send_command_for_status(status: &SessionStatus, cmd: &str) -> bool {
+pub(crate) fn can_send_command_for_status(status: &SessionStatus, cmd: &str) -> bool {
     // An RRLS takes ABORT also without the primary and sends it on its own radio.
     if cmd != "Abort"
         && command_uses_primary_proxy(status, cmd)

@@ -1,0 +1,481 @@
+//! Equivalence table for the command decisions on the Abort and Launch path:
+//! every command x every relevant state (station role, account, primary
+//! proxy, policy, board abort, epoch fencing), recorded from the code as it
+//! was before the station declared per-command flags
+//! (`tests/fixtures/control-flags/before-table.json`). The table must stay
+//! identical: same commands allowed, same controls disabled, same reasons.
+//!
+//! Regenerate only on purpose: `CONTROL_FLAG_TABLE_WRITE=1 cargo test
+//! control_flag_table`.
+use super::*;
+use crate::auth::{CommandProxyStatus, Permissions, SessionStatus};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+
+/// Every command a station mode serves, the app-side names (close toggles,
+/// local commands, permission names) and one the station never declared.
+pub(super) const VOCABULARY: &[&str] = &[
+    "Abort",
+    "Launch",
+    "GroundStationLaunch",
+    "AdvanceFlightState",
+    "RewindFlightState",
+    "Dump",
+    "NormallyOpen",
+    "Pilot",
+    "Igniter",
+    "IgniterSequence",
+    "RetractPlumbing",
+    "Nitrogen",
+    "NitrogenClose",
+    "Nitrous",
+    "NitrousClose",
+    "StartFill",
+    "PauseFill",
+    "CancelFill",
+    "ContinueFillSequence",
+    "NitrogenTest",
+    "ValveSelfTest",
+    "Turbocharge",
+    "StartFillDumpTest",
+    "OpenDumpForTest",
+    "Postinit",
+    "ResetSim",
+    "ToggleButtonInterlock",
+    "ToggleGroundStationControl",
+    "ToggleLaunchInterlock",
+    "TogglePlumbingDelayInterlock",
+    "ToggleChecklistInterlock",
+    "ToggleSupplyInterlock",
+    "ToggleBoardStateProofInterlock",
+    "TogglePhysicalLaunchMode",
+    "ToggleAvBayUnderglow",
+    "ToggleFlightBuzzer",
+    "ResetLaunchLatch",
+    "ResetFlightState",
+    "ResetTClock",
+    "RadioModemCheck",
+    "DeployParachute",
+    "ExpandParachute",
+    "ReinitSensors",
+    "ReinitBarometer",
+    "ReinitIMU",
+    "DisableIMU",
+    "KalmanStop",
+    "KalmanReset",
+    "KalmanStart",
+    "FcSdRetry",
+    "IgtEnter",
+    "IgtExit",
+    "IgtThrust",
+    "FirmwareUpdate",
+    "RecoverStation",
+    "StreamControl",
+    "NeverDeclaredCommand",
+];
+
+fn fixture_path() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("fixtures")
+        .join("control-flags")
+        .join("before-table.json")
+}
+
+// ---- accounts, roles and primary-proxy states -------------------------------
+
+fn accounts() -> Vec<(&'static str, Vec<String>, Permissions, Vec<String>)> {
+    let send = Permissions {
+        send_commands: true,
+        view_data: true,
+        ..Default::default()
+    };
+    let names = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    vec![
+        ("admin", names(&["admin"]), Permissions::default(), vec![]),
+        ("operator_all", vec![], send.clone(), vec![]),
+        (
+            "operator_valves",
+            vec![],
+            send.clone(),
+            names(&["Nitrogen", "Nitrous", "Pilot"]),
+        ),
+        (
+            "operator_close_names",
+            vec![],
+            send.clone(),
+            names(&["NitrogenClose", "NitrousClose"]),
+        ),
+        (
+            "operator_abort_only",
+            vec![],
+            send.clone(),
+            names(&["Abort"]),
+        ),
+        (
+            "operator_launch",
+            vec![],
+            send,
+            names(&["Launch", "GroundStationLaunch", "AdvanceFlightState"]),
+        ),
+        (
+            "viewer",
+            vec![],
+            Permissions {
+                view_data: true,
+                ..Default::default()
+            },
+            vec![],
+        ),
+    ]
+}
+
+fn proxies() -> Vec<(&'static str, Option<CommandProxyStatus>)> {
+    let all: Vec<String> = VOCABULARY.iter().map(|s| s.to_string()).collect();
+    let ready = CommandProxyStatus {
+        supported: true,
+        paired: true,
+        connected: true,
+        available: true,
+        ..Default::default()
+    };
+    vec![
+        ("absent", None),
+        ("unpaired", Some(CommandProxyStatus::default())),
+        (
+            "ready_all",
+            Some(CommandProxyStatus {
+                supported_commands: all.clone(),
+                ..ready.clone()
+            }),
+        ),
+        ("ready_none", Some(ready.clone())),
+        (
+            "unavailable_all",
+            Some(CommandProxyStatus {
+                available: false,
+                supported_commands: all,
+                reason: "link down".into(),
+                ..ready.clone()
+            }),
+        ),
+        (
+            "takeover",
+            Some(CommandProxyStatus {
+                takeover: true,
+                takeover_commands: vec![
+                    "DeployParachute".into(),
+                    "ExpandParachute".into(),
+                    "ToggleFlightBuzzer".into(),
+                ],
+                ..ready
+            }),
+        ),
+    ]
+}
+
+fn statuses() -> Vec<(String, SessionStatus)> {
+    let mut out = Vec::new();
+    for (role_name, role) in [
+        ("none", None),
+        ("primary", Some("primary")),
+        ("rrls", Some("rrls")),
+    ] {
+        let proxy_list = if role == Some("rrls") {
+            proxies()
+        } else {
+            vec![("absent", None)]
+        };
+        for (account, roles, permissions, allowed) in accounts() {
+            for (proxy_name, proxy) in &proxy_list {
+                out.push((
+                    format!("{role_name}/{account}/{proxy_name}"),
+                    SessionStatus {
+                        authenticated: true,
+                        roles: roles.clone(),
+                        permissions: permissions.clone(),
+                        allowed_commands: allowed.clone(),
+                        station_role: role.map(str::to_string),
+                        command_proxy: proxy.clone(),
+                        ..Default::default()
+                    },
+                ));
+            }
+        }
+    }
+    out
+}
+
+/// The RRLS clock reset also depends on a process-wide probe other tests set;
+/// that branch is not part of this change, so it is left out on the RRLS.
+fn permission_skipped(status: &SessionStatus, cmd: &str) -> bool {
+    status.station_role.as_deref() == Some("rrls") && cmd == "ResetTClock"
+}
+
+// ---- policies ---------------------------------------------------------------
+
+fn control(cmd: &str, enabled: bool, fence: EpochFence) -> Value {
+    json!({
+        "cmd": cmd,
+        "enabled": enabled,
+        "blink": if enabled { "slow" } else { "none" },
+        "actuated": null,
+        "epoch_fence": match fence { EpochFence::Ordinary => "ordinary", EpochFence::EmergencyStop => "emergency_stop" },
+    })
+}
+
+fn policy_value(software: bool, local_phase: bool, controls: impl Iterator<Item = Value>) -> Value {
+    json!({
+        "key_enabled": true,
+        "software_buttons_enabled": software,
+        "local_phase_controls": local_phase,
+        "controls": controls.collect::<Vec<_>>(),
+    })
+}
+
+fn policies() -> Vec<(&'static str, Value)> {
+    let every = |enabled: bool, fence: EpochFence| {
+        VOCABULARY
+            .iter()
+            .map(move |cmd| control(cmd, enabled, fence))
+    };
+    vec![
+        ("default_locked", Value::Null),
+        (
+            "all_enabled",
+            policy_value(true, false, every(true, EpochFence::Ordinary)),
+        ),
+        (
+            "all_disabled",
+            policy_value(true, false, every(false, EpochFence::Ordinary)),
+        ),
+        (
+            "software_off_all_enabled",
+            policy_value(false, false, every(true, EpochFence::Ordinary)),
+        ),
+        (
+            "software_off_emergency_fence",
+            policy_value(false, false, every(true, EpochFence::EmergencyStop)),
+        ),
+        (
+            "abort_absent",
+            policy_value(
+                true,
+                false,
+                VOCABULARY
+                    .iter()
+                    .filter(|cmd| **cmd != "Abort")
+                    .map(|cmd| control(cmd, true, EpochFence::Ordinary)),
+            ),
+        ),
+        ("empty", policy_value(true, false, std::iter::empty())),
+        (
+            "empty_software_off",
+            policy_value(false, false, std::iter::empty()),
+        ),
+    ]
+}
+
+/// The policy as the app holds it: the default before any policy arrived,
+/// else the station's document.
+pub(super) fn decode_policy(value: &Value) -> ActionPolicyMsg {
+    if value.is_null() {
+        ActionPolicyMsg::default_locked()
+    } else {
+        serde_json::from_value(value.clone()).expect("policy decodes")
+    }
+}
+
+fn board_abort_states() -> Vec<(&'static str, BoardAbortSnapshot)> {
+    let snapshot = |value: Value| serde_json::from_value::<BoardAbortSnapshot>(value).unwrap();
+    let error = |blocking: bool| {
+        json!({"source":"board_abort:VB","board":"VB","board_label":"Valve Board",
+            "timestamp_ms":1,"message":"m","launch_blocking":blocking})
+    };
+    vec![
+        ("clear", BoardAbortSnapshot::default()),
+        (
+            "abort_blocking",
+            snapshot(json!({"version":1,"active_errors":[error(true)]})),
+        ),
+        (
+            "abort_absent_board",
+            snapshot(json!({"version":1,"active_errors":[error(false)]})),
+        ),
+        (
+            "two_boards_abort",
+            snapshot(json!({"version":1,"active_errors":[error(true),
+                {"source":"board_abort:FC","board":"FC","board_label":"Flight Computer",
+                 "timestamp_ms":2,"message":"m"}]})),
+        ),
+        (
+            "history_error",
+            snapshot(json!({"version":1,"history_error":"disk unreadable"})),
+        ),
+        (
+            "history_error_blank",
+            snapshot(json!({"version":1,"history_error":" "})),
+        ),
+        (
+            "history_error_hitl",
+            snapshot(json!({"version":1,"history_error":"disk","history_blocks_launch":false})),
+        ),
+        (
+            "missing_state",
+            snapshot(json!({"version":1,"missing_required_state":["FC","VB"]})),
+        ),
+        (
+            "retraction_closed",
+            snapshot(json!({"version":1,"retraction":{"configured":true,"allowed":false}})),
+        ),
+        (
+            "retraction_open",
+            snapshot(json!({"version":1,"retraction":{"configured":true,"allowed":true}})),
+        ),
+    ]
+}
+
+// ---- the table --------------------------------------------------------------
+
+fn allowed(cmds: impl Iterator<Item = &'static str>) -> Value {
+    json!(cmds.collect::<Vec<_>>())
+}
+
+/// How the decisions are reached (one way before the station declared flags).
+pub(super) struct Inputs;
+
+impl Inputs {
+    fn policy(&self, value: &Value) -> ActionPolicyMsg {
+        decode_policy(value)
+    }
+    fn can_send(&self, status: &SessionStatus, cmd: &str) -> bool {
+        crate::auth::can_send_command_for_status(status, cmd)
+    }
+    fn authority(
+        &self,
+        _policy: &ActionPolicyMsg,
+        required: bool,
+        observed: bool,
+        cmd: &str,
+    ) -> String {
+        format!(
+            "{:?}",
+            command_owner::authority_kind(required, observed, cmd)
+        )
+    }
+}
+
+pub(super) fn table(inputs: &Inputs) -> Value {
+    // can_send_command: station role x account x primary proxy.
+    let mut permissions = BTreeMap::new();
+    for (name, status) in statuses() {
+        permissions.insert(
+            name,
+            allowed(
+                VOCABULARY.iter().copied().filter(|cmd| {
+                    !permission_skipped(&status, cmd) && inputs.can_send(&status, cmd)
+                }),
+            ),
+        );
+    }
+
+    // Button enable: policy x RRLS x epoch fencing.
+    let mut enabled = BTreeMap::new();
+    for (name, value) in policies() {
+        let policy = inputs.policy(&value);
+        for rrls in [false, true] {
+            for fencing in [false, true] {
+                enabled.insert(
+                    format!("{name}/rrls={rrls}/fencing={fencing}"),
+                    allowed(VOCABULARY.iter().copied().filter(|cmd| {
+                        action_policy_control_enabled_for(&policy, cmd, rrls, fencing)
+                    })),
+                );
+            }
+        }
+    }
+
+    // Board abort: snapshot x local phase controls -> disabled controls,
+    // their blink and the reason line.
+    let mut board_abort = BTreeMap::new();
+    for (name, snapshot) in board_abort_states() {
+        for local_phase in [false, true] {
+            let value = policy_value(
+                true,
+                local_phase,
+                VOCABULARY
+                    .iter()
+                    .map(|cmd| control(cmd, true, EpochFence::Ordinary)),
+            );
+            let mut policy = inputs.policy(&value);
+            snapshot.constrain_launch_policy(&mut policy);
+            let disabled: Vec<_> = policy
+                .controls
+                .iter()
+                .filter(|c| !c.enabled)
+                .map(|c| json!({"cmd": c.cmd, "blink": format!("{:?}", c.blink)}))
+                .collect();
+            let still_blinking = policy
+                .controls
+                .iter()
+                .filter(|c| c.enabled && c.blink != BlinkMode::Slow)
+                .count();
+            board_abort.insert(
+                format!("{name}/local_phase={local_phase}"),
+                json!({
+                    "disabled": disabled,
+                    "enabled_with_changed_blink": still_blinking,
+                    "reason": snapshot.launch_message(),
+                }),
+            );
+        }
+    }
+
+    // Command owner authority: fencing x observed emergency classification.
+    let mut authority = BTreeMap::new();
+    let policy = inputs.policy(&policy_value(
+        true,
+        false,
+        VOCABULARY
+            .iter()
+            .map(|cmd| control(cmd, true, EpochFence::Ordinary)),
+    ));
+    for required in [false, true] {
+        for observed in [false, true] {
+            let mut kinds: BTreeMap<String, Vec<&str>> = BTreeMap::new();
+            for cmd in VOCABULARY {
+                kinds
+                    .entry(inputs.authority(&policy, required, observed, cmd))
+                    .or_default()
+                    .push(cmd);
+            }
+            authority.insert(
+                format!("required={required}/observed={observed}"),
+                json!(kinds),
+            );
+        }
+    }
+
+    json!({
+        "can_send_command": permissions,
+        "control_enabled": enabled,
+        "board_abort_launch_constraint": board_abort,
+        "command_owner_authority": authority,
+    })
+}
+
+pub(super) fn recorded() -> Value {
+    let text = std::fs::read_to_string(fixture_path()).expect("before-table fixture");
+    serde_json::from_str(&text).expect("before-table fixture is JSON")
+}
+
+#[test]
+fn control_flag_table_matches_the_recorded_before_table() {
+    let now = table(&Inputs);
+    if std::env::var_os("CONTROL_FLAG_TABLE_WRITE").is_some() {
+        let path = fixture_path();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, serde_json::to_string_pretty(&now).unwrap() + "\n").unwrap();
+    }
+    assert_eq!(now, recorded(), "a command decision changed");
+}
