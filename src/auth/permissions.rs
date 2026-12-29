@@ -141,8 +141,19 @@ pub fn primary_proxy_unavailable_reason(cmd: &str) -> Option<String> {
 }
 
 pub(crate) fn can_send_command_for_status(status: &SessionStatus, cmd: &str) -> bool {
-    // An RRLS takes ABORT also without the primary and sends it on its own radio.
-    if cmd != "Abort"
+    can_send_command_with_flags(status, cmd, &crate::control_flags::resolve(cmd))
+}
+
+/// [`can_send_command_for_status`] with `cmd`'s flags from the station's
+/// action policy (`crate::control_flags`).
+pub(crate) fn can_send_command_with_flags(
+    status: &SessionStatus,
+    cmd: &str,
+    flags: &crate::control_flags::ControlFlags,
+) -> bool {
+    // An RRLS takes a `bypass_proxy` command (ABORT) also without the
+    // primary and sends it on its own radio.
+    if !flags.bypass_proxy
         && command_uses_primary_proxy(status, cmd)
         && !status.command_proxy.as_ref().is_some_and(|proxy| {
             proxy.supported
@@ -166,11 +177,8 @@ pub(crate) fn can_send_command_for_status(status: &SessionStatus, cmd: &str) -> 
     if !status.permissions.send_commands {
         return false;
     }
-    let permission = match cmd {
-        "NitrogenClose" => "Nitrogen",
-        "NitrousClose" => "Nitrous",
-        _ => cmd,
-    };
+    // A close toggle is granted by its valve's entry (`permission_alias`).
+    let permission = flags.permission_alias.as_deref().unwrap_or(cmd);
     status.allowed_commands.is_empty()
         || status
             .allowed_commands
