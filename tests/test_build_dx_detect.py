@@ -1,5 +1,7 @@
+import hashlib
 import importlib.util
 import os
+import re
 import stat
 import sys
 import tempfile
@@ -85,6 +87,59 @@ class FailureHintTests(unittest.TestCase):
             "dx bundle --platform macos", "error: Unable to choose binary for bundle\nAvailable bins: (empty)")
         self.assertTrue(any("wrong `dx`" in h for h in hints))
         self.assertFalse(any("Gradle" in h for h in hints))
+
+
+class DioxusCliPinTests(unittest.TestCase):
+    ROOT = Path(__file__).parents[1]
+
+    def test_one_cli_pin_everywhere(self):
+        pin = build._pinned_dioxus_cli_version()
+        self.assertEqual(pin, "0.7.12")
+        self.assertEqual(build._dioxus_cli_install_command(), "cargo install dioxus-cli --version 0.7.12")
+        self.assertIn(f"ARG DIOXUS_VERSION={pin}\n", (self.ROOT / "Dockerfile.builder").read_text())
+        readme = (self.ROOT / "README.md").read_text()
+        self.assertEqual(re.findall(r"cargo install dioxus-cli --version (\S+)", readme), [pin])
+        # The library crates stay on 0.7.10; only the CLI moved.
+        self.assertEqual(build._workspace_dioxus_versions(self.ROOT), ["0.7.10"])
+        self.assertTrue(build._dx_patch_ahead_but_compatible(pin, ["0.7.10"]))
+
+
+class DxOutputRootTests(unittest.TestCase):
+    def test_target_inside_the_workspace_keeps_target_dx(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app = Path(tmp) / "app"
+            app.mkdir()
+            with patch.dict(os.environ, {"CARGO_TARGET_DIR": ""}):
+                self.assertEqual(build._dx_out_root(app), app / "target" / "dx")
+            with patch.dict(os.environ, {"CARGO_TARGET_DIR": "build-out"}):
+                self.assertEqual(build._dx_out_root(app), app / "build-out" / "dx")
+
+    def test_shared_target_gets_dx_0712_per_workspace_folder(self):
+        # dioxus-cli 0.7.12 link.rs shared_target_scope: "<folder>-<sha256(path)[:8]>".
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp).resolve()
+            app, worktree, shared = base / "app", base / "wt" / "app", base / "shared-target"
+            for directory in (app, worktree):
+                directory.mkdir(parents=True)
+            with patch.dict(os.environ, {"CARGO_TARGET_DIR": str(shared)}):
+                a, b = build._dx_out_root(app), build._dx_out_root(worktree)
+            self.assertEqual(a, shared / "dx" / ("app-" + hashlib.sha256((str(app) + os.sep).encode()).hexdigest()[:8]))
+            # The trailing separator matches what a real dx 0.7.12 build wrote (dx joins the canonical path with "").
+            self.assertNotEqual(a, b)
+            self.assertEqual(a.parent, b.parent)
+
+    def test_stale_bundle_cache_in_a_shared_target_is_cleared(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp).resolve()
+            app, shared = base / "app", base / "shared-target"
+            app.mkdir()
+            with patch.dict(os.environ, {"CARGO_TARGET_DIR": str(shared)}):
+                stale = build._dx_out_root(app) / build._frontend_package_name(app) / "release" / "linux"
+                stale.mkdir(parents=True)
+                with patch("builtins.print") as said:
+                    build._clear_dioxus_bundle_identity_cache(app, None, False, "linux")
+            self.assertFalse(stale.exists())
+            self.assertIn(str(stale), said.call_args.args[0])
 
 
 if __name__ == "__main__":

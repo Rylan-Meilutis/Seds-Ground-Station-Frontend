@@ -10,13 +10,15 @@ The xcode-27 image runs macOS 27, which prints a deprecation WARNING for every `
 
 Android release builds must support 16 KB memory pages (Google Play, apps targeting Android 15+). The NDK is r28c (28.2.13676358), which links 16 KB-aligned ELF segments by default, and `build.py` also passes `-z max-page-size=16384`. `scripts/check_android_alignment.py` fails the build if any 64-bit `.so` in an APK/AAB has a LOAD segment below 16 KB alignment, or an uncompressed one starts off a 16 KB zip boundary. The hosted image presets `ANDROID_NDK_ROOT` to its own r27 default, so the workflows set `ANDROID_NDK_HOME` and `ANDROID_NDK_ROOT` to the pinned NDK and `build.py` prefers `ANDROID_NDK_HOME`.
 
-The phone app compiles against API 36 (Play's target requirement) with the Android Gradle plugin from the Dioxus 0.7.10 template, AGP 8.7.0, which was tested only up to 35 and otherwise prints a fatal "We recommend using a newer Android Gradle plugin" warning. `build.py` writes `android.suppressUnsupportedCompileSdk=36` into the generated `gradle.properties`; the build itself was verified at API 36 on CI. Remove it once the template's AGP supports 36.
+The phone app compiles against API 36 (Play's target requirement) with the Android Gradle plugin from the Dioxus CLI's Android template (unchanged from dx 0.7.10 through 0.7.12), AGP 8.7.0, which was tested only up to 35 and otherwise prints a fatal "We recommend using a newer Android Gradle plugin" warning. `build.py` writes `android.suppressUnsupportedCompileSdk=36` into the generated `gradle.properties`; the build itself was verified at API 36 on CI. Remove it once the template's AGP supports 36.
 
 `build.py` also pins the generated app's `ndkVersion` to the same r28c and sets `ndk { debugSymbolLevel = "SYMBOL_TABLE" }` on the release build type. The Dioxus template writes `packaging { jniLibs.keepDebugSymbols.add(...) }` inside `getByName("debug")`, but `packaging` there resolves to `android.packaging`, so it covered every build type: `stripReleaseDebugSymbols` copied `libmain.so` as is, and `extractReleaseNativeSymbolTables` then skipped it as "already stripped" (both only at `--info`). Build 38 shipped an 84 MB `libmain.so` with `.symtab`/`.debug_*` and no symbols for Play. `build.py` removes that block and keeps debug symbols for the debug variant only (`androidComponents { onVariants(selector().withBuildType("debug")) { ... } }`). Android release builds now fail `check_android_alignment.py --release` if a library has `.debug_*` sections or the AAB lacks `BUNDLE-METADATA/com.android.tools.build.debugsymbols/<abi>/<lib>.so.sym`. Debug builds keep their symbols. A local release build needs NDK 28.2.13676358 installed (`sdkmanager "ndk;28.2.13676358"`); AGP downloads it itself only when the SDK licences are accepted.
 
 ### Build speed (GitHub)
 
-Compiling the dx CLI took 20-35 minutes of every Rust job. `platforms.yml` restores `.ci-tools/dx` from the Actions cache (key `dx-v1-<os>-<arch>-<target>--<rust>-<dioxus>`); `frontend.py bootstrap` uses it only if `dx --version` reports exactly the dioxus version the committed lock holds, otherwise it deletes it and builds dx again, and release rows on `push` save the new copy. Pull requests never save. `release.yml` restores the same keys before each bootstrap but never saves; a tag run reads the caches saved by `main`'s platform CI, and a dry run on dev also reads dev's. The same version check applies, so a release builds dx itself whenever no matching copy is cached. Hosted jobs set `CI_CARGO_JOBS=cores` so Cargo uses every core; GitLab's shared Docker runners keep 2. `max-parallel: 20` leaves the throttling to GitHub's own limits (20 jobs, 5 macOS).
+Compiling the dx CLI took 20-35 minutes of every Rust job. `platforms.yml` restores `.ci-tools/dx` from the Actions cache (key `dx-v1-<os>-<arch>-<target>--<rust>-<dx>`); `frontend.py bootstrap` uses it only if `dx --version` reports exactly `DIOXUS_CLI_VERSION` (`scripts/ci/frontend.py`), otherwise it deletes it and builds dx again, and release rows on `push` save the new copy. Pull requests never save. `release.yml` restores the same keys before each bootstrap but never saves; a tag run reads the caches saved by `main`'s platform CI, and a dry run on dev also reads dev's. The same version check applies, so a release builds dx itself whenever no matching copy is cached. Hosted jobs set `CI_CARGO_JOBS=cores` so Cargo uses every core; GitLab's shared Docker runners keep 2. `max-parallel: 20` leaves the throttling to GitHub's own limits (20 jobs, 5 macOS).
+
+The dx CLI is pinned separately from the dioxus library crates: `DIOXUS_CLI_VERSION = "0.7.12"` in `scripts/ci/frontend.py` is the one source of truth (CI bootstrap, the dx cache key, `build.py`'s install hints and its warning when the local dx differs); tests keep `Dockerfile.builder`'s `ARG DIOXUS_VERSION` and the README install line equal to it. The library stays on the version `Cargo.lock` resolves (0.7.10; 0.8 is alpha only). Bootstrap fails if the pin leaves the library's major.minor line or falls behind its patch. dx logs "dx and dioxus versions are incompatible!" whenever it is newer than the library; `build.py` replaces that with one Info line for same-line patch skew, as before. 0.7.11 and 0.7.12 are CLI-only releases (v0.7.10...v0.7.12 on GitHub): the Android template, the bundler (`bundle.resources`, WebView2 download), `android_min_sdk_version` (default still 28) and the cargo-metadata timer lines did not change, so those workarounds stay. Changes that matter here: dx now adds `-z max-page-size=16384` and `-z common-page-size=16384` to Android links itself (`build.py` keeps its own `ANDROID_PAGE_SIZE_LINK_ARG`, harmless when repeated, so other cargo calls stay aligned too); release builds now strip debug info with `rust-objcopy --strip-debug` when the profile has no `debug` setting (Cargo's default; symbol tables stay, so AGP still extracts them into the AAB); and with a target dir outside the workspace (`CARGO_TARGET_DIR` shared between checkouts) dx writes to `target/dx/<workspace folder>-<8 hex of sha256(canonical workspace path plus a trailing separator)>/` instead of `target/dx/`, which `build.py` `_dx_out_root` mirrors.
 
 Compiled dependencies (not the app's own crates) are cached with `Swatinem/rust-cache`, pinned by commit, after bootstrap has checked the committed `Cargo.lock`: key `v1-deps-<target>-<profile>` plus the toolchain, lock and `CARGO_*`/`RUST*` environment hashes, with fallback to the nearest older lock. Only release rows of the targets where it saved 2.5 minutes or more use it (`"deps_cache"` in `platforms.json`: linux, linux-arm64, macos, macos-intel, android, android_sim, ios_sim_intel, watchos_sim_intel); elsewhere restoring 350-700 MB took as long as it saved. Only dev pushes save it, so the dependency caches total about 4 GB and, with dx and Gradle (about 1.1 GB, also saved by main for releases), stay under GitHub's free 10 GB per repository; above that GitHub evicts the least recently used entries, and more than 10 GB needs a payment method on the account. `release.yml` restores `<target>-release` and never saves; a dry run on dev finds dev's entries, a tag run (which reads only main's) does not. Before saving, the action drops the workspace crates, the dx bundle output and anything a week old. It also restores Cargo's registry index as it was when the entry was saved, which can be older than the committed lock (hosted run 45950452142: lock `cc` 1.12.0, restored index up to 1.11.3, offline build failed), so `frontend.py refetch` runs `cargo fetch --locked` again right after the restore. GitHub keeps 10 GB of caches per repository and evicts the least recently used, so an evicted entry costs one cold build, never a failure.
 
@@ -109,7 +111,7 @@ References: https://docs.github.com/en/actions/reference/runners/github-hosted-r
 ## Hosted b237 CI corrections
 
 The pipeline keeps Rust and rustdoc `-D warnings` and preserves full tool output.
-Dioxus CLI 0.7.10 emits timer-only `warning: Waiting for cargo-metadata...` and
+Dioxus CLI 0.7.10 through 0.7.12 emits timer-only `warning: Waiting for cargo-metadata...` and
 `warning: (Try N) Taking a while...` messages even when metadata succeeds. Only
 those exact upstream lines, only during the application build, are separately
 recorded as `external_metadata_progress_warnings`; they remain visible in the
@@ -139,12 +141,12 @@ explicit SDK 35/36 and NDK installation. Neither provider changes application fe
 precision, queues, signing or deployment authority.
 
 References: pinned upstream Dioxus timer implementation:
-https://github.com/DioxusLabs/dioxus/blob/v0.7.10/packages/cli/src/workspace.rs ;
+https://github.com/DioxusLabs/dioxus/blob/v0.7.12/packages/cli/src/workspace.rs ;
 Ubuntu24.04 makepkg package: https://packages.ubuntu.com/noble/makepkg ;
 official linuxdeploy release (fixed tag; the moving `continuous` tag is not used): https://github.com/linuxdeploy/linuxdeploy/releases/tag/1-alpha-20251107-1 .
 
 
-Pinned Dioxus0.7.10 copies custom `bundle.resources` entries as literal files,
+The pinned Dioxus CLI (0.7.12, as 0.7.10) copies custom `bundle.resources` entries as literal files,
 not glob patterns. The two old literal globs copied no files; they are removed.
 Actual scripts/maps are Rust `include_str!`, replay models/renderers use native
 `include_bytes!`, theme presets compile into OUT_DIR, and iOS Assets.car keeps
@@ -217,7 +219,7 @@ bundletool 1.18.3 release (the latest non-prerelease verified on 2026-11-06),
 checks the exact asset size and SHA-256, and checks its reported version. The
 build stage checks the same pinned JAR again. CI exports `BUNDLETOOL_JAR` to
 `build.py`, whose repo-managed AAB-to-universal-APK stage consumes it. This is
-not an assumption that Dioxus reads that variable: Dioxus 0.7.10 selects AAB and
+not an assumption that Dioxus reads that variable: dx 0.7.12 (as 0.7.10) selects AAB and
 uses Gradle. No mutable latest URL, checksum bypass, warning suppression, or
 fallback-success claim is introduced.
 
@@ -247,7 +249,7 @@ A dependency download answered with 429 or 5xx never enters that fallback; it fa
 
 ## WebView2 offline installer (Windows)
 
-dx 0.7.10 embeds Microsoft's WebView2 offline installer in the NSIS installer, which is its default install mode. dx downloads that installer once, with no retry: a dropped connection failed hosted run 46037245689 ("end of file before message length reached"). On Windows, `frontend.py bootstrap` now fetches it first:
+dx 0.7.12 (its bundler is unchanged since 0.7.10) embeds Microsoft's WebView2 offline installer in the NSIS installer, which is its default install mode. dx downloads that installer once, with no retry: a dropped connection failed hosted run 46037245689 ("end of file before message length reached"). On Windows, `frontend.py bootstrap` now fetches it first:
 - Source: `go.microsoft.com/fwlink/?linkid=2099617`.
 - Retries: up to 5 attempts. A body shorter than its Content-Length counts as a failed attempt.
 - Check: `Get-AuthenticodeSignature` must report a valid signature from `CN=Microsoft Corporation`. The link always serves Microsoft's current build, so there is no fixed checksum to pin.

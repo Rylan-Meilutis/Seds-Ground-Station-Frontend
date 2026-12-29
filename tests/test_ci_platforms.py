@@ -273,7 +273,8 @@ class PlatformCI(unittest.TestCase):
                 ci.bootstrap("web")
                 self.assertFalse(any(argv[:2] in (["cargo", "generate-lockfile"], ["cargo", "update"]) for argv in calls))
                 self.assertIn(["cargo", "fetch", "--locked"], calls)
-                self.assertIn(["cargo", "+" + ci.RUST, "install", "dioxus-cli", "--version", "=0.7.10",
+                # dx follows its own pin, not the locked library version.
+                self.assertIn(["cargo", "+" + ci.RUST, "install", "dioxus-cli", "--version", "=" + ci.DIOXUS_CLI_VERSION,
                                "--root", str(Path(directory) / ".ci-tools/dx")], calls)
                 wasm.assert_called_once_with(("Linux", "x86_64"), "0.2.130", unittest.mock.ANY)
                 self.assertFalse(any("wasm-bindgen-cli" in argv for argv in calls))
@@ -292,6 +293,16 @@ class PlatformCI(unittest.TestCase):
             self.assertEqual(len(digest), 64)
         dockerfile = (ROOT / "Dockerfile.builder").read_text()
         self.assertIn(f"ARG WASM_BINDGEN_VERSION={versions['wasm-bindgen']}\n", dockerfile)
+
+    def test_dioxus_cli_pin_stays_on_the_library_line(self):
+        self.assertEqual(ci.DIOXUS_CLI_VERSION, "0.7.12")
+        with patch.object(ci, "ROOT", ROOT):
+            ci.check_dioxus_cli_pin(ci.resolved_tool_versions()["dioxus"])
+        for cli, library in [("0.7.12", "0.7.10"), ("0.7.10", "0.7.10")]:
+            ci.check_dioxus_cli_pin(library, cli)
+        for cli, library in [("0.7.9", "0.7.10"), ("0.8.0", "0.7.10"), ("0.6.12", "0.7.10")]:
+            with self.subTest(cli=cli), self.assertRaises(RuntimeError):
+                ci.check_dioxus_cli_pin(library, cli)
 
     def test_cached_dx_is_used_only_at_the_resolved_version(self):
         def fake_dx(directory, reported):

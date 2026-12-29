@@ -108,6 +108,34 @@ def _target_root(frontend_dir: Path) -> Path:
     return _workspace_root(frontend_dir) / "target"
 
 
+def _dx_out_root(frontend_dir: Path) -> Path:
+    """Where dx writes its build and bundle output (`<this>/<package>/<profile>/<platform>`).
+
+    Since dx 0.7.12 (dioxus-cli: "When using a shared target dir, keep
+    intermediate files separate per workspace") a target dir outside the
+    workspace (CARGO_TARGET_DIR shared between checkouts or worktrees) gets a
+    per-workspace folder, `target/dx/<workspace folder>-<first 8 hex of
+    sha256(workspace path)>`, the path canonicalized. The default
+    `<workspace>/target` keeps `target/dx`. Mirrors link.rs shared_target_scope
+    (checked against a real dx 0.7.12 build)."""
+    target = _target_root(frontend_dir)
+
+    def resolve(path: Path) -> Path:
+        path = Path(os.path.abspath(path))
+        for ancestor in (path, *path.parents):
+            if ancestor.exists():
+                return ancestor.resolve() / path.relative_to(ancestor)
+        return path
+
+    workspace = resolve(_workspace_root(frontend_dir))
+    if resolve(target).is_relative_to(workspace):
+        return target / "dx"
+    # dx hashes the canonical path joined with "" (Rust PathBuf::join), which
+    # adds a trailing separator: ".../app/" on Unix, "...\\app\\" on Windows.
+    digest = hashlib.sha256((str(workspace) + os.sep).encode("utf-8")).hexdigest()
+    return target / "dx" / f"{workspace.name}-{digest[:8]}"
+
+
 def _append_log(line: str) -> None:
     if LOG_FILE is None:
         return
@@ -167,7 +195,7 @@ def _print_missing_tool(context: str, err: FileNotFoundError, cwd: Path) -> None
     low = str(missing).lower()
     if low.endswith("/dx") or low == "dx":
         print("Hint: install Dioxus CLI and ensure `dx` is on PATH.", file=sys.stderr)
-        print("      Example: `cargo install dioxus-cli`", file=sys.stderr)
+        print(f"      Example: `{_dioxus_cli_install_command()}`", file=sys.stderr)
     elif low == "cargo":
         print("Hint: install Rust via rustup and ensure cargo is on PATH.", file=sys.stderr)
         print("      Example: https://rustup.rs", file=sys.stderr)
@@ -738,7 +766,7 @@ def _stage_app_bundle_from_dx(
     dist.mkdir(parents=True, exist_ok=True)
     preferred = dist / preferred_bundle_name
     pkg_name = _frontend_package_name(frontend_dir)
-    target_root = _target_root(frontend_dir) / "dx" / pkg_name
+    target_root = _dx_out_root(frontend_dir) / pkg_name
     preferred_profile = "debug" if debug_mode else "release"
     fallback_profile = "release" if debug_mode else "debug"
     candidates = [
@@ -1191,13 +1219,13 @@ def _windows_bundle_search_roots(
     profile = "debug" if debug_mode else "release"
     pkg_name = _frontend_package_name(frontend_dir)
 
+    dx_pkg_root = _dx_out_root(frontend_dir) / pkg_name
     roots: list[Path] = [
-        target_root / "dx" / pkg_name / profile / "windows",
-        target_root / "dx" / pkg_name / profile / "bundle" / "windows",
-        target_root / "dx" / pkg_name / "bundle" / "windows",
+        dx_pkg_root / profile / "windows",
+        dx_pkg_root / profile / "bundle" / "windows",
+        dx_pkg_root / "bundle" / "windows",
     ]
 
-    dx_pkg_root = target_root / "dx" / pkg_name
     if dx_pkg_root.exists():
         for candidate in sorted(dx_pkg_root.glob("**/windows")):
             roots.append(candidate)
@@ -1277,7 +1305,7 @@ def _find_linux_app_binary(frontend_dir: Path, rust_target: Optional[str], debug
     profile = "debug" if debug_mode else "release"
     pkg_name = _frontend_package_name(frontend_dir)
     search_roots: list[Path] = []
-    search_roots.append(target_root / "dx" / pkg_name / profile / "linux" / "app")
+    search_roots.append(_dx_out_root(frontend_dir) / pkg_name / profile / "linux" / "app")
     if effective_target:
         search_roots.append(target_root / effective_target / desktop_profile)
     search_roots.append(target_root / desktop_profile)
@@ -2467,7 +2495,7 @@ def _frontend_package_name(frontend_dir: Path) -> str:
 def _generated_android_app_dir(frontend_dir: Path, debug_mode: bool) -> Path:
     profile = "debug" if debug_mode else "release"
     pkg_name = _frontend_package_name(frontend_dir)
-    return _target_root(frontend_dir) / "dx" / pkg_name / profile / "android" / "app"
+    return _dx_out_root(frontend_dir) / pkg_name / profile / "android" / "app"
 
 
 def _clear_dioxus_bundle_identity_cache(
@@ -2492,8 +2520,8 @@ def _clear_dioxus_bundle_identity_cache(
         removed.append(path)
 
     for path in [
-        target_root / "dx" / pkg_name / profile / platform_name,
-        target_root / "dx" / pkg_name / "bundle" / platform_name,
+        _dx_out_root(frontend_dir) / pkg_name / profile / platform_name,
+        _dx_out_root(frontend_dir) / pkg_name / "bundle" / platform_name,
     ]:
         remove_path(path)
 
@@ -2513,7 +2541,9 @@ def _clear_dioxus_bundle_identity_cache(
                 remove_path(path)
 
     if removed:
-        rel = ", ".join(str(p.relative_to(_workspace_root(frontend_dir))) for p in removed)
+        # A shared CARGO_TARGET_DIR is outside the workspace: show those paths whole.
+        workspace = _workspace_root(frontend_dir)
+        rel = ", ".join(str(p.relative_to(workspace) if p.is_relative_to(workspace) else p) for p in removed)
         print(f"Cleared stale {platform_name} Dioxus identity cache: {rel}")
 
 
@@ -2728,7 +2758,7 @@ ANDROID_DEBUG_SYMBOLS_MARKER = "// gs26: debug builds keep native symbols"
 def _configure_android_native_symbols(raw: str) -> str:
     """Strip release native libraries and ship their symbols in the AAB.
 
-    The Dioxus 0.7.10 template writes `packaging { jniLibs.keepDebugSymbols }`
+    The Dioxus CLI's Android template (dx 0.7.10 through 0.7.12) writes `packaging { jniLibs.keepDebugSymbols }`
     inside getByName("debug"), but `packaging` there resolves to
     android.packaging, so it applies to every build type: AGP's
     stripReleaseDebugSymbols copied libmain.so as is, and
@@ -2844,7 +2874,7 @@ def _configure_android_app_gradle(frontend_dir: Path, project_dir: Path) -> None
     )
 
 
-# Highest compileSdk the Android Gradle plugin in the Dioxus 0.7.10 template
+# Highest compileSdk the Android Gradle plugin in the Dioxus CLI template (dx 0.7.10-0.7.12)
 # (AGP 8.7.0) was tested with. Above it AGP prints a "We recommend using a
 # newer Android Gradle plugin" WARNING, which CI treats as fatal; the build
 # itself is fine (release builds at compileSdk 36 verified on CI).
@@ -3707,7 +3737,7 @@ def clear_app_bundle(frontend_dir: Path) -> None:
 
 def clear_ios_dx_bundle_cache(frontend_dir: Path, debug_mode: bool) -> None:
     profile = "debug" if debug_mode else "release"
-    root = _target_root(frontend_dir) / "dx" / _frontend_package_name(frontend_dir) / profile / "ios"
+    root = _dx_out_root(frontend_dir) / _frontend_package_name(frontend_dir) / profile / "ios"
     for name in (APP_BUNDLE_NAME, MACOS_ALT_APP_BUNDLE_NAME, LEGACY_APP_BUNDLE_NAME):
         path = root / name
         if path.is_symlink() or path.is_file():
@@ -4439,6 +4469,21 @@ def _parse_semver(version: str) -> Optional[tuple[int, int, int, str]]:
     )
 
 
+def _pinned_dioxus_cli_version() -> Optional[str]:
+    """The pinned Dioxus CLI version (DIOXUS_CLI_VERSION in scripts/ci/frontend.py, the one source of truth)."""
+    path = Path(__file__).resolve().parent / "scripts" / "ci" / "frontend.py"
+    try:
+        match = re.search(r'^DIOXUS_CLI_VERSION = "([^"]+)"$', path.read_text(encoding="utf-8"), flags=re.MULTILINE)
+    except OSError:
+        return None
+    return match.group(1) if match else None
+
+
+def _dioxus_cli_install_command() -> str:
+    pin = _pinned_dioxus_cli_version()
+    return f"cargo install dioxus-cli --version {pin}" if pin else "cargo install dioxus-cli"
+
+
 def _installed_dx_version(frontend_dir: Path, env: Optional[dict[str, str]]) -> Optional[str]:
     path_value = (env or {}).get("PATH", os.environ.get("PATH", ""))
     try:
@@ -4677,7 +4722,7 @@ def _find_dx(path_value: str) -> Optional[Path]:
         first, first_line = others[0]
         raise NotDioxusCliError(
             f"the `dx` on PATH is {first} ({first_line or 'no --version output'}), not the Dioxus CLI; "
-            "install dioxus-cli (cargo install dioxus-cli) or put ~/.cargo/bin first on PATH, "
+            f"install dioxus-cli ({_dioxus_cli_install_command()}) or put ~/.cargo/bin first on PATH, "
             "or set DX=/path/to/dioxus/dx"
         )
     _DX_CACHE[cache_key] = None
@@ -6904,6 +6949,10 @@ def build_frontend(
         else:
             cmd = ["dx", "bundle"]
         dx_version = _installed_dx_version(frontend_dir, env)
+        pinned_dx = _pinned_dioxus_cli_version()
+        if dx_version and pinned_dx and dx_version != pinned_dx:
+            print(f"Warning: dx {dx_version} is not the pinned Dioxus CLI {pinned_dx}; install it with "
+                  f"`{_dioxus_cli_install_command()}`.", file=sys.stderr)
         dioxus_versions = _workspace_dioxus_versions(frontend_dir)
         dx_line_filter = _dx_version_line_filter(dx_version, dioxus_versions)
 
@@ -6993,7 +7042,7 @@ def build_frontend(
                 android_bundle_partial = True
             elif (
                     platform_name == "linux"
-                    and (_target_root(frontend_dir) / "dx" / _frontend_package_name(frontend_dir) / (
+                    and (_dx_out_root(frontend_dir) / _frontend_package_name(frontend_dir) / (
                     "debug" if debug_mode else "release"
             ) / "linux" / "app").exists()
             ):

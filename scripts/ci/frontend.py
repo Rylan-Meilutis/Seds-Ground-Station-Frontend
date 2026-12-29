@@ -37,6 +37,12 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[2]
 PLATFORMS = json.loads((Path(__file__).parent / "platforms.json").read_text())
 RUST = "1.99.0"
+# The Dioxus CLI (dx), pinned on its own: CLI-only patch releases (0.7.11,
+# 0.7.12) leave the dioxus library crates at the version Cargo.lock resolves.
+# The one source of truth: CI bootstrap, the dx cache key and build.py's hints
+# read it here; tests keep Dockerfile.builder's ARG DIOXUS_VERSION and the
+# README install lines equal to it.
+DIOXUS_CLI_VERSION = "0.7.12"
 WASM_BINDGEN = {"0.2.130": {
     ("Linux", "x86_64"): ("x86_64-unknown-linux-musl", "9687f3bb551b9f66f37ed32a40d7913a00f7962db653054e56857bc306c3227f"),
     ("Linux", "aarch64"): ("aarch64-unknown-linux-gnu", "cc8dd8e90aa9111758168d30c63a14b7f0276997d9d60d3e160a1fb5e7d3b919"),
@@ -70,7 +76,7 @@ BUNDLETOOL = {
     "bytes": 32520401,
 }
 ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
-# Upstream Dioxus 0.7.10 workspace.rs emits these exact timer messages while
+# Upstream Dioxus CLI workspace.rs (0.7.10 through 0.7.12) emits these exact timer messages while
 # successful metadata is pending. Preserve and report them separately from
 # compiler/tool diagnostics; every other warning remains fatal.
 DIOXUS_METADATA_PROGRESS = re.compile(r"^warning: (?:Waiting for cargo-metadata\.\.\.|\(Try (?:[1-9]|[1-9][0-9]|100)\) Taking a while\.\.\.)$")

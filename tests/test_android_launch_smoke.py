@@ -214,7 +214,7 @@ class ActivityAndStart(unittest.TestCase):
 
 class NativeMinSdk(unittest.TestCase):
     def test_native_code_links_for_the_manifest_min_sdk(self):
-        # dx 0.7.10 links for API 28 unless told otherwise; the manifest says 24.
+        # dx (0.7.10-0.7.12) links for API 28 unless told otherwise; the manifest says 24.
         import tomllib
         dioxus = tomllib.loads((ROOT / "Dioxus.toml").read_text())
         build = (ROOT / "build.py").read_text()

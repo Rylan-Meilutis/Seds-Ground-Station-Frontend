@@ -499,7 +499,7 @@ Current release:
 
 - Frontend version: `0.3.1`
 - App build: `36`
-- Dioxus line: `0.7.10`
+- Dioxus line: `0.7.10` (CLI `0.7.12`)
 - Targets: web, macOS desktop, Windows desktop, Linux desktop, Android, iOS
 
 Backend compatibility note:
@@ -670,7 +670,7 @@ station. On the web, open `/preview` directly for the demo. [Demo mode and repla
 Web:
 
 ```bash
-cargo install dioxus-cli --version 0.7.10
+cargo install dioxus-cli --version 0.7.12
 dx serve
 ```
 
@@ -682,7 +682,7 @@ python3 build.py web
 
 Running `python3 build.py` with no arguments now performs the default clean Android build. Use `python3 build.py --help` for the full build helper usage.
 
-The codebase is currently pinned to Dioxus `0.7.10`. Use the matching `0.7.10` CLI when possible; the helper also contains guards for patch-level CLI/runtime skew.
+The dioxus library crates are pinned to `0.7.10` and the Dioxus CLI (`dx`) to `0.7.12`, the newest CLI-only patch release (`DIOXUS_CLI_VERSION` in `scripts/ci/frontend.py`; CI installs exactly that version). `build.py` accepts a `dx` that is patches ahead of the library on the same `0.7` line and warns when the CLI differs from the pin.
 
 ## Android Build Notes
 

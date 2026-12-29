@@ -122,7 +122,7 @@ class WebView2(unittest.TestCase):
         self.assertEqual(list((root / "dx" / "tools").iterdir()), [])
 
     def test_name_and_link_match_dx(self):
-        """dx 0.7.10 (bundler/tools.rs) looks for this name and downloads this link."""
+        """dx 0.7.10-0.7.12 (bundler/tools.rs) looks for this name and downloads this link."""
         self.assertEqual(ci.WEBVIEW2_OFFLINE_NAME, "MicrosoftEdgeWebView2RuntimeInstaller_x64.exe")
         self.assertEqual(ci.WEBVIEW2_OFFLINE_URL, "https://go.microsoft.com/fwlink/?linkid=2099617")
 

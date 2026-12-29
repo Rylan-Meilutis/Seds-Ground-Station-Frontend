@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 FROM rust:1.99-bookworm AS base
-ARG DIOXUS_VERSION=0.7.10
+ARG DIOXUS_VERSION=0.7.12
 ENV DEBIAN_FRONTEND=noninteractive CARGO_HOME=/opt/cargo RUSTUP_HOME=/usr/local/rustup CARGO_BUILD_JOBS=4
 ENV PATH=/opt/cargo/bin:/usr/local/cargo/bin:$PATH
 RUN apt-get update && apt-get install -y --no-install-recommends python3 pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf file curl unzip zip ca-certificates binaryen fuse libfuse2 && rm -rf /var/lib/apt/lists/*

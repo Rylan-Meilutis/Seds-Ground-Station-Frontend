@@ -71,8 +71,9 @@ def download(url, archive, *, limit=64 * 1024 * 1024, seconds=120, attempts=3):
             time.sleep(1 << attempt)
 
 
-# dx 0.7.10 embeds the WebView2 offline installer in the NSIS installer (its
-# default install mode) and downloads it once, with no retry; a dropped
+# dx (0.7.10 through 0.7.12; its bundler did not change) embeds the WebView2
+# offline installer in the NSIS installer (its default install mode) and
+# downloads it once, with no retry; a dropped
 # connection failed hosted run 46037245689. dx skips the download when the
 # file is already in its tools directory (~/.dx/tools, or DX_HOME/tools).
 WEBVIEW2_OFFLINE_URL = "https://go.microsoft.com/fwlink/?linkid=2099617"
@@ -264,7 +265,8 @@ def verify_bundletool(env):
 
 
 def resolved_tool_versions():
-    """Match host CLI ABIs to the repository's actual resolved application crates."""
+    """Match host CLI ABIs to the repository's actual resolved application crates.
+    `dioxus` is the resolved library version; the dx CLI follows DIOXUS_CLI_VERSION."""
     lock = ROOT / "Cargo.lock"
     packages = tomllib.loads(lock.read_text(encoding="utf-8"))["package"]
     versions = {}
@@ -276,11 +278,22 @@ def resolved_tool_versions():
     return versions
 
 
+def check_dioxus_cli_pin(library_version, cli_version=None):
+    """dx must stay on the dioxus library's major.minor line and not behind it;
+    it may be patches ahead (CLI-only releases). build.py tolerates exactly that
+    skew in dx's "versions are incompatible" check."""
+    cli_version = cli_version or DIOXUS_CLI_VERSION
+    cli, lib = (tuple(int(part) for part in v.split(".")) for v in (cli_version, library_version))
+    if cli[:2] != lib[:2] or cli[2] < lib[2]:
+        raise RuntimeError(f"DIOXUS_CLI_VERSION {cli_version} does not match the locked dioxus {library_version}: "
+                           "the CLI must share its major.minor and be the same patch or newer")
+
+
 def install_dioxus_cli(host, version, env):
     """dx into .ci-tools/dx. Compiling it takes 20-35 minutes, so build-only CI
     restores a previous copy from the Actions cache; it is used only if it
-    reports exactly the version the application lock resolved, otherwise it is
-    rebuilt. Platform CI saves it; release.yml only restores it."""
+    reports exactly the pinned CLI version (DIOXUS_CLI_VERSION), otherwise it
+    is rebuilt. Platform CI saves it; release.yml only restores it."""
     root = ROOT / ".ci-tools/dx"
     if (ROOT / ".ci-tools").is_symlink() or root.is_symlink():
         raise RuntimeError("Refusing linked CI tools directory")
@@ -334,6 +347,7 @@ def bootstrap(name):
     checked([sys.executable, "-m", "pip", "install", "--root-user-action=ignore", "--disable-pip-version-check",
              "Pillow==13.0.0"], env, "pillow")
     versions = resolved_tool_versions()
+    check_dioxus_cli_pin(versions["dioxus"])
     # Resolve/download the exact application lock before dx's timer-based
     # metadata spinner; subsequent application Cargo work is offline/locked.
     fetch_application(env)
@@ -342,7 +356,7 @@ def bootstrap(name):
     receipt.parent.mkdir(exist_ok=True)
     receipt.write_text(json.dumps({"versions": versions,
                                   "lock_sha256": file_sha256(ROOT / "Cargo.lock")}, indent=2) + "\n")
-    install_dioxus_cli(host, versions["dioxus"], env)
+    install_dioxus_cli(host, DIOXUS_CLI_VERSION, env)
     install_wasm_bindgen(host, versions["wasm-bindgen"], env)
     npm = shutil.which("npm")
     checked([npm, "install", "--prefix", str(ROOT / ".ci-tools/node"), "esbuild@0.28.2"], env, "esbuild")

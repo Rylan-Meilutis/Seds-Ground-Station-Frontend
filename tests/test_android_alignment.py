@@ -200,7 +200,7 @@ class AndroidAlignmentTests(unittest.TestCase):
         for path in [".github/workflows/platforms.yml", ".github/workflows/release.yml",
                      "scripts/ci/gitlab_docker_prereqs.sh", "Dockerfile.builder"]:
             self.assertIn(build.ANDROID_NDK_VERSION, (ROOT / path).read_text(), path)
-        # Shape of the Dioxus 0.7.10 template (assets/android/gen/app/build.gradle.kts.hbs).
+        # Shape of the Dioxus CLI template, unchanged dx 0.7.10-0.7.12 (assets/android/gen/app/build.gradle.kts.hbs).
         template = ('plugins {\n    id("com.android.application")\n}\n\nandroid {\n    namespace="x"\n'
                     '    compileSdk = 36\n    buildTypes {\n        getByName("debug") {\n'
                     '            isDebuggable = true\n            packaging {\n'
