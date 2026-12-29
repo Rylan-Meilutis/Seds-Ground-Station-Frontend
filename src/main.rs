@@ -37,12 +37,20 @@ mod startup_diagnostics;
 mod telemetry_dashboard;
 #[cfg(not(target_arch = "wasm32"))]
 mod webview_recovery;
+#[cfg(any(
+    test,
+    all(
+        not(target_arch = "wasm32"),
+        any(target_os = "macos", target_os = "windows", target_os = "linux")
+    )
+))]
+mod window_state;
 
 use dioxus::prelude::*;
 #[cfg(not(target_arch = "wasm32"))]
 use dioxus_desktop::RequestAsyncResponder;
 #[cfg(not(target_arch = "wasm32"))]
-use dioxus_desktop::tao::window::{Fullscreen, WindowBuilder};
+use dioxus_desktop::tao::window::WindowBuilder;
 #[cfg(not(target_arch = "wasm32"))]
 use dioxus_desktop::wry::http::{Request as HttpRequest, Response as HttpResponse};
 #[cfg(not(any(target_arch = "wasm32", target_os = "linux", target_os = "windows")))]
@@ -349,9 +357,31 @@ fn main() {
     let mut window = WindowBuilder::new()
         .with_title(app::APP_DISPLAY_NAME)
         .with_background_color(STARTUP_BACKGROUND);
-    if launch_fullscreen_requested() {
+    let fullscreen = launch_fullscreen_requested();
+    if fullscreen {
         debug_log::append("[startup] fullscreen launch requested");
-        window = window.with_fullscreen(Some(Fullscreen::Borderless(None)));
+    }
+    // Desktop: maximised on first launch, then as the operator left it
+    // (docs/native-persistence.md, "Desktop window"). The event loop is made
+    // here, not inside the launch, so the monitors are known before the
+    // window is created.
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+    {
+        let event_loop =
+            dioxus_desktop::tao::event_loop::EventLoopBuilder::with_user_event().build();
+        let launch = window_state::launch_for(
+            event_loop.available_monitors(),
+            event_loop.primary_monitor(),
+            fullscreen,
+        );
+        window = window_state::apply(window, &launch);
+        cfg = cfg.with_event_loop(event_loop);
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+    if fullscreen {
+        window = window.with_fullscreen(Some(dioxus_desktop::tao::window::Fullscreen::Borderless(
+            None,
+        )));
     }
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     let window = desktop_app_icon::startup_window(window);

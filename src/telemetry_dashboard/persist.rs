@@ -142,6 +142,34 @@ pub fn set_string(key: &str, value: &str) {
     }
 }
 
+/// Reads a device-level value that belongs to the app itself, not to any
+/// station (the desktop window's size and place): it bypasses the local-station
+/// scratch overlay, so a demo or replay does not stop it being remembered.
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    any(target_os = "macos", target_os = "windows", target_os = "linux")
+))]
+pub(crate) fn get_device_string(key: &str) -> Option<String> {
+    match native::get_string(key) {
+        Ok(value) => value,
+        Err(error) => {
+            crate::native_storage::report_error("read frontend preferences", &error);
+            None
+        }
+    }
+}
+
+/// Saves a device-level value past the scratch overlay (see [`get_device_string`]).
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    any(target_os = "macos", target_os = "windows", target_os = "linux")
+))]
+pub(crate) fn set_device_string(key: &str, value: &str) {
+    if let Err(error) = native::set_string(key, value) {
+        crate::native_storage::report_error("save frontend preferences", &error);
+    }
+}
+
 /// Removes a persisted key when the current platform supports it.
 pub fn _remove(key: &str) {
     if scratch::set(key, None) {

@@ -1202,6 +1202,7 @@ See [`docs/backend-contract-tests.md`](docs/backend-contract-tests.md).
 
 - Acceleration graph screening and peak preservation: [`docs/acceleration-display.md`](docs/acceleration-display.md)
 - Startup screen (the dark loading screen while the web app downloads, Retry when it cannot start, and the dark native window, webview and launch screens): [`docs/startup-screen.md`](docs/startup-screen.md)
+- Desktop window (maximised on first launch, then the size and place it was left at): [`docs/native-persistence.md`](docs/native-persistence.md#desktop-window)
 - Map tile pre-cache (what is cached in the background so the map works without the station, and its limits): [`docs/map-tile-precache.md`](docs/map-tile-precache.md)
 - API reference: [`docs/backend-api.md`](docs/backend-api.md)
 - Backend contract tests: [`docs/backend-contract-tests.md`](docs/backend-contract-tests.md)

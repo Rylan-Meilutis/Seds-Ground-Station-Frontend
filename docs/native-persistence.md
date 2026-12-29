@@ -58,3 +58,39 @@ alert inside a section that could stay closed.
 - Demo and replay (a local station) write to the scratch overlay like every
   other preference: choices made there last until the local station closes.
 - Reset local app data clears them with everything else.
+
+## Desktop window
+
+The macOS, Windows and Linux apps open **maximised** the first time. After
+that they reopen the way the window was left: maximised again, or at the
+un-maximised size and position the operator gave it. Phones, tablets and the
+web build are unchanged. `--fullscreen` on the command line still wins over
+both. There is no setting for it. Reset local app data deletes the saved
+entry, but the running window is recorded again when it next moves, resizes
+or closes.
+
+- Key: `gs26_window_v1` in `storage.json` (above), a JSON object
+  `{"maximized": bool, "position": [x, y], "width": w, "height": h}`. The size
+  is the window's content in logical pixels (the same on any display scale).
+  The position is the window's top-left corner in the system's desktop
+  coordinates: points on macOS, physical pixels on Windows and Linux. Wayland
+  reports no window position, so there only the size is kept.
+- Only the un-maximised geometry is stored: maximising keeps the last normal
+  size and place, so leaving maximised after a relaunch lands there. A
+  minimised or fullscreen window changes nothing.
+- Saved shortly (0.6 s) after the window stops moving or resizing and when it
+  closes. It is a device setting, not a station one: it is also saved during a
+  demo or replay (it bypasses the local-station scratch overlay).
+- On launch the saved place is checked against the monitors connected now.
+  If the middle of the title bar is on no monitor (a monitor was unplugged,
+  the window was dragged above the top edge), or the size is larger than that
+  monitor, or the entry is missing or unreadable, the app opens maximised on
+  the primary monitor with a default un-maximised size (1280 x 800, at most
+  80 % of the monitor, centred). A restored size is never smaller than
+  480 x 360.
+- Code: `src/window_state.rs` (the decision is the pure `decide`, tested in
+  `src/window_state_tests.rs`); `src/main.rs` creates the event loop before
+  the window so the monitors are known, and `src/app.rs` starts the saver.
+  The vendored dioxus-desktop is unchanged: its own debug-build window file
+  only applies when no size and position are given, and the app always gives
+  both.

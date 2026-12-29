@@ -162,6 +162,8 @@ pub fn App() -> Element {
         use_effect(move || {
             window.set_title(APP_DISPLAY_NAME);
         });
+        // Remembers the window's size and place for the next launch.
+        crate::window_state::use_window_state_saver();
     }
     let theme = shell_theme();
     {

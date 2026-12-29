@@ -203,6 +203,11 @@ pub use connection_state::*;
 pub(crate) mod key_value_tiles;
 mod persist;
 pub(crate) use key_value_tiles::{KeyValueTiles, KvTile};
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    any(target_os = "macos", target_os = "windows", target_os = "linux")
+))]
+pub(crate) use persist::{get_device_string, set_device_string};
 pub(crate) mod remembered_details;
 pub(crate) use remembered_details::RememberedDetails;
 
