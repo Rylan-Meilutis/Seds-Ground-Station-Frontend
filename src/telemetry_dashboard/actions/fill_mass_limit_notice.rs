@@ -3,7 +3,9 @@
 //! The station refuses to open the fill valve once the tank holds its limit,
 //! and an operator may switch that refusal off. Every text, the switch and its
 //! confirmation come from the station; a station without the field shows
-//! nothing. While the limit is ignored, every page says so in red.
+//! nothing. While the limit is ignored, every page says so in red. When the
+//! station says the limit cannot be watched (its `note`: the cell is dead or
+//! frozen), that shows too, also while nothing is locked.
 use super::auth;
 use super::layout::ThemeConfig;
 use super::sequence_progress_host::StatusObservation;
@@ -29,8 +31,11 @@ pub(in crate::telemetry_dashboard) struct Switch {
 
 #[derive(Clone, Debug, PartialEq)]
 pub(in crate::telemetry_dashboard) struct Notice {
-    /// Red: the limit is ignored. Otherwise the station refuses to open.
+    /// Red: the limit is ignored. Otherwise the station refuses to open, or
+    /// (`watch_only`) only says the limit cannot be watched.
     pub ignored: bool,
+    /// Neither ignored nor refusing: the title is the station's note alone.
+    pub watch_only: bool,
     pub title: String,
     pub note: Option<String>,
     pub switch: Option<Switch>,
@@ -74,6 +79,7 @@ pub(in crate::telemetry_dashboard) fn notice_of(limit: &Value) -> Option<Notice>
     if limit["ignored"].is_object() {
         return Some(Notice {
             ignored: true,
+            watch_only: false,
             title: text(&limit["ignored_notice"])?,
             note,
             switch: switch(&limit["switch"], false),
@@ -82,12 +88,21 @@ pub(in crate::telemetry_dashboard) fn notice_of(limit: &Value) -> Option<Notice>
     if limit["refuses_open"].as_bool() == Some(true) {
         return Some(Notice {
             ignored: false,
+            watch_only: false,
             title: text(&limit["reason"])?,
             note,
             switch: switch(&limit["switch"], true),
         });
     }
-    None
+    // Nothing locked, but the station cannot watch the limit (the 50 kg cell
+    // is dead or frozen): its note, without the switch.
+    Some(Notice {
+        ignored: false,
+        watch_only: true,
+        title: note?,
+        note: None,
+        switch: None,
+    })
 }
 
 #[cfg(test)]
@@ -160,7 +175,7 @@ pub(in crate::telemetry_dashboard) fn FillMassLimitNotice(
         aside {
             role: if n.ignored { "alert" } else { "status" },
             class: "gs26-connection-notice gs26-layout-notice",
-            "data-fill-mass-limit": if n.ignored { "ignored" } else { "refuses-open" },
+            "data-fill-mass-limit": if n.ignored { "ignored" } else if n.watch_only { "not-watched" } else { "refuses-open" },
             style: "border-color:{border};background:{background};color:{color};",
             div { class: "gs26-layout-notice-body",
                 strong { "{n.title}" }

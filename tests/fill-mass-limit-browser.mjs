@@ -1,5 +1,5 @@
-// The station's fill mass limit (GSE status `fill_mass_limit`): the reason and
-// note while it refuses to open, its switch behind its own confirmation (Cancel
+// The station's fill mass limit (GSE status `fill_mass_limit`): its note while
+// the limit cannot be watched (also unlocked), the reason and note while it refuses to open, its switch behind its own confirmation (Cancel
 // posts nothing), the red "ignored" notice on every page, the switch back without a
 // question, no switch for a viewer, nothing from a station without the field.
 // Actual Wasm against the synthetic station of valve-toggle-browser.mjs.
@@ -39,6 +39,13 @@ const test=async({server,origin,browser,session,dashboardLayout,setPolicy,setGse
   {const {context,page}=await open('operator');await page.waitForTimeout(3000);
    assert.equal(await page.locator('[data-fill-mass-limit]').count(),0,'no field, no notice');await context.close();}
   current=limit(false);setGse(status());
+  // Unlocked, but the station cannot watch the limit: its note, no switch.
+  current={...limit(false),locked:false,refuses_open:false,reason:null,watched:false,reading_kg:null,note:'The fill mass limit cannot be watched: no live 50 kg cell reading'};setGse(status());
+  {const {context,page}=await open('operator');const notice=page.locator('[data-fill-mass-limit]');await notice.waitFor({timeout:20000});
+   assert.equal(await notice.getAttribute('data-fill-mass-limit'),'not-watched');
+   assert.match(await notice.innerText(),/cannot be watched: no live 50 kg cell reading/);
+   assert.equal(await page.locator('[data-fill-mass-limit-switch]').count(),0,'nothing to switch while nothing is locked');await context.close();}
+  current=limit(false);setGse(status());
   // A viewer sees the reason, never the switch.
   {const {context,page}=await open('viewer');const notice=page.locator('[data-fill-mass-limit]');await notice.waitFor({timeout:20000});
    assert.match(await notice.innerText(),/9\.05 kg is at the 8\.9 kg limit/);
@@ -74,7 +81,7 @@ const test=async({server,origin,browser,session,dashboardLayout,setPolicy,setGse
   await page.waitForFunction(()=>document.querySelector('[data-fill-mass-limit]')?.dataset.fillMassLimit==='refuses-open',null,{timeout:10000});
   assert.deepEqual(errors,[],'page errors');
   await context.close();
-  console.log('PASS fill-mass-limit: station reason and note, confirmed ignore, red on every page, switch back without asking, hidden for a viewer');
+  console.log('PASS fill-mass-limit: cannot-be-watched note while unlocked, station reason and note, confirmed ignore, red on every page, switch back without asking, hidden for a viewer');
  }finally{await browser.close();server.closeAllConnections?.();await new Promise(r=>server.close(r));}
 };
 await new AsyncFunction('__import','assert','fs','http','path','process','test',body.replaceAll('import(','__import(')+'\nawait test({server,origin,browser,session,dashboardLayout,setPolicy:p=>{actionPolicy=p;},setGse:g=>{gseStatus=g;}});')(name=>import(name),assert,fs,http,path,process,test);

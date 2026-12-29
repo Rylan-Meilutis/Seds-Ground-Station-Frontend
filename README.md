@@ -409,7 +409,9 @@ The station's fill mass limit: while the station refuses to open the fill valve 
 its limit, a notice shows its reason and note, with the station's switch to ignore
 the limit (an account that may send Nitrous; the station's confirmation first).
 While the limit is ignored, every page shows the station's red notice, with the
-switch to turn the limit back on. All texts come from the station.
+switch to turn the limit back on. When the station cannot watch the limit (the
+50 kg cell is dead or frozen), its note shows too, also while nothing is locked.
+All texts come from the station.
 
 **Actions** is one system (`actions/actions_tab.css`): a single status area at the
 top with one line per real problem (Actions disabled, software controls off by the

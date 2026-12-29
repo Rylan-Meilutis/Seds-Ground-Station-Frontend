@@ -4,7 +4,7 @@ use serde_json::json;
 fn station(ignored: Value, refuses_open: bool, reason: Value) -> Value {
     json!({"fill_mass_limit":{
         "limit_kg":8.9,"release_below_kg":8.6,"release_hold_s":10,"cell":"kg50",
-        "reading_kg":9.1,"watched":true,"note":"The 8.9 kg limit always reads the 50 kg cell.",
+        "reading_kg":9.1,"watched":true,"note":null,
         "locked":refuses_open,"ignored":ignored,"refuses_open":refuses_open,"reason":reason,
         "ignored_notice":"Fill mass limit ignored","storage_error":false,
         "switch":{"label":"Ignore fill mass limit","on":false,
@@ -26,15 +26,12 @@ fn refusing_to_open_shows_the_station_reason_and_its_confirmation() {
         json!("Fill valve refused: tank holds 9.1 kg (limit 8.9 kg)."),
     ))
     .unwrap();
-    assert!(!n.ignored);
+    assert!(!n.ignored && !n.watch_only);
     assert_eq!(
         n.title,
         "Fill valve refused: tank holds 9.1 kg (limit 8.9 kg)."
     );
-    assert_eq!(
-        n.note.as_deref(),
-        Some("The 8.9 kg limit always reads the 50 kg cell.")
-    );
+    assert_eq!(n.note, None);
     let switch = n.switch.unwrap();
     assert_eq!(
         (switch.label.as_str(), switch.ignore, switch.path.as_str()),
@@ -90,4 +87,23 @@ fn only_station_routes_and_station_texts_are_used() {
     );
     status["fill_mass_limit"]["ignored_notice"] = Value::Null;
     assert_eq!(notice(&status), None);
+}
+
+#[test]
+fn a_limit_that_cannot_be_watched_says_so_also_while_nothing_is_locked() {
+    let note = "The fill mass limit cannot be watched: the 50 kg cell reading is frozen";
+    let mut status = station(Value::Null, false, Value::Null);
+    status["fill_mass_limit"]["watched"] = json!(false);
+    status["fill_mass_limit"]["note"] = json!(note);
+    let n = notice(&status).unwrap();
+    assert!(n.watch_only && !n.ignored);
+    assert_eq!(n.title, note);
+    assert_eq!(n.note, None);
+    assert_eq!(n.switch, None, "nothing to switch while nothing is locked");
+    // Locked and not watched: the reason first, the note under it.
+    let mut status = station(Value::Null, true, json!("Refused."));
+    status["fill_mass_limit"]["note"] = json!(note);
+    let n = notice(&status).unwrap();
+    assert!(!n.watch_only);
+    assert_eq!((n.title.as_str(), n.note.as_deref()), ("Refused.", Some(note)));
 }
