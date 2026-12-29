@@ -421,7 +421,10 @@ what the station's review reads from the recording, for its whole span:
   DAQ's cell, `htfp_kg1000_rated_kg` for the HTFP's; `review/motor_setup.rs`
   `Station`): the burn report leaves out readings above them, as the station
   does with its parameters. A bundle without that entry leaves out no reading
-  for its height (only the converter's over-range markers).
+  for its height (only the converter's over-range markers). The same file
+  gives the KG1000 spike test's share and floor (`kg1000_spike_ratio`,
+  `kg1000_spike_floor_kg`); a bundle without them uses the station's defaults
+  (0.5 and 50 kg, `thrust.rs`).
 
 For a request with a window the UI clips the rows as the station clips its
 read (`Data::clip`), runs the station's review (burn report, hybrid model

@@ -98,6 +98,10 @@ pub(crate) struct Station {
     /// (`config/station/station_parameters.json`); None: not in the bundle.
     pub kg1000_rated_kg: Option<f64>,
     pub htfp_kg1000_rated_kg: Option<f64>,
+    /// The KG1000 spike test's share and floor (`kg1000_spike_ratio`,
+    /// `kg1000_spike_floor_kg`) at export; None in older bundles.
+    pub kg1000_spike_ratio: Option<f64>,
+    pub kg1000_spike_floor_kg: Option<f64>,
 }
 
 /// A station parameter's value from `GET /api/station/parameters`.
@@ -123,12 +127,16 @@ impl Station {
             parameters.and_then(|b| serde_json::from_slice::<serde_json::Value>(b).ok());
         let kg1000_rated_kg = parameter(parameters.as_ref(), "kg1000_rated_kg");
         let htfp_kg1000_rated_kg = parameter(parameters.as_ref(), "htfp_kg1000_rated_kg");
+        let kg1000_spike_ratio = parameter(parameters.as_ref(), "kg1000_spike_ratio");
+        let kg1000_spike_floor_kg = parameter(parameters.as_ref(), "kg1000_spike_floor_kg");
         if inputs.get("motor_setup").is_some_and(|v| !v.is_null()) {
             return Self {
                 setup: serde_json::from_value(inputs["motor_setup"].clone()).ok(),
                 prediction_refusal: inputs["prediction_refusal"].as_str().map(str::to_owned),
                 kg1000_rated_kg,
                 htfp_kg1000_rated_kg,
+                kg1000_spike_ratio,
+                kg1000_spike_floor_kg,
             };
         }
         let setup = review
@@ -139,6 +147,8 @@ impl Station {
             setup,
             kg1000_rated_kg,
             htfp_kg1000_rated_kg,
+            kg1000_spike_ratio,
+            kg1000_spike_floor_kg,
         }
     }
 }
@@ -163,6 +173,15 @@ pub(crate) fn kg1000_ratings() -> (Option<f64>, Option<f64>) {
     STATION.with(|s| {
         s.borrow().as_ref().map_or((None, None), |s| {
             (s.kg1000_rated_kg, s.htfp_kg1000_rated_kg)
+        })
+    })
+}
+
+/// The KG1000 spike test's share and floor set by [`use_station`].
+pub(crate) fn kg1000_spike_test() -> (Option<f64>, Option<f64>) {
+    STATION.with(|s| {
+        s.borrow().as_ref().map_or((None, None), |s| {
+            (s.kg1000_spike_ratio, s.kg1000_spike_floor_kg)
         })
     })
 }
@@ -233,7 +252,7 @@ mod tests {
     /// older bundle without them gives none.
     #[test]
     fn the_cells_ratings_come_from_the_station_parameters_at_export() {
-        let parameters = br#"{"parameters":[{"id":"n2_bottle_psi","value":2200.0},{"id":"kg1000_rated_kg","value":1200.0},{"id":"htfp_kg1000_rated_kg","value":900.0}]}"#;
+        let parameters = br#"{"parameters":[{"id":"n2_bottle_psi","value":2200.0},{"id":"kg1000_rated_kg","value":1200.0},{"id":"htfp_kg1000_rated_kg","value":900.0},{"id":"kg1000_spike_ratio","value":0.75},{"id":"kg1000_spike_floor_kg","value":40.0}]}"#;
         let station = Station::from_bundle(&serde_json::json!({}), None, Some(parameters));
         assert_eq!(
             (station.kg1000_rated_kg, station.htfp_kg1000_rated_kg),
@@ -246,7 +265,9 @@ mod tests {
         );
         use_station(Some(Rc::new(station)));
         assert_eq!(kg1000_ratings(), (Some(1200.0), Some(900.0)));
+        assert_eq!(kg1000_spike_test(), (Some(0.75), Some(40.0)));
         use_station(None);
         assert_eq!(kg1000_ratings(), (None, None));
+        assert_eq!(kg1000_spike_test(), (None, None));
     }
 }
