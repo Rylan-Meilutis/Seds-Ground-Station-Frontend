@@ -682,7 +682,7 @@ python3 build.py web
 
 Running `python3 build.py` with no arguments now performs the default clean Android build. Use `python3 build.py --help` for the full build helper usage.
 
-The dioxus library crates are pinned to `0.7.10` and the Dioxus CLI (`dx`) to `0.7.12`, the newest CLI-only patch release (`DIOXUS_CLI_VERSION` in `scripts/ci/frontend.py`; CI installs exactly that version). `build.py` accepts a `dx` that is patches ahead of the library on the same `0.7` line and warns when the CLI differs from the pin.
+The dioxus library crates are pinned to `0.7.10` and the Dioxus CLI (`dx`) to `0.7.12`, the newest CLI-only patch release (`DIOXUS_CLI_VERSION` in `scripts/ci/frontend.py`; CI installs exactly that version). `build.py` accepts a `dx` that is patches ahead of the library on the same `0.7` line (dx's "versions are incompatible" notice becomes one Info line; any other skew is shown as dx prints it) and warns when the CLI differs from the pin.
 
 ## Android Build Notes
 

@@ -104,6 +104,63 @@ class DioxusCliPinTests(unittest.TestCase):
         self.assertTrue(build._dx_patch_ahead_but_compatible(pin, ["0.7.10"]))
 
 
+class DxVersionNoticeFilterTests(unittest.TestCase):
+    # Verbatim stdout of a real `dx build --platform web` (dx 0.7.12, dioxus
+    # 0.7.10, piped); dioxus-cli 0.7.12 src/workspace.rs logs it as one ERROR event.
+    NOTICE = ("  1.19s ERROR \U0001F6ABdx and dioxus versions are incompatible!\n"
+              "                  \u2022 dx version: 0.7.12\n"
+              "                  \u2022 dioxus versions: [0.7.10]\n")
+    AFTER = "  2.97s  INFO Compiled [  1/271]: unicode_ident\n"
+
+    def feed(self, line_filter, text):
+        return "".join(out for line in text.splitlines(keepends=True) for out in line_filter(line))
+
+    def test_real_dx_0712_notice_becomes_one_info_line(self):
+        before = "  0.01s  INFO Building project...\n"
+        out = self.feed(build._dx_version_line_filter("0.7.12", ["0.7.10"]), before + self.NOTICE + self.AFTER)
+        self.assertNotIn("incompatible", out)
+        self.assertNotIn("ERROR", out)
+        self.assertEqual(out, before + "Info: allowing Dioxus patch-version skew (dx 0.7.12, workspace dioxus 0.7.10) "
+                         "because they share the same major/minor release line.\n" + self.AFTER)
+
+    def test_versions_come_from_the_notice_when_detection_failed(self):
+        # `dx --version` failed and the lock was unreadable: dx's own lines decide.
+        out = self.feed(build._dx_version_line_filter(None, []), self.NOTICE + self.AFTER)
+        self.assertNotIn("incompatible", out)
+        self.assertTrue(out.startswith("Info: allowing Dioxus patch-version skew (dx 0.7.12, workspace dioxus 0.7.10)"))
+
+    def test_a_real_skew_passes_through_unchanged(self):
+        for cli, libs in [("0.7.9", "0.7.10"), ("0.8.0", "0.7.10"), ("0.7.12", "0.7.10, 0.8.0-alpha.4")]:
+            with self.subTest(cli=cli, libs=libs):
+                notice = self.NOTICE.replace("dx version: 0.7.12", f"dx version: {cli}").replace("[0.7.10]", f"[{libs}]")
+                out = self.feed(build._dx_version_line_filter("0.7.12", ["0.7.10"]), notice + self.AFTER)
+                self.assertEqual(out, notice + self.AFTER)
+
+    def test_only_the_notice_lines_are_dropped(self):
+        # A notice cut short is decided on what it showed; the next line is kept.
+        header = self.NOTICE.splitlines(keepends=True)[0]
+        out = self.feed(build._dx_version_line_filter("0.7.12", ["0.7.10"]), header + self.AFTER + self.AFTER)
+        self.assertTrue(out.startswith("Info: allowing Dioxus patch-version skew"))
+        self.assertTrue(out.endswith(self.AFTER + self.AFTER))
+        # Each dx run in one build (retries) prints it again; one Info line is enough.
+        out = self.feed(build._dx_version_line_filter("0.7.12", ["0.7.10"]), self.NOTICE * 2 + self.AFTER)
+        self.assertEqual(out.count("Info:"), 1)
+        self.assertTrue(out.endswith(self.AFTER))
+
+    def test_every_dx_bundle_run_streams_through_the_filter(self):
+        # A filter for every skew (never None), and no dx run outside run_filtered when one is set.
+        self.assertIsNotNone(build._dx_version_line_filter("0.7.10", ["0.7.10"]))
+        self.assertIsNotNone(build._dx_version_line_filter(None, []))
+        source = (Path(__file__).parents[1] / "build.py").read_text()
+        body = source[source.index('            cmd = [str(dx_path), "bundle"]'):source.index("        if platform_name in {None, \"web\"}:")]
+        runs = re.findall(r"^\s*(run(?:_filtered)?)\(cmd\b.*$", body, flags=re.MULTILINE)
+        filtered = re.findall(r"run_filtered\(cmd, cwd=frontend_dir, env=env, line_filter=dx_line_filter\)", body)
+        self.assertEqual(len(filtered), 3)  # first run, Gradle-reset retry, wasm-bindgen retry
+        self.assertEqual(runs.count("run_filtered"), 3)
+        # Plain run() remains only behind `dx_line_filter is None` (unit-test patches).
+        self.assertEqual(body.count("dx_line_filter is not None"), 3)
+
+
 class DxOutputRootTests(unittest.TestCase):
     def test_target_inside_the_workspace_keeps_target_dx(self):
         with tempfile.TemporaryDirectory() as tmp:

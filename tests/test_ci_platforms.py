@@ -310,22 +310,65 @@ class PlatformCI(unittest.TestCase):
             dx.parent.mkdir(parents=True)
             dx.write_text(f"#!/bin/sh\nprintf '{reported}\\n'\n")
             dx.chmod(0o755)
-        for reported, reused in [("dioxus 0.7.10 (57d6794)", True), ("dioxus 0.7.9 (1234567)", False),
-                                 ("dioxus 0.7.100 (1234567)", False), ("", False)]:
+        # The exact match is against the CLI pin (0.7.12), never the locked
+        # library version (0.7.10): a cached 0.7.10 dx is rebuilt.
+        pin = ci.DIOXUS_CLI_VERSION
+        for reported, reused in [("dioxus 0.7.12 (e1b626b)", True), ("dioxus 0.7.10 (57d6794)", False),
+                                 ("dioxus 0.7.9 (1234567)", False), ("dioxus 0.7.120 (1234567)", False), ("", False)]:
             with self.subTest(reported=reported), tempfile.TemporaryDirectory() as directory, \
                  patch.object(ci, "ROOT", Path(directory)), patch.object(ci, "checked") as checked:
                 (Path(directory) / "ci-results").mkdir()
                 output = Path(directory) / "github-output"
                 fake_dx(directory, reported)
                 with patch.dict(os.environ, {"GITHUB_OUTPUT": str(output)}):
-                    ci.install_dioxus_cli(("Linux", "x86_64"), "0.7.10", os.environ.copy())
+                    ci.install_dioxus_cli(("Linux", "x86_64"), pin, os.environ.copy())
                 self.assertEqual(checked.called, not reused)
                 if not reused:
                     self.assertFalse((Path(directory) / ".ci-tools/dx/bin/dx").exists(), "a stale dx is removed first")
                 self.assertIn(f"dx-built={'false' if reused else 'true'}", output.read_text())
-                self.assertIn(f"dx-version={ci.RUST}-0.7.10", output.read_text())
+                self.assertIn(f"dx-version={ci.RUST}-0.7.12", output.read_text())
                 receipt = json.loads((Path(directory) / "ci-results/dioxus-cli.json").read_text())
                 self.assertEqual(receipt["reused_from_cache"], reused)
+
+    def test_bootstrap_resolves_dx_0712_while_the_lock_says_dioxus_0710(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(ci, "ROOT", Path(directory)), \
+             patch.object(ci, "validate_host", return_value=("Linux", "x86_64")), \
+             patch.object(ci.shutil, "which", return_value="fixture-tool"), \
+             patch.object(ci, "install_binaryen"), patch.object(ci, "install_wasm_bindgen"):
+            root = Path(directory)
+            (root / "Cargo.lock").write_text('[[package]]\nname = "dioxus"\nversion = "0.7.10"\n'
+                                             '[[package]]\nname = "wasm-bindgen"\nversion = "0.2.130"\n')
+            dx = root / ".ci-tools/dx/bin/dx"
+            dx.parent.mkdir(parents=True)
+            dx.write_text("#!/bin/sh\nprintf 'dioxus 0.7.12 (e1b626b)\\n'\n")
+            dx.chmod(0o755)
+            output = root / "github-output"
+            calls = []
+            with patch.object(ci, "checked", side_effect=lambda argv, _env, _label: calls.append(argv)), \
+                 patch.dict(os.environ, {"GITHUB_OUTPUT": str(output)}):
+                ci.bootstrap("web")
+            self.assertEqual(json.loads((root / "ci-results/resolved-tools.json").read_text())["versions"]["dioxus"],
+                             "0.7.10")
+            receipt = json.loads((root / "ci-results/dioxus-cli.json").read_text())
+            self.assertEqual((receipt["version"], receipt["reused_from_cache"]), ("0.7.12", True))
+            self.assertFalse(any("dioxus-cli" in argv for argv in calls), "the cached 0.7.12 dx is kept")
+            self.assertIn(f"dx-version={ci.RUST}-0.7.12", output.read_text())
+
+    def test_raw_dx_version_notice_fails_a_checked_step_the_rewritten_one_does_not(self):
+        # dx 0.7.12's notice is an ERROR line that WARNING alone does not match.
+        raw = "  1.19s ERROR \U0001F6ABdx and dioxus versions are incompatible!"
+        info = ("Info: allowing Dioxus patch-version skew (dx 0.7.12, workspace dioxus 0.7.10) "
+                "because they share the same major/minor release line.")
+        for line, fails in [(raw, True), (info, False)]:
+            with self.subTest(fails=fails), tempfile.TemporaryDirectory() as directory, \
+                 patch.object(ci, "ROOT", Path(directory)), contextlib.redirect_stdout(io.StringIO()):
+                argv = [sys.executable, "-c", f"print({line!r})"]
+                if fails:
+                    with self.assertRaises(ci.CommandFailure) as caught:
+                        ci.checked(argv, os.environ.copy(), "dx-notice")
+                    self.assertEqual(caught.exception.warnings, (raw.strip(),))
+                else:
+                    ci.checked(argv, os.environ.copy(), "dx-notice")
 
     def test_dependency_cache_after_bootstrap_shared_with_release(self):
         job = self.github["jobs"]["build"]

@@ -125,6 +125,11 @@ XCODE_ASSERTION_FOOTER = (
     "Please file a bug at https://feedbackassistant.apple.com with this warning message "
     "and any useful information you can provide."
 )
+# dx's version check (dioxus-cli workspace.rs) logs this as an ERROR line, which
+# WARNING does not match. build.py rewrites it as an Info line when only the
+# CLI patch is ahead of the library (DIOXUS_CLI_VERSION vs the locked dioxus),
+# so a raw one reaching CI is a real skew and fails the step like a warning.
+DX_VERSION_NOTICE = "dx and dioxus versions are incompatible!"
 WARNING = re.compile(r"(?i)(?:(?:^|\s)(?:warning(?:\[[^]]+\])?:|warn(?:ing)?\s+(?!0\b)\S|w:\s)|::warning(?: [^:]*)?::)")
 
 # Only the observed Cargo/libcurl error-55 SSL and slow-transfer diagnostics may

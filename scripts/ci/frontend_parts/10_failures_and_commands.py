@@ -159,7 +159,7 @@ def checked(argv, env, label, *, dioxus_progress=False, android_upstream_r8=Fals
                                                                    for seen in xcode_tool_lines))):
                     xcode_tool_lines.append(plain)
                 else:
-                    if WARNING.search(plain):
+                    if WARNING.search(plain) or DX_VERSION_NOTICE in plain:
                         warnings.append(plain)
         close_block()
         result = child.wait()

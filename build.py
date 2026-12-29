@@ -4555,31 +4555,58 @@ def _dx_patch_ahead_but_compatible(dx_version: Optional[str], dioxus_versions: l
     return any(parsed[2] < dx_patch for parsed in parsed_versions if parsed is not None)
 
 
-def _dx_version_line_filter(dx_version: Optional[str], dioxus_versions: list[str]):
-    allow_patch_ahead = _dx_patch_ahead_but_compatible(dx_version, dioxus_versions)
-    if not allow_patch_ahead:
-        return None
+DX_VERSION_NOTICE = "dx and dioxus versions are incompatible!"
+_DX_NOTICE_ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+_DX_NOTICE_DX = re.compile(r"^\s*•\s*dx version:\s*(\S+)\s*$")
+_DX_NOTICE_DIOXUS = re.compile(r"^\s*•\s*dioxus versions:\s*\[([^\]]*)\]\s*$")
 
-    state = {"skip": 0, "emitted": False}
+
+def _dx_version_line_filter(dx_version: Optional[str], dioxus_versions: list[str]):
+    """Line filter for every `dx` run: rewrites dx's version notice as one Info
+    line when the only difference is the CLI being patches ahead on the same
+    major.minor line (a CLI-only release, e.g. dx 0.7.12 with dioxus 0.7.10).
+
+    dx logs the check as one ERROR event over three lines (dioxus-cli
+    src/workspace.rs check_dioxus_version_against_cli; dx carries on, the exit
+    status is not affected):
+      "  1.19s ERROR \U0001F6ABdx and dioxus versions are incompatible!"
+      "                  • dx version: 0.7.12"
+      "                  • dioxus versions: [0.7.10]"
+    The decision uses the versions dx itself prints there, falling back to
+    `dx_version`/`dioxus_versions` (from `dx --version` and Cargo.lock) for a
+    part it does not print. Any other skew, or a notice that does not have this
+    shape, passes through unchanged."""
+    state: dict = {"held": [], "dx": None, "dioxus": None, "emitted": False}
+
+    def _release() -> list[str]:
+        held, state["held"] = state["held"], []
+        cli = state["dx"] or dx_version
+        libs = state["dioxus"] if state["dioxus"] is not None else list(dioxus_versions)
+        if not _dx_patch_ahead_but_compatible(cli, libs):
+            return held
+        if state["emitted"]:
+            return []
+        state["emitted"] = True
+        return [f"Info: allowing Dioxus patch-version skew (dx {cli}, workspace dioxus {', '.join(libs)}) "
+                f"because they share the same major/minor release line.\n"]
 
     def _filter(line: str) -> list[str]:
-        if state["skip"] > 0:
-            state["skip"] -= 1
-            return []
-
-        if "dx and dioxus versions are incompatible!" in line:
-            state["skip"] = 2
-            if state["emitted"]:
+        if state["held"]:
+            plain = _DX_NOTICE_ANSI.sub("", line)
+            if state["dx"] is None and (match := _DX_NOTICE_DX.match(plain)):
+                state["dx"] = match.group(1)
+                state["held"].append(line)
                 return []
-            state["emitted"] = True
-            versions = ", ".join(dioxus_versions)
-            return [
-                (
-                    f"Info: allowing Dioxus patch-version skew "
-                    f"(dx {dx_version}, workspace dioxus {versions}) because they share the same major/minor release "
-                    f"line.\n"
-                )
-            ]
+            if state["dioxus"] is None and (match := _DX_NOTICE_DIOXUS.match(plain)):
+                state["dioxus"] = [v.strip() for v in match.group(1).split(",") if v.strip()]
+                state["held"].append(line)
+                return _release()
+            # The notice ended early: decide on what it showed, then go on.
+            return _release() + _filter(line)
+
+        if DX_VERSION_NOTICE in line:
+            state.update(held=[line], dx=None, dioxus=None)
+            return []
 
         return [line]
 
@@ -6993,6 +7020,9 @@ def build_frontend(
             android_bundle_partial = False
             # Android needs this command's failure context even without a line
             # filter or LOG_FILE; old logs cannot authorize stale packaging.
+            # _dx_version_line_filter always returns a filter, so every dx run
+            # (retries below included) streams through run_filtered and dx's
+            # version notice is rewritten when only the CLI patch is ahead.
             if platform_name == "android" or dx_line_filter is not None:
                 run_filtered(cmd, cwd=frontend_dir, env=env, line_filter=dx_line_filter)
             else:
@@ -7006,7 +7036,10 @@ def build_frontend(
                 _reset_android_gradle_home(frontend_dir)
                 env = _ensure_android_env(frontend_dir, env)
                 print("Retrying Android build after resetting local Gradle cache state")
-                run(cmd, cwd=frontend_dir, env=env)
+                if dx_line_filter is not None:
+                    run_filtered(cmd, cwd=frontend_dir, env=env, line_filter=dx_line_filter)
+                else:
+                    run(cmd, cwd=frontend_dir, env=env)
             elif _looks_like_wasm_bindgen_failure(err_text):
                 hinted = _extract_wasm_bindgen_version_hint(err_text)
                 prior_override = os.environ.get("GS_WASM_BINDGEN_CLI_VERSION")
