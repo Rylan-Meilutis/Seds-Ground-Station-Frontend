@@ -26,6 +26,7 @@ COPIES = {
     "zip.rs": ("backend/src/flight_review/zip.rs", None),
     "plot.rs": ("backend/src/flight_review/plot.rs", None),
     "thrust.rs": ("backend/src/burn_report/thrust.rs", None),
+    "marks.rs": ("backend/src/burn_report/marks.rs", None),
     "thrust_load.rs": ("backend/src/thrust_load.rs", None),
     "labels.rs": ("backend/src/flight_review/labels.rs", None),
     "merge.rs": ("backend/src/burn_report/merge.rs", None),

@@ -4,6 +4,7 @@
 //! files come from the bundle ([`Model`]) instead of the station's build.
 use super::chamber_source;
 use super::channels;
+use super::marks;
 use super::merge::{self, Channel, Sample, Source};
 use super::motor_setup;
 use super::phases;
@@ -233,6 +234,10 @@ pub struct BurnReport {
     /// and the gaps no source covers (`channels.rs`).
     #[serde(default)]
     pub channels: Vec<channels::ChannelRecord>,
+    /// Load-cell readings marked unreliable for this fire in the fire archive
+    /// and left out (`marks.rs`, flag `readings_marked_unreliable`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unreliable_readings: Vec<marks::UnreliableReadings>,
 }
 
 /// GroundStation26 `motor_prediction::ComparisonRow`.
@@ -673,6 +678,9 @@ pub(crate) struct Inputs {
     /// [`thrust::Config`].
     pub kg1000_spike_ratio: Option<f64>,
     pub kg1000_spike_floor_kg: Option<f64>,
+    /// The fire archive's marks of unreliable readings (`marks.rs`): those of
+    /// the record whose ignition matches the burn's are applied.
+    pub marks: Vec<marks::FireMarks>,
 }
 
 impl Inputs {
@@ -687,6 +695,7 @@ impl Inputs {
     pub(crate) fn set_station_ratings(&mut self) {
         (self.kg1000_rated_kg, self.htfp_kg1000_rated_kg) = motor_setup::kg1000_ratings();
         (self.kg1000_spike_ratio, self.kg1000_spike_floor_kg) = motor_setup::kg1000_spike_test();
+        self.marks = motor_setup::fire_marks();
     }
     /// The thrust extraction's settings for these inputs: no upper end (the
     /// readings above a rating come marked +∞), the spike test's share and
@@ -698,6 +707,15 @@ impl Inputs {
             spike_ratio: self.kg1000_spike_ratio.unwrap_or(d.spike_ratio),
             spike_floor_kg: self.kg1000_spike_floor_kg.unwrap_or(d.spike_floor_kg),
             ..d
+        }
+    }
+    /// [`Inputs::thrust_config`] for the burn with ignition reference `t0`:
+    /// with the KG1000 spans marked unreliable for that fire.
+    pub(crate) fn thrust_config_at(&self, t0: i64) -> thrust::Config {
+        let marks = marks::for_burn(&self.marks, t0);
+        thrust::Config {
+            marked_kg1000: marks::spans(&marks, marks::KG1000),
+            ..self.thrust_config()
         }
     }
     /// The rated load of the 1000 kg cell a reading came from.
@@ -937,11 +955,15 @@ pub(crate) fn compute(inputs: &Inputs, meta: Meta) -> Result<BurnReport, String>
         .iter()
         .map(|&(t, v, above)| (t, if above.is_some() { f64::INFINITY } else { v }))
         .collect();
-    let kg50 = rel(Channel::Kg50);
+    // Readings marked unreliable for this fire (marks.rs) are left out.
+    let unreliable_readings = marks::for_burn(&inputs.marks, t0);
+    let kg50_marked = marks::spans(&unreliable_readings, marks::KG50);
+    let mut kg50 = rel(Channel::Kg50);
+    kg50.retain(|p| !marks::marked(&kg50_marked, p.0));
     if kg50.is_empty() && kg1000.is_empty() {
         return Err(NO_LOAD_CELLS.into());
     }
-    let cfg = inputs.thrust_config();
+    let cfg = inputs.thrust_config_at(t0);
     let thrust = thrust::extract(&kg1000, &kg50, &cfg)?;
     let incomplete = (!thrust.incomplete.is_empty()).then(|| {
         format!(
@@ -954,6 +976,22 @@ pub(crate) fn compute(inputs: &Inputs, meta: Meta) -> Result<BurnReport, String>
         .iter()
         .map(|why| Flag::new(INCOMPLETE, "bad", why.clone()))
         .chain(thrust.flags.clone())
+        .chain(marks::flag(
+            &unreliable_readings,
+            marks::not_applied(&inputs.marks, t0),
+            |channel| {
+                let series = if channel == marks::KG50 {
+                    rel(Channel::Kg50)
+                } else {
+                    kg1000.clone()
+                };
+                series
+                    .iter()
+                    .map(|p| p.0)
+                    .filter(|t| *t >= -1.0 && *t <= cfg.end_s)
+                    .collect()
+            },
+        ))
         .collect();
     let kg50_absent = thrust.kg50_absent;
     if kg50_absent {
@@ -1400,6 +1438,7 @@ pub(crate) fn compute(inputs: &Inputs, meta: Meta) -> Result<BurnReport, String>
         measured_thrust_label: String::new(),
         comparison: Vec::new(),
         channels: channel_records,
+        unreliable_readings,
     }
     .with_current_motor_setup()
     .with_comparison())

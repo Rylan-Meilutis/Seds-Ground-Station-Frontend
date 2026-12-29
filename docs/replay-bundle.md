@@ -425,6 +425,14 @@ what the station's review reads from the recording, for its whole span:
   gives the KG1000 spike test's share and floor (`kg1000_spike_ratio`,
   `kg1000_spike_floor_kg`); a bundle without them uses the station's defaults
   (0.5 and 50 kg, `thrust.rs`).
+- Load-cell readings the station's fire archive marks unreliable for a fire
+  (GroundStation26 docs/apogee-planner.md section 8.2) come from the bundle's
+  `derived/fire_archive.json`: each record with `ignition_ms` and
+  `unreliable_readings` (`review/motor_setup.rs` `Station::with_fire_archive`,
+  `review/marks.rs`, a copy of the station's). The burn report leaves them out
+  and adds the flag `readings_marked_unreliable` and `unreliable_readings`, as
+  the station does. A bundle without that entry, or with records without
+  marks, leaves no reading out.
 
 For a request with a window the UI clips the rows as the station clips its
 read (`Data::clip`), runs the station's review (burn report, hybrid model

@@ -11,7 +11,7 @@
 //! | Here | GroundStation26 `backend/src/` | |
 //! | --- | --- | --- |
 //! | `zip.rs`, `plot.rs` | `flight_review/zip.rs`, `flight_review/plot.rs` | copies |
-//! | `thrust.rs`, `merge.rs`, `phases.rs`, `tank_source.rs`, `chamber_source.rs` | `burn_report/thrust.rs`, `burn_report/merge.rs`, `burn_report/phases.rs`, `tank_source.rs` (the tank-source rule, shared with the live ingest), `chamber_source.rs` (the HTFP pressure role and the chamber-source rule) | copies |
+//! | `thrust.rs`, `marks.rs`, `merge.rs`, `phases.rs`, `tank_source.rs`, `chamber_source.rs` | `burn_report/thrust.rs`, `burn_report/marks.rs` (load-cell readings the fire archive marks unreliable), `burn_report/merge.rs`, `burn_report/phases.rs`, `tank_source.rs` (the tank-source rule, shared with the live ingest), `chamber_source.rs` (the HTFP pressure role and the chamber-source rule) | copies |
 //! | `thrust_load.rs` | `thrust_load.rs` (the 1000 kg load with the KG50 unloading) | copy |
 //! | `labels.rs` | `flight_review/labels.rs` (what is SIMULATED, the notice and mode label) | copy |
 //! | `hybrid.rs` | `shared/flight_predictor/src/hybrid.rs` (GroundStation26) up to "committed model files" | copy |
@@ -44,6 +44,8 @@ mod labels;
 // leaves it alone.
 #[rustfmt::skip]
 mod hybrid;
+#[allow(dead_code)]
+mod marks;
 #[allow(dead_code)]
 mod merge;
 #[allow(dead_code)]
@@ -86,6 +88,9 @@ const REVIEW_PATH: &str = "derived/flight_review.json";
 const MODEL_DIR: &str = "models/hybrid_motor";
 /// The station's parameters at export (the 1000 kg cells' ratings).
 const PARAMETERS_PATH: &str = "config/station/station_parameters.json";
+/// The bundle's fire archive records of the recording (their marks of
+/// unreliable load-cell readings, `marks.rs`).
+const FIRE_ARCHIVE_PATH: &str = "derived/fire_archive.json";
 const NEED_STATION: u16 = 501;
 
 /// GroundStation26 `flight_review::RecordingReview` (the same fields, in the same order).
@@ -118,6 +123,7 @@ pub(crate) struct Bundle {
     model: Option<[Vec<u8>; 3]>,
     review: Option<Vec<u8>>,
     parameters: Option<Vec<u8>>,
+    fire_archive: Option<Vec<u8>>,
     parsed: OnceCell<Result<Rc<Inputs>, String>>,
 }
 
@@ -137,6 +143,7 @@ impl Bundle {
             },
             review: files.get(REVIEW_PATH).cloned(),
             parameters: files.get(PARAMETERS_PATH).cloned(),
+            fire_archive: files.get(FIRE_ARCHIVE_PATH).cloned(),
             parsed: OnceCell::new(),
         })
     }
@@ -149,6 +156,7 @@ impl Bundle {
                     self.model.as_ref(),
                     self.review.as_deref(),
                     self.parameters.as_deref(),
+                    self.fire_archive.as_deref(),
                 )
                     .map(Rc::new)
             })
@@ -190,6 +198,7 @@ impl Inputs {
         model: Option<&[Vec<u8>; 3]>,
         review: Option<&[u8]>,
         parameters: Option<&[u8]>,
+        fire_archive: Option<&[u8]>,
     ) -> Result<Self, String> {
         let v: Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
         if v["format"] != "seds-gs-review-inputs" || v["version"].as_u64() != Some(1) {
@@ -280,7 +289,10 @@ impl Inputs {
             data,
             extra_daq,
             model,
-            station: Rc::new(motor_setup::Station::from_bundle(&v, review, parameters)),
+            station: Rc::new(
+                motor_setup::Station::from_bundle(&v, review, parameters)
+                    .with_fire_archive(fire_archive),
+            ),
         })
     }
 }

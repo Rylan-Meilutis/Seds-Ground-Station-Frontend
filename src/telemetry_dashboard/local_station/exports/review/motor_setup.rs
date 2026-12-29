@@ -102,6 +102,10 @@ pub(crate) struct Station {
     /// `kg1000_spike_floor_kg`) at export; None in older bundles.
     pub kg1000_spike_ratio: Option<f64>,
     pub kg1000_spike_floor_kg: Option<f64>,
+    /// The marks of unreliable load-cell readings of the bundle's fire
+    /// archive records (`derived/fire_archive.json`, GroundStation26
+    /// `fire_archive::marks`); empty in older bundles.
+    pub marks: Vec<super::marks::FireMarks>,
 }
 
 /// A station parameter's value from `GET /api/station/parameters`.
@@ -115,6 +119,28 @@ fn parameter(parameters: Option<&serde_json::Value>, id: &str) -> Option<f64> {
 }
 
 impl Station {
+    /// With the marks of the bundle's fire archive records
+    /// (`derived/fire_archive.json`): records with an ignition time and
+    /// `unreliable_readings`.
+    pub(crate) fn with_fire_archive(mut self, fire_archive: Option<&[u8]>) -> Self {
+        let records = fire_archive
+            .and_then(|b| serde_json::from_slice::<Vec<serde_json::Value>>(b).ok())
+            .unwrap_or_default();
+        self.marks = records
+            .iter()
+            .filter_map(|r| {
+                let readings: Vec<super::marks::UnreliableReadings> =
+                    serde_json::from_value(r.get("unreliable_readings")?.clone()).ok()?;
+                Some(super::marks::FireMarks {
+                    fire_id: r["id"].as_str()?.to_owned(),
+                    ignition_ms: r["ignition_ms"].as_i64()?,
+                    readings,
+                })
+            })
+            .filter(|m| !m.readings.is_empty())
+            .collect();
+        self
+    }
     /// From the review inputs (`motor_setup`, `prediction_refusal`); a bundle
     /// from before those keys: the bundle's own review (`review`) and its
     /// setup's refusal.
@@ -137,6 +163,7 @@ impl Station {
                 htfp_kg1000_rated_kg,
                 kg1000_spike_ratio,
                 kg1000_spike_floor_kg,
+                marks: Vec::new(),
             };
         }
         let setup = review
@@ -149,6 +176,7 @@ impl Station {
             htfp_kg1000_rated_kg,
             kg1000_spike_ratio,
             kg1000_spike_floor_kg,
+            marks: Vec::new(),
         }
     }
 }
@@ -183,6 +211,16 @@ pub(crate) fn kg1000_spike_test() -> (Option<f64>, Option<f64>) {
         s.borrow().as_ref().map_or((None, None), |s| {
             (s.kg1000_spike_ratio, s.kg1000_spike_floor_kg)
         })
+    })
+}
+
+/// The fire archive's marks set by [`use_station`].
+pub(crate) fn fire_marks() -> Vec<super::marks::FireMarks> {
+    STATION.with(|s| {
+        s.borrow()
+            .as_ref()
+            .map(|s| s.marks.clone())
+            .unwrap_or_default()
     })
 }
 
@@ -269,5 +307,42 @@ mod tests {
         use_station(None);
         assert_eq!(kg1000_ratings(), (None, None));
         assert_eq!(kg1000_spike_test(), (None, None));
+    }
+
+    /// The marks of unreliable readings come from the bundle's fire archive
+    /// records; records without marks or an ignition time give none.
+    #[test]
+    fn the_fire_archive_records_give_the_marks() {
+        let archive = br#"[
+            {"id": "fire_a", "ignition_ms": 1000, "unreliable_readings": [
+                {"channel": "kg1000", "from_s": 0.0, "to_s": 1.0, "reason": "open lead"}]},
+            {"id": "fire_b", "ignition_ms": 5000},
+            {"id": "fire_c", "ignition_ms": null, "unreliable_readings": [
+                {"channel": "kg1000", "from_s": 0.0, "to_s": 1.0, "reason": "x"}]}
+        ]"#;
+        let station = Station::from_bundle(&serde_json::json!({}), None, None)
+            .with_fire_archive(Some(archive));
+        assert_eq!(station.marks.len(), 1);
+        assert_eq!(station.marks[0].fire_id, "fire_a");
+        assert_eq!(station.marks[0].ignition_ms, 1000);
+        assert_eq!(station.marks[0].readings[0].reason, "open lead");
+        use_station(Some(Rc::new(station)));
+        let mut inputs = super::super::burn::Inputs::default();
+        inputs.set_station_ratings();
+        assert_eq!(inputs.marks.len(), 1);
+        assert_eq!(
+            inputs.thrust_config_at(1500).marked_kg1000,
+            vec![(0.0, 1.0)]
+        );
+        assert!(
+            inputs
+                .thrust_config_at(1000 + 60_000)
+                .marked_kg1000
+                .is_empty()
+        );
+        use_station(None);
+        let older =
+            Station::from_bundle(&serde_json::json!({}), None, None).with_fire_archive(None);
+        assert!(older.marks.is_empty());
     }
 }
