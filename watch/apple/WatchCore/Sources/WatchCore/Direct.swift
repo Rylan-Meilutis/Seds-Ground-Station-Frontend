@@ -247,13 +247,26 @@ public struct ActionButtonState: Equatable {
     /// Disabled only by the watch's Actions lock: dimmed with a lock badge;
     /// a tap asks to unlock.
     public var locked: Bool
+    /// An Abort that stays pressable but whose press cannot go out from this
+    /// watch now: the press shows `abortNotSent` with this reason and sends
+    /// nothing.
+    public var notSent: String?
 
-    public init(enabled: Bool, note: String?, confirm: ConfirmStyle, locked: Bool = false) {
+    public init(enabled: Bool, note: String?, confirm: ConfirmStyle, locked: Bool = false, notSent: String? = nil) {
         self.enabled = enabled
         self.note = note
         self.confirm = confirm
         self.locked = locked
+        self.notSent = notSent
     }
+}
+
+/// What a press on a pressable Abort that cannot go out shows
+/// (`ActionButtonState.notSent`).
+public func abortNotSent(_ reason: String) -> ActionResult {
+    var text = reason
+    while text.hasSuffix(".") { text.removeLast() }
+    return ActionResult(.refused, "ABORT not sent: \(text)")
 }
 
 /// How a page action button looks. While the watch's Actions lock is locked
@@ -263,10 +276,12 @@ public struct ActionButtonState: Equatable {
 /// Abort bypasses the lock (never dimmed, badged or asking to unlock): a
 /// manual Abort is never delayed.
 /// An action this account cannot send (`unavailable`: not signed in, no
-/// permission) is disabled with that reason, Abort included (the station
-/// would refuse the press). Otherwise Abort is never disabled by the policy
-/// or stale data (the station admits a manual Abort under every policy);
-/// everything else follows the station's enable state and needs fresh data.
+/// permission) is disabled with that reason. Abort is never disabled (Rylan,
+/// 2026-12-29): while it is unavailable or the direct link is not set up it
+/// stays pressable with that reason as its note, and a press says "ABORT not
+/// sent: (reason)" (`notSent`); the policy and stale data never hold it back
+/// (the station admits a manual Abort under every policy). Everything else
+/// follows the station's enable state and needs fresh data.
 public func actionButton(abort: Bool, state: ActionState?, fresh: Bool, token: Bool,
                          unavailable: String? = nil, actionsUnlocked: Bool = true) -> ActionButtonState {
     let open = unlockedButton(abort: abort, state: state, fresh: fresh, token: token, unavailable: unavailable)
@@ -281,8 +296,12 @@ private func unlockedButton(abort: Bool, state: ActionState?, fresh: Bool, token
                             unavailable: String?) -> ActionButtonState {
     let confirm: ConfirmStyle = abort ? .tap : .hold
     // Not sendable from this account (shown so the tab lists every action).
-    if let unavailable { return ActionButtonState(enabled: false, note: unavailable, confirm: confirm) }
-    guard token else { return ActionButtonState(enabled: false, note: "Direct link not set up on the phone", confirm: confirm) }
+    // Abort stays pressable: its press says why it was not sent.
+    if let unavailable {
+        return ActionButtonState(enabled: abort, note: unavailable, confirm: confirm, notSent: abort ? unavailable : nil)
+    }
+    let noLink = "Direct link not set up on the phone"
+    guard token else { return ActionButtonState(enabled: abort, note: noLink, confirm: confirm, notSent: abort ? noLink : nil) }
     if abort { return ActionButtonState(enabled: true, note: state?.reason, confirm: confirm) }
     guard fresh else { return ActionButtonState(enabled: false, note: "No fresh station data", confirm: confirm) }
     guard let state, state.enabled else {

@@ -87,10 +87,15 @@ class ActionsLockTest {
         assertEquals(ConfirmStyle.TAP, abort.confirm)
         assertEquals(0L, ActionLayout.confirmArmDelayMs(true))
         // Disabled for another reason: that reason, no lock badge (unlocking would not help).
-        val noAccount = actionButton(true, null, fresh = true, token = true, unavailable = "Sign in on the phone", actionsUnlocked = false)
+        val noAccount = actionButton(false, null, fresh = true, token = true, unavailable = "Sign in on the phone", actionsUnlocked = false)
         assertFalse(noAccount.enabled)
         assertFalse(noAccount.locked)
         assertEquals("Sign in on the phone", noAccount.note)
+        // Abort is never disabled: pressable, and its press says why it was not sent.
+        val abortNoAccount = actionButton(true, null, fresh = true, token = true, unavailable = "Sign in on the phone", actionsUnlocked = false)
+        assertTrue(abortNoAccount.enabled)
+        assertFalse(abortNoAccount.locked)
+        assertEquals("Sign in on the phone", abortNoAccount.notSent)
     }
 
     @Test

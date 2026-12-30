@@ -25,7 +25,7 @@ final class DirectTests: XCTestCase {
         let kind: String
         let text: String
     }
-    struct ButtonExpect: Decodable { let enabled: Bool; let note: String?; let confirm: String }
+    struct ButtonExpect: Decodable { let enabled: Bool; let note: String?; let confirm: String; let not_sent: String? }
     struct Button: Decodable {
         let name: String
         let abort: Bool
@@ -135,7 +135,11 @@ final class DirectTests: XCTestCase {
             XCTAssertEqual(b.enabled, c.expect.enabled, c.name)
             XCTAssertEqual(b.note, c.expect.note, c.name)
             XCTAssertEqual(b.confirm.rawValue, c.expect.confirm, c.name)
+            XCTAssertEqual(b.notSent, c.expect.not_sent, c.name)
         }
+        // The press on a pressable Abort that cannot go out says so.
+        XCTAssertEqual(abortNotSent("Sign in on the phone."),
+                       ActionResult(.refused, "ABORT not sent: Sign in on the phone"))
     }
 
     func testPageLayoutVectors() throws {

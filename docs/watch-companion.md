@@ -327,9 +327,12 @@ is sent (`commandGate(actionsUnlocked:abort:)`).
 never dims or badges Abort and never asks to unlock for it; a tap goes
 straight to its confirm step, whose Confirm is live at once
 (`confirmArmDelayMs(abort: true) == 0`), and `commandGate` lets it through
-locked or not. Abort keeps its other rules: never disabled by the station's
-policy or stale data, disabled only when the account cannot send it at all
-(`unavailable`) or the direct link is not set up.
+locked or not. Abort keeps its other rules: never disabled, in any state.
+The phone sends it to the watch only for an account the station lets send
+it; if a watch still has an Abort it cannot send from here (`unavailable`,
+or the direct link is not set up) the button stays red and pressable, its
+confirm step shows the reason, and Confirm shows "ABORT not sent: (reason)"
+and sends nothing (`ActionButtonState.notSent`, `abortNotSent`).
 
 **Actions screen layout.** Apple Watch: the header (the lock glyph and the
 section title at a fixed 13 pt, 22 pt high) sits in the strip left of the
@@ -431,9 +434,10 @@ Ground test, Fill system, Launch, FC, AV bay, Recovery, Testing, Other.
   * the others are shown disabled, with a short reason (shown in the
     confirm step) sent as the page action's `unavailable`: "Sign in on the phone" (no named account),
     "Checking your permissions" (signed in, list not loaded yet) or "Not
-    permitted for your account". Such a button is disabled even for Abort
-    (the station would refuse the press) and never goes into the watch
-    token. While the phone has no station connection every button says
+    permitted for your account". Such a button never goes into the watch
+    token. Abort is never one of them: it is never shown disabled, so while
+    the station does not list it for the account (signed out, still
+    loading, not permitted) the phone does not send it to the watch at all. While the phone has no station connection every button says
     "Station not connected"; a command this station mode does not have says
     "Not available in this station mode." (the policy's reason).
   * Before the phone's first snapshot (or from a phone that sent no Actions
@@ -484,8 +488,9 @@ Ground test, Fill system, Launch, FC, AV bay, Recovery, Testing, Other.
   live action policy, or from the station's own status on the direct link)
   and is disabled while the station disables it or the shown data is stale.
   Abort is never disabled by the policy or stale data: the station admits
-  a manual Abort under every policy. Only an Abort the account cannot send
-  at all (`unavailable`, above) is disabled.
+  a manual Abort under every policy. An Abort the watch cannot send from
+  here (`unavailable`, or no direct link) stays pressable too; its press
+  says "ABORT not sent: (reason)".
 * Buttons carry only the action's name, whole at a fixed font size, in rows
   that never grow with their text, so text never overlaps the next button;
   no description text on the watch (explanations are in Settings →
@@ -1090,9 +1095,9 @@ the same vectors as `ActionLayoutTests.swift`).
 Tapping a button expands it into Cancel and Confirm with the exact command
 ("Sends Dump") and the station's button text on Confirm (no description
 text). Confirm is inert for 0.5 s so a double tap cannot send, except
-Abort's, which is live at once; Abort is never disabled by the station's
-policy or the watch's Actions lock, only when the account cannot send it
-at all (`unavailable`). Each
+Abort's, which is live at once; Abort is never disabled, by the station's
+policy, the watch's Actions lock or anything else (a press that cannot go
+out from the watch says "ABORT not sent: (reason)"). Each
 button is the action's whole name, the rows filling the screen; a disabled
 one is dimmed, and tapping it opens the confirm step with its reason and
 Confirm disabled. Haptics on send

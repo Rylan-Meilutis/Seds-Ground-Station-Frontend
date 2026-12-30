@@ -319,15 +319,17 @@ final class ActionsTabVisibilityTests: XCTestCase {
         XCTAssertEqual(resolvedPages(settings, catalog: catalog).map(\.id), ["actions"])
     }
 
-    func testSignedOutActionsAreDisabledWithTheReasonAbortToo() throws {
+    func testSignedOutActionsAreDisabledWithTheReasonAbortStaysPressable() throws {
         let snap = try XCTUnwrap(Snapshot.parse(Self.signedOut))
         let page = try XCTUnwrap(snap.pages.first { $0.pageKind == .actions })
         XCTAssertEqual(page.actions.map(\.cmd), ["Abort", "Dump"])
         for action in page.actions {
             let b = actionButton(abort: action.abort, state: snap.actions[action.cmd], fresh: true, token: false,
                                  unavailable: action.unavailable)
-            XCTAssertFalse(b.enabled, action.cmd)
+            // Abort is never disabled: pressable, and its press says why it was not sent.
+            XCTAssertEqual(b.enabled, action.abort, action.cmd)
             XCTAssertEqual(b.note, "Sign in on the phone", action.cmd)
+            XCTAssertEqual(b.notSent, action.abort ? "Sign in on the phone" : nil, action.cmd)
         }
         // Permission: a sendable Abort keeps its rule (never disabled by the policy).
         let ok = actionButton(abort: true, state: ActionState(enabled: false, reason: "Locked"), fresh: false, token: true)

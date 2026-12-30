@@ -184,7 +184,12 @@ class ActionsTab(unittest.TestCase):
         # disabled there and send() refuses it again.
         self.assertIn(".disabled(!armed || !state.enabled || sending)", grid)
         send = grid[grid.index("private func send("):grid.index("/// One button:")]
-        self.assertIn("guard buttonState(action, fresh: link.dataIsFresh(nowMs: currentTimeMs())).enabled", send)
+        self.assertIn("let state = buttonState(action, fresh: link.dataIsFresh(nowMs: currentTimeMs()))", send)
+        self.assertIn("guard state.enabled else { return }", send)
+        # A pressable Abort that cannot go out says so and sends nothing.
+        not_sent = send[send.index("if let reason = state.notSent"):]
+        self.assertLess(not_sent.index("result = abortNotSent(reason)"), not_sent.index("return"))
+        self.assertLess(send.index("state.notSent"), send.index("link.direct.send("))
 
     def test_abort_is_never_slower(self):
         core = read(CORE / "ActionLayout.swift")

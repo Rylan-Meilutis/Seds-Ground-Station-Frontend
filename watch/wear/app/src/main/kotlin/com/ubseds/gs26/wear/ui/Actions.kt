@@ -86,6 +86,7 @@ import com.ubseds.gs26.wear.core.Mode
 import com.ubseds.gs26.wear.core.Page
 import com.ubseds.gs26.wear.core.PageAction
 import com.ubseds.gs26.wear.core.WatchState
+import com.ubseds.gs26.wear.core.abortNotSent
 import com.ubseds.gs26.wear.core.actionButton
 import com.ubseds.gs26.wear.core.actionTileLook
 import com.ubseds.gs26.wear.core.actionGridPages
@@ -206,7 +207,15 @@ fun ActionsGrid(actions: List<PageAction>, ctx: PageActions, active: Boolean, sh
     val send: (PageAction) -> Unit = send@{ action ->
         if (!armed || sending || result != null || open?.cmd != action.cmd) return@send
         // A disabled button opens the step only to show why: never sends.
-        if (!ctx.state(action).enabled) return@send
+        val state = ctx.state(action)
+        if (!state.enabled) return@send
+        // A pressable Abort that cannot go out from this watch: says why, sends nothing.
+        state.notSent?.let { reason ->
+            Haptics.play(context, Haptics.Kind.FAILURE)
+            result = abortNotSent(reason)
+            interaction++
+            return@send
+        }
         sending = true
         Haptics.play(context, Haptics.Kind.CLICK)
         scope.launch {
@@ -492,7 +501,7 @@ private fun ConfirmPanel(
                     CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
                     Text(" Sending to the station…", fontSize = 10.sp, color = Dim)
                 }
-                !state.enabled && state.note != null -> Text(state.note!!, fontSize = 10.sp, color = Amber, textAlign = TextAlign.Center)
+                (!state.enabled || state.notSent != null) && state.note != null -> Text(state.note!!, fontSize = 10.sp, color = Amber, textAlign = TextAlign.Center)
             }
         }
         Spacer(Modifier.height(4.dp))

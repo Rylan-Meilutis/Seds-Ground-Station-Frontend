@@ -83,7 +83,13 @@ class DirectVectorsTest {
             assertEquals(name, expect["enabled"]!!.jsonPrimitive.boolean, b.enabled)
             assertEquals(name, expect.str("note"), b.note)
             assertEquals(name, expect.str("confirm")!!.uppercase(), b.confirm.name)
+            assertEquals(name, expect.str("not_sent"), b.notSent)
         }
+        // The press on a pressable Abort that cannot go out says so.
+        assertEquals(
+            ActionResult(ActionOutcome.REFUSED, "ABORT not sent: Sign in on the phone"),
+            abortNotSent("Sign in on the phone."),
+        )
     }
 
     @Test

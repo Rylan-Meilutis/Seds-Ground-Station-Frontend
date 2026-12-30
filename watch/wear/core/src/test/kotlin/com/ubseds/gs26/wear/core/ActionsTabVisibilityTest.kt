@@ -43,14 +43,16 @@ class ActionsTabVisibilityTest {
     }
 
     @Test
-    fun signedOutActionsAreDisabledWithTheReasonAbortToo() {
+    fun signedOutActionsAreDisabledWithTheReasonAbortStaysPressable() {
         val snap = requireNotNull(Protocol.parseSnapshot(signedOut))
         val page = snap.pages.first { it.kind == PageKind.ACTIONS }
         assertEquals(listOf("Abort", "Dump"), page.actions.map { it.cmd })
         for (action in page.actions) {
             val b = actionButton(action.abort, snap.actions[action.cmd], fresh = true, token = false, unavailable = action.unavailable)
-            assertFalse(action.cmd, b.enabled)
+            // Abort is never disabled: pressable, and its press says why it was not sent.
+            assertEquals(action.cmd, action.abort, b.enabled)
             assertEquals(action.cmd, "Sign in on the phone", b.note)
+            assertEquals(action.cmd, if (action.abort) "Sign in on the phone" else null, b.notSent)
         }
         // A sendable Abort keeps its rule (never disabled by the policy).
         assertTrue(actionButton(true, ActionState(false, "Locked"), fresh = false, token = true).enabled)

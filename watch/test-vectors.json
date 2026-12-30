@@ -1675,8 +1675,22 @@
    }
   },
   {
-   "name": "no_token",
+   "name": "no_token_abort_stays_pressable",
    "abort": true,
+   "enabled": true,
+   "reason": null,
+   "fresh": true,
+   "token": false,
+   "expect": {
+    "enabled": true,
+    "note": "Direct link not set up on the phone",
+    "confirm": "tap",
+    "not_sent": "Direct link not set up on the phone"
+   }
+  },
+  {
+   "name": "no_token_disables_others",
+   "abort": false,
    "enabled": true,
    "reason": null,
    "fresh": true,
@@ -1684,11 +1698,11 @@
    "expect": {
     "enabled": false,
     "note": "Direct link not set up on the phone",
-    "confirm": "tap"
+    "confirm": "hold"
    }
   },
   {
-   "name": "unavailable_disables_even_abort",
+   "name": "unavailable_abort_stays_pressable",
    "abort": true,
    "enabled": true,
    "reason": null,
@@ -1696,9 +1710,10 @@
    "token": true,
    "unavailable": "Sign in on the phone",
    "expect": {
-    "enabled": false,
+    "enabled": true,
     "note": "Sign in on the phone",
-    "confirm": "tap"
+    "confirm": "tap",
+    "not_sent": "Sign in on the phone"
    }
   },
   {

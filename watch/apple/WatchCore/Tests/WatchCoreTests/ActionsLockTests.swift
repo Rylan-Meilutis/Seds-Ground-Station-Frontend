@@ -66,11 +66,17 @@ final class ActionsLockTests: XCTestCase {
         XCTAssertEqual(abort.confirm, .tap)
         XCTAssertEqual(confirmArmDelayMs(abort: true), 0)
         // Disabled for another reason: that reason, no lock badge (unlocking would not help).
-        let noAccount = actionButton(abort: true, state: nil, fresh: true, token: true,
+        let noAccount = actionButton(abort: false, state: nil, fresh: true, token: true,
                                      unavailable: "Sign in on the phone", actionsUnlocked: false)
         XCTAssertFalse(noAccount.enabled)
         XCTAssertFalse(noAccount.locked)
         XCTAssertEqual(noAccount.note, "Sign in on the phone")
+        // Abort is never disabled: pressable, and its press says why it was not sent.
+        let abortNoAccount = actionButton(abort: true, state: nil, fresh: true, token: true,
+                                          unavailable: "Sign in on the phone", actionsUnlocked: false)
+        XCTAssertTrue(abortNoAccount.enabled)
+        XCTAssertFalse(abortNoAccount.locked)
+        XCTAssertEqual(abortNoAccount.notSent, "Sign in on the phone")
     }
 
     func testTheLockIsNeverStoredOrSynced() throws {

@@ -274,7 +274,8 @@ public struct PageAction: Decodable, Equatable, Identifiable {
     /// The station's (or phone's) confirmation text, shown in the confirm step.
     public var confirm: ActionConfirm?
     /// Shown but not sendable from this account (not signed in, no
-    /// permission), with the reason the disabled button shows. Abort too.
+    /// permission), with the reason the disabled button shows. The phone
+    /// never sends Abort so; an Abort with it stays pressable (`notSent`).
     public var unavailable: String?
     /// The colour role (a key of `ActionRoles.all`), resolved by the phone;
     /// nil from an older phone (`ActionRoles.role` falls back).

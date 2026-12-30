@@ -184,7 +184,15 @@ struct ActionsGrid: View {
     private func send(_ action: PageAction) {
         guard armed, !sending, result == nil, open?.cmd == action.cmd else { return }
         // A disabled button opens the step only to show why: never sends.
-        guard buttonState(action, fresh: link.dataIsFresh(nowMs: currentTimeMs())).enabled else { return }
+        let state = buttonState(action, fresh: link.dataIsFresh(nowMs: currentTimeMs()))
+        guard state.enabled else { return }
+        // A pressable Abort that cannot go out from this watch: says why, sends nothing.
+        if let reason = state.notSent {
+            WKInterfaceDevice.current().play(.failure)
+            result = abortNotSent(reason)
+            interaction = UUID()
+            return
+        }
         sending = true
         WKInterfaceDevice.current().play(.click)
         link.direct.send(action.cmd, abort: action.abort) { outcome in
@@ -384,7 +392,7 @@ struct ConfirmPanel: View {
                     ProgressView().frame(width: 16, height: 16)
                     Text("Sending to the station…").font(.caption2).foregroundStyle(.secondary)
                 }
-            } else if !state.enabled, let note = state.note {
+            } else if !state.enabled || state.notSent != nil, let note = state.note {
                 Text(note).font(.caption2).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
             }
         }

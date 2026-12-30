@@ -180,8 +180,22 @@ enum class ConfirmStyle {
     HOLD,
 }
 
-/** [locked]: disabled only by the watch's Actions lock (dimmed with a lock badge; a tap asks to unlock). */
-data class ActionButtonState(val enabled: Boolean, val note: String?, val confirm: ConfirmStyle, val locked: Boolean = false)
+/**
+ * [locked]: disabled only by the watch's Actions lock (dimmed with a lock badge; a tap asks to unlock).
+ * [notSent]: an Abort that stays pressable but whose press cannot go out from
+ * this watch now; the press shows [abortNotSent] with this reason and sends nothing.
+ */
+data class ActionButtonState(
+    val enabled: Boolean,
+    val note: String?,
+    val confirm: ConfirmStyle,
+    val locked: Boolean = false,
+    val notSent: String? = null,
+)
+
+/** What a press on a pressable Abort that cannot go out shows ([ActionButtonState.notSent]). */
+fun abortNotSent(reason: String): ActionResult =
+    ActionResult(ActionOutcome.REFUSED, "ABORT not sent: ${reason.trimEnd('.')}")
 
 /**
  * How a page action button looks. While the watch's Actions lock is locked
@@ -190,10 +204,12 @@ data class ActionButtonState(val enabled: Boolean, val note: String?, val confir
  * note [ActionsLock.LOCKED_NOTE]); one disabled for another reason keeps
  * that reason. Abort bypasses the lock (never dimmed, badged or asking to
  * unlock): a manual Abort is never delayed. An action this account cannot send ([unavailable]: not
- * signed in, no permission) is disabled with that reason, Abort included
- * (the station would refuse the press). Otherwise Abort is never disabled by
- * the policy or stale data (the station admits a manual Abort under every
- * policy); everything else follows the station's enable state and needs
+ * signed in, no permission) is disabled with that reason. Abort is never
+ * disabled (Rylan, 2026-12-29): while it is unavailable or the direct link is
+ * not set up it stays pressable with that reason as its note, and a press
+ * says "ABORT not sent: (reason)" ([ActionButtonState.notSent]); the policy
+ * and stale data never hold it back (the station admits a manual Abort under
+ * every policy). Everything else follows the station's enable state and needs
  * fresh data.
  */
 fun actionButton(
@@ -212,9 +228,11 @@ fun actionButton(
 
 private fun unlockedButton(abort: Boolean, state: ActionState?, fresh: Boolean, token: Boolean, unavailable: String?): ActionButtonState {
     val confirm = if (abort) ConfirmStyle.TAP else ConfirmStyle.HOLD
-    // Not sendable from this account (shown so the tab lists every action), Abort included.
-    if (unavailable != null) return ActionButtonState(false, unavailable, confirm)
-    if (!token) return ActionButtonState(false, "Direct link not set up on the phone", confirm)
+    // Not sendable from this account (shown so the tab lists every action).
+    // Abort stays pressable: its press says why it was not sent.
+    if (unavailable != null) return ActionButtonState(abort, unavailable, confirm, notSent = unavailable.takeIf { abort })
+    val noLink = "Direct link not set up on the phone"
+    if (!token) return ActionButtonState(abort, noLink, confirm, notSent = noLink.takeIf { abort })
     if (abort) return ActionButtonState(true, state?.reason, confirm)
     if (!fresh) return ActionButtonState(false, "No fresh station data", confirm)
     if (state == null || !state.enabled) return ActionButtonState(false, state?.reason ?: "Disabled by the station", confirm)
