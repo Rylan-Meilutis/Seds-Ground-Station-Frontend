@@ -3947,17 +3947,19 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                         .find(|c| c.cmd == "Abort")
                                         .cloned();
                                     let abort_visible = auth::can_send_command("Abort");
-                                    let abort_allowed =
-                                        abort_press::allowed(&action_policy.read());
+                                    // ABORT is never greyed out or disabled: always red and
+                                    // pressable. Why a press would not go out now is only a
+                                    // line beside the label; a press says "ABORT not sent".
+                                    let abort_unsent =
+                                        abort_press::unsent_reason();
                                     let abort_active = abort_control
                                         .as_ref()
                                         .and_then(|c| c.actuated)
                                         .unwrap_or(false)
                                         || command_feedback_active("Abort");
                                     // A property left out here keeps its old value in the browser.
-                                    let abort_style = if abort_allowed {
-                                        if abort_active {
-                                            "
+                                    let abort_style = if abort_active {
+                                        "
                                 margin-left:clamp(20px, 6vw, 96px);
                                 padding:0.45rem 0.85rem;
                                 border-radius:0.75rem;
@@ -3969,8 +3971,8 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                 cursor:pointer;
                                 opacity:1;
                             "
-                                        } else {
-                                            "
+                                    } else {
+                                        "
                                 margin-left:clamp(20px, 6vw, 96px);
                                 padding:0.45rem 0.85rem;
                                 border-radius:0.75rem;
@@ -3982,19 +3984,6 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                 cursor:pointer;
                                 opacity:1;
                             "
-                                        }
-                                    } else {
-                                        "
-                                margin-left:clamp(20px, 6vw, 96px);
-                                padding:0.45rem 0.85rem;
-                                border-radius:0.75rem;
-                                border:1px solid #991b1b;
-                                background:#2b0b0b;
-                                color:#fca5a5;
-                                font-weight:900;
-                                cursor:not-allowed;
-                                opacity:0.72;
-                            "
                                     };
                                     rsx! {
                                         if abort_visible {
@@ -4003,26 +3992,22 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                                 "data-safety-control": "true",
                                                 "data-abort-press": abort_press::marker("Abort"),
                                                 style: "{abort_style} touch-action:manipulation;",
-                                                aria_disabled: !abort_allowed,
-                                                onpointerdown: move |event| {if abort_allowed {command_pointer_down_event("header:abort:mobile","Abort",&event,false);}},
+                                                onpointerdown: move |event| {command_pointer_down_event("header:abort:mobile","Abort",&event,false);},
                                                 onpointerup: move |event| {command_pointer_up_event("header:abort:mobile",&event);},
                                                 onpointercancel: move |event| {command_pointer_cancel_event("header:abort:mobile",&event);},
-                                                ontouchstart: move |event| {if abort_allowed {command_touch_start_event("header:abort:mobile","Abort",&event,false);}},
+                                                ontouchstart: move |event| {command_touch_start_event("header:abort:mobile","Abort",&event,false);},
                                                 ontouchend: move |event| {command_touch_end_event("header:abort:mobile",&event);},
                                                 ontouchcancel: move |event| {command_touch_cancel_event("header:abort:mobile",&event);},
-                                                onmousedown: move |event| {if abort_allowed {command_mouse_down_event("header:abort:mobile","Abort",&event,false);}},
+                                                onmousedown: move |event| {command_mouse_down_event("header:abort:mobile","Abort",&event,false);},
                                                 onmouseup: move |event| {command_mouse_up_event("header:abort:mobile",&event);},
-                                                onkeydown: move |event| {let key=event.key();if abort_allowed&&!event.is_auto_repeating()&&(key==dioxus::prelude::Key::Enter||key.to_string()==" "){command_key_down_event("header:abort:mobile","Abort",&event,false);}},
+                                                onkeydown: move |event| {let key=event.key();if !event.is_auto_repeating()&&(key==dioxus::prelude::Key::Enter||key.to_string()==" "){command_key_down_event("header:abort:mobile","Abort",&event,false);}},
                                                 onkeyup: move |event| {command_key_up_event("header:abort:mobile",&event);},
                                                 onclick: move |event| {command_click("header:abort:mobile","Abort",&event,false);},
                                                 span { style: "display:inline-flex; align-items:center; gap:8px;",
                                                     if let Some(notice) = abort_press::notice() { span { class: "gs26-abort-notice", role: "alert", "{translate_text(&notice)}" } }
                                                     else { span { "{translate_text(\"ABORT\")}" } }
-                                                    if !abort_allowed {
-                                                        span {
-                                                            style: "flex:0 0 auto; padding:0.14rem 0.42rem; border-radius:999px; border:1px solid rgba(255,255,255,0.16); background:rgba(0,0,0,0.18); color:rgba(255,255,255,0.82); font-size:0.68rem; font-weight:800; line-height:1; text-transform:uppercase; letter-spacing:0.04em;",
-                                                            "{translate_text(\"Disabled\")}"
-                                                        }
+                                                    if let Some(why) = abort_unsent.as_deref().filter(|_| abort_press::notice().is_none()) {
+                                                        span { class: "gs26-abort-why", style: "flex:0 1 auto; min-width:0; font-size:0.72rem; font-weight:700; line-height:1.2; white-space:normal; text-align:left;", "{translate_text(why)}" }
                                                     }
                                                 }
                                             }
@@ -4105,17 +4090,19 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                         .find(|c| c.cmd == "Abort")
                                         .cloned();
                                     let abort_visible = auth::can_send_command("Abort");
-                                    let abort_allowed =
-                                        abort_press::allowed(&action_policy.read());
+                                    // ABORT is never greyed out or disabled: always red and
+                                    // pressable. Why a press would not go out now is only a
+                                    // line beside the label; a press says "ABORT not sent".
+                                    let abort_unsent =
+                                        abort_press::unsent_reason();
                                     let abort_active = abort_control
                                         .as_ref()
                                         .and_then(|c| c.actuated)
                                         .unwrap_or(false)
                                         || command_feedback_active("Abort");
                                     // A property left out here keeps its old value in the browser.
-                                    let abort_style = if abort_allowed {
-                                        if abort_active {
-                                            "
+                                    let abort_style = if abort_active {
+                                        "
                                 margin-left:clamp(20px, 6vw, 96px);
                                 padding:0.45rem 0.85rem;
                                 border-radius:0.75rem;
@@ -4127,8 +4114,8 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                 cursor:pointer;
                                 opacity:1;
                             "
-                                        } else {
-                                            "
+                                    } else {
+                                        "
                                 margin-left:clamp(20px, 6vw, 96px);
                                 padding:0.45rem 0.85rem;
                                 border-radius:0.75rem;
@@ -4140,19 +4127,6 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                 cursor:pointer;
                                 opacity:1;
                             "
-                                        }
-                                    } else {
-                                        "
-                                margin-left:clamp(20px, 6vw, 96px);
-                                padding:0.45rem 0.85rem;
-                                border-radius:0.75rem;
-                                border:1px solid #991b1b;
-                                background:#2b0b0b;
-                                color:#fca5a5;
-                                font-weight:900;
-                                cursor:not-allowed;
-                                opacity:0.72;
-                            "
                                     };
                                     rsx! {
                                         if abort_visible {
@@ -4161,16 +4135,15 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                                 "data-safety-control": "true",
                                                 "data-abort-press": abort_press::marker("Abort"),
                                                 style: "{abort_style} touch-action:manipulation;",
-                                                aria_disabled: !abort_allowed,
-                                                onpointerdown: move |event| {if abort_allowed {command_pointer_down_event("header:abort:menu","Abort",&event,false);}},
+                                                onpointerdown: move |event| {command_pointer_down_event("header:abort:menu","Abort",&event,false);},
                                                 onpointerup: move |event| {command_pointer_up_event("header:abort:menu",&event);},
                                                 onpointercancel: move |event| {command_pointer_cancel_event("header:abort:menu",&event);},
-                                                ontouchstart: move |event| {if abort_allowed {command_touch_start_event("header:abort:menu","Abort",&event,false);}},
+                                                ontouchstart: move |event| {command_touch_start_event("header:abort:menu","Abort",&event,false);},
                                                 ontouchend: move |event| {command_touch_end_event("header:abort:menu",&event);},
                                                 ontouchcancel: move |event| {command_touch_cancel_event("header:abort:menu",&event);},
-                                                onmousedown: move |event| {if abort_allowed {command_mouse_down_event("header:abort:menu","Abort",&event,false);}},
+                                                onmousedown: move |event| {command_mouse_down_event("header:abort:menu","Abort",&event,false);},
                                                 onmouseup: move |event| {command_mouse_up_event("header:abort:menu",&event);},
-                                                onkeydown: move |event| {let key=event.key();if abort_allowed&&!event.is_auto_repeating()&&(key==dioxus::prelude::Key::Enter||key.to_string()==" "){command_key_down_event("header:abort:menu","Abort",&event,false);}},
+                                                onkeydown: move |event| {let key=event.key();if !event.is_auto_repeating()&&(key==dioxus::prelude::Key::Enter||key.to_string()==" "){command_key_down_event("header:abort:menu","Abort",&event,false);}},
                                                 onkeyup: move |event| {command_key_up_event("header:abort:menu",&event);},
                                                 onclick: {
                                                     let mut header_actions_expanded=header_actions_expanded;
@@ -4179,11 +4152,8 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                                 span { style: "display:inline-flex; align-items:center; gap:8px;",
                                                     if let Some(notice) = abort_press::notice() { span { class: "gs26-abort-notice", role: "alert", "{translate_text(&notice)}" } }
                                                     else { span { "{translate_text(\"ABORT\")}" } }
-                                                    if !abort_allowed {
-                                                        span {
-                                                            style: "flex:0 0 auto; padding:0.14rem 0.42rem; border-radius:999px; border:1px solid rgba(255,255,255,0.16); background:rgba(0,0,0,0.18); color:rgba(255,255,255,0.82); font-size:0.68rem; font-weight:800; line-height:1; text-transform:uppercase; letter-spacing:0.04em;",
-                                                            "{translate_text(\"Disabled\")}"
-                                                        }
+                                                    if let Some(why) = abort_unsent.as_deref().filter(|_| abort_press::notice().is_none()) {
+                                                        span { class: "gs26-abort-why", style: "flex:0 1 auto; min-width:0; font-size:0.72rem; font-weight:700; line-height:1.2; white-space:normal; text-align:left;", "{translate_text(why)}" }
                                                     }
                                                 }
                                             }

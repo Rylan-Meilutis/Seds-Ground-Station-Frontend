@@ -544,9 +544,14 @@ pub fn ActionsTab(
                                                         let dispatch_control = action_policy_snapshot.controls.iter().find(|c| c.cmd == dispatch_cmd);
                                                         let sd_blocked = sd_retry_block(&action.cmd);
                                                         let is_abort = action.cmd == super::abort_press::COMMAND;
+                                                        // ABORT is never greyed out or disabled (Rylan, 2026-12-29):
+                                                        // red with its ring and bloom, it takes every press and a
+                                                        // press that cannot go out says why. Why a press would not
+                                                        // go out now is only an informational line in its badge.
+                                                        let abort_unsent = if is_abort { super::abort_press::unsent_reason() } else { None };
                                                         let enabled = action_enabled(&action.cmd, &dispatch_cmd, &action_policy_snapshot, self_test_confirmation.read().confirmed(), abort_only_mode)
                                                             && sd_blocked.is_none()
-                                                            || is_abort && super::abort_press::allowed(&action_policy_snapshot);
+                                                            || is_abort && auth::can_send_command(super::abort_press::COMMAND);
                                                         places.drawn(place, enabled);
                                                         let valve_closes = is_supply && enabled && dispatch_cmd != action.cmd && control.as_ref().and_then(|c| c.actuated) == Some(true);
                                                         // "Closed" only beside Open, "Close not sent" only beside Close.
@@ -635,7 +640,8 @@ pub fn ActionsTab(
                                                                 disabled: !enabled && !is_abort,
                                                                 aria_disabled: !enabled,
                                                                 "data-abort-press": super::abort_press::marker(&action.cmd),
-                                                                title: "{disabled_reason.unwrap_or(\"\")}",
+                                                                "data-abort-unsent": if abort_unsent.is_some() { "true" },
+                                                                title: "{abort_unsent.as_deref().or(disabled_reason).unwrap_or(\"\")}",
                                                                 "data-locked": if locked { "true" } else { "false" },
                                                                 aria_busy: sequence == Some(super::sequence_indicator::Progress::Running) || progress_busy,
                                                                 "data-progress": progress_state,
@@ -749,10 +755,13 @@ pub fn ActionsTab(
                                                                 else { span { class: "gs26-action-name", title: "{action.label}", "data-cosmetic": if cosmetic_output_action(&action.cmd) { "true" }, "{action.label}" } }
                                                                 span {
                                                                     class: "gs26-action-badge",
-                                                                    "data-empty": if badge_visibility == "hidden" && !locked { "true" },
-                                                                    "aria-hidden": enabled && !unconfirmed && sequence_label.is_empty(),
+                                                                    "data-empty": if badge_visibility == "hidden" && !locked && abort_unsent.is_none() { "true" },
+                                                                    "aria-hidden": enabled && !unconfirmed && sequence_label.is_empty() && abort_unsent.is_none(),
+                                                                    style: if abort_unsent.is_some() { "justify-self:stretch; white-space:normal;" },
                                                                     title: if cosmetic_output_action(&action.cmd) { "{requested_label}; {network_label}" } else { "{progress_detail}" },
-                                                                    if locked {
+                                                                    if let Some(why) = abort_unsent.as_deref() {
+                                                                        span { class: "gs26-abort-why", style: "white-space:normal; text-transform:none; letter-spacing:0;", "{translate_text(why)}" }
+                                                                    } else if locked {
                                                                         svg { view_box: "0 0 16 16", "aria-hidden": "true", path { d: "M4 7V5a4 4 0 0 1 8 0v2h1v8H3V7h1zm2 0h4V5a2 2 0 0 0-4 0v2z", fill: "currentColor" } }
                                                                         "{translate_text(\"Locked\")}"
                                                                     } else {

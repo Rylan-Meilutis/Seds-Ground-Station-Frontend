@@ -7,8 +7,8 @@
 //! with the connection of this moment: a reconnect during the press does not
 //! lose it. The station decides again.
 use super::{
-    ACTION_POLICY_SIGNAL, COMMAND_PROXY_MESSAGE, COMMAND_PROXY_STATUS, COMMAND_SEND_ERROR,
-    CommandOwner, LAST_COMMAND_ACTIVATION, PENDING_COMMAND_PRESS, WS_SENDER, auth, command_owner,
+    COMMAND_PROXY_MESSAGE, COMMAND_PROXY_STATUS, COMMAND_SEND_ERROR, CommandOwner,
+    LAST_COMMAND_ACTIVATION, PENDING_COMMAND_PRESS, WS_SENDER, auth, command_owner,
 };
 use dioxus::prelude::*;
 
@@ -67,14 +67,59 @@ pub(in crate::telemetry_dashboard) fn marker(cmd: &str) -> Option<String> {
     (cmd == COMMAND).then(|| NOTICE.read().not_sent.to_string())
 }
 
-/// An RRLS takes ABORT under every policy: without a link to the main station
-/// it has no policy to mirror and serves one that disables everything.
-pub(in crate::telemetry_dashboard) fn allowed(policy: &super::ActionPolicyMsg) -> bool {
-    auth::can_send_command(COMMAND)
-        && (auth::command_uses_primary_proxy(&auth::current_status(), COMMAND)
-            // Not the switch for all software controls: the station takes ABORT
-            // also while that is off.
-            || super::action_control(policy, COMMAND).is_none_or(|control| control.enabled))
+/// Whether a press on ABORT goes out now: the account may send it, and there is
+/// a path (an RRLS forwards it to the main station; otherwise the socket, by
+/// the checks [`send`] makes). Never the station's policy: neither its Abort
+/// control (`enabled`, `disabled_reason`) nor the switch for all software
+/// controls holds a manual ABORT back, and the station decides again. An RRLS
+/// without a link to the main station serves a policy that disables
+/// everything; it takes ABORT all the same. The error is the reason a press
+/// says "ABORT not sent: (reason)".
+pub(in crate::telemetry_dashboard) fn abort_sendable() -> Result<(), String> {
+    if !auth::can_send_command(COMMAND) {
+        return Err("your account may not send it".into());
+    }
+    if auth::command_uses_primary_proxy(&auth::current_status(), COMMAND) {
+        return Ok(());
+    }
+    if !socket_takes_a_press() {
+        return Err("no connection to the station".into());
+    }
+    Ok(())
+}
+
+/// Why a press on ABORT would not go out now ([`abort_sendable`]: only no
+/// connection, as an account that may not send ABORT does not see it). Only an
+/// informational line beside the label: ABORT is never greyed out or disabled
+/// (Rylan, 2026-12-29), it stays red with its ring and bloom and takes every
+/// press, and a press that cannot go out says "ABORT not sent: (reason)".
+pub(in crate::telemetry_dashboard) fn unsent_reason() -> Option<String> {
+    if !auth::can_send_command(COMMAND) {
+        return None;
+    }
+    abort_sendable().err().map(|reason| {
+        let mut chars = reason.chars();
+        chars
+            .next()
+            .map(|first| first.to_uppercase().chain(chars).collect())
+            .unwrap_or_default()
+    })
+}
+
+/// Whether [`send`] would hand a press to the socket now: the same checks it
+/// makes (the native connection state, then a sender), so the "No connection"
+/// line matches what a press does. The connection signal is read only so the
+/// line updates when it changes.
+fn socket_takes_a_press() -> bool {
+    let _ = *super::WS_CONNECTED_SIGNAL.read();
+    #[cfg(not(target_arch = "wasm32"))]
+    if !super::FRONTEND_NETWORK_METRICS_STATE
+        .lock()
+        .is_ok_and(|state| state.ws_connected)
+    {
+        return false;
+    }
+    WS_SENDER.read().is_some()
 }
 
 fn show(text: String, not_sent: bool) {
@@ -185,18 +230,7 @@ pub(in crate::telemetry_dashboard) fn press() {
 }
 
 fn send() -> Result<(), String> {
-    if !auth::can_send_command(COMMAND) {
-        return Err("your account may not send it".into());
-    }
-    if !allowed(&ACTION_POLICY_SIGNAL.read()) {
-        return Err(ACTION_POLICY_SIGNAL
-            .read()
-            .controls
-            .iter()
-            .find(|control| control.cmd == COMMAND)
-            .and_then(|control| control.disabled_reason.clone())
-            .unwrap_or_else(|| "the station has switched it off".into()));
-    }
+    abort_sendable()?;
     let owner = CommandOwner::capture(COMMAND)?;
     let via_primary = auth::command_uses_primary_proxy(&auth::current_status(), COMMAND);
     if via_primary {

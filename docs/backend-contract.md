@@ -1692,7 +1692,15 @@ for another vehicle should only need to supply different data on these routes.
   `Fill`, `Armed`, `Launch`, `Landed`, `Aborted`, `InFlight`) and the mapping
   of retired detailed names. These are part of the SEDSnet contract; another
   vehicle reporting different states falls back to `Idle`.
-- `Abort` is always shown when permitted (safety rule).
+- `Abort` is always shown when permitted (safety rule), and never greyed out
+  or disabled: it is red with its ring and bloom and takes every press in
+  every state. The policy never holds a manual ABORT back: a press is sent
+  also with `controls[Abort].enabled: false` or `software_buttons_enabled:
+  false`, and the station decides again (`abort_press::abort_sendable`:
+  permission and a connection path only). Without a `/ws` connection (not on
+  an RRLS, which forwards it) a line beside the label says "No connection to
+  the station" and a press says "ABORT not sent: (reason)"
+  (`tests/abort-always-red-browser.mjs`).
 - Units conversion helpers and number formatting.
 - Hardware-specific feature panels (GSE sequences, DAQ DAC, load-cell input
   selector, MCP3564R reference, igniter sense, plumbing drive, auto vent)

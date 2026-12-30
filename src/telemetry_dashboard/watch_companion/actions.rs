@@ -904,7 +904,8 @@ mod tests {
             ]
         );
         let pages = resolved_pages(&s, &merged);
-        // Disabled with the reason, Abort included; nothing goes into the token.
+        // Disabled with the reason, Abort included (but never the "Disabled"
+        // badge: tile_style); nothing goes into the token.
         let state = states(&pages, None, true);
         assert_eq!(
             state["Abort"],
@@ -912,7 +913,7 @@ mod tests {
                 enabled: false,
                 reason: Some(REASON_SIGN_IN.into()),
                 active: false,
-                badge: Some("Disabled".into()),
+                badge: None,
                 output: None,
             }
         );

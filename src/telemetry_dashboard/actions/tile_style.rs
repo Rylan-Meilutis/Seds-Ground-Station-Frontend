@@ -20,7 +20,8 @@
 //!   the colours, actions_tab.css draws them.
 //! * State: [`tile_state`] turns the station's control state into the
 //!   button's lit/active state and its badge (Complete, Unconfirmed,
-//!   Disabled, ...). The Actions tab and the watch snapshot both call it.
+//!   Disabled, ...). Abort never gets "Disabled": it is never greyed out or
+//!   disabled. The Actions tab and the watch snapshot both call it.
 //!
 //! Presentation only: nothing here enables, gates or sends a command.
 use super::action_sections::ActionSection;
@@ -412,7 +413,8 @@ pub(in crate::telemetry_dashboard) fn tile_state(
         Some(sequence_label)
     } else if unconfirmed {
         Some("Unconfirmed")
-    } else if !enabled {
+    } else if !enabled && cmd != "Abort" {
+        // Abort is never shown disabled (Rylan, 2026-12-29).
         Some("Disabled")
     } else {
         None

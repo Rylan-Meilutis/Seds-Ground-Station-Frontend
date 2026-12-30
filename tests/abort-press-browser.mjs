@@ -106,13 +106,14 @@ const test=async({server,origin,browser,session,dashboardLayout,setPolicy})=>{
      const still=await button.innerText();assert.match(still,/ABORT not sent/i,`after the release the button says: ${still}`);
      await tap();const after=await button.innerText();assert.doesNotMatch(after,/not sent/i,`after the next press the button says: ${after}`);
     });
-    await check(`${where}: switched off by the station: the button says why`,async()=>{
+    // The station's policy never holds a manual ABORT back (Rylan, 2026-12-29).
+    await check(`${where}: switched off by the station: still pressable, and sent`,async()=>{
      await setAbort({enabled:false,disabled_reason:'Not in this mode'});
-     sent=[];const now=await at(button);await press(now);await release();await page.waitForTimeout(300);
-     const text=await button.innerText();await setAbort({enabled:true,disabled_reason:null});await total(0);
-     assert.match(text,/ABORT not sent: Not in this mode/i,`the button says: ${text}`);
      const style=await button.evaluate((b,where)=>{const s=getComputedStyle(b);return [where==='header'?s.opacity:'1',s.pointerEvents,b.disabled,b.ariaDisabled==='true'];},where);
-     assert.deepEqual(style,['1','auto',false,false],`switched on again, the button is: ${style}`);
+     assert.deepEqual(style,['1','auto',false,false],`switched off by the station, the button is: ${style}`);
+     sent=[];const now=await at(button);await press(now);await release();await page.waitForTimeout(300);
+     const text=await button.innerText();await total(1);await setAbort({enabled:true,disabled_reason:null});
+     assert.doesNotMatch(text,/not sent/i,`the button says: ${text}`);
     });
     await check(`${where}: switched off and on again by the station: one tap is sent once`,tap);
     await check(`${where}: sent while all software controls are off`,async()=>{

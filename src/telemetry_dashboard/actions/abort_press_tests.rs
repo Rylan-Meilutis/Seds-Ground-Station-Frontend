@@ -1,6 +1,7 @@
 //! ABORT through the buttons' own press functions, down to the socket queue.
 use super::*;
 use crate::telemetry_dashboard as dashboard;
+use dashboard::ACTION_POLICY_SIGNAL;
 use dashboard::command_owner::{ClickOrigin, isolated_test_child, legacy_test_dom};
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
@@ -96,15 +97,20 @@ async fn a_press_that_is_not_sent_says_why() {
         press("ABORT not sent: no connection to the station");
         connected(true);
 
+        assert_eq!(count(&mut rx), 0);
+
+        // The station's Abort control switched off: a manual ABORT is still
+        // sent (the station decides again), and says nothing.
         let policy = ACTION_POLICY_SIGNAL.read().clone();
         ACTION_POLICY_SIGNAL.write().controls.push(
             serde_json::from_value(serde_json::json!({"cmd":"Abort","enabled":false,
                 "blink":"none","actuated":null,"disabled_reason":"Not in this mode."}))
             .unwrap(),
         );
-        press("ABORT not sent: Not in this mode");
+        down();
+        click();
+        assert_eq!((count(&mut rx), notice()), (1, None));
         *ACTION_POLICY_SIGNAL.write() = policy;
-        assert_eq!(count(&mut rx), 0);
 
         // All software controls off: ABORT alone is still sent.
         ACTION_POLICY_SIGNAL.write().software_buttons_enabled = false;
@@ -278,7 +284,7 @@ async fn rrls_sends_abort_without_the_main_station() {
             rrls(before, true);
             down();
             auth::update_command_proxy(at_release);
-            assert!(allowed(&ACTION_POLICY_SIGNAL.read()));
+            assert_eq!(abort_sendable(), Ok(()));
             click();
         });
         assert_eq!(shown(&mut dom).await, expected);
@@ -299,7 +305,7 @@ async fn rrls_sends_abort_without_the_main_station() {
     // A viewer is refused here, with the reason.
     dom.in_scope(ScopeId::ROOT, || {
         rrls(None, false);
-        assert!(!allowed(&ACTION_POLICY_SIGNAL.read()));
+        assert!(abort_sendable().is_err());
         click();
         assert_eq!(
             notice().as_deref(),
@@ -382,4 +388,78 @@ fn rrls_outcomes_of_a_forwarded_abort() {
     assert_eq!(outcome(waiting(Some(again)), old()).as_deref(), Some(again));
     // Another command's outcome is not ABORT's.
     assert_eq!(outcome(None, Some(request("Dump", "unknown", None))), None);
+}
+
+/// Rylan (2026-12-29): ABORT is never greyed out or disabled. Without a
+/// connection the reason is only an informational line beside the red button
+/// (`unsent_reason`); the station's Abort control never holds a press back
+/// (`abort_sendable`). An account that
+/// may never send it is not asked here: the button is hidden for it (2026-12-28
+/// rule), so `unsent_reason` says nothing then.
+#[tokio::test(flavor = "current_thread")]
+async fn the_reason_a_press_would_not_go_out_is_only_a_line() {
+    if !isolated_test_child(
+        module_path!(),
+        "the_reason_a_press_would_not_go_out_is_only_a_line",
+    ) {
+        return;
+    }
+    legacy_test_dom("http://station.invalid").in_scope(ScopeId::ROOT, || {
+        let now = unsent_reason;
+        let socket = |connected: bool| {
+            dashboard::FRONTEND_NETWORK_METRICS_STATE
+                .lock()
+                .unwrap()
+                .ws_connected = connected;
+        };
+        // "No connection" follows what a press would do (`send`), not the
+        // connection signal alone.
+        *WS_SENDER.write() = None;
+        socket(true);
+        *dashboard::WS_CONNECTED_SIGNAL.write() = true;
+        assert_eq!(
+            now().as_deref(),
+            Some("No connection to the station"),
+            "no sender: a press is not sent"
+        );
+        let _rx = connect();
+        socket(false);
+        assert_eq!(
+            now().as_deref(),
+            Some("No connection to the station"),
+            "socket not connected: a press is not sent"
+        );
+        socket(true);
+        *dashboard::WS_CONNECTED_SIGNAL.write() = false;
+        assert_eq!(now(), None, "a press is sent: no line");
+        ACTION_POLICY_SIGNAL.write().software_buttons_enabled = false;
+        assert_eq!(now(), None, "ABORT is sent with software controls off too");
+        // The station's Abort control switched off: a press still goes out,
+        // so no line and nothing in the way.
+        ACTION_POLICY_SIGNAL.write().controls.push(
+            serde_json::from_value(serde_json::json!({"cmd":"Abort","enabled":false,
+                "blink":"none","actuated":null,"disabled_reason":"Not in this mode."}))
+            .unwrap(),
+        );
+        assert_eq!(
+            now(),
+            None,
+            "the station's Abort control holds nothing back"
+        );
+        assert_eq!(abort_sendable(), Ok(()));
+        ACTION_POLICY_SIGNAL
+            .write()
+            .controls
+            .retain(|control| control.cmd != COMMAND);
+        // A viewer never sees the button: no line either.
+        auth::set_current_session(auth::StoredAuthSession {
+            token: "viewer".into(),
+            remember_me: false,
+            session: auth::SessionStatus {
+                authenticated: true,
+                ..Default::default()
+            },
+        });
+        assert_eq!(now(), None);
+    });
 }

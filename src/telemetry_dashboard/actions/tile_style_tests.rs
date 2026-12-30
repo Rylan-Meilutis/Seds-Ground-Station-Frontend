@@ -729,3 +729,19 @@ fn a_station_without_roles_still_colours_each_button() {
         assert!(ROLE_TABLE.get(role).is_some(), "{cmd}: {role}");
     }
 }
+
+/// Rylan (2026-12-29): ABORT is never shown disabled, in any state: no
+/// "Disabled" badge even when a caller passes it as not enabled.
+#[test]
+fn abort_never_gets_the_disabled_badge() {
+    assert_eq!(tile_state("Abort", false, None, None, false).badge, None);
+    assert_eq!(tile_state("Abort", true, None, None, false).badge, None);
+    assert_eq!(
+        tile_state("Dump", false, None, None, false).badge,
+        Some("Unconfirmed")
+    );
+    assert_eq!(
+        tile_state("Postinit", false, None, None, false).badge,
+        Some("Disabled")
+    );
+}
