@@ -1694,17 +1694,18 @@ for another vehicle should only need to supply different data on these routes.
   vehicle reporting different states falls back to `Idle`.
 - `Abort` is always shown when permitted (safety rule), and never greyed out
   or disabled: it is red with its ring and bloom and takes every press in
-  every state. The policy never holds a manual ABORT back: a press is sent
-  also with `controls[Abort].enabled: false` or `software_buttons_enabled:
-  false`, and the station decides again (`abort_press::abort_sendable`:
-  permission and a connection path only). Without a `/ws` connection (not on
-  an RRLS, which forwards it) a line beside the label says "No connection to
-  the station" and a press says "ABORT not sent: (reason)"
-  (`tests/abort-always-red-browser.mjs`). The line also gives the reason the
-  press's command owner would refuse it (`command_owner::capture_refusal`,
-  checked without capturing): under epoch fencing an Abort control with
-  `epoch_fence: "emergency_stop"` and `enabled: false` is refused ("Emergency
-  classification is no longer available.").
+  every state. Without epoch fencing the policy never holds a manual ABORT
+  back: a press is sent also with `controls[Abort].enabled: false` or
+  `software_buttons_enabled: false`, and the station decides again
+  (`abort_press::abort_sendable`: permission and a connection path only).
+  With epoch fencing on, a station that marks its Abort control disabled
+  stops the press on the client; the red button shows why ("Emergency
+  classification is no longer available.", from
+  `command_owner::capture_refusal`, the checks of `CommandOwner::capture`
+  without capturing). Without a `/ws` connection (not on an RRLS, which
+  forwards it) a line beside the label says "No connection to the station"
+  and a press says "ABORT not sent: (reason)"
+  (`tests/abort-always-red-browser.mjs`).
 - Units conversion helpers and number formatting.
 - Hardware-specific feature panels (GSE sequences, DAQ DAC, load-cell input
   selector, MCP3564R reference, igniter sense, plumbing drive, auto vent)
