@@ -376,28 +376,59 @@ pub(crate) fn action_catalog() -> Option<actions::ActionCatalog> {
 }
 
 /// Reads `GET /api/watch/actions` for an eligible user. A station without
-/// the endpoint offers no actions.
-async fn refresh_action_catalog() {
+/// the endpoint offers no actions. False after a transient failure (the
+/// last list is kept), so the caller retries soon ([`CatalogRetry`]).
+async fn refresh_action_catalog() -> bool {
     let Some(account) = account_key().filter(|_| watch_settings_available()) else {
         if let Ok(mut slot) = ACTION_CATALOG.lock() {
             *slot = None;
         }
-        return;
+        return true;
     };
     let catalog =
         match super::http_get_json::<actions::ActionCatalog>(actions::CATALOG_ENDPOINT).await {
             Ok(catalog) => catalog.sanitized(),
             Err(error) if account_sync::is_unsupported(&error) => actions::ActionCatalog::default(),
-            Err(_) => return, // keep the last list through a transient failure
+            Err(_) => return false, // keep the last list through a transient failure
         };
     if account_key().as_deref() != Some(account.as_str()) {
-        return;
+        return true;
     }
     if let Ok(mut slot) = ACTION_CATALOG.lock() {
         if slot.as_ref().map(|(_, c)| c) != Some(&catalog) {
             PUBLISH_REQUESTED.store(true, Ordering::Release);
         }
         *slot = Some((account, catalog));
+    }
+    true
+}
+
+/// When to read the account's action list again after a failed read: 2 s,
+/// 5 s, 10 s, then every 30 s, not only at the next account refresh, so a
+/// signed-in watch does not wait long with "Checking your permissions".
+#[derive(Debug, Default)]
+pub(super) struct CatalogRetry {
+    failures: u32,
+    next_ms: f64,
+}
+
+impl CatalogRetry {
+    const BACKOFF_MS: [f64; 4] = [2_000.0, 5_000.0, 10_000.0, 30_000.0];
+
+    /// A retry is due (only after a failure).
+    pub(super) fn due(&self, now_ms: f64) -> bool {
+        self.failures > 0 && now_ms >= self.next_ms
+    }
+
+    /// Records a read at `now_ms` and whether it got an answer.
+    pub(super) fn ran(&mut self, now_ms: f64, ok: bool) {
+        if ok {
+            *self = Self::default();
+            return;
+        }
+        let step = Self::BACKOFF_MS[(self.failures as usize).min(Self::BACKOFF_MS.len() - 1)];
+        self.failures = self.failures.saturating_add(1);
+        self.next_ms = now_ms + step;
     }
 }
 

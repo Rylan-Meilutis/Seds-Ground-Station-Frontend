@@ -127,7 +127,8 @@ pub enum Access<'a> {
 /// The Actions page's full list: every watch-eligible button of the
 /// station's Actions tab (`layout`, in its order), the ones `access` lists
 /// sendable and the rest shown disabled with the reason (Abort excepted: it
-/// is only there when sendable, never disabled), then anything the
+/// is there when sendable, and while the list is loading with that reason
+/// for a pressable button, never disabled), then anything the
 /// station lists that its layout does not. Excluded and Launch/pyro-class
 /// commands never appear. The GS's `excluded` list and dashboard defaults
 /// carry over.
@@ -152,10 +153,12 @@ pub fn with_layout(access: Access<'_>, layout: &[LayoutAction]) -> ActionCatalog
             actions.push(sendable.clone());
             continue;
         }
-        // Abort is never shown disabled: while the station has not listed it
-        // as sendable for this account (signed out, still loading, or not
-        // permitted) the watch does not get it at all.
-        if entry.cmd == "Abort"
+        // Abort is never shown disabled. Signed out or not permitted, the
+        // watch does not get it at all. While a signed-in account's list is
+        // still loading it is sent with that reason: the watch keeps it red
+        // and pressable, and its press says "ABORT not sent: Checking your
+        // permissions".
+        if entry.cmd == "Abort" && !matches!(access, Access::Loading)
             || never_on_watch(&entry.cmd, entry.section)
             || listed.excluded.iter().any(|e| e.cmd == entry.cmd)
         {
@@ -395,7 +398,8 @@ pub fn needs_app_confirmation(title: &str) -> String {
 
 /// Enable state of every action on `pages`. An action the account may not
 /// send is disabled with its reason (never Abort: `with_layout` leaves an
-/// Abort the account may not send out).
+/// Abort the account may not send out, and one still loading stays enabled
+/// with the reason).
 /// Without a policy, `station_connected` picks the reason.
 #[cfg(test)]
 pub fn states(
@@ -425,6 +429,13 @@ pub(in crate::telemetry_dashboard) fn states_with(
                 ..ActionState::default()
             };
             let mut state = match policy {
+                // Abort is never disabled: the watch shows its `unavailable`
+                // reason on a pressable button (`notSent`).
+                _ if a.abort && a.unavailable.is_some() => ActionState {
+                    enabled: true,
+                    reason: a.unavailable.clone(),
+                    ..ActionState::default()
+                },
                 _ if a.unavailable.is_some() => disabled(a.unavailable.clone().unwrap_or_default()),
                 Some(policy) => state_from_policy(&a.cmd, policy),
                 None if a.abort => ActionState {
@@ -924,10 +935,23 @@ mod tests {
         assert!(actions_page(&s, &with_layout(Access::SignedOut, &[])).is_empty());
         // While signed in and loading, the reason says so.
         let loading = with_layout(Access::Loading, &layout);
+        // Abort is pressable meanwhile: the watch says "ABORT not sent:
+        // Checking your permissions" on a press, never a disabled button.
         assert_eq!(
             actions_page(&s, &loading),
-            vec![("Dump".into(), Some(REASON_LOADING.into()))]
+            vec![
+                ("Abort".into(), Some(REASON_LOADING.into())),
+                ("Dump".into(), Some(REASON_LOADING.into())),
+            ]
         );
+        let loading_state = states(&resolved_pages(&s, &loading), None, true);
+        assert!(loading_state["Abort"].enabled);
+        assert_eq!(
+            loading_state["Abort"].reason.as_deref(),
+            Some(REASON_LOADING)
+        );
+        assert!(!loading_state["Dump"].enabled);
+        assert!(token_commands(&s, &loading).is_empty());
     }
 
     #[test]

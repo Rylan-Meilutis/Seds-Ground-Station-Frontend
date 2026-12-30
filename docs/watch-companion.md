@@ -435,9 +435,14 @@ Ground test, Fill system, Launch, FC, AV bay, Recovery, Testing, Other.
     confirm step) sent as the page action's `unavailable`: "Sign in on the phone" (no named account),
     "Checking your permissions" (signed in, list not loaded yet) or "Not
     permitted for your account". Such a button never goes into the watch
-    token. Abort is never one of them: it is never shown disabled, so while
-    the station does not list it for the account (signed out, still
-    loading, not permitted) the phone does not send it to the watch at all. While the phone has no station connection every button says
+    token. Abort is never one of them: it is never shown disabled. Signed
+    out or not permitted, the phone does not send it to the watch at all;
+    while a signed-in account's list is still loading it is sent with
+    "Checking your permissions" as `unavailable`, so the watch keeps it red
+    and pressable and Confirm says "ABORT not sent: Checking your
+    permissions". A failed read of that list is retried after 2 s, 5 s,
+    10 s, then every 30 s until it answers (the last list stays meanwhile),
+    not only at the 60 s account refresh. While the phone has no station connection every button says
     "Station not connected"; a command this station mode does not have says
     "Not available in this station mode." (the policy's reason).
   * Before the phone's first snapshot (or from a phone that sent no Actions

@@ -558,6 +558,7 @@ pub(in crate::telemetry_dashboard) fn use_live_publisher(
         let mut last_antenna_poll = f64::NEG_INFINITY;
         let mut last_los_poll = f64::NEG_INFINITY;
         let mut los_missing = 0u32;
+        let mut catalog_retry = super::CatalogRetry::default();
         // A prediction from the previous station must not carry over.
         if let Ok(mut slot) = LAST_LOS.lock() {
             *slot = None;
@@ -581,7 +582,9 @@ pub(in crate::telemetry_dashboard) fn use_live_publisher(
             {
                 last_sync = now;
                 super::sync_once().await;
-                super::refresh_action_catalog().await;
+                catalog_retry.ran(now, super::refresh_action_catalog().await);
+            } else if catalog_retry.due(now) {
+                catalog_retry.ran(now, super::refresh_action_catalog().await);
             }
             if now - last_direct >= DIRECT_TICK_MS {
                 last_direct = now;
@@ -731,6 +734,23 @@ pub(in crate::telemetry_dashboard) fn use_live_publisher(
 mod tests {
     use super::*;
     use crate::telemetry_dashboard::watch_companion::PhonePhase;
+
+    /// A failed read of the account's action list is retried after 2 s, 5 s,
+    /// 10 s, then every 30 s; an answer ends the retries.
+    #[test]
+    fn a_failed_action_list_read_is_retried_soon() {
+        let mut retry = crate::telemetry_dashboard::watch_companion::CatalogRetry::default();
+        assert!(!retry.due(0.0), "nothing to retry before a failure");
+        let mut now = 0.0;
+        for step in [2_000.0, 5_000.0, 10_000.0, 30_000.0, 30_000.0] {
+            retry.ran(now, false);
+            assert!(!retry.due(now + step - 1.0));
+            assert!(retry.due(now + step));
+            now += step;
+        }
+        retry.ran(now, true);
+        assert!(!retry.due(now + 1e9));
+    }
 
     /// The watch gets the idle clock's countdown length (GroundStation26
     /// sends it with the idle clock), so it shows `T- 00:10` like the header;
