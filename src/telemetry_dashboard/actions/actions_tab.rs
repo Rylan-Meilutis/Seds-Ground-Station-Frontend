@@ -214,8 +214,16 @@ pub fn ActionsTab(
         "Manual GSE valves" => 2,
         _ => 1,
     });
+    // ABORT is never drawn disabled: an account that may not send it does not
+    // see it at all (Rylan, 2026-12-28/29).
     let visible_actions = if auth::can_view_actions() {
-        all_actions.iter().collect::<Vec<_>>()
+        all_actions
+            .iter()
+            .filter(|action| {
+                action.cmd != super::abort_press::COMMAND
+                    || auth::can_send_command(super::abort_press::COMMAND)
+            })
+            .collect::<Vec<_>>()
     } else {
         Vec::new()
     };

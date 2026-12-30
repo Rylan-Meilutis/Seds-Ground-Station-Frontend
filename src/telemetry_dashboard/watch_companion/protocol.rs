@@ -168,7 +168,8 @@ pub struct PageAction {
     pub confirm: Option<crate::telemetry_dashboard::layout::ActionConfirm>,
     /// Shown but not sendable from this account (not signed in, no
     /// permission), with the short reason the button shows. The watch
-    /// disables such a button, Abort included; the station would refuse it.
+    /// disables such a button. Never set on Abort: an Abort the account may
+    /// not send is not sent to the watch at all (`actions::with_layout`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unavailable: Option<String>,
 }

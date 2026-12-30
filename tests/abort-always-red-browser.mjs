@@ -5,7 +5,7 @@
 // off, and an RRLS. The station's policy never holds a manual ABORT back: the press is
 // sent. Only without a connection a line beside the label says so and the press says
 // "ABORT not sent: (reason)"; the button still looks and acts the same. An account that
-// may not send ABORT does not see it.
+// may not send ABORT does not see it, also not as a card on the Actions tab.
 import fs from 'node:fs';
 const source=fs.readFileSync(new URL('./valve-toggle-browser.mjs',import.meta.url),'utf8');
 const end=source.indexOf('try {\n const commands=');
@@ -22,7 +22,7 @@ const test=async({server,origin,browser,session,dashboardLayout,setPolicy})=>{
  const shots=process.env.GS_UI_ARTIFACTS;if(shots)fs.mkdirSync(shots,{recursive:true});
  dashboardLayout.actions_tab.actions=['CancelFill','Abort'].map(cmd=>({label:cmd,cmd,group:'Safety',border:'#53657c',bg:'#142033',fg:'#ffffff'}));
  const allowed=structuredClone(session);
- const people={operator:{},viewer:{roles:[],permissions:{view_data:true,send_commands:false}},guest:{authenticated:false,anonymous:true,username:null,roles:[],permissions:{view_data:true,send_commands:false}}};
+ const people={operator:{},limited:{roles:[],permissions:{view_data:true,send_commands:true},allowed_commands:['CancelFill']},viewer:{roles:[],permissions:{view_data:true,send_commands:false}},guest:{authenticated:false,anonymous:true,username:null,roles:[],permissions:{view_data:true,send_commands:false}}};
  const init=({session,origin,guest})=>{localStorage.setItem('navigation-style','tabs');if(!guest)localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'ui-token',session,remember_me:true}}]}));if(!URL.parse)URL.parse=(i,b)=>{try{return new URL(i,b);}catch{return null;}};};
  // Red with its solid red outline, not disabled, pointer cursor, on the screen; the line (if any) whole.
  const lookOf=b=>{const s=getComputedStyle(b),[r,g,bl]=s.backgroundColor.match(/\d+/g).map(Number),box=b.getBoundingClientRect(),why=b.querySelector('.gs26-abort-why');
@@ -69,6 +69,12 @@ const test=async({server,origin,browser,session,dashboardLayout,setPolicy})=>{
    if(who!=='operator'){
     await page.waitForTimeout(800);
     assert.equal(await page.locator('[data-abort-press]:visible').count(),0,`${size} ${who}: no ABORT without the permission`);
+    if(who==='limited'){
+     // Command access without ABORT: the Actions tab is there, its Abort card is not (never drawn disabled).
+     await page.getByRole('button',{name:/Choose tab/}).click();await page.getByRole('button',{name:'Actions',exact:true}).click();
+     await page.locator('button[data-dispatch-command="CancelFill"]').first().waitFor();await page.waitForTimeout(300);
+     assert.equal(await page.locator('[data-dispatch-command="Abort"],[data-abort-press]').count(),0,`${size} limited: no Abort card`);
+    }
     console.log(`ok   ${size}: ${who}: ABORT hidden`);
    }
    else{

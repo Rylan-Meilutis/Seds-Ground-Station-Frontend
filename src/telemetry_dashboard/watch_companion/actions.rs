@@ -126,7 +126,8 @@ pub enum Access<'a> {
 
 /// The Actions page's full list: every watch-eligible button of the
 /// station's Actions tab (`layout`, in its order), the ones `access` lists
-/// sendable and the rest shown disabled with the reason, then anything the
+/// sendable and the rest shown disabled with the reason (Abort excepted: it
+/// is only there when sendable, never disabled), then anything the
 /// station lists that its layout does not. Excluded and Launch/pyro-class
 /// commands never appear. The GS's `excluded` list and dashboard defaults
 /// carry over.
@@ -151,7 +152,11 @@ pub fn with_layout(access: Access<'_>, layout: &[LayoutAction]) -> ActionCatalog
             actions.push(sendable.clone());
             continue;
         }
-        if never_on_watch(&entry.cmd, entry.section)
+        // Abort is never shown disabled: while the station has not listed it
+        // as sendable for this account (signed out, still loading, or not
+        // permitted) the watch does not get it at all.
+        if entry.cmd == "Abort"
+            || never_on_watch(&entry.cmd, entry.section)
             || listed.excluded.iter().any(|e| e.cmd == entry.cmd)
         {
             continue;
@@ -389,7 +394,8 @@ pub fn needs_app_confirmation(title: &str) -> String {
 }
 
 /// Enable state of every action on `pages`. An action the account may not
-/// send is disabled with its reason (Abort too: the press would be refused).
+/// send is disabled with its reason (never Abort: `with_layout` leaves an
+/// Abort the account may not send out).
 /// Without a policy, `station_connected` picks the reason.
 #[cfg(test)]
 pub fn states(
@@ -898,25 +904,14 @@ mod tests {
         // Launch/pyro, bench and full-app-only commands never appear.
         assert_eq!(
             actions_page(&s, &merged),
-            vec![
-                ("Abort".into(), Some(REASON_SIGN_IN.into())),
-                ("Dump".into(), Some(REASON_SIGN_IN.into())),
-            ]
+            vec![("Dump".into(), Some(REASON_SIGN_IN.into()))],
+            "Abort is never sent to the watch disabled: hidden until sendable"
         );
         let pages = resolved_pages(&s, &merged);
-        // Disabled with the reason, Abort included (but never the "Disabled"
-        // badge: tile_style); nothing goes into the token.
+        // Disabled with the reason; nothing goes into the token.
         let state = states(&pages, None, true);
-        assert_eq!(
-            state["Abort"],
-            ActionState {
-                enabled: false,
-                reason: Some(REASON_SIGN_IN.into()),
-                active: false,
-                badge: None,
-                output: None,
-            }
-        );
+        assert!(!state.contains_key("Abort"));
+        assert_eq!(state["Dump"].reason.as_deref(), Some(REASON_SIGN_IN));
         assert!(token_commands(&s, &merged).is_empty());
         // Dashboard and card buttons carry only what the account may send.
         assert!(
@@ -930,8 +925,8 @@ mod tests {
         // While signed in and loading, the reason says so.
         let loading = with_layout(Access::Loading, &layout);
         assert_eq!(
-            actions_page(&s, &loading)[0].1.as_deref(),
-            Some(REASON_LOADING)
+            actions_page(&s, &loading),
+            vec![("Dump".into(), Some(REASON_LOADING.into()))]
         );
     }
 
@@ -971,6 +966,18 @@ mod tests {
         let state = states(&pages, Some(&policy), true);
         assert!(state["Abort"].enabled);
         assert_eq!(state["Vent"].reason.as_deref(), Some(REASON_NO_PERMISSION));
+        // An account the station does not list Abort for never sees it.
+        let no_abort = ActionCatalog {
+            actions: vec![entry("Dump")],
+            ..listed.clone()
+        };
+        assert_eq!(
+            actions_page(&s, &with_layout(Access::Listed(&no_abort), &layout)),
+            vec![
+                ("Dump".into(), None),
+                ("Vent".into(), Some(REASON_NO_PERMISSION.into())),
+            ]
+        );
         // No station: the policy is unknown and the reason says why.
         let state = states(&pages, None, false);
         assert!(state["Abort"].enabled);
