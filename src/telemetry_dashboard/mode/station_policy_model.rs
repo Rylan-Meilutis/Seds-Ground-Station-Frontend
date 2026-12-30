@@ -493,6 +493,41 @@ impl Context {
             control_origin: s.control_origin.clone(),
         })
     }
+    /// What [`Self::capture`] would answer now, without capturing: no tick,
+    /// no retirement, no origin switch. For a hint on the screen only; a
+    /// press still captures.
+    pub fn admission(&self, origin: &str, now: f64) -> Result<(), String> {
+        if self.exhausted || self.protocol_exhausted {
+            return Err("Policy owner identity exhausted; reconnect with a new client.".into());
+        }
+        if self.origin != origin {
+            // Capture would switch to this origin with nothing observed yet.
+            return if self.required_for(origin) {
+                Err("Refresh station policy before creating an operation.".into())
+            } else {
+                Ok(())
+            };
+        }
+        if !self.supported() {
+            return Ok(());
+        }
+        let Some((s, t)) = &self.observed else {
+            return Err("Refresh station policy before creating an operation.".into());
+        };
+        if self.expired
+            || !s.fresh(*t, now)
+            || !s.authority_current
+            || !s.epoch_fencing_supported
+            || !s.admissions_open
+            || s.current.is_none()
+        {
+            return Err("Station policy admission is unavailable or closed.".into());
+        }
+        s.policy_epoch
+            .as_ref()
+            .map(|_| ())
+            .ok_or_else(|| "Policy epoch is unknown".into())
+    }
     pub fn current(&mut self, lease: &Lease, origin: &str, now: f64) -> bool {
         self.capture(origin, now)
             .is_ok_and(|current| current == *lease)

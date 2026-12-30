@@ -29,6 +29,55 @@ pub(in crate::telemetry_dashboard) struct CommandOwner {
     /// operator gave for this press, sent with the command.
     confirmation: Option<String>,
 }
+/// What [`CommandOwner::capture`] would refuse for `command` now (its checks
+/// and texts, and those of its first [`CommandOwner::check`]), without
+/// capturing: no policy lease is taken and no retirement advanced, so it is
+/// safe while rendering. None when capture would take it. Only a hint; a
+/// press still captures, and capture alone decides.
+pub(in crate::telemetry_dashboard) fn capture_refusal(command: &str) -> Option<String> {
+    let (control_origin_missing, observed_emergency, emergency_enabled) = {
+        let policy = super::ACTION_POLICY_SIGNAL.read();
+        let control_origin_missing = policy
+            .controls
+            .iter()
+            .find(|c| c.cmd == command)
+            .and_then(|c| c.control_origin.as_deref())
+            .is_none_or(str::is_empty);
+        let mut emergency = policy
+            .controls
+            .iter()
+            .filter(|c| c.cmd == command && c.epoch_fence == EpochFence::EmergencyStop)
+            .peekable();
+        let observed = emergency.peek().is_some();
+        let enabled = emergency.any(|c| c.enabled);
+        (control_origin_missing, observed, enabled)
+    };
+    if station_policy_context::control_origin_required() && control_origin_missing {
+        return Some(
+            "Control origin is unavailable; obtain current policy and create a new intent.".into(),
+        );
+    }
+    let required = station_policy_context::epoch_fencing_required();
+    let authority = if required && observed_emergency {
+        station_policy_context::capture_emergency_current().and_then(|_| {
+            if emergency_enabled {
+                Ok(())
+            } else {
+                Err("Emergency classification is no longer available.".into())
+            }
+        })
+    } else if !required && command == "Abort" {
+        Ok(())
+    } else {
+        station_policy_context::admission_current()
+    };
+    if let Err(reason) = authority {
+        return Some(reason);
+    }
+    auth::request_identity()
+        .is_none()
+        .then(|| "Authentication owner is unavailable".into())
+}
 impl CommandOwner {
     pub(in crate::telemetry_dashboard) fn capture(command: &str) -> Result<Self, String> {
         let required = station_policy_context::epoch_fencing_required();

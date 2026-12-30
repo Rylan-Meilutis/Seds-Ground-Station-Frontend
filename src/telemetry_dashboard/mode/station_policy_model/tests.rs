@@ -604,3 +604,49 @@ fn required_origin_activation_retires_previously_missing_or_optional_lease() {
         assert!(!c.current(&old, "station", 3.));
     }
 }
+/// `admission` answers what `capture` would at that moment, without
+/// capturing; the pair is checked at each step (admission first, as a
+/// screen reads it before a press captures).
+#[test]
+fn admission_predicts_capture_without_capturing() {
+    fn agree(c: &mut Context, origin: &str, now: f64) -> Result<(), String> {
+        let predicted = c.admission(origin, now);
+        let generation = c.generation;
+        let again = c.admission(origin, now);
+        assert_eq!(predicted, again, "admission changes nothing");
+        assert_eq!(c.generation, generation);
+        let captured = c.capture(origin, now).map(|_| ());
+        assert_eq!(predicted, captured, "{origin} at {now}");
+        predicted
+    }
+    let mut c = Context::default();
+    // Legacy station: taken.
+    assert!(agree(&mut c, "station", 0.).is_ok());
+    // Supported, nothing observed yet: refused.
+    c.declare_supported("station", None);
+    assert!(agree(&mut c, "station", 1.).is_err());
+    // Observed and fresh: taken; another legacy origin too.
+    let s = snapshot();
+    c.observe("station", s.clone(), 2., 2.);
+    assert!(agree(&mut c, "station", 3.).is_ok());
+    assert!(agree(&mut c, "other-origin", 4.).is_ok());
+    // Back on a supported origin after a switch: nothing observed there.
+    assert!(agree(&mut c, "station", 5.).is_err());
+    c.observe("station", s.clone(), 6., 6.);
+    assert!(agree(&mut c, "station", 7.).is_ok());
+    // Stale: refused, before and after the tick that capture makes.
+    c.observe("station", s.clone(), 8., 8.);
+    assert!(agree(&mut c, "station", 9000.).is_err());
+    assert!(agree(&mut c, "station", 9001.).is_err());
+    // Admissions closed, then an unknown epoch: refused.
+    let mut closed = s.clone();
+    closed.admissions_open = false;
+    c.observe("station", closed, 9002., 9002.);
+    assert!(agree(&mut c, "station", 9003.).is_err());
+    c.observe("station", s, 9004., 9004.);
+    assert!(agree(&mut c, "station", 9005.).is_ok());
+    let mut unknown = snapshot();
+    unknown.policy_epoch = None;
+    c.observe("station", unknown, 9006., 9006.);
+    assert!(agree(&mut c, "station", 9007.).is_err());
+}

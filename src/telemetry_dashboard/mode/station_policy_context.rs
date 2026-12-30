@@ -156,6 +156,14 @@ pub(in crate::telemetry_dashboard) fn capture_current() -> Result<Lease, String>
         .map_err(|_| "Policy identity is unavailable".to_owned())?
         .capture(&super::UrlConfig::base_http(), super::monotonic_now_ms())
 }
+/// What [`capture_current`] would answer now, without capturing a lease or
+/// advancing retirement (safe while rendering).
+pub(in crate::telemetry_dashboard) fn admission_current() -> Result<(), String> {
+    CONTEXT
+        .lock()
+        .map_err(|_| "Policy identity is unavailable".to_owned())?
+        .admission(&super::UrlConfig::base_http(), super::monotonic_now_ms())
+}
 pub(in crate::telemetry_dashboard) fn capture_form_current() -> Result<Lease, String> {
     let lease = capture_current()?;
     lease.check_form_current()?;

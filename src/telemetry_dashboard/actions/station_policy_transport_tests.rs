@@ -753,3 +753,67 @@ async fn keyboard_tombstone_overflow_blocks_only_uncorrelated_clicks() {
     );
     assert!(rx.try_recv().is_err());
 }
+
+/// The line on ABORT says what a press's capture would refuse
+/// (`command_owner::capture_refusal`), without capturing, under epoch
+/// fencing too.
+#[tokio::test(flavor = "current_thread")]
+async fn the_abort_line_predicts_what_capture_refuses() {
+    if !child(
+        module_path!(),
+        "the_abort_line_predicts_what_capture_refuses",
+    ) {
+        return;
+    }
+    let server = Server::new();
+    let dom = dom(&server.base);
+    // A socket that takes a press, so only capture can stand in the way.
+    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    dom.in_scope(ScopeId::ROOT, || {
+        *dashboard::WS_SENDER.write() = Some(dashboard::WsSender { tx });
+    });
+    let agree = |dom: &VirtualDom, command: &str| {
+        dom.in_scope(ScopeId::ROOT, || {
+            let predicted = dashboard::command_owner::capture_refusal(command);
+            assert_eq!(
+                predicted,
+                dashboard::command_owner::capture_refusal(command),
+                "predicting changes nothing"
+            );
+            let captured = CommandOwner::capture(command).err();
+            assert_eq!(predicted, captured, "{command}");
+            if command == "Abort" {
+                assert_eq!(
+                    dashboard::abort_press::unsent_reason(),
+                    captured.map(|reason| {
+                        let mut chars = reason.chars();
+                        chars
+                            .next()
+                            .map(|first| first.to_uppercase().chain(chars).collect())
+                            .unwrap_or_default()
+                    }),
+                    "the red button's line"
+                );
+            }
+            predicted
+        })
+    };
+    policy(&dom, &server, "epoch-1", true).await;
+    assert_eq!(agree(&dom, "Abort"), None);
+    assert_eq!(agree(&dom, "StartFill"), None);
+    // Admissions closed: ordinary commands are refused, ABORT is not.
+    policy(&dom, &server, "epoch-2", false).await;
+    assert_eq!(agree(&dom, "Abort"), None);
+    assert!(agree(&dom, "StartFill").is_some());
+    // An ABORT the station marks disabled under epoch fencing: capture refuses
+    // it (its emergency classification needs the control enabled), so the red
+    // button says so beside its label and a press says "ABORT not sent".
+    let mut disabled = fresh_policy();
+    disabled["controls"][3]["enabled"] = false.into();
+    *server.fresh_policy.lock().unwrap() = disabled;
+    policy(&dom, &server, "epoch-3", true).await;
+    assert_eq!(
+        agree(&dom, "Abort").as_deref(),
+        Some("Emergency classification is no longer available.")
+    );
+}

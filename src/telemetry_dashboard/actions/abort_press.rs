@@ -88,8 +88,10 @@ pub(in crate::telemetry_dashboard) fn abort_sendable() -> Result<(), String> {
     Ok(())
 }
 
-/// Why a press on ABORT would not go out now ([`abort_sendable`]: only no
-/// connection, as an account that may not send ABORT does not see it). Only an
+/// Why a press on ABORT would not go out now: [`abort_sendable`] (only no
+/// connection, as an account that may not send ABORT does not see it), then
+/// what [`CommandOwner::capture`] would refuse
+/// ([`command_owner::capture_refusal`], without capturing). Only an
 /// informational line beside the label: ABORT is never greyed out or disabled
 /// (Rylan, 2026-12-29), it stays red with its ring and bloom and takes every
 /// press, and a press that cannot go out says "ABORT not sent: (reason)".
@@ -97,7 +99,10 @@ pub(in crate::telemetry_dashboard) fn unsent_reason() -> Option<String> {
     if !auth::can_send_command(COMMAND) {
         return None;
     }
-    abort_sendable().err().map(|reason| {
+    let reason = abort_sendable()
+        .err()
+        .or_else(|| command_owner::capture_refusal(COMMAND));
+    reason.map(|reason| {
         let mut chars = reason.chars();
         chars
             .next()
