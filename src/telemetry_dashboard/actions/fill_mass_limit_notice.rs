@@ -6,8 +6,8 @@
 //! nothing. While the limit is ignored, every page says so in red. When the
 //! station says the limit cannot be watched (its `note`: the cell is dead or
 //! frozen), that shows too, also while nothing is locked. While the station
-//! locks Nitrous it offers its reopen button ("Allow Nitrous again"), grey with
-//! its reason until the station says the mass allows it.
+//! holds the fill locked it offers its reopen button (label from the station),
+//! grey with its reason until the station says the mass allows it.
 use super::auth;
 use super::layout::ThemeConfig;
 use super::sequence_progress_host::StatusObservation;
@@ -161,7 +161,7 @@ pub(in crate::telemetry_dashboard) fn notice_of(limit: &Value) -> Option<Notice>
             reopen: reopen(&limit["reopen"]),
         });
     }
-    // Nothing locked, but the station cannot watch the limit (the 50 kg cell
+    // Nothing locked, but the station cannot watch the limit (its load cell
     // is dead or frozen): its note, without the switch.
     Some(Notice {
         ignored: false,

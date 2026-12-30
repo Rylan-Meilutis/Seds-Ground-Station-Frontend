@@ -1,8 +1,8 @@
 //! The fill cutoff source choices (`GET /api/fill_targets` `fill_source_choices`).
 //!
 //! The station lists each source with its label, and disables one with its
-//! reason while it must not be chosen (the 1000 kg cell while the tank may hold
-//! nitrous). Its labels win over the app's and the settings list's; a disabled
+//! reason while it must not be chosen (for example a source the station rules
+//! out while the tank is filled). Its labels win over the app's and the settings list's; a disabled
 //! source stays in the list, not choosable, with the reason in its label.
 use super::super::form_controls::SelectOption;
 use serde_json::Value;
