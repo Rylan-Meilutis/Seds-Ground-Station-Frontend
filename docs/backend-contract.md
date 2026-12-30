@@ -1700,11 +1700,12 @@ for another vehicle should only need to supply different data on these routes.
   back: a press is sent also with `controls[Abort].enabled: false` or
   `software_buttons_enabled: false`, and the station decides again
   (`abort_press::abort_sendable`: permission and a connection path only).
-  With epoch fencing on, a station that marks its Abort control disabled
-  stops the press on the client; the red button shows why ("Emergency
-  classification is no longer available.", from
-  `command_owner::capture_refusal`, the checks of `CommandOwner::capture`
-  without capturing). Without a `/ws` connection (not on an RRLS, which
+  With epoch fencing on it does not either: every policy the app stores
+  keeps the Abort control enabled (`set_action_policy`), so the emergency
+  classification of `CommandOwner::capture` holds. The red button shows a
+  line only for what capture would still refuse
+  (`command_owner::capture_refusal`, its checks without capturing), such as
+  a lost policy lease or a missing control origin. Without a `/ws` connection (not on an RRLS, which
   forwards it) a line beside the label says "No connection to the station"
   and a press says "ABORT not sent: (reason)"
   (`tests/abort-always-red-browser.mjs`).

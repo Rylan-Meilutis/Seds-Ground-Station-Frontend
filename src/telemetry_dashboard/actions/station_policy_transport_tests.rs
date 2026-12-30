@@ -805,15 +805,23 @@ async fn the_abort_line_predicts_what_capture_refuses() {
     policy(&dom, &server, "epoch-2", false).await;
     assert_eq!(agree(&dom, "Abort"), None);
     assert!(agree(&dom, "StartFill").is_some());
-    // An ABORT the station marks disabled under epoch fencing: capture refuses
-    // it (its emergency classification needs the control enabled), so the red
-    // button says so beside its label and a press says "ABORT not sent".
+    // An ABORT the station marks disabled under epoch fencing: the stored
+    // policy keeps the emergency control enabled (`set_action_policy`), so its
+    // emergency classification holds and capture takes the press; the red
+    // button has no line.
     let mut disabled = fresh_policy();
     disabled["controls"][3]["enabled"] = false.into();
     *server.fresh_policy.lock().unwrap() = disabled;
     policy(&dom, &server, "epoch-3", true).await;
-    assert_eq!(
-        agree(&dom, "Abort").as_deref(),
-        Some("Emergency classification is no longer available.")
+    assert_eq!(agree(&dom, "Abort"), None);
+    assert!(
+        dom.in_scope(ScopeId::ROOT, || {
+            dashboard::ACTION_POLICY_SIGNAL
+                .read()
+                .controls
+                .iter()
+                .any(|c| c.cmd == "Abort" && c.enabled)
+        }),
+        "the stored Abort control is enabled"
     );
 }
