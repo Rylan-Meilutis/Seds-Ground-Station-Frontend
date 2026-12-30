@@ -1700,7 +1700,11 @@ for another vehicle should only need to supply different data on these routes.
   permission and a connection path only). Without a `/ws` connection (not on
   an RRLS, which forwards it) a line beside the label says "No connection to
   the station" and a press says "ABORT not sent: (reason)"
-  (`tests/abort-always-red-browser.mjs`).
+  (`tests/abort-always-red-browser.mjs`). The line also gives the reason the
+  press's command owner would refuse it (`command_owner::capture_refusal`,
+  checked without capturing): under epoch fencing an Abort control with
+  `epoch_fence: "emergency_stop"` and `enabled: false` is refused ("Emergency
+  classification is no longer available.").
 - Units conversion helpers and number formatting.
 - Hardware-specific feature panels (GSE sequences, DAQ DAC, load-cell input
   selector, MCP3564R reference, igniter sense, plumbing drive, auto vent)
