@@ -172,8 +172,10 @@ data class PageAction(
     val confirm: ActionConfirm? = null,
     /**
      * Shown but not sendable from this account (not signed in, no
-     * permission), with the reason the disabled button shows. The phone
-     * never sends Abort so; an Abort with it stays pressable (`notSent`).
+     * permission, permissions still loading), with the reason the disabled
+     * button shows. On Abort only while a signed-in account's list is
+     * still loading ("Checking your permissions"); that Abort stays
+     * pressable and its press says "ABORT not sent: (reason)" (`notSent`).
      */
     val unavailable: String? = null,
     /** The colour role (a key of [ActionRoles.all]), resolved by the phone; null from an older phone. */
