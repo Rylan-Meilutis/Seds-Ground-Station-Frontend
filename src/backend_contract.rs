@@ -51,6 +51,8 @@ pub(crate) fn decode<T: serde::de::DeserializeOwned>(name: &str) -> T {
 pub(crate) const COVERED: &[&str] = &[
     "action-policy/get",
     "alerts/ack",
+    // alert_conditions.rs `backend_contract_condition_limits_match_the_station`.
+    "alerts/condition-limits",
     "alerts/history-clear",
     "alerts/list",
     "auth/challenge",

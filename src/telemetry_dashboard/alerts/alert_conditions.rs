@@ -5,7 +5,14 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
 };
-const MAX_RECORDS: usize = 1018;
+/// The station's condition bounds (GroundStation26 `alert_conditions::MAX_KEYS`
+/// and `HISTORY_PER_SEVERITY`): at most this many `evaluated` and
+/// `awaiting_evidence` keys, and two histories plus the keys as records. A
+/// larger snapshot is refused. Tested against the backend contract fixture
+/// `alerts/condition-limits`, so the two cannot drift apart.
+const MAX_KEYS: usize = 24;
+const HISTORY_PER_SEVERITY: usize = 500;
+const MAX_RECORDS: usize = HISTORY_PER_SEVERITY * 2 + MAX_KEYS;
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Severity {
@@ -403,8 +410,8 @@ fn valid(snapshot: &Snapshot) -> bool {
         || snapshot.authority.is_empty()
         || snapshot.authority.len() > 128
         || snapshot.records.len() > MAX_RECORDS
-        || snapshot.awaiting_evidence.len() > 18
-        || snapshot.evaluated.len() > 18
+        || snapshot.awaiting_evidence.len() > MAX_KEYS
+        || snapshot.evaluated.len() > MAX_KEYS
         || (snapshot.complete
             && (!snapshot.awaiting_evidence.is_empty() || snapshot.persistence_error.is_some()))
     {
@@ -455,6 +462,14 @@ pub(crate) fn newest_first<'a>(
 
 #[cfg(test)]
 mod tests {
+    /// The limits match the station's bounds (backend contract fixture).
+    #[test]
+    fn backend_contract_condition_limits_match_the_station() {
+        let limits = crate::backend_contract::fixture("alerts/condition-limits");
+        assert_eq!(limits["max_keys"], super::MAX_KEYS);
+        assert_eq!(limits["history_per_severity"], super::HISTORY_PER_SEVERITY);
+        assert_eq!(limits["max_records"], super::MAX_RECORDS);
+    }
     use super::*;
 
     #[test]
