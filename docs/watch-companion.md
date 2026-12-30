@@ -437,12 +437,15 @@ Ground test, Fill system, Launch, FC, AV bay, Recovery, Testing, Other.
     permitted for your account". Such a button never goes into the watch
     token. Abort is never one of them: it is never shown disabled. Signed
     out or not permitted, the phone does not send it to the watch at all;
-    while a signed-in account's list is still loading it is sent with
+    while a signed-in account's list is still loading, and the phone's own
+    session status says the account may send Abort (not known yet or a
+    viewer: hidden), it is sent with
     "Checking your permissions" as `unavailable`, so the watch keeps it red
     and pressable and Confirm says "ABORT not sent: Checking your
     permissions". A failed read of that list is retried after 2 s, 5 s,
     10 s, then every 30 s until it answers (the last list stays meanwhile),
-    not only at the 60 s account refresh. While the phone has no station connection every button says
+    not only at the 60 s account refresh; a switch of account or station
+    drops that retry and reads the new account's list at once. While the phone has no station connection every button says
     "Station not connected"; a command this station mode does not have says
     "Not available in this station mode." (the policy's reason).
   * Before the phone's first snapshot (or from a phone that sent no Actions

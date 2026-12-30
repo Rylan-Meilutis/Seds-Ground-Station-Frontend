@@ -118,8 +118,10 @@ pub fn never_on_watch(cmd: &str, section: Option<ActionSection>) -> bool {
 pub enum Access<'a> {
     /// No named account: the station lists no actions.
     SignedOut,
-    /// Signed in; the station's list has not arrived yet.
-    Loading,
+    /// Signed in; the station's list has not arrived yet. `may_abort`: the
+    /// phone's own session status says this account may send Abort (false
+    /// while that status is not known either).
+    Loading { may_abort: bool },
     /// The station's list for this account.
     Listed(&'a ActionCatalog),
 }
@@ -139,7 +141,7 @@ pub fn with_layout(access: Access<'_>, layout: &[LayoutAction]) -> ActionCatalog
     };
     let reason = match access {
         Access::SignedOut => REASON_SIGN_IN,
-        Access::Loading => REASON_LOADING,
+        Access::Loading { .. } => REASON_LOADING,
         Access::Listed(_) => REASON_NO_PERMISSION,
     };
     let mut actions: Vec<CatalogAction> = Vec::new();
@@ -155,10 +157,11 @@ pub fn with_layout(access: Access<'_>, layout: &[LayoutAction]) -> ActionCatalog
         }
         // Abort is never shown disabled. Signed out or not permitted, the
         // watch does not get it at all. While a signed-in account's list is
-        // still loading it is sent with that reason: the watch keeps it red
+        // still loading it is sent with that reason only if the phone's own
+        // session says the account may send Abort: the watch keeps it red
         // and pressable, and its press says "ABORT not sent: Checking your
-        // permissions".
-        if entry.cmd == "Abort" && !matches!(access, Access::Loading)
+        // permissions". Not known or not allowed: hidden.
+        if entry.cmd == "Abort" && !matches!(access, Access::Loading { may_abort: true })
             || never_on_watch(&entry.cmd, entry.section)
             || listed.excluded.iter().any(|e| e.cmd == entry.cmd)
         {
@@ -934,7 +937,7 @@ mod tests {
         // Nothing known yet (no layout, no list): the tab is still there, empty.
         assert!(actions_page(&s, &with_layout(Access::SignedOut, &[])).is_empty());
         // While signed in and loading, the reason says so.
-        let loading = with_layout(Access::Loading, &layout);
+        let loading = with_layout(Access::Loading { may_abort: true }, &layout);
         // Abort is pressable meanwhile: the watch says "ABORT not sent:
         // Checking your permissions" on a press, never a disabled button.
         assert_eq!(
@@ -952,6 +955,14 @@ mod tests {
         );
         assert!(!loading_state["Dump"].enabled);
         assert!(token_commands(&s, &loading).is_empty());
+        // A viewer-only account (or a session status not known yet) while
+        // loading: no Abort on the watch at all.
+        let viewer = with_layout(Access::Loading { may_abort: false }, &layout);
+        assert_eq!(
+            actions_page(&s, &viewer),
+            vec![("Dump".into(), Some(REASON_LOADING.into()))]
+        );
+        assert!(!states(&resolved_pages(&s, &viewer), None, true).contains_key("Abort"));
     }
 
     #[test]

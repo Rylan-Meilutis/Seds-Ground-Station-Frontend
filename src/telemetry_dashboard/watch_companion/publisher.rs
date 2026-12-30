@@ -576,6 +576,11 @@ pub(in crate::telemetry_dashboard) fn use_live_publisher(
                 SYNC_REQUESTED.store(true, Ordering::Release);
                 PUBLISH_REQUESTED.store(true, Ordering::Release);
             }
+            if catalog_retry.account_changed(super::account_key()) {
+                // Another account or station: its list, at once.
+                SYNC_REQUESTED.store(true, Ordering::Release);
+                PUBLISH_REQUESTED.store(true, Ordering::Release);
+            }
             rate.note_link(now, link.reachable);
             rate.handle_incoming(now, eligible);
             if SYNC_REQUESTED.swap(false, Ordering::AcqRel) || now - last_sync >= ACCOUNT_REFRESH_MS
@@ -750,6 +755,17 @@ mod tests {
         }
         retry.ran(now, true);
         assert!(!retry.due(now + 1e9));
+        // An account switch drops the old account's retry and asks for a sync.
+        assert!(
+            !retry.account_changed(Some("a".into())),
+            "first account seen"
+        );
+        retry.ran(now, false);
+        assert!(!retry.account_changed(Some("a".into())));
+        assert!(retry.due(now + 2_000.0), "same account keeps its retry");
+        assert!(retry.account_changed(Some("b".into())));
+        assert!(!retry.due(now + 1e9), "no retry carried to the new account");
+        assert!(retry.account_changed(None), "signing out is a switch too");
     }
 
     /// The watch gets the idle clock's countdown length (GroundStation26

@@ -358,7 +358,11 @@ pub(crate) fn catalog_actions() -> actions::ActionCatalog {
         .map(|(_, c)| c);
     let access = match (&key, &listed) {
         (None, _) => actions::Access::SignedOut,
-        (Some(_), None) => actions::Access::Loading,
+        // The phone's own session status decides whether a loading Abort is
+        // offered: a viewer-only account (or no status yet) gets none.
+        (Some(_), None) => actions::Access::Loading {
+            may_abort: crate::auth::can_send_command("Abort"),
+        },
         (Some(_), Some(catalog)) => actions::Access::Listed(catalog),
     };
     actions::with_layout(access, &layout_actions()).arranged(&mode)
@@ -406,10 +410,14 @@ async fn refresh_action_catalog() -> bool {
 /// When to read the account's action list again after a failed read: 2 s,
 /// 5 s, 10 s, then every 30 s, not only at the next account refresh, so a
 /// signed-in watch does not wait long with "Checking your permissions".
+/// A switch of account (or station) starts over: no retry of the old
+/// account's failure, and the caller syncs the new one at once.
 #[derive(Debug, Default)]
 pub(super) struct CatalogRetry {
     failures: u32,
     next_ms: f64,
+    /// The account key last seen; the outer None before the first.
+    account: Option<Option<String>>,
 }
 
 impl CatalogRetry {
@@ -420,10 +428,23 @@ impl CatalogRetry {
         self.failures > 0 && now_ms >= self.next_ms
     }
 
+    /// Notes the current account key; true when it changed since the last
+    /// call (not on the first), and then any pending retry is dropped.
+    pub(super) fn account_changed(&mut self, key: Option<String>) -> bool {
+        let before = self.account.replace(key.clone());
+        let changed = before.is_some_and(|before| before != key);
+        if changed {
+            self.failures = 0;
+            self.next_ms = 0.0;
+        }
+        changed
+    }
+
     /// Records a read at `now_ms` and whether it got an answer.
     pub(super) fn ran(&mut self, now_ms: f64, ok: bool) {
         if ok {
-            *self = Self::default();
+            self.failures = 0;
+            self.next_ms = 0.0;
             return;
         }
         let step = Self::BACKOFF_MS[(self.failures as usize).min(Self::BACKOFF_MS.len() - 1)];
