@@ -387,7 +387,7 @@ pub(super) fn refresh_layout_after_ws_reconnect(
                     BOARD_ABORT_SIGNAL
                         .read()
                         .constrain_launch_policy(&mut policy);
-                    set_signal_if_changed(&mut action_policy, policy);
+                    set_action_policy(&mut action_policy, policy);
                 }
 
                 if !changed {

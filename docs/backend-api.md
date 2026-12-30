@@ -808,8 +808,10 @@ has none:
   `software_buttons_enabled`, a board abort, missing board state or the
   retraction gate say (a `disabled_reason` for it is information only), also
   when `controls` does not list it, and it keeps the legacy emergency authority
-  while the station does not fence commands by policy epoch. Accounts that may
-  not send it still do not get it (permissions).
+  while the station does not fence commands by policy epoch. Every path that
+  stores a policy in the app (seed, `/ws`, the post-send resync and the RRLS
+  poll of this route) marks it enabled first, so no reader sees it disabled.
+  Accounts that may not send it still do not get it (permissions).
 - `bypass_proxy`: an RRLS sends it without the primary command link.
 - `blocked_by_board_abort`: disabled while the board-abort snapshot blocks
   Launch (the "Launch disabled: …" reason).

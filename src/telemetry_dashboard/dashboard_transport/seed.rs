@@ -279,7 +279,7 @@ pub(in crate::telemetry_dashboard) async fn seed_from_db(
         BOARD_ABORT_SIGNAL
             .read()
             .constrain_launch_policy(&mut policy);
-        action_policy.set(policy);
+        set_action_policy(action_policy, policy);
     }
 
     if let Ok(targets) = http_get_json::<FillTargetsConfig>("/api/fill_targets").await

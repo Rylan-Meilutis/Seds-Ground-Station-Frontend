@@ -114,7 +114,7 @@ pub(in crate::telemetry_dashboard) fn synchronize() {
     set_signal_if_changed(&mut view.launch_clock, None);
     set_signal_if_changed(&mut view.board_status, Vec::new());
     set_signal_if_changed(&mut view.network_topology, NetworkTopologyMsg::default());
-    set_signal_if_changed(&mut view.action_policy, ActionPolicyMsg::default_locked());
+    set_action_policy(&mut view.action_policy, ActionPolicyMsg::default_locked());
     set_signal_if_changed(&mut view.notifications, Vec::new());
     set_signal_if_changed(
         &mut view.sequence_status,

@@ -803,3 +803,46 @@ fn abort_is_never_disabled_by_a_hostile_policy() {
         );
     }
 }
+
+#[test]
+fn every_dashboard_policy_signal_write_keeps_abort_enabled() {
+    // The RRLS poll and the post-send resync store `/api/action_policy`
+    // unconstrained; they, and every other writer, go through
+    // `set_action_policy`, which keeps the emergency control enabled.
+    let mut value = policy_value(
+        false,
+        false,
+        VOCABULARY
+            .iter()
+            .map(|cmd| control(cmd, false, EpochFence::Ordinary)),
+    );
+    value["controls"][0]["disabled_reason"] = json!("Station says no");
+    let mut declared = value.clone();
+    declared["command_flags"] = edited(|f| {
+        f.insert("Abort".into(), json!({"blocked_by_board_abort": true}));
+    });
+    let mut dom = VirtualDom::new(|| rsx! {});
+    dom.rebuild_in_place();
+    dom.in_scope(ScopeId::ROOT, || {
+        for (name, value) in [
+            ("no declaration", &value),
+            ("hostile declaration", &declared),
+        ] {
+            let mut signal = Signal::new(ActionPolicyMsg::default_locked());
+            set_action_policy(&mut signal, decode_policy(value));
+            let policy = signal.read();
+            let abort = action_control(&policy, "Abort").unwrap();
+            assert!(abort.enabled, "{name}: the stored control stays enabled");
+            assert_eq!(abort.disabled_reason.as_deref(), Some("Station says no"));
+            assert!(
+                policy
+                    .controls
+                    .iter()
+                    .filter(|c| c.cmd != "Abort")
+                    .all(|c| !c.enabled),
+                "{name}: other controls stay as the station sent them"
+            );
+        }
+    });
+    // The source guard is `policy_write_guard_tests`.
+}

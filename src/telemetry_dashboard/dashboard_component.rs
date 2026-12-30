@@ -233,7 +233,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                     auth::update_command_proxy(next.clone());
                     *COMMAND_PROXY_STATUS.write() = next;
                     if let Some(policy) = policy {
-                        set_signal_if_changed(&mut action_policy, policy);
+                        set_action_policy(&mut action_policy, policy);
                     }
                 }
             } else {
@@ -619,7 +619,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
 
                     if let Ok(policy) = http_get_json::<ActionPolicyMsg>("/api/action_policy").await
                     {
-                        set_signal_if_changed(&mut action_policy, policy);
+                        set_action_policy(&mut action_policy, policy);
                     }
                 }
             });

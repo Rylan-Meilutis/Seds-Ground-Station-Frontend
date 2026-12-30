@@ -215,6 +215,8 @@ mod dashboard_messages;
 pub use dashboard_messages::*;
 #[cfg(test)]
 mod control_flag_table_tests;
+#[cfg(test)]
+mod policy_write_guard_tests;
 pub(crate) use actions::control_flag_fallback::fallback as control_flag_fallback;
 pub(crate) fn control_flag_known_commands() -> &'static [&'static str] {
     actions::control_flag_fallback::KNOWN_COMMANDS

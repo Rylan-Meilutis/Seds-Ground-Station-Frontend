@@ -191,7 +191,7 @@ pub(super) fn flush_hidden_pending_ws_state(
     if let Some(mut next) = pending.action_policy {
         clear_command_feedback_latches();
         BOARD_ABORT_SIGNAL.read().constrain_launch_policy(&mut next);
-        set_signal_if_changed(action_policy, next);
+        set_action_policy(action_policy, next);
     }
     if let Some(next) = pending.fill_targets {
         set_signal_if_changed(fill_targets, Some(next));
@@ -214,6 +214,16 @@ pub(super) fn flush_hidden_pending_ws_state(
             network_time.set(Some(next_sync));
         }
     }
+}
+
+/// The one way to store a station action policy in a dashboard signal: the
+/// emergency control (ABORT) is made enabled first
+/// ([`ActionPolicyMsg::keep_emergency_enabled`]), so no reader of the signal
+/// ever sees ABORT disabled, whichever path (seed, WebSocket, post-send
+/// resync, RRLS poll, mode switch) brought the policy.
+pub(super) fn set_action_policy(signal: &mut Signal<ActionPolicyMsg>, mut next: ActionPolicyMsg) {
+    next.keep_emergency_enabled();
+    set_signal_if_changed(signal, next);
 }
 
 pub(super) fn set_signal_if_changed<T>(signal: &mut Signal<T>, next: T)

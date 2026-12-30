@@ -501,7 +501,7 @@ pub(in crate::telemetry_dashboard) fn handle_ws_message(
             let snapshot = snapshot.reconciled(&BOARD_ABORT_SIGNAL.read(), *WS_EPOCH.peek());
             let mut blocked = action_policy.read().clone();
             snapshot.constrain_launch_policy(&mut blocked);
-            set_signal_if_changed(&mut action_policy, blocked);
+            set_action_policy(&mut action_policy, blocked);
             abort_press::watch_progress(&snapshot);
             let mut signal = BOARD_ABORT_SIGNAL.signal();
             set_signal_if_changed(&mut signal, snapshot);
@@ -511,7 +511,7 @@ pub(in crate::telemetry_dashboard) fn handle_ws_message(
             BOARD_ABORT_SIGNAL
                 .read()
                 .constrain_launch_policy(&mut policy);
-            set_signal_if_changed(&mut action_policy, policy);
+            set_action_policy(&mut action_policy, policy);
         }
 
         WsInMsg::StationModeChanged(change) => {
