@@ -1,14 +1,73 @@
 //! The app's built-in command flags (`crate::control_flags`). Application
 //! layer: the one place the app names these commands for its generic command
-//! code. They apply alone without a usable declaration (before the first
-//! action policy, a station that sends no `command_flags`) and bound every
-//! declaration otherwise (powers capped, the board-abort block floored). They
-//! equal the station's declaration (test below), so either gives the same
-//! buttons, permissions and reasons.
+//! code. For every known command they are the whole truth: a station's
+//! declaration is advisory for them (mismatches logged). They equal the
+//! station's declaration (test below), so either gives the same buttons,
+//! permissions and reasons.
 use crate::control_flags::ControlFlags;
 
-/// The emergency stop(s): a usable declaration must mark them `emergency`.
-pub(crate) const EMERGENCY_COMMANDS: &[&str] = &["Abort"];
+/// Every command the app knows. For these the built-in flags are the whole
+/// truth and a station's declaration is advisory (mismatches are logged);
+/// only for other commands may a declaration add a restriction.
+pub(crate) const KNOWN_COMMANDS: &[&str] = &[
+    "Abort",
+    "Launch",
+    "GroundStationLaunch",
+    "AdvanceFlightState",
+    "RewindFlightState",
+    "Dump",
+    "NormallyOpen",
+    "Pilot",
+    "Igniter",
+    "IgniterSequence",
+    "RetractPlumbing",
+    "Nitrogen",
+    "NitrogenClose",
+    "Nitrous",
+    "NitrousClose",
+    "StartFill",
+    "PauseFill",
+    "CancelFill",
+    "ContinueFillSequence",
+    "NitrogenTest",
+    "ValveSelfTest",
+    "Turbocharge",
+    "StartFillDumpTest",
+    "OpenDumpForTest",
+    "EndFillDumpTest",
+    "Postinit",
+    "ResetSim",
+    "ToggleButtonInterlock",
+    "ToggleGroundStationControl",
+    "ToggleLaunchInterlock",
+    "TogglePlumbingDelayInterlock",
+    "ToggleChecklistInterlock",
+    "ToggleSupplyInterlock",
+    "ToggleBoardStateProofInterlock",
+    "TogglePhysicalLaunchMode",
+    "ToggleAvBayUnderglow",
+    "ToggleFlightBuzzer",
+    "ResetLaunchLatch",
+    "ResetFlightState",
+    "ResetTClock",
+    "RadioModemCheck",
+    "DeployParachute",
+    "ExpandParachute",
+    "ReinitSensors",
+    "ReinitBarometer",
+    "ReinitIMU",
+    "DisableIMU",
+    "KalmanStop",
+    "KalmanReset",
+    "KalmanStart",
+    "FcSdRetry",
+    "IgtEnter",
+    "IgtExit",
+    "IgtThrust",
+    "FirmwareUpdate",
+    "RecoverStation",
+    "StreamControl",
+];
 
 pub(crate) fn fallback(cmd: &str) -> ControlFlags {
     match cmd {
@@ -58,8 +117,11 @@ mod tests {
             );
         }
         assert_ne!(super::fallback("Abort"), ControlFlags::default());
-        for cmd in super::EMERGENCY_COMMANDS {
-            assert!(super::fallback(cmd).emergency, "{cmd}");
+        for cmd in crate::telemetry_dashboard::control_flag_table_tests::VOCABULARY {
+            assert!(
+                super::KNOWN_COMMANDS.contains(cmd) || *cmd == "NeverDeclaredCommand",
+                "{cmd} is known"
+            );
         }
     }
 }

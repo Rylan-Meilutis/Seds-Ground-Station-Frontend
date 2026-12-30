@@ -594,7 +594,8 @@ pub(super) fn TelemetryDashboardInner() -> Element {
     {
         let action_policy = action_policy;
         use_effect(move || {
-            let snapshot = action_policy.read().clone();
+            let mut snapshot = action_policy.read().clone();
+            snapshot.keep_emergency_enabled();
             let enabled = snapshot.software_buttons_enabled;
             *SOFTWARE_BUTTONS_ENABLED_SIGNAL.write() = enabled;
             crate::control_flags::declare(snapshot.command_flags.clone());

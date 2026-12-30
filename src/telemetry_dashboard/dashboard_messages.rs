@@ -245,6 +245,17 @@ impl ActionPolicyMsg {
             command_flags: None,
         }
     }
+    /// The emergency stop's control (ABORT) is always enabled, whatever the
+    /// station's `enabled` says: it is never greyed out. A station's
+    /// `disabled_reason` for it stays as information only.
+    pub(crate) fn keep_emergency_enabled(&mut self) {
+        let declared = self.command_flags.clone();
+        for control in &mut self.controls {
+            if crate::control_flags::resolve_in(declared.as_ref(), &control.cmd).emergency {
+                control.enabled = true;
+            }
+        }
+    }
     /// `cmd`'s flags under this policy's declaration.
     pub(crate) fn command_flags(&self, cmd: &str) -> crate::control_flags::ControlFlags {
         crate::control_flags::resolve_in(self.command_flags.as_ref(), cmd)
@@ -855,6 +866,7 @@ impl BoardAbortSnapshot {
         self.missing_required_state.as_deref().unwrap_or_default()
     }
     pub(super) fn constrain_launch_policy(&self, policy: &mut ActionPolicyMsg) {
+        policy.keep_emergency_enabled();
         if self.launch_blocking_errors().next().is_none()
             && self.launch_blocking_history_error().is_none()
             && self.missing_required_state().is_empty()
@@ -871,7 +883,7 @@ impl BoardAbortSnapshot {
             if policy.local_phase_controls && flags.phase_step {
                 continue;
             }
-            if flags.blocked_by_board_abort {
+            if flags.blocked_by_board_abort && !flags.emergency {
                 control.enabled = false;
                 control.blink = BlinkMode::None;
             }

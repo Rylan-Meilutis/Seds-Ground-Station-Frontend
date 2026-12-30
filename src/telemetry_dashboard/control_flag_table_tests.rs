@@ -5,8 +5,8 @@
 //! (`tests/fixtures/control-flags/before-table.json`). The table must stay
 //! identical: same commands allowed, same controls disabled, same reasons.
 //!
-//! Regenerate only on purpose: `CONTROL_FLAG_TABLE_WRITE=1 cargo test
-//! control_flag_table`.
+//! Since A8 the expected table is the recorded one with ABORT enabled in
+//! every button-enable row (ABORT is never disabled); see [`recorded`].
 use super::*;
 use crate::auth::{CommandProxyStatus, Permissions, SessionStatus};
 use serde_json::{Value, json};
@@ -495,9 +495,28 @@ pub(super) fn table(inputs: &Inputs) -> Value {
     })
 }
 
-pub(super) fn recorded() -> Value {
+fn recorded_before() -> Value {
     let text = std::fs::read_to_string(fixture_path()).expect("before-table fixture");
     serde_json::from_str(&text).expect("before-table fixture is JSON")
+}
+
+/// The recorded table with the one intended change (Rylan, A8): ABORT is
+/// never disabled, so it is enabled in every `control_enabled` row (before:
+/// disabled when the policy's control said so or software controls were
+/// off). Every other decision is exactly the recorded one.
+pub(super) fn recorded() -> Value {
+    let mut table = recorded_before();
+    for row in table["control_enabled"]
+        .as_object_mut()
+        .unwrap()
+        .values_mut()
+    {
+        let list = row.as_array_mut().unwrap();
+        if !list.iter().any(|cmd| cmd == "Abort") {
+            list.insert(0, json!("Abort"));
+        }
+    }
+    table
 }
 
 fn station_declaration() -> Value {
@@ -508,12 +527,9 @@ fn station_declaration() -> Value {
 
 #[test]
 fn control_flag_table_matches_the_recorded_before_table() {
+    // The fixture is the code before control flags; it is no longer
+    // regenerated (`recorded` applies the one intended change to it).
     let now = table(&Inputs::Undeclared);
-    if std::env::var_os("CONTROL_FLAG_TABLE_WRITE").is_some() {
-        let path = fixture_path();
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, serde_json::to_string_pretty(&now).unwrap() + "\n").unwrap();
-    }
     assert_eq!(now, recorded(), "a command decision changed without flags");
 }
 
@@ -628,6 +644,69 @@ fn hostile_or_partial_declarations_give_the_recorded_before_table() {
                 );
             }),
         ),
+        (
+            "Abort given the board-abort block",
+            edited(|f| {
+                f.insert(
+                    "Abort".into(),
+                    json!({"emergency": true, "bypass_proxy": true, "blocked_by_board_abort": true}),
+                );
+            }),
+        ),
+        (
+            "board-abort block added to valves and close toggles",
+            edited(|f| {
+                for cmd in ["Dump", "NormallyOpen", "Pilot", "Nitrogen", "Nitrous"] {
+                    f.insert(cmd.into(), json!({"blocked_by_board_abort": true}));
+                }
+                f.insert(
+                    "NitrogenClose".into(),
+                    json!({"blocked_by_board_abort": true, "permission_alias": "Nitrogen"}),
+                );
+                f.insert(
+                    "NitrousClose".into(),
+                    json!({"blocked_by_board_abort": true, "permission_alias": "Nitrous"}),
+                );
+            }),
+        ),
+        (
+            "close toggles omitted",
+            edited(|f| {
+                f.remove("NitrogenClose");
+                f.remove("NitrousClose");
+            }),
+        ),
+        (
+            "close-toggle aliases stripped",
+            edited(|f| {
+                f.insert("NitrogenClose".into(), json!({}));
+                f.insert("NitrousClose".into(), json!({}));
+            }),
+        ),
+        (
+            "Abort stripped of its flags",
+            edited(|f| {
+                f.insert("Abort".into(), json!({}));
+            }),
+        ),
+        (
+            "phase-step exemption removed",
+            edited(|f| {
+                f.insert(
+                    "AdvanceFlightState".into(),
+                    json!({"blocked_by_board_abort": true}),
+                );
+                f.insert(
+                    "RewindFlightState".into(),
+                    json!({"blocked_by_board_abort": true}),
+                );
+            }),
+        ),
+        (
+            "only Abort declared",
+            json!({"Abort": {"emergency": true, "bypass_proxy": true}}),
+        ),
+        ("empty declaration", json!({})),
         ("malformed declaration", json!({"Abort": true})),
         ("not an object", json!(["Abort"])),
     ];
@@ -653,16 +732,20 @@ fn a_malformed_declaration_does_not_reject_the_policy() {
 }
 
 #[test]
-fn a_declaration_may_add_a_board_abort_block() {
+fn a_declaration_may_add_the_board_abort_block_only_to_an_unknown_command() {
     let mut policy = decode_policy(&policy_value(
         true,
         false,
-        ["Launch", "Postinit"]
+        ["Launch", "Dump", "FutureCommand"]
             .iter()
             .map(|cmd| control(cmd, true, EpochFence::Ordinary)),
     ));
     policy.command_flags = serde_json::from_value(edited(|f| {
-        f.insert("Postinit".into(), json!({"blocked_by_board_abort": true}));
+        f.insert("Dump".into(), json!({"blocked_by_board_abort": true}));
+        f.insert(
+            "FutureCommand".into(),
+            json!({"blocked_by_board_abort": true}),
+        );
     }))
     .ok();
     let (_, snapshot) = board_abort_states()
@@ -670,9 +753,53 @@ fn a_declaration_may_add_a_board_abort_block() {
         .find(|(name, _)| *name == "abort_blocking")
         .unwrap();
     snapshot.constrain_launch_policy(&mut policy);
-    assert!(
-        policy.controls.iter().all(|c| !c.enabled),
-        "{:?}",
-        policy.controls
+    let enabled: Vec<_> = policy
+        .controls
+        .iter()
+        .filter(|c| c.enabled)
+        .map(|c| c.cmd.as_str())
+        .collect();
+    assert_eq!(
+        enabled,
+        ["Dump"],
+        "a known command keeps its built-in flags"
     );
+}
+
+#[test]
+fn abort_is_never_disabled_by_a_hostile_policy() {
+    let mut value = policy_value(
+        false,
+        false,
+        VOCABULARY
+            .iter()
+            .map(|cmd| control(cmd, false, EpochFence::Ordinary)),
+    );
+    value["controls"][0]["disabled_reason"] = json!("Station says no");
+    value["command_flags"] = edited(|f| {
+        f.insert("Abort".into(), json!({"blocked_by_board_abort": true}));
+    });
+    for (name, snapshot) in board_abort_states() {
+        let mut policy = decode_policy(&value);
+        snapshot.constrain_launch_policy(&mut policy);
+        let abort = action_control(&policy, "Abort").unwrap();
+        assert!(abort.enabled, "{name}: the control stays enabled");
+        assert_eq!(abort.disabled_reason.as_deref(), Some("Station says no"));
+        for rrls in [false, true] {
+            for fencing in [false, true] {
+                assert!(
+                    action_policy_control_enabled_for(&policy, "Abort", rrls, fencing),
+                    "{name} rrls={rrls} fencing={fencing}"
+                );
+            }
+        }
+        assert!(
+            policy
+                .controls
+                .iter()
+                .filter(|c| c.cmd != "Abort")
+                .all(|c| !c.enabled),
+            "{name}: other controls stay as the station sent them"
+        );
+    }
 }

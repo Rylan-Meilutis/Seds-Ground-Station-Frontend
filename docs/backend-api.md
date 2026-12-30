@@ -803,9 +803,13 @@ owner, the board-abort constraint) asks these flags and names no command
 (`src/control_flags.rs`). Only set flags are listed; a command without an entry
 has none:
 
-- `emergency`: the emergency stop. Sendable when `controls` does not list it,
-  and it keeps the legacy emergency authority while the station does not fence
-  commands by policy epoch.
+- `emergency`: the emergency stop (ABORT). Its control is never disabled or
+  greyed: the app treats it as enabled whatever `controls[].enabled`,
+  `software_buttons_enabled`, a board abort, missing board state or the
+  retraction gate say (a `disabled_reason` for it is information only), also
+  when `controls` does not list it, and it keeps the legacy emergency authority
+  while the station does not fence commands by policy epoch. Accounts that may
+  not send it still do not get it (permissions).
 - `bypass_proxy`: an RRLS sends it without the primary command link.
 - `blocked_by_board_abort`: disabled while the board-abort snapshot blocks
   Launch (the "Launch disabled: …" reason).
@@ -822,17 +826,16 @@ has none:
 }
 ```
 
-The app's built-in table (`actions/control_flag_fallback.rs`, equal to
-GroundStation26's declaration) bounds every declaration: `emergency`,
-`bypass_proxy` and `phase_step` are always the built-in table's (a declaration
-can neither give them to another command nor take them from the emergency
-stop), `blocked_by_board_abort` is the built-in table's or the declaration's (a
-declaration may add the block, never remove it), and a `permission_alias` counts
-only where the built-in table has the same alias. Anything refused is written
-to the app's debug log once. Without a usable declaration (an older station,
-before the first policy arrives, a malformed `command_flags`, which never
-rejects the policy, or one that does not mark the emergency stop) the built-in
-table alone applies, so the emergency stop is never locked out.
+The app has a built-in copy of these flags (`actions/control_flag_fallback.rs`,
+equal to GroundStation26's declaration) and a list of the commands it knows.
+For a known command the built-in flags are always used and the declaration is
+advisory: a mismatch is written to the app's debug log once and changes
+nothing, so the emergency stop is never locked out, demoted or greyed, and no
+control, permission or reason differs from the built-in table. For a command
+the app does not know, a declaration may only add `blocked_by_board_abort`;
+`emergency`, `bypass_proxy`, `phase_step` and `permission_alias` are refused
+(logged). A malformed `command_flags` reads as absent and never rejects the
+policy.
 
 ### `GET /api/fill_targets`
 

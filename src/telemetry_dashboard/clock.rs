@@ -122,6 +122,12 @@ pub(super) fn action_policy_control_enabled_for(
     rrls: bool,
     epoch_fencing_required: bool,
 ) -> bool {
+    // The emergency stop (ABORT) is never disabled: not by the policy's
+    // control, the software-controls switch, nor anything else. Whether the
+    // account may send it at all is the separate permission check.
+    if policy.command_flags(cmd).emergency {
+        return true;
+    }
     let local_rrls = rrls && auth::is_local_station_command(cmd);
     // A supported, explicit server Stop classification bypasses only ordinary
     // software closure. The gesture still needs its original applied seal.
@@ -133,10 +139,9 @@ pub(super) fn action_policy_control_enabled_for(
         return false;
     }
 
-    // A control the policy does not list stays disabled, except the
-    // emergency stop, which is never locked out.
+    // A control the policy does not list stays disabled.
     let Some(control) = action_control(policy, cmd) else {
-        return policy.command_flags(cmd).emergency;
+        return false;
     };
     control.enabled
 }
