@@ -10,7 +10,7 @@ use std::{
 /// `awaiting_evidence` keys, and two histories plus the keys as records. A
 /// larger snapshot is refused. Tested against the backend contract fixture
 /// `alerts/condition-limits`, so the two cannot drift apart.
-const MAX_KEYS: usize = 24;
+const MAX_KEYS: usize = 26;
 const HISTORY_PER_SEVERITY: usize = 500;
 const MAX_RECORDS: usize = HISTORY_PER_SEVERITY * 2 + MAX_KEYS;
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
