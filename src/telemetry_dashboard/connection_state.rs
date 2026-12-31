@@ -116,7 +116,8 @@ pub fn map_tiles_url() -> String {
 }
 
 /// Tests: open client Settings on a section (as if the viewer left it there).
-#[cfg(test)]
+/// Only the Linux native settings-route tests (app.rs) use it.
+#[cfg(all(test, target_os = "linux", not(target_arch = "wasm32")))]
 pub(crate) fn test_open_settings_section(section: &str) {
     super::settings_navigation::open_client_section(section);
 }
