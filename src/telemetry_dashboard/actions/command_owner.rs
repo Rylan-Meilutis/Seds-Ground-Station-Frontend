@@ -410,6 +410,8 @@ pub(in crate::telemetry_dashboard) enum PostFailure {
     /// request was out: its answer, if any, is not used.
     Retired(String),
     /// No answer in the browser's 15 s.
+    /// Browser only: native requests report a missing answer as `Unknown`.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     TimedOut,
 }
 impl PostFailure {
