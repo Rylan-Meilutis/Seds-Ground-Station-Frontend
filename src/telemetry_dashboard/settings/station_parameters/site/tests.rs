@@ -198,7 +198,10 @@ fn a_site_boolean_row_is_the_same_switch_as_an_ordinary_row() {
         "{html}"
     );
     assert!(html.contains("data-site-preference-switch"), "{html}");
-    assert!(html.contains(">Visible<"), "the current choice's label: {html}");
+    assert!(
+        html.contains(">Visible<"),
+        "the current choice's label: {html}"
+    );
     assert!(!html.contains("aria-pressed"), "no button pair: {html}");
     assert!(!html.contains(">Hidden<"), "{html}");
     let html = render_field(labels, true);

@@ -200,10 +200,10 @@ mod tests {
         let signal = PanicSignal::new();
         let mut wake = signal.listen();
         assert_eq!(signal.message(), serde_json::Value::Bool(true));
-        assert!(wake.try_next().is_err(), "no wake before a panic");
+        assert!(wake.try_recv().is_err(), "no wake before a panic");
         signal.note();
         assert_eq!(signal.message(), serde_json::Value::from("stopped"));
-        assert_eq!(wake.try_next().unwrap(), Some(()));
+        assert!(wake.try_recv().is_ok(), "the panic wakes the loop");
     }
 
     #[test]
