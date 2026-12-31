@@ -373,7 +373,65 @@ impl QueuedCommand {
 pub(in crate::telemetry_dashboard) async fn post_primary(
     owner: &CommandOwner,
 ) -> Result<auth::CommandProxyStatus, String> {
-    owner.check()?;
+    let reply = post_command(owner).await.map_err(PostFailure::into_text)?;
+    // A local station acknowledges the command itself; nothing is sent.
+    if reply.local || !(200..300).contains(&reply.status) {
+        let text: String = reply.text.chars().take(200).collect();
+        return Err(format!("HTTP {}: {text}", reply.status));
+    }
+    serde_json::from_str(&reply.text).map_err(|e| e.to_string())
+}
+
+/// The station's answer to one `POST /api/command`.
+pub(in crate::telemetry_dashboard) struct CommandReply {
+    pub status: u16,
+    pub text: String,
+    /// Answered by a local station (demo, replay) inside the app.
+    pub local: bool,
+}
+impl CommandReply {
+    pub(in crate::telemetry_dashboard) fn excerpt(&self, max: usize) -> String {
+        self.text.trim().chars().take(max).collect()
+    }
+}
+
+/// Why `POST /api/command` brought no answer.
+#[derive(Debug, PartialEq, Eq)]
+pub(in crate::telemetry_dashboard) enum PostFailure {
+    /// Nothing left this device: the press was refused here (the reason).
+    NotSent(String),
+    /// Nothing left this device: no connection (TCP or TLS) could be made.
+    /// Native only: the browser does not tell.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    NoConnection(String),
+    /// It may have reached the station: the answer is missing.
+    Unknown(String),
+    /// The station, login or connection of the press changed while the
+    /// request was out: its answer, if any, is not used.
+    Retired(String),
+    /// No answer in the browser's 15 s.
+    TimedOut,
+}
+impl PostFailure {
+    /// The RRLS proxy's texts, unchanged.
+    fn into_text(self) -> String {
+        match self {
+            Self::NotSent(text)
+            | Self::NoConnection(text)
+            | Self::Unknown(text)
+            | Self::Retired(text) => text,
+            Self::TimedOut => "Primary command request timed out".into(),
+        }
+    }
+}
+
+/// One `POST /api/command` for this press, with its session token and
+/// fencing headers. Sent once: no retry here.
+pub(in crate::telemetry_dashboard) async fn post_command(
+    owner: &CommandOwner,
+) -> Result<CommandReply, PostFailure> {
+    use PostFailure::{NotSent, Retired, Unknown};
+    owner.check().map_err(NotSent)?;
     let base = if owner.base().is_empty() {
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -382,32 +440,33 @@ pub(in crate::telemetry_dashboard) async fn post_primary(
         #[cfg(target_arch = "wasm32")]
         {
             web_sys::window()
-                .ok_or("Window unavailable")?
+                .ok_or(NotSent("Window unavailable".into()))?
                 .location()
                 .origin()
-                .map_err(|_| "Origin unavailable")?
+                .map_err(|_| NotSent("Origin unavailable".into()))?
         }
     } else {
         owner.base().trim_end_matches('/').to_owned()
     };
     let body = serde_json::to_string(&http_body(owner.command(), owner.confirmation()))
-        .map_err(|e| e.to_string())?;
-    // A local station acknowledges the command itself; nothing is sent.
+        .map_err(|e| NotSent(e.to_string()))?;
     if let Some(reply) = super::station_link::request("POST", "/api/command", Some(body.as_bytes()))
     {
-        return Err(format!(
-            "HTTP {}: {}",
-            reply.status,
-            reply.text().chars().take(200).collect::<String>()
-        ));
+        return Ok(CommandReply {
+            status: reply.status,
+            text: reply.text(),
+            local: true,
+        });
     }
+    let retired = || Retired("Original command owner retired".into());
     #[cfg(not(target_arch = "wasm32"))]
     let (status, text) = {
         let client = auth::build_native_http_client(
             owner.skip_tls,
             std::time::Duration::from_secs(8),
             std::time::Duration::from_secs(8),
-        )?;
+        )
+        .map_err(NotSent)?;
         let mut request = client
             .post(format!("{base}/api/command"))
             .header("Content-Type", "application/json")
@@ -421,21 +480,29 @@ pub(in crate::telemetry_dashboard) async fn post_primary(
         if let Some(origin) = owner.control_origin() {
             request = request.header("X-Station-Control-Origin", origin);
         }
-        owner.check()?;
+        owner.check().map_err(NotSent)?;
         let response = super::native_session::await_owned(request.send(), || owner.is_current())
             .await
-            .ok_or("Original command owner retired")?
-            .map_err(|e| e.to_string())?;
+            .ok_or_else(retired)?
+            // A connect error (TCP or TLS) sent no request.
+            .map_err(|e| {
+                if e.is_connect() {
+                    PostFailure::NoConnection(e.to_string())
+                } else {
+                    Unknown(e.to_string())
+                }
+            })?;
         let status = response.status().as_u16();
         let text = super::native_session::await_owned(response.text(), || owner.is_current())
             .await
-            .ok_or("Original command owner retired")?
-            .map_err(|e| e.to_string())?;
+            .ok_or_else(retired)?
+            .map_err(|e| Unknown(e.to_string()))?;
         (status, text)
     };
     #[cfg(target_arch = "wasm32")]
     let (status, text) = {
-        let controller = web_sys::AbortController::new().map_err(|_| "Cancellation unavailable")?;
+        let controller = web_sys::AbortController::new()
+            .map_err(|_| NotSent("Cancellation unavailable".into()))?;
         let _cancel = super::HttpAbortOnDrop(controller.clone());
         let signal = controller.signal();
         let mut request = gloo_net::http::Request::post(&format!("{base}/api/command"))
@@ -451,8 +518,9 @@ pub(in crate::telemetry_dashboard) async fn post_primary(
         if let Some(origin) = owner.control_origin() {
             request = request.header("X-Station-Control-Origin", origin);
         }
-        let request = request.body(body).map_err(|e| e.to_string())?;
-        owner.check()?;
+        let request = request.body(body).map_err(|e| NotSent(e.to_string()))?;
+        owner.check().map_err(NotSent)?;
+        // The browser does not say whether a failed fetch left: unknown.
         let fetch = async {
             let response = request.send().await.map_err(|e| e.to_string())?;
             let status = response.status();
@@ -465,22 +533,20 @@ pub(in crate::telemetry_dashboard) async fn post_primary(
         );
         match super::native_session::await_owned(bounded, || owner.is_current())
             .await
-            .ok_or("Original command owner retired")?
+            .ok_or_else(retired)?
         {
-            futures_util::future::Either::Left((result, _)) => result?,
+            futures_util::future::Either::Left((result, _)) => result.map_err(Unknown)?,
             futures_util::future::Either::Right(_) => {
-                return Err("Primary command request timed out".into());
+                return Err(PostFailure::TimedOut);
             }
         }
     };
-    owner.check()?;
-    if !(200..300).contains(&status) {
-        return Err(format!(
-            "HTTP {status}: {}",
-            text.chars().take(200).collect::<String>()
-        ));
-    }
-    serde_json::from_str(&text).map_err(|e| e.to_string())
+    owner.check().map_err(Retired)?;
+    Ok(CommandReply {
+        status,
+        text,
+        local: false,
+    })
 }
 
 #[cfg(test)]

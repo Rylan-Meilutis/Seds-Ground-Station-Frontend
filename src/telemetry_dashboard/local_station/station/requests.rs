@@ -39,7 +39,14 @@ impl LocalStation {
             if path == "/api/command" {
                 let cmd = _body
                     .and_then(|b| serde_json::from_slice::<Value>(b).ok())
-                    .and_then(|v| v["cmd"].as_str().map(str::to_owned))
+                    // `{"cmd"}` (socket frame), or the `POST /api/command` body:
+                    // the name as a string, or `{"command"}`.
+                    .and_then(|v| {
+                        v.as_str()
+                            .or_else(|| v["cmd"].as_str())
+                            .or_else(|| v["command"].as_str())
+                            .map(str::to_owned)
+                    })
                     .unwrap_or_else(|| "command".into());
                 self.acknowledge(&cmd);
                 return text_reply(409, &self.refusal(&cmd));

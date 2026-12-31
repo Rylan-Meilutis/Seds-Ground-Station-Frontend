@@ -32,7 +32,9 @@ const test=async({server,origin,browser,session,dashboardLayout,setPolicy})=>{
    };
    const context=await browser.newContext(phone?{viewport:{width:390,height:844},hasTouch:true,isMobile:true}:{viewport:{width:1280,height:900}});
    await context.addInitScript(({session,origin})=>{localStorage.setItem('navigation-style','tabs');localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'ui-token',session,remember_me:true}}]}));if(!URL.parse)URL.parse=(input,base)=>{try{return new URL(input,base);}catch{return null;}};},{session,origin});
-   let sent=[],up=true;const sockets=new Set();
+   let sent=[],up=true,posts=0;const sockets=new Set();
+   // ABORT without the socket: one POST /api/command per press (Rylan, 2026-12-30).
+   await context.route(url=>new URL(url).pathname==='/api/command'&&session.station_role!=='rrls',route=>{posts++;return route.fulfill({status:202,contentType:'text/plain',body:'manual Abort intent retained; board readback required'});});
    await context.routeWebSocket(url=>url.pathname==='/_dioxus',()=>{});
    await context.routeWebSocket(url=>url.pathname==='/ws',socket=>{
     if(!up){socket.close();return;}
@@ -96,15 +98,15 @@ const test=async({server,origin,browser,session,dashboardLayout,setPolicy})=>{
     });
     await check(`${where}: a screen reader's click`,async()=>{sent=[];await button.evaluate(b=>b.click());await total(1);});
     await check(`${where}: reconnect during the press`,async()=>{
-     sent=[];await press(point);await page.waitForTimeout(100);
+     sent=[];posts=0;await press(point);await page.waitForTimeout(100);
      up=false;for(const socket of [...sockets])await socket.close();sockets.clear();
      await page.waitForTimeout(700);const text=await button.innerText();
      const edges=await page.evaluate(()=>[...document.querySelectorAll('[data-abort-press],.gs26-header-menu-toggle')].filter(b=>b.getClientRects().length).map(b=>b.getBoundingClientRect().right-innerWidth));
      if(shots)await page.screenshot({path:path.join(shots,`abort-not-sent-${name}-${where}.png`)});
-     up=true;await linked();await release();assert.match(text,/ABORT not sent: no connection/i,`with no link the button says: ${text}`);await total(0);
+     up=true;await linked();await release();assert.match(text,/ABORT sent over HTTP/i,`with no link the button says: ${text}`);await total(0);assert.equal(posts,1,'one POST for the press');
      assert(edges.every(over=>over<=0),`ABORT and Tools stay on the screen: ${edges}`);
-     const still=await button.innerText();assert.match(still,/ABORT not sent/i,`after the release the button says: ${still}`);
-     await tap();const after=await button.innerText();assert.doesNotMatch(after,/not sent/i,`after the next press the button says: ${after}`);
+     const still=await button.innerText();assert.match(still,/ABORT sent over HTTP/i,`after the release the button says: ${still}`);
+     await tap();const after=await button.innerText();assert.doesNotMatch(after,/over HTTP/i,`after the next press the button says: ${after}`);assert.equal(posts,1,'the socket press sent no POST');
     });
     // The station's policy never holds a manual ABORT back (Rylan, 2026-12-29).
     await check(`${where}: switched off by the station: still pressable, and sent`,async()=>{

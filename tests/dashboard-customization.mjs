@@ -20,6 +20,7 @@ const settingsAccess=account=>{
 };
 const session={...example('auth-session.anonymous'),authenticated:true,anonymous:false,username:'ui-test',roles:['stream_master'],permissions:{view_data:true,send_commands:true,voice_transmit:true,camera_publish:true}};
 let signedOut=false;
+let commandPosts=0;
 let cameraOnline=true;
 let cameraRunning=true;
 let broadcastState=example('live-streams').broadcast;
@@ -106,6 +107,8 @@ const server=http.createServer(async(req,res)=>{
   // once the account signed out (verifyRetiredResetAuth signs out).
   if(pathname==='/api/auth/logout'&&req.method==='POST')signedOut=true;
   if(pathname==='/api/auth/session'&&signedOut&&!req.headers.authorization){res.setHeader('Content-Type','application/json');res.end(JSON.stringify(example('auth-session.anonymous')));return;}
+  // No command route either: an ABORT that goes over HTTP without the socket is refused.
+  if(pathname==='/api/command'){commandPosts++;res.statusCode=403;res.setHeader('Content-Type','text/plain');res.end('this fixture takes no commands');return;}
   if(pathname.startsWith('/api/')){
     res.setHeader('Content-Type','application/json');
     const data=pathname==='/api/auth/session'?session:pathname==='/api/station/settings/access'?settingsAccess(session):pathname==='/api/layout'?dashboardLayout:pathname==='/api/fill_targets'?{version:1,fill_source:fillSource,nitrogen:{target_mass_kg:10,target_pressure_psi:100},nitrous:{target_mass_kg:20,target_pressure_psi:200}}:pathname==='/api/live_streams'?{...example('live-streams'),broadcast:broadcastState,can_manage_stream:session.roles.some(role=>['stream_master','stream_admin','admin'].includes(role)),program_url:'',can_preview_live:session.roles.some(role=>['stream_master','stream_admin','admin'].includes(role)),streams:[{id:'pad-wide',label:'Pad wide',url:'/test-camera?ticket=fixture',online:cameraOnline,running:cameraRunning,kind:'webrtc'}]}:pathname==='/api/vehicle'?{}:[];
@@ -184,8 +187,11 @@ try{
   // This isolated server deliberately has no command WebSocket. A click must
   // report failure rather than claiming dispatch or retaining a success pulse.
   // ABORT reports this on its own button (abort_press.rs, since 5b71ecb1), not in the command alert.
+  // Without the socket it goes once over POST /api/command, which this server refuses.
+  const postsBefore=commandPosts;
   await page.getByRole('button',{name:'Abort',exact:true}).last().click();
-  await page.locator('button[data-abort-press]',{hasText:/ABORT not sent: no connection/}).last().waitFor();
+  await page.locator('button[data-abort-press]',{hasText:/ABORT refused over HTTP \(HTTP 403\): this fixture takes no commands/}).last().waitFor();
+  assert.equal(commandPosts-postsBefore,1,'one POST for the press');
   gseStatus.physical_panel={key_enabled:true,software_buttons_enabled:true,controls:[
     {physical:'Pilot',action:'Valve test',command:'ValveSelfTest',enabled:true,actuated:false,blink:'slow',brightness:.5},
     {physical:'Nitrous',action:'Start fill',command:'StartFill',enabled:false,actuated:null,blink:'none',brightness:.1}]};

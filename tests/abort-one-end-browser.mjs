@@ -1,6 +1,7 @@
 // An ABORT press has exactly one end: sent, or reported as not sent. Here its release is
 // lost (another window, outside the window) and the link comes back later: no later
-// click, key or release sends the old ABORT. Every case has its own page, several at once.
+// click, key or release sends the old ABORT. Without the socket the press goes once over
+// POST /api/command (Rylan, 2026-12-30), and nothing sends it again. Every case has its own page, several at once.
 // GS_ABORT_REPORT=1 prints every case instead of failing at the first one.
 import fs from 'node:fs';
 const source=fs.readFileSync(new URL('./valve-toggle-browser.mjs',import.meta.url),'utf8');
@@ -22,7 +23,8 @@ const test=async({server,origin,browser,session,dashboardLayout,setPolicy})=>{
    // Before every script of the app: a release the page never gets.
    for(const type of ['pointerup','pointercancel','mouseup','touchend','touchcancel','click','keyup'])addEventListener(type,event=>{if(window.lose)event.stopImmediatePropagation();},{capture:true});
   },{session,origin});
-  let sent=[],up=true;const sockets=new Set();
+  let sent=[],up=true,posts=0;const sockets=new Set();
+  await context.route(url=>new URL(url).pathname==='/api/command',route=>{posts++;return route.fulfill({status:202,contentType:'text/plain',body:'manual Abort intent retained; board readback required'});});
   await context.routeWebSocket(url=>url.pathname==='/_dioxus',()=>{});
   await context.routeWebSocket(url=>url.pathname==='/ws',socket=>{
    if(!up){socket.close();return;}
@@ -51,26 +53,26 @@ const test=async({server,origin,browser,session,dashboardLayout,setPolicy})=>{
   const aborts=()=>sent.filter(cmd=>cmd==='Abort').length;
   const says=async()=>(await button.innerText())+(await button.evaluate(b=>getComputedStyle(b,'::after').content));
   const hide=hidden=>page.evaluate(hidden=>{for(const [k,v] of [['visibilityState',hidden?'hidden':'visible'],['hidden',hidden]])Object.defineProperty(document,k,{configurable:true,get:()=>v});document.dispatchEvent(new Event('visibilitychange'));},hidden);
-  return {context,page,wait,button,other,link,middle,down,release,drag,lose,tap,aborts,says,hide,sent:()=>sent,clear:()=>{sent=[];}};
+  return {context,page,wait,button,other,link,middle,down,release,drag,lose,tap,aborts,says,hide,sent:()=>sent,posts:()=>posts,clear:()=>{sent=[];}};
  };
  // Nothing that comes after the end sends it: clicks on nothing, on another command, a key.
  const later=async t=>{
-  t.clear();await t.tap({x:3,y:(await t.page.evaluate(()=>innerHeight))-3});assert.equal(t.aborts(),0,'a click on nothing sent the old ABORT');
+  const posted=t.posts();t.clear();await t.tap({x:3,y:(await t.page.evaluate(()=>innerHeight))-3});assert.equal(t.aborts(),0,'a click on nothing sent the old ABORT');
   await t.tap(await t.middle(t.other));assert.deepEqual(t.sent(),['CancelFill'],`a click on CancelFill sent [${t.sent()}]`);t.clear();
   await t.page.evaluate(()=>document.activeElement.blur());for(const key of ['Space','Enter'])await t.page.keyboard.press(key);await t.wait(300);assert.equal(t.aborts(),0,'a key sent the old ABORT');
-  await t.tap(await t.middle(t.button));assert.equal(t.aborts(),1,`a new press sent ${t.aborts()} ABORT`);
+  await t.tap(await t.middle(t.button));assert.equal(t.aborts(),1,`a new press sent ${t.aborts()} ABORT`);assert.equal(t.posts(),posted,'nothing later went over HTTP');
  };
  const cases=[];
  for(const input of ['mouse','pen','touch']){
   for(const back of [5,60]) for(const how of ['another window, release lost','release outside the window']) cases.push([`${input}: no link, ${how}, link back after ${back} s`,input,async t=>{
    await t.link(false);t.clear();await t.down(await t.middle(t.button));await t.wait(700);
    if(how.startsWith('another')){await t.page.evaluate(()=>dispatchEvent(new Event('blur')));await t.lose(t.release);}else await t.release({x:-40,y:-40});
-   assert.match(await t.says(),/ABORT not sent: no connection/i);await t.wait(back*1000);await t.link(true);assert.equal(t.aborts(),0,'the link alone sent it');
-   if(back===5)assert.match(await t.says(),/ABORT not sent/i,'still says so');
+   await t.wait(800);assert.match(await t.says(),/ABORT sent over HTTP/i);assert.equal(t.posts(),1,'one POST');await t.wait(back*1000);await t.link(true);assert.equal(t.aborts(),0,'the link alone sent it');
+   assert.equal(t.posts(),1,'no second POST');if(back===5)assert.match(await t.says(),/ABORT sent over HTTP/i,'still says so');
    await later(t);
   }]);
   cases.push([`${input}: no link, held until the link is back`,input,async t=>{
-   await t.link(false);t.clear();await t.down(await t.middle(t.button));await t.wait(5000);await t.link(true);await t.release();await t.wait(800);assert.equal(t.aborts(),0,'the release sent it');await later(t);
+   await t.link(false);t.clear();await t.down(await t.middle(t.button));await t.wait(5000);await t.link(true);await t.release();await t.wait(800);assert.equal(t.aborts(),0,'the release sent it');assert.equal(t.posts(),1,'one POST while held');await later(t);
   }]);
   cases.push([`${input}: link up, release lost: sent once after 0.5 s`,input,async t=>{
    t.clear();await t.down(await t.middle(t.button));await t.wait(100);await t.lose(t.release);await t.wait(900);assert.equal(t.aborts(),1);await t.wait(3000);await later(t);
@@ -94,14 +96,16 @@ const test=async({server,origin,browser,session,dashboardLayout,setPolicy})=>{
  }
  for(const key of ['Space','Enter']) cases.push([`${key}: no link, key up lost, link back after 5 s`,'mouse',async t=>{
   await t.link(false);t.clear();await t.button.focus();await t.page.keyboard.down(key);await t.wait(700);await t.lose(()=>t.page.keyboard.up(key));await t.wait(5000);await t.link(true);
-  t.clear();await t.other.focus();await t.page.keyboard.press(key);await t.wait(500);assert.deepEqual(t.sent(),['CancelFill'],`the key on CancelFill sent [${t.sent()}]`);await t.wait(700);await later(t);
+  t.clear();await t.other.focus();await t.page.keyboard.press(key);await t.wait(500);assert.deepEqual(t.sent(),['CancelFill'],`the key on CancelFill sent [${t.sent()}]`);assert.equal(t.posts(),1,'one POST for the held key');await t.wait(700);await later(t);
  }]);
  for(const what of ['no link','slid off']) cases.push([`${what}: the text waits for a hidden page, then goes after 15 s on the screen`,'mouse',async t=>{
   const at=await t.middle(t.button);
   if(what==='no link'){await t.link(false);await t.tap(at);}else{const off={x:at.x,y:at.y+250};t.clear();await t.down(at);await t.drag(off);await t.release(off);await t.wait(300);assert.equal(t.aborts(),0,'sliding off sent it');}
-  assert.match(await t.says(),/ABORT not sent/i,'there at once');
-  await t.hide(true);await t.wait(20000);await t.hide(false);await t.wait(300);assert.match(await t.says(),/ABORT not sent/i,'there on return');
-  await t.wait(11000);assert.match(await t.says(),/ABORT not sent/i,'there after 11 s');await t.wait(6500);assert.doesNotMatch(await t.says(),/ABORT not sent/i,'gone after its time');
+  const text=what==='no link'?/ABORT sent over HTTP/i:/ABORT not sent/i;
+  assert.match(await t.says(),text,'there at once');
+  await t.hide(true);await t.wait(20000);await t.hide(false);await t.wait(300);assert.match(await t.says(),text,'there on return');
+  await t.wait(11000);assert.match(await t.says(),text,'there after 11 s');await t.wait(6500);assert.doesNotMatch(await t.says(),text,'gone after its time');
+  if(what==='no link')assert.equal(t.posts(),1,'one POST, never again');
  }]);
  try {
   const queue=[...cases],work=async()=>{for(let next;(next=queue.shift());){

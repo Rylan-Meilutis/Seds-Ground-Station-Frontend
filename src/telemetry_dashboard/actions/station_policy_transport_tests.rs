@@ -13,6 +13,8 @@ use std::{
     time::Duration,
 };
 
+#[path = "station_policy_transport_tests/abort_http_headers.rs"]
+mod abort_http_headers;
 #[path = "station_policy_transport_tests/native_terminal.rs"]
 mod native_terminal;
 #[path = "station_policy_transport_tests/origin_rotation.rs"]

@@ -70,6 +70,7 @@ Request helpers (all add `Authorization: Bearer <token>` when signed in):
 | `recording_download::saved_json`, `download_csv_path_owned` | `src/telemetry_dashboard/recording/recording_download.rs` | GET JSON / file downloads |
 | `auth::*` (reqwest / gloo-net) | `src/auth.rs` | Session, challenge, login, logout |
 | `command_owner::post_primary` | `src/telemetry_dashboard/actions/command_owner.rs` | `POST /api/command` |
+| `command_owner::post_command` (ABORT without a socket, `abort_press::send_over_http`) | `src/telemetry_dashboard/actions/command_owner.rs` | `POST /api/command` |
 | Direct reqwest / gloo-net | `firmware_update_tab.rs`, `plumbing_drive.rs`, `gse_config_compatibility.rs`, `native_station.rs`, `native_media.rs`, `station_mode_transport.rs`, `sd_board_download.rs` | Same headers, feature-specific bodies |
 
 Policy-epoch headers: when the station advertises epoch fencing (via
@@ -656,7 +657,7 @@ HTFP), or the DAQ download's status while it is pending.
 | Method | Path | Body / response | Used by | Permission | On failure |
 | --- | --- | --- | --- | --- | --- |
 | (WS) | `/ws` | `{"cmd":...}` frames, section 4.1 | every action button | `can_send_command` + policy | button feedback times out |
-| POST | `/api/command` | JSON string body, e.g. `"Turbocharge"`, or `{"command": "<name>", "confirm": "<id>"}` after the operator confirmed the control's action-policy `confirm` dialog (409 with the reason when the station wants that confirmation and it is missing); headers `X-Station-Policy-Epoch`, `X-Station-Control-Origin` when fenced → `CommandProxyStatus` (RRLS) or 2xx | RRLS primary proxy (`command_owner.rs`), GSE Supercharge (`gse_panel.rs`), watch direct link | send_commands | M |
+| POST | `/api/command` | JSON string body, e.g. `"Turbocharge"`, or `{"command": "<name>", "confirm": "<id>"}` after the operator confirmed the control's action-policy `confirm` dialog (409 with the reason when the station wants that confirmation and it is missing); headers `X-Station-Policy-Epoch`, `X-Station-Control-Origin` when fenced → `CommandProxyStatus` (RRLS) or 2xx | RRLS primary proxy (`command_owner.rs`), GSE Supercharge (`gse_panel.rs`), watch direct link, ABORT when the live socket does not take the press (`abort_press.rs`: one `"Abort"` per press, same bearer token and fencing headers as the socket's session, no retry; 2xx reads as "station accepted" with the reply text when it is not JSON, 408/429/5xx/no answer as "not confirmed", other 4xx as "refused", no connection as "not sent") | send_commands | M |
 | GET | `/api/action_policy` | → `ActionPolicyMsg` ([detail](backend-api.md#get-apiaction_policy), [example](api-examples/action-policy.json)) | dashboard, mode layout, seed | view_data | C (controls without policy stay disabled) |
 | GET | `/api/rrls/control` | → `CommandProxyStatus` `{supported, paired, connected, available, supported_commands[], takeover, takeover_commands[], pending?, last?, reason}` | RRLS command routing | session | proxy treated unavailable |
 | GET | `/api/rrls/status` | → `{enabled, role?, forwarding, relay_requested}` | recovery status strip | view_data | H |
@@ -1699,16 +1700,26 @@ for another vehicle should only need to supply different data on these routes.
   every state. Without epoch fencing the policy never holds a manual ABORT
   back: a press is sent also with `controls[Abort].enabled: false` or
   `software_buttons_enabled: false`, and the station decides again
-  (`abort_press::abort_sendable`: permission and a connection path only).
+  (`abort_press::abort_sendable`: permission only; there is always a route).
   With epoch fencing on it does not either: every policy the app stores
   keeps the Abort control enabled (`set_action_policy`), so the emergency
   classification of `CommandOwner::capture` holds. The red button shows a
   line only for what capture would still refuse
   (`command_owner::capture_refusal`, its checks without capturing), such as
-  a lost policy lease or a missing control origin. Without a `/ws` connection (not on an RRLS, which
-  forwards it) a line beside the label says "No connection to the station"
-  and a press says "ABORT not sent: (reason)"
-  (`tests/abort-always-red-browser.mjs`).
+  a lost policy lease or a missing control origin. When the `/ws` socket does
+  not take a press (not connected, still connecting, or closed; not on an
+  RRLS, which forwards it), the press goes once over `POST /api/command`
+  with the same session (Rylan, 2026-12-30), and a line beside the label
+  says "No live link: one try over HTTP".
+  ABORT only. One request per press, no retry or timer, and never both
+  routes for one press; the button shows the station's answer (accepted,
+  refused, not confirmed) or "ABORT not sent" when no connection could be
+  made, and never that a board has it. An RRLS `CommandProxyStatus` reply
+  reads as a forwarded ABORT; a local station's answer as "ABORT not sent";
+  an answer that comes after a newer ABORT press is only logged
+  (`actions/abort_press_http_tests.rs`,
+  `station_policy_transport_tests/abort_http_headers.rs`,
+  `tests/abort-always-red-browser.mjs`, `tests/abort-http-outcomes-browser.mjs`).
 - Units conversion helpers and number formatting.
 - Hardware-specific feature panels (GSE sequences, DAQ DAC, load-cell input
   selector, MCP3564R reference, igniter sense, plumbing drive, auto vent)

@@ -249,6 +249,13 @@ fn commands_and_writes_are_answered_here_and_never_sent() {
         assert_eq!(reply.status, 409, "{method} {path} is refused, not applied");
         assert!(reply.text().contains("Nothing was sent"));
     }
+    // The `POST /api/command` body names the command too: a bare string or
+    // `{"command"}`.
+    for body in [&br#""Abort""#[..], br#"{"command":"Abort","confirm":"x"}"#] {
+        let reply = station.request("POST", "/api/command", Some(body));
+        assert_eq!(reply.status, 409);
+        assert!(reply.text().contains("“Abort”"), "{}", reply.text());
+    }
     let replay = LocalStation::new(
         replay_file::open(
             "f.json",

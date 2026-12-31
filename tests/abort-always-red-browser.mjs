@@ -3,21 +3,23 @@
 // the station's controls[Abort].enabled=false (pushed on the socket, and fetched by the
 // resync after a press), no connection, a board reporting Abort, all software controls
 // off, and an RRLS. The station's policy never holds a manual ABORT back: the press is
-// sent. Only without a connection a line beside the label says so and the press says
-// "ABORT not sent: (reason)"; the button still looks and acts the same. An account that
+// sent. Without a live socket a line beside the label says the press goes over HTTP,
+// and a press sends exactly one POST /api/command (Rylan, 2026-12-30); the button
+// still looks and acts the same. An account that
 // may not send ABORT does not see it, also not as a card on the Actions tab.
 import fs from 'node:fs';
 const source=fs.readFileSync(new URL('./valve-toggle-browser.mjs',import.meta.url),'utf8');
 const end=source.indexOf('try {\n const commands=');
 if(end<0)throw new Error('fixture not found in valve-toggle-browser.mjs');
 const body=source.slice(0,end).replaceAll(/^import .*$/gm,'').replace("  if(pathname==='/test-camera')",`  if(session.station_role==='rrls'&&pathname==='/api/rrls/control'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify(rrls.control));return;}
+  if(session.station_role!=='rrls'&&pathname==='/api/command'){let raw='';for await(const part of req)raw+=part;rrls.direct.push({body:JSON.parse(raw),auth:req.headers.authorization});res.statusCode=202;res.setHeader('Content-Type','text/plain');res.end('manual Abort intent retained; board readback required');return;}
   if(session.station_role==='rrls'&&pathname==='/api/command'){let raw='';for await(const part of req)raw+=part;rrls.posts.push(JSON.parse(raw));rrls.control={...rrls.control,...rrls.reply};res.statusCode=202;res.setHeader('Content-Type','application/json');res.end(JSON.stringify(rrls.control));return;}
   if(pathname==='/test-camera')`);
 if(body.indexOf('/api/rrls/control')<0)throw new Error('server hook not found in valve-toggle-browser.mjs');
 const AsyncFunction=(async()=>{}).constructor;
 const {default:assert}=await import('node:assert/strict');
 const http=(await import('node:http')).default,path=(await import('node:path')).default;
-const rrls={control:null,reply:null,posts:[]};
+const rrls={control:null,reply:null,posts:[],direct:[]};
 const test=async({server,origin,browser,session,dashboardLayout,setPolicy})=>{
  const shots=process.env.GS_UI_ARTIFACTS;if(shots)fs.mkdirSync(shots,{recursive:true});
  dashboardLayout.actions_tab.actions=['CancelFill','Abort'].map(cmd=>({label:cmd,cmd,group:'Safety',border:'#53657c',bg:'#142033',fg:'#ffffff'}));
@@ -50,12 +52,17 @@ const test=async({server,origin,browser,session,dashboardLayout,setPolicy})=>{
    const reload=async()=>{await page.goto(origin+'/dashboard');await button.waitFor();await linked();}; // The not-sent text of a press stays 15 s.
    // Sent: red before and after, one ABORT on the socket.
    const sends=async label=>{const now=await look();isRed(now,`${size} ${label}`);assert.equal(now.why,'',`${size} ${label}: no line`);assert.equal(await press(),1,`${size} ${label}: sent once`);isRed(await look(),`${size} ${label} after the press`);console.log(`ok   ${size}: ${label}: red, sent once`);};
-   // Not sent: still red and pressable; the line says why, the press says "ABORT not sent".
-   const notSent=async(label,reason)=>{
+   // No socket: still red and pressable; the line says so, a press is one POST /api/command.
+   const overHttp=async(label,reason)=>{
     const now=await look();if(shots)await page.screenshot({path:path.join(shots,`red-${label.replaceAll(' ','-')}-${size}.png`)});
     isRed(now,`${size} ${label}`);assert.match(now.why,reason,`${size} ${label}: the line says why`);
-    assert.equal(await press(),0,`${size} ${label}: nothing sent`);const after=await look();isRed(after,`${size} ${label} after the press`);
-    assert.match(after.text,/ABORT not sent/,`${size} ${label}: the press says so`);console.log(`ok   ${size}: ${label}: red, line "${now.why}", press not sent`);
+    for(const n of [1,2]){
+     rrls.direct.length=0;assert.equal(await press(),0,`${size} ${label}: nothing on a socket`);
+     await page.waitForFunction(()=>[...document.querySelectorAll('[data-abort-press]')].some(b=>/ABORT sent over HTTP/.test(b.innerText)),null,{timeout:15000});
+     await page.waitForTimeout(1500);isRed(await look(),`${size} ${label} after press ${n}`);
+     assert.deepEqual(rrls.direct,[{body:'Abort',auth:'Bearer ui-token'}],`${size} ${label}: press ${n} is one POST, no repeat`);
+    }
+    console.log(`ok   ${size}: ${label}: red, line "${now.why}", each press one POST /api/command`);
    };
    const card=async(label,reason)=>{
     await page.getByRole('button',{name:/Choose tab/}).click();await page.getByRole('button',{name:'Actions',exact:true}).click();
@@ -98,8 +105,8 @@ const test=async({server,origin,browser,session,dashboardLayout,setPolicy})=>{
     Object.assign(policy.controls[0],{enabled:false,disabled_reason:'Resync says off'});await sends('press that fetches a disabled policy');
     await page.waitForTimeout(1500);await sends('after the resync of a disabled Abort');
     Object.assign(policy.controls[0],{enabled:true,disabled_reason:null});push();await page.waitForTimeout(300);
-    up=false;for(const socket of [...sockets])await socket.close();sockets.clear();await page.waitForFunction(()=>[...document.querySelectorAll('.gs26-abort-why')].some(e=>/No connection/.test(e.textContent)),null,{timeout:15000});
-    await notSent('no connection',/No connection to the station/);
+    up=false;for(const socket of [...sockets])await socket.close();sockets.clear();await page.waitForFunction(()=>[...document.querySelectorAll('.gs26-abort-why')].some(e=>/No live link/.test(e.textContent)),null,{timeout:15000});
+    await overHttp('no connection',/No live link/);
     up=true;await reload();await page.waitForFunction(()=>!document.querySelector('.gs26-abort-why'),null,{timeout:15000});await sends('connected again');
    }
    assert.deepEqual(errors,[]);await context.close();

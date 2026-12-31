@@ -6,6 +6,7 @@ use dashboard::command_owner::{ClickOrigin, isolated_test_child, legacy_test_dom
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
 const SOURCE: &str = "header:abort:mobile";
+const SENDING: &str = "ABORT sending over HTTP (no live link)";
 
 fn connect() -> UnboundedReceiver<dashboard::QueuedCommand> {
     let (tx, rx) = unbounded_channel();
@@ -91,10 +92,17 @@ async fn a_press_that_is_not_sent_says_why() {
                 "the shell may try again on release"
             );
         };
-        press("ABORT not sent: no connection to the station");
+        // No socket: the press goes once over HTTP (its outcome in
+        // `socket_down_sends_one_post_per_press`).
+        let over_http = || {
+            down();
+            click();
+            assert_eq!(notice().as_deref(), Some(SENDING));
+        };
+        over_http();
         let mut rx = connect();
         connected(false);
-        press("ABORT not sent: no connection to the station");
+        over_http();
         connected(true);
 
         assert_eq!(count(&mut rx), 0);
@@ -141,13 +149,7 @@ async fn a_press_that_is_not_sent_says_why() {
             notice().as_deref(),
             Some("ABORT not sent: the connection to the station changed")
         );
-        down();
-        click();
-        assert!(
-            notice()
-                .unwrap()
-                .starts_with("ABORT not sent: no connection to the station")
-        );
+        over_http();
         let _rx = connect();
         connected(true);
 
@@ -391,7 +393,7 @@ fn rrls_outcomes_of_a_forwarded_abort() {
 }
 
 /// Rylan (2026-12-29): ABORT is never greyed out or disabled. Without a
-/// connection the reason is only an informational line beside the red button
+/// socket the HTTP route is only an informational line beside the red button
 /// (`unsent_reason`); the station's Abort control never holds a press back
 /// (`abort_sendable`). An account that
 /// may never send it is not asked here: the button is hidden for it (2026-12-28
@@ -412,22 +414,23 @@ async fn the_reason_a_press_would_not_go_out_is_only_a_line() {
                 .unwrap()
                 .ws_connected = connected;
         };
-        // "No connection" follows what a press would do (`send`), not the
+        // The HTTP line follows what a press would do (`send`), not the
         // connection signal alone.
         *WS_SENDER.write() = None;
         socket(true);
         *dashboard::WS_CONNECTED_SIGNAL.write() = true;
         assert_eq!(
             now().as_deref(),
-            Some("No connection to the station"),
-            "no sender: a press is not sent"
+            Some(HTTP_ONLY_LINE),
+            "no sender: a press goes over HTTP"
         );
+        assert_eq!(abort_sendable(), Ok(()));
         let _rx = connect();
         socket(false);
         assert_eq!(
             now().as_deref(),
-            Some("No connection to the station"),
-            "socket not connected: a press is not sent"
+            Some(HTTP_ONLY_LINE),
+            "socket not connected: a press goes over HTTP"
         );
         socket(true);
         *dashboard::WS_CONNECTED_SIGNAL.write() = false;
